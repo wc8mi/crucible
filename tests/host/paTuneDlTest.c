@@ -77,19 +77,8 @@ static uint16_t guide_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *s
 	return 154u;
 }
 
-static pa_tune_result_t guide_set(uint8_t point, uint32_t hz, const uint16_t *values)
-{
-	CHECK(point == 0);
-	saved_hz = hz;
-	memcpy(saved_steps, values, sizeof saved_steps);
-	return PA_TUNE_OK;
-}
-
-// The operation a board's guided test had (debuglink_proto.h): nothing answers it
-#define GUIDED_TEST_WAS	6u
-
 static const pa_tune_guided_t guide = {
-	.count = 1, .points = &guide_point, .get = guide_get, .set = guide_set,
+	.count = 1, .points = &guide_point, .get = guide_get,
 };
 
 static pa_tune_result_t set(uint8_t b, const uint16_t *v)
@@ -129,9 +118,6 @@ static hal_pa_tune_t tune = {	// row_used set by the test
 };
 
 #if CONFIG_PA_LEVEL_GUIDE
-static uint8_t keepalive, level_state;
-static bool claim_ok = true, claimed;
-static unsigned level_writes;
 static settings_pa_profile_t profile;
 static settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
 static uint8_t level_dip_mode; // 0: normal, 1: 700/650/900, 2: 600/900/800
@@ -199,42 +185,10 @@ static bool drive_set(uint16_t drive) { return drive <= 900; }
 static uint16_t drive_level(uint32_t hz, uint8_t power) { return hz == guide_point.hz && power == 0 ? 600 : 0; }
 static const hal_radio_t rf = { .tx_drive = drive_set, .tx_drive_level = drive_level };
 static const char *const level_names[] = { "Low", "Low", "High" };
-void radio_req_pa_keepalive(uint8_t token) { keepalive = token; }
-uint16_t radio_pa_trial_status(void) { return (11u << 8) | level_state; }
-bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
-{
-	CHECK(hz == guide_point.hz && level == 0 && token == 11 && !pulse);
-	CHECK(drive == 0 || drive == 650);
-	return true;
-}
-
 void settings_pa_profile(uint32_t hz, settings_pa_profile_t *out)
 {
 	CHECK(hz == guide_point.hz);
 	*out = profile;
-}
-
-bool radio_pa_store_begin(uint32_t hz)
-{
-	CHECK(hz == guide_point.hz && !claimed);
-	claimed = claim_ok;
-	return claimed;
-}
-
-void radio_pa_store_end(void)
-{
-	CHECK(claimed);
-	claimed = false;
-}
-
-bool settings_pa_store(const settings_pa_profile_t *want, const uint16_t *expected, uint32_t now)
-{
-	CHECK(claimed && now == 1234 && want->hz == guide_point.hz);
-	if (memcmp(expected, profile.drive, sizeof(profile.drive)) != 0)
-		return false;
-	profile = *want;
-	level_writes++;
-	return true;
 }
 
 bool settings_pa_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
@@ -243,22 +197,6 @@ bool settings_pa_slots(settings_pa_profile_t out[SETTINGS_PA_PROFILES])
 	return true;
 }
 
-bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *want,
-			    const settings_pa_profile_t *expected, uint32_t now)
-{
-	CHECK(claimed && now == 1234 && want->hz == guide_point.hz && slot < SETTINGS_PA_PROFILES);
-	if (slots[slot].hz != expected->hz ||
-	    memcmp(slots[slot].drive, expected->drive, sizeof expected->drive) != 0)
-		return false;
-	slots[slot] = *want;
-	level_writes++;
-	return true;
-}
-
-#if CONFIG_PA_LEVEL_MENU
-static bool menu_owned;
-bool radio_pa_menu_owns(void) { return menu_owned; }
-#endif
 #endif
 
 const board_t board = { .name = "test", .pa_tune = &tune,
@@ -284,16 +222,9 @@ static bool has(const char *s)
 	return strstr((const char *)out + 1, s) != NULL;
 }
 
-static bool has_info(const char *s)
-{
-	const uint8_t info[] = { DL_PATUNE_OP_INFO };
-	return cmd(info, sizeof info) > 1 && out[0] == DL_ST_OK && has(s);
-}
-
 #if CONFIG_PA_LEVEL_GUIDE
-// Review of 7176201d7, finding 3: the flags docs/spec/debuglink.md 3.31 gives the PATUNE requests and replies are the
-// ones this handler takes (test_levels: SLOT_STORE is 42 bytes with no flag byte, timed 1 is refused and any other
-// nonzero value a bad argument; GUIDED_GET's one bit). A flag the page names past these fails here
+// The one flags field docs/spec/debuglink.md 3.31 gives a PATUNE reply is GUIDED_GET's, and LEVEL_INFO's free=1 is
+// described with its keys. A flag or a timed test the page names past these fails here
 static void test_doc_flags(void)
 {
 	static char doc[256 * 1024];
@@ -311,11 +242,6 @@ static void test_doc_flags(void)
 	*to = '\0';
 	static const char *const known[] = {
 		"flags u8 (bit 1: profile saved at this frequency; bit 0 is always 0)",
-		"timed u8 (0 manual; 1 refused; any other value a bad argument)",
-		("A request with `timed` 1 (a computer-timed transmission) is refused\n(`REFUSED`); any other value but 0 is "
-		 "a bad argument (2)."),
-		"a request with a byte\nmore (a later firmware's flags) is a bad argument (2)",
-		"The request is exactly 42 bytes and has no flags",
 	};
 	for (unsigned i = 0; i < sizeof known / sizeof known[0]; i++) {
 		char *at = strstr(from, known[i]);
@@ -332,10 +258,7 @@ static void test_doc_flags(void)
 		failures++;
 	}
 	CHECK(strstr(from, "`timed`") == NULL && strstr(from, "timed u8") == NULL);
-	// LEVEL_INFO's free=1 (level_info): named among its keys, and the floor, ceiling and order apply only without it
 	CHECK(strstr(from, "`free=1` where the board leaves every level to the user") != NULL);
-	CHECK(strstr(from, "The levels need not rise,\nand a level may be above the factory top level's drive") != NULL);
-	CHECK(strstr(from, "Without `free=1`, the lowest level's minimum bound") != NULL);
 }
 
 static void test_levels(void)
@@ -343,238 +266,55 @@ static void test_levels(void)
 	const uint32_t hz = guide_point.hz;
 	const uint8_t info[] = { DL_PATUNE_OP_LEVEL_INFO, 11 };
 	channel = (channel_t){ .rx_hz = hz, .tx_hz = hz, .mode = RADIO_MODE_FM };
-	CHECK(cmd(info, 1) > 1 && out[0] == DL_ST_OK && keepalive == 0);
+	CHECK(cmd(info, 1) > 1 && out[0] == DL_ST_OK);
 	CHECK(has("level.0=600|500|799|0|Low\n") && has("alias.1=0\n"));
-	CHECK(!has("free=1\n"));
+	CHECK(!has("free=1\n") && !has("pulse_ms") && !has("token") && !has("state"));
 	level_free = true;	// LEVEL_INFO says so where the board leaves the levels to the user (debuglink.md 3.31)
 	CHECK(cmd(info, 1) > 1 && has("free=1\n"));
 	level_free = false;
 	CHECK(cmd(info, 1) > 1 && !has("free=1\n"));
-	CHECK(cmd(info, 2) > 1 && out[0] == DL_ST_OK && keepalive == 11);
-	uint8_t invalid[] = { DL_PATUNE_OP_LEVEL_INFO, 0 };
-	CHECK(cmd(invalid, 2) == 1 && out[0] == DL_ST_BAD_ARG);
-
-	// Computer-keyed timed TX (pulse=1) is refused; manual PTT (pulse=0) within bounds succeeds.
-	uint8_t trial[] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
-		(uint8_t)(hz >> 24), 0, 650u & 255u, 650u >> 8, 11, 1 };
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_REFUSED);
-	trial[9] = 2;	// no other timed value is defined (docs/spec/debuglink.md 3.31, test_doc_flags)
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-	trial[9] = 0;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
-	// Out-of-bounds or aliased manual trials are rejected synchronously.
-	trial[6] = 499u & 255u;
-	trial[7] = 499u >> 8;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-	trial[6] = 800u & 255u;
-	trial[7] = 800u >> 8;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-	trial[5] = 1;
-	trial[6] = 650u & 255u;
-	trial[7] = 650u >> 8;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-	trial[5] = trial[6] = trial[7] = trial[9] = 0;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
-	trial[8] = 0;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-
-	uint8_t store[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
-		(uint8_t)(hz >> 24), 650u & 255u, 650u >> 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-	CHECK(cmd(store, sizeof(store) - 2u) == 1 && out[0] == DL_ST_BAD_ARG);
-	claim_ok = false;
-	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 0);
-	claim_ok = true;
-	level_state = RADIO_PA_KEYED;
-	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 0);
-	level_state = RADIO_PA_MEASURED;
-	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_OK && level_writes == 1 && profile.drive[0] == 650);
-	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 1);
-	store[11] = store[5];
-	store[12] = store[6];
-	store[7] = store[5];
-	store[8] = store[6];
-	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 1);
-	store[5] = store[6] = store[7] = store[8] = 0;
-	CHECK(cmd(store, sizeof(store)) == 1 && out[0] == DL_ST_OK && level_writes == 2 && profile.drive[0] == 0);
+	CHECK(cmd(info, 2) == 1 && out[0] == DL_ST_BAD_ARG);	// the byte that kept a trial alive: no trial now
 
 	const uint8_t list[] = { DL_PATUNE_OP_SLOT_LIST };
 	slots[1] = (settings_pa_profile_t){ .hz = 146000000u, .drive = { 610 } };
 	CHECK(cmd(list, sizeof(list)) == 1u + 20u * SETTINGS_PA_PROFILES && out[0] == DL_ST_OK);
 	CHECK(out[1] == 0 && out[21] == (uint8_t)slots[1].hz && out[25] == (uint8_t)610u);
-	uint8_t save[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), 0, 0, 0, 0, (uint8_t)650u, 650u >> 8 };
-	CHECK(sizeof(save) <= DL_REQ_MAX);
-	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 2);
-	for (unsigned i = 0; i < 4; i++)
-		save[6 + i] = (uint8_t)(slots[1].hz >> (8u * i));
-	save[26] = (uint8_t)610u;
-	save[27] = 610u >> 8;
-	save[12] = 1;
-	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 2);
-	save[12] = 0;
-	save[24] = 1;
-	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 2);
-	save[24] = 0;
-	CHECK(cmd(save, sizeof(save) - 1u) == 1 && out[0] == DL_ST_BAD_ARG);
-	channel.tx_hz = hz + 1000;
-	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 2);
-	channel.tx_hz = hz;
-	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_OK && slots[1].hz == hz && slots[1].drive[0] == 650);
-	CHECK(cmd(save, sizeof(save)) == 1 && out[0] == DL_ST_REFUSED && level_writes == 3);
-	// Reject below-floor and above-ceiling drives on LEVEL_STORE too.
-	uint8_t low_store[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
-		(uint8_t)(hz >> 24), 499u & 255u, 499u >> 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-	CHECK(cmd(low_store, sizeof(low_store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 3);
-	low_store[5] = 800u & 255u;
-	low_store[6] = 800u >> 8;
-	CHECK(cmd(low_store, sizeof(low_store)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 3);
 
-	// All-factory clear ALWAYS succeeds even when factory calibration levels dip (700, 650, 900);
-	// valid tied presets (700, 700, 0) also succeed under non-decreasing ordering.
-	level_dip_mode = 1u;
-	uint8_t tied_slot[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
-	tied_slot[10] = 700u & 255u; tied_slot[11] = 700u >> 8;
-	tied_slot[12] = 700u & 255u; tied_slot[13] = 700u >> 8;
-	tied_slot[26] = 650u & 255u; tied_slot[27] = 650u >> 8;
-	CHECK(cmd(tied_slot, sizeof(tied_slot)) == 1 && out[0] == DL_ST_OK && level_writes == 4);
-	// Now clear all overrides back to dipping factory calibration: must succeed.
-	uint8_t clear_slot[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
-	clear_slot[26] = 700u & 255u; clear_slot[27] = 700u >> 8;
-	clear_slot[28] = 700u & 255u; clear_slot[29] = 700u >> 8;
-	CHECK(cmd(clear_slot, sizeof(clear_slot)) == 1 && out[0] == DL_ST_OK && level_writes == 5);
-	CHECK(slots[1].drive[0] == 0 && slots[1].drive[1] == 0);
-
-	// Dipping factory table nominal 600 / 900 / 800: reject worsening dip (700 after 900) and
-	// top drive 900 against nominal top 800; accept monotonic fix and unconditional all-zero restore.
+	// A stored drive on a level with empty bounds (level 2 on 600/900/800) is still shown
 	level_dip_mode = 2u;
-	uint8_t dip_trial[10] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), 2, 700u & 255u, 700u >> 8, 9, 0 };
-	CHECK(cmd(dip_trial, sizeof(dip_trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-	dip_trial[6] = 900u & 255u; dip_trial[7] = 900u >> 8;
-	CHECK(cmd(dip_trial, sizeof(dip_trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-	dip_trial[5] = 1;
-	CHECK(cmd(dip_trial, sizeof(dip_trial)) == 1 && out[0] == DL_ST_BAD_ARG);
-	// Slot store with worsening dip {0, 0, 700} and top ceiling violation {0, 0, 900} / {0, 750, 900} rejected.
-	uint8_t dip_slot[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
-	dip_slot[14] = 700u & 255u; dip_slot[15] = 700u >> 8;
-	CHECK(cmd(dip_slot, sizeof(dip_slot)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 5);
-	dip_slot[14] = 900u & 255u; dip_slot[15] = 900u >> 8;
-	CHECK(cmd(dip_slot, sizeof(dip_slot)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 5);
-	dip_slot[12] = 750u & 255u; dip_slot[13] = 750u >> 8;
-	CHECK(cmd(dip_slot, sizeof(dip_slot)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == 5);
-	// Monotonic fix {0, 700, 750} accepted, then all-zero restore unconditionally succeeds.
-	dip_slot[12] = 700u & 255u; dip_slot[13] = 700u >> 8;
-	dip_slot[14] = 750u & 255u; dip_slot[15] = 750u >> 8;
-	CHECK(cmd(dip_slot, sizeof(dip_slot)) == 1 && out[0] == DL_ST_OK && level_writes == 6);
-	uint8_t dip_clear[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
-	dip_clear[28] = 700u & 255u; dip_clear[29] = 700u >> 8;
-	dip_clear[30] = 750u & 255u; dip_clear[31] = 750u >> 8;
-	CHECK(cmd(dip_clear, sizeof(dip_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 7);
-	CHECK(slots[1].drive[0] == 0 && slots[1].drive[1] == 0 && slots[1].drive[2] == 0);
-	// Previously saved non-zero override on an empty-bounds level (level 2 on 600/900/800):
-	// LEVEL_INFO still exposes base + saved with 0|0 bounds, single-level clear keeps level 0,
-	// and all-zero restore succeeds even when only the empty-bounds level was saved.
-	profile.hz = hz;
-	profile.drive[0] = 650u;
-	profile.drive[1] = 0u;
-	profile.drive[2] = 750u;
+	profile = (settings_pa_profile_t){ .hz = hz, .drive = { 650u, 0u, 750u } };
 	CHECK(cmd(info, 1) > 1 && has("level.2=800|0|0|750|High\n"));
-	uint8_t partial_clear[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24),
-		650u & 255u, 650u >> 8, 0, 0, 0, 0,
-		650u & 255u, 650u >> 8, 0, 0, 750u & 255u, 750u >> 8 };
-	CHECK(cmd(partial_clear, sizeof(partial_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 8);
-	CHECK(profile.drive[0] == 650u && profile.drive[1] == 0u && profile.drive[2] == 0u);
-	profile.drive[0] = 0u;
-	profile.drive[2] = 750u;
-	uint8_t empty_only_clear[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24),
-		0, 0, 0, 0, 0, 0,
-		0, 0, 0, 0, 750u & 255u, 750u >> 8 };
-	CHECK(cmd(empty_only_clear, sizeof(empty_only_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 9);
-	CHECK(profile.drive[0] == 0u && profile.drive[1] == 0u && profile.drive[2] == 0u);
-	slots[1].hz = hz;
-	slots[1].drive[0] = 650u;
-	slots[1].drive[1] = 0u;
-	slots[1].drive[2] = 750u;
-	uint8_t slot_partial_clear[42] = { DL_PATUNE_OP_SLOT_STORE, 1, (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24), (uint8_t)hz, (uint8_t)(hz >> 8),
-		(uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
-	slot_partial_clear[10] = 650u & 255u; slot_partial_clear[11] = 650u >> 8;
-	slot_partial_clear[26] = 650u & 255u; slot_partial_clear[27] = 650u >> 8;
-	slot_partial_clear[30] = 750u & 255u; slot_partial_clear[31] = 750u >> 8;
-	CHECK(cmd(slot_partial_clear, sizeof(slot_partial_clear)) == 1 && out[0] == DL_ST_OK && level_writes == 10);
-	CHECK(slots[1].drive[0] == 650u && slots[1].drive[2] == 0u);
 	level_dip_mode = 0u;
-
-	// SLOT_STORE is 42 bytes: a trailing byte (a later firmware's flags) is refused, nothing written
-	uint8_t flagged[43];
-	memcpy(flagged, save, sizeof(save));
-	for (unsigned i = 0; i < 4; i++)
-		flagged[6 + i] = (uint8_t)(hz >> (8u * i));
-	for (unsigned l = 0; l < SETTINGS_PA_LEVELS; l++) {	// what the slot holds now is what's expected
-		flagged[26 + 2 * l] = flagged[10 + 2 * l];
-		flagged[27 + 2 * l] = flagged[11 + 2 * l];
-	}
-	flagged[10] = 660u & 255u;
-	flagged[11] = 660u >> 8;
-	unsigned writes = level_writes;
-	for (unsigned f = 0; f < 16u; f++) {
-		flagged[42] = (uint8_t)f;
-		CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
-	}
-	CHECK(!has_info("patune.level_check=1\n"));
-
-#if CONFIG_PA_LEVEL_MENU
-	// LEVEL_STORE keeps to three slots in the menu's build (debuglink.md 3.31): a new frequency with the first three in
-	// use is a bad argument though the fourth is free. A frequency a slot holds, the fourth too, is stored in place
-	settings_pa_profile_t kept[SETTINGS_PA_PROFILES];
-	memcpy(kept, slots, sizeof kept);
-	memset(slots, 0, sizeof slots);
-	slots[0].hz = 146000000u;
-	slots[1].hz = 435000000u;
-	slots[2].hz = 466000000u;
-	uint8_t fourth[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
-		(uint8_t)(hz >> 24), 650u & 255u, 650u >> 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-	writes = level_writes;
-	CHECK(cmd(fourth, sizeof(fourth)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
-	slots[3].hz = hz;
-	CHECK(cmd(fourth, sizeof(fourth)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 1u);
-	slots[3].hz = 0u;
-	slots[2].hz = 0u;
-	fourth[11] = 650u & 255u;	// the drives stored just now are the expected ones
-	fourth[12] = 650u >> 8;
-	fourth[5] = 660u & 255u;
-	fourth[6] = 660u >> 8;
-	CHECK(cmd(fourth, sizeof(fourth)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 2u);
-	memcpy(slots, kept, sizeof slots);
-#endif
 }
 
-#if CONFIG_PA_LEVEL_MENU
-// While the calibration menu holds the transmitter, trials of another kind are refused (radio.h radio_pa_menu_owns);
-// a cancel (step 0) still goes through
-static void test_menu_owns(void)
+// The calibration a computer had (docs/spec/debuglink.md 3.31): a test (6), a profile written (7), a level tried (9),
+// presets stored (10, 12). Each answers a bad argument at every length, a cancel's too, whatever the menu does, and
+// leaves the stored presets alone. The radio's own menu is the only calibration
+static void test_removed_ops(void)
 {
+	static const uint8_t removed[] = { 6, 7, 9, 10, 12 };
 	const uint32_t hz = guide_point.hz;
 	channel = (channel_t){ .rx_hz = hz, .tx_hz = hz, .mode = RADIO_MODE_FM };
-	uint8_t trial[] = { DL_PATUNE_OP_LEVEL_TRIAL, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
-		(uint8_t)(hz >> 24), 0, 650u & 255u, 650u >> 8, 11, 0 };
-	menu_owned = true;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_REFUSED);
-	trial[6] = trial[7] = 0;
-	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
-	menu_owned = false;
+	settings_pa_profile_t was = profile, had[SETTINGS_PA_PROFILES];
+	memcpy(had, slots, sizeof had);
+	const pa_tune_guided_t *g = tune.guided;
+	tune.guided = &guide;
+	for (unsigned i = 0; i < sizeof removed; i++) {
+		uint8_t req[43] = { removed[i], 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16), (uint8_t)(hz >> 24) };
+		// LEVEL_TRIAL and LEVEL_STORE had the frequency first, SLOT_STORE and the guided ones a slot or point
+		if (removed[i] == 9u || removed[i] == 10u) {
+			for (unsigned b = 0; b < 4u; b++)
+				req[1u + b] = (uint8_t)(hz >> (8u * b));
+			req[5] = 0;
+		}
+		req[8] = 11;
+		for (uint16_t len = 1; len <= sizeof req; len++) {
+			CHECK(cmd(req, len) == 1 && out[0] == DL_ST_BAD_ARG);
+		}
+	}
+	tune.guided = g;
+	CHECK(memcmp(&was, &profile, sizeof was) == 0 && memcmp(had, slots, sizeof had) == 0 && saved_hz == 0);
 }
-#endif
 #endif
 
 static uint16_t at(size_t i)
@@ -617,37 +357,28 @@ static void test_guided(void)
 	const uint8_t info_req[] = { DL_PATUNE_OP_INFO };
 	const uint8_t get[] = { DL_PATUNE_OP_GUIDED_GET, 0, 0, 0, 0, 0 };
 	const uint32_t hz = guide_point.hz;
-	uint8_t req[] = { GUIDED_TEST_WAS, 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
-		(uint8_t)(hz >> 24), 12, 0, 0, 0, 0, 0 };
 	CHECK(cmd(get, sizeof get) == 1 && out[0] == DL_ST_UNAVAILABLE);
 	tune.guided = &guide;
 	CHECK(cmd(info_req, sizeof info_req) > 1 && has("patune.guided=446000000\n") &&
-	      has("patune.guide.0.range=440000000|450000000\n"));
-	channel.tx_hz = channel.rx_hz = hz;
-	channel.mode = RADIO_MODE_FM;
-	// The board's guided test is gone: any request for it is a bad argument, a cancel too
-	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_BAD_ARG);
-	req[6] = 0;
-	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_BAD_ARG);
-	req[6] = 12;
-	req[0] = DL_PATUNE_OP_GUIDED_SET;
-	req[8] = 50;
-	req[10] = 154;
-	radio_state = RS_TX;
-	CHECK(cmd(req, sizeof req) == 1 && out[0] == DL_ST_REFUSED && saved_hz == 0);
-	radio_state = RS_IDLE;
-	CHECK(cmd(req, sizeof req) == 1 && out[0] == DL_ST_OK && saved_hz == hz);
+	      has("patune.guide.0.range=440000000|450000000\n") && !has("bench"));
+	CHECK(cmd(get, sizeof get) == 14 && out[0] == DL_ST_OK && out[7] == 0);
+	// A profile an older firmware stored is still shown
+	saved_hz = hz;
+	saved_steps[0] = 12;
+	saved_steps[1] = 50;
+	saved_steps[2] = 154;
 	CHECK(cmd(get, sizeof get) == 14 && out[0] == DL_ST_OK && at(2) == 154 && out[7] == 2 &&
 	      out[8] == 12 && out[10] == 50 && out[12] == 154);
 }
+
 static void fuzz_guided(void)
 {
 	static const uint8_t seed[][42] = {
 		{ DL_PATUNE_OP_GUIDED_GET, 0 },
-		{ GUIDED_TEST_WAS, 0, 0x80, 0x6b, 0x95, 0x1a, 12 },
-		{ DL_PATUNE_OP_GUIDED_SET, 0, 0x80, 0x6b, 0x95, 0x1a, 12, 0, 50, 0, 154 },
+		{ 6, 0, 0x80, 0x6b, 0x95, 0x1a, 12 },
+		{ 7, 0, 0x80, 0x6b, 0x95, 0x1a, 12, 0, 50, 0, 154 },
 		{ DL_PATUNE_OP_SLOT_LIST },
-		{ DL_PATUNE_OP_SLOT_STORE, 0, 0x80, 0x6b, 0x95, 0x1a, 0, 0, 0, 0, 0x10, 0x02 },
+		{ 12, 0, 0x80, 0x6b, 0x95, 0x1a, 0, 0, 0, 0, 0x10, 0x02 },
 	};
 	static const uint8_t lengths[] = { 6, 9, 12, 1, sizeof seed[0] };
 	fuzz_t f;
@@ -699,19 +430,15 @@ int main(void)
 #if CONFIG_PA_LEVEL_GUIDE
 	test_doc_flags();
 	test_levels();
-#endif
-#if CONFIG_PA_LEVEL_MENU
-	test_menu_owns();
+	test_removed_ops();
 #endif
 	// The levels the rows don't make: listed by number
 	fixed_on = true;
 	CHECK(cmd(op_info, 1) > 1 && out[0] == DL_ST_OK && has("patune.fixed=0|2\n"));
 #if CONFIG_PA_LEVEL_GUIDE
-	CHECK(has("patune.level_step=1\n") && has("patune.level_menu=1\n") == (CONFIG_PA_LEVEL_MENU != 0));
-	// item 134: a menu build says whether its menu is the only calibration (the Codeplug Editor's Power tuning then
-	// stays away); a build without the menu says neither, whatever the radio's flag
-	CHECK(has("patune.menu_only=1\n") == (CONFIG_PA_LEVEL_MENU && RFOUNDRY_PA_MENU_ONLY));
-	CHECK(has("patune.menu_only=0\n") == (CONFIG_PA_LEVEL_MENU && !RFOUNDRY_PA_MENU_ONLY));
+	CHECK(has("patune.level_guide=1\n") && has("patune.level_slots=1\n"));
+	CHECK(has("patune.level_menu=1\n") == (CONFIG_PA_LEVEL_MENU != 0));
+	CHECK(!has("patune.level_step") && !has("patune.menu_only"));	// what the computer's calibration asked
 #endif
 	fixed_on = false;
 

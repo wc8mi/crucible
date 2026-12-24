@@ -2,8 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // Transmit power tuning: a person's own values for the board's power amplifier drive, used in place of the factory
 // calibration and stored apart from it. The factory values are only read, never written. The debug link reads and
-// writes the tuning (PATUNE, docs/spec/debuglink.md 3.31) and the Codeplug Editor shows factory and own values side
-// by side. Optional: board.pa_tune is NULL on a radio without it (docs/feature-matrix.md).
+// writes the tuning (PATUNE, docs/spec/debuglink.md 3.31). Optional: board.pa_tune is NULL on a radio without it (docs/feature-matrix.md).
 //
 // The board owns everything about its amplifier: what a row is, the frequency points, the unit, the range a value may
 // take and how the rows become the drive of each power level. The core only carries the values. The board checks every
@@ -34,8 +33,8 @@ typedef struct {
 	const uint32_t *point_hz;	// each point's frequency, lowest first
 	uint16_t min, max;		// the range an own value may take, in the board's unit
 	// The lowest value the first row may hold (factory or own) for the levels it gives to transmit, when that is above
-	// min (a board whose lowest level sits at a fixed drive the first row must clear); 0: min. Only told, so the
-	// editor can name the cell set() would refuse; the board's own check decides
+	// min (a board whose lowest level sits at a fixed drive the first row must clear); 0: min. Only told, so a
+	// computer can name the cell set() would refuse; the board's own check decides
 	uint16_t first_min;
 } pa_tune_band_t;
 
@@ -49,8 +48,6 @@ typedef struct {
 	// Effective drive steps at *hz (0 selects the saved frequency or the suggested one).
 	// Returns the maximum permitted step, or 0 without factory calibration.
 	uint16_t (*get)(uint8_t point, uint32_t *hz, uint16_t *values, bool *saved);
-	// Store every level in this slot, or clear it with an all-zero table.
-	pa_tune_result_t (*set)(uint8_t point, uint32_t hz, const uint16_t *values);
 } pa_tune_guided_t;
 
 typedef struct {
@@ -82,7 +79,7 @@ typedef struct {
 	bool (*row_used)(uint8_t band, uint8_t row);
 	// Bits for editable rows outside the ordering of the raw calibration rows. The board checks how they affect drive.
 	uint8_t unordered_rows;
-	const pa_tune_guided_t *guided;	// optional exact-frequency wattmeter calibration
+	const pa_tune_guided_t *guided;	// optional: profiles an older firmware stored, still applied; clear() removes them
 } hal_pa_tune_t;
 
 #endif

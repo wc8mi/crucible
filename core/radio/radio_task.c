@@ -9,6 +9,9 @@
 #include "radio/radio.h"
 #include "radio/radio_deadline.h"
 #include "radio/radio_sm.h"
+#if CONFIG_PA_LEVEL_MENU
+#include "input/input.h"
+#endif
 #include "board.h"
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
@@ -883,82 +886,22 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
-static bool ptt_refused(int32_t edge);
-// PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
-void radio_req_ptt(bool down)
-{
-	if (!ptt_refused(down))
-		post(RREQ_PTT, down, pdMS_TO_TICKS(50));
-}
-#if CONFIG_PA_LEVEL_GUIDE
-bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
-{
-	radio_req_t req = radio_pa_trial_req(hz, level, drive, token, pulse);
-	return requests != NULL && send(&req, pdMS_TO_TICKS(50));
-}
-
-// The debug link owns this short reservation while it validates and commits the settings record.
-static uint8_t pa_store_seq;
-
-void radio_pa_store_end(void)
-{
-	const radio_req_t req = { .type = RREQ_PA_STORE_HOLD, .arg = -(int32_t)pa_store_seq };
-	(void)send(&req, portMAX_DELAY);
-}
-
-bool radio_pa_store_begin(uint32_t hz)
-{
-	if (requests == NULL || view_lock == NULL)
-		return false;
-	if (++pa_store_seq == 0u)
-		pa_store_seq++;
-	const radio_req_t req = { .type = RREQ_PA_STORE_HOLD, .arg = pa_store_seq, .arg2 = hz };
-	if (!send(&req, pdMS_TO_TICKS(50)))
-		return false;
-	for (unsigned i = 0; i < 50; i++) {
-		xSemaphoreTake(view_lock, portMAX_DELAY);
-		bool ack = shared_view.pa_store_ack == pa_store_seq;
-		bool held = shared_view.pa_store_held;
-		xSemaphoreGive(view_lock);
-		if (ack)
-			return held;
-		vTaskDelay(pdMS_TO_TICKS(2));
-	}
-	radio_pa_store_end();
-	return false;
-}
-
-void radio_req_pa_keepalive(uint8_t token)
-{
-	post(RREQ_PA_KEEPALIVE, token, 0);
-}
-
-void radio_req_pa_disconnect(void)
-{
-	// Sticky epoch guarantees disarm even when the radio request queue is full; best-effort wake follows.
-	radio_sm_pa_disconnect();
-	post(RREQ_PA_TRIAL, 0, 0);
-}
-
-uint16_t radio_pa_trial_status(void)
-{
-	if (view_lock == NULL)
-		return 0;
-	xSemaphoreTake(view_lock, portMAX_DELAY);
-	uint16_t status = (uint16_t)((shared_view.pa_token << 8) | shared_view.pa_trial);
-	xSemaphoreGive(view_lock);
-	return status;
-}
-#endif
-
 #if CONFIG_PA_LEVEL_MENU
 // The calibration menu's screen state (radio_sm.h radio_pa_menu_want_t): the UI task writes it under view_lock, this
 // task's radio core reads it at each request, poll and tick (pa_menu_read). A queued request could be lost to a full queue, and a lost
-// disarm or close would leave the old drive on the next press
+// stop or close would leave a test keyed
 static radio_pa_menu_want_t pa_want;
-static volatile uint8_t pa_want_session;	// pa_want.session, read without the lock to skip the copy when closed
-static volatile uint16_t pa_want_drive;	// pa_want.drive, for the PTT senders (radio_pa_menu_ptt_refused)
+// pa_want.session, read without the lock: to skip the copy when closed, and for the PTT senders (post_ptt)
+static volatile uint8_t pa_want_session;
 static uint8_t pa_sessions;
+
+// Only a wake: the next poll applies the state if the queue is full
+static void pa_menu_wake(void)
+{
+	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_WAKE };
+	if (requests != NULL)
+		(void)xQueueSend(requests, &r, 0);
+}
 
 static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive, const uint16_t *staged)
 {
@@ -967,12 +910,8 @@ static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	radio_pa_menu_put(&pa_want, &pa_sessions, open, hold, hz, level, drive, staged);
 	pa_want_session = pa_want.session;
-	pa_want_drive = pa_want.drive;
 	xSemaphoreGive(view_lock);
-	// Only a wake: the next poll applies the state if the queue is full
-	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_WAKE };
-	if (requests != NULL)
-		(void)xQueueSend(requests, &r, 0);
+	pa_menu_wake();
 }
 
 void radio_req_pa_menu_hold(uint32_t hz) { pa_menu_write(true, true, hz, 0, 0, NULL); }
@@ -981,6 +920,15 @@ void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *stag
 	pa_menu_write(true, false, 0, level, drive, staged);
 }
 void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0, NULL); }
+void radio_req_pa_menu_test(bool on)
+{
+	if (view_lock == NULL)
+		return;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	radio_pa_menu_put_test(&pa_want, on);
+	xSemaphoreGive(view_lock);
+	pa_menu_wake();
+}
 
 // radio_sm_pa_menu_source: the radio core reads the screen's state at each request, poll and tick
 static bool pa_menu_read(radio_pa_menu_want_t *w)
@@ -992,35 +940,27 @@ static bool pa_menu_read(radio_pa_menu_want_t *w)
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	*w = pa_want;
 	xSemaphoreGive(view_lock);
+	// The key itself, whatever the UI task does: this can only end or prevent a test
+	if (w->testing && !input_key_down(ACT_SELECT))
+		w->testing = false;
 	return w->session != 0u;
 }
 #endif
 
-// A press the calibration menu refuses is dropped here, from every source (radio_pa_menu_ptt_refused); post_ptt
-// reports it as sent
-static bool ptt_refused(int32_t edge)
+// Every PTT edge is sent here, and here alone a press is refused for the calibration menu, from every source
+// (radio_pa_menu_ptt_refused). PTT and monitor edges must not be lost (a lost release would keep transmitting until
+// the time-out)
+static void post_ptt(int32_t edge)
 {
 #if CONFIG_PA_LEVEL_MENU
-	return radio_pa_menu_ptt_refused(edge != 0, pa_want_session, pa_want_drive);
-#else
-	(void)edge;
-	return false;
+	if (radio_pa_menu_ptt_refused(edge != 0, pa_want_session))
+		return;
 #endif
+	post(RREQ_PTT, edge, pdMS_TO_TICKS(50));
 }
 
-static bool post_ptt(int32_t edge, radio_ptt_source_t source)
-{
-	if (ptt_refused(edge))
-		return true;
-	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
-	return requests != NULL && send(&r, pdMS_TO_TICKS(50));
-}
-
-void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
-void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
-#if CONFIG_PA_LEVEL_GUIDE
-bool radio_req_ptt_cal_key(bool down) { return post_ptt(down, RADIO_PTT_CAL_KEY); }
-#endif
+void radio_req_ptt(bool down) { post_ptt(down); }
+void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0); }
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }

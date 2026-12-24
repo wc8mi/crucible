@@ -120,11 +120,3 @@ bool hostlink_trial_failed(bool open, bool dropped, bool junk, uint32_t since_en
 {
 	return !open && (dropped || junk || (since_entry_ms > HOSTLINK_HOTSPOT_OPEN_MS));
 }
-
-bool hostlink_side_disconnected(bool *was_connected, bool connected)
-{
-	bool dropped = *was_connected && !connected;
-
-	*was_connected = connected;
-	return dropped;
-}

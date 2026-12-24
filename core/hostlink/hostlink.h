@@ -95,7 +95,6 @@ typedef struct {
 	uint8_t start;
 	size_t (*feed)(const uint8_t *buf, size_t len, uint32_t now_ms);
 	bool (*in_frame)(uint32_t now_ms);
-	void (*disconnect)(void);	// optional: host port closed / DTR dropped / personality switched
 } hostlink_side_t;
 void hostlink_set_side_protocol(const hostlink_side_t *side);
 // The TNC protocol (KISS for APRS): claims says whether a request starting with byte b is its own (checked in idle
@@ -187,7 +186,5 @@ hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, b
 // A trial begun by a 0xE0 (see the top of this file) failed: still in it (open = !mmdvm_in_trial()) and mmdvm dropped a
 // frame as noise, the framer threw bytes away (junk), or HOSTLINK_HOTSPOT_OPEN_MS passed since the 0xE0
 bool hostlink_trial_failed(bool open, bool dropped, bool junk, uint32_t since_entry_ms);
-// Falling edge of host port connection (connected() went true -> false) for side-protocol cleanup
-bool hostlink_side_disconnected(bool *was_connected, bool connected);
 
 #endif

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // The power calibration features VERSION reports (core/hostlink/build_info.c, debuglink.md 3.31): PA_TUNE where the
-// Codeplug Editor offers Power tuning, and PA_LEVEL_MENU where the radio calibrates itself in its own menu, so the
-// Editor leaves Power tuning out (site/static/js/editor/patune.js offersPowerTuning). Built without the menu
+// build has PATUNE, and PA_LEVEL_MENU where the radio calibrates itself in its own menu. Built without the menu
 // (buildInfoPaTest) and with it (buildInfoPaMenuTest)
 
 #include <stdint.h>

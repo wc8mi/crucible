@@ -3,14 +3,15 @@
 // Transmit power tuning on the debug link (DL_CMD_PATUNE, docs/spec/debuglink.md 3.31, hal/hal_pa_tune.h): the
 // tuning's description, a band's factory, own and level drive values, a band's own values stored, or all of them
 // removed. A band's table is bigger than a request (DL_REQ_MAX), so it comes a row at a time (ROW) and is stored by
-// COMMIT once every row is here. Only carries values: the board checks them (range, rising rows) and stores them. A
-// radio without tuning answers status 4.
+// COMMIT once every row is here. The exact-frequency presets and old guided profiles are only read
+// here: the radio's own menu stores the presets (docs/spec/ui.md 2.8), and nothing on this link tests or keys a level.
+// Only carries values: the board checks them (range, rising rows) and stores them. A radio without tuning answers
+// status 4.
 #include "config.h"
 #include "board.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_fmt.h"
-#include "radio/pa_presets.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
 #include "hal_time.h"
@@ -192,29 +193,10 @@ static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, 
 		}
 		return 8u + 2u * pt->levels;
 	}
-	if (req[0] == DL_PATUNE_OP_GUIDED_SET && len == 6u + 2u * pt->levels) {
-		if (radio_get_state() == RS_TX) {
-			return status(out, DL_ST_REFUSED);
-		}
-		for (uint8_t l = 0; l < pt->levels; l++) {
-			values[l] = get16(req + 6u + 2u * l);
-		}
-		return status(out, set_status(g->set(point, hz, values)));
-	}
 	return status(out, DL_ST_BAD_ARG);
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
-// The calibration menu holds the transmitter (radio.h radio_pa_menu_t): trials of another kind are refused
-static bool menu_owns(void)
-{
-#if CONFIG_PA_LEVEL_MENU
-	return radio_pa_menu_owns();
-#else
-	return false;
-#endif
-}
-
 static bool level_supported(void)
 {
 	return CONFIG_FM && board.radio != NULL && board.radio->tx_drive_level != NULL && board.radio->tx_drive != NULL &&
@@ -227,12 +209,11 @@ static size_t level_info(uint8_t *out, size_t cap)
 	radio_get_channel_profile(&ch);
 	settings_pa_profile_t profile;
 	settings_pa_profile(ch.tx_hz, &profile);
-	uint16_t trial = radio_pa_trial_status();
 	dl_text_t t;
 	dl_text_init(&t, (char *)out + 1, cap - 1);
-	dl_text(&t, "hz=%lu\nready=%u\nlevels=%u\ntrial=%u\ntoken=%u\npulse_ms=%u\n",
+	dl_text(&t, "hz=%lu\nready=%u\nlevels=%u\n",
 		(unsigned long)ch.tx_hz, ch.mode == RADIO_MODE_FM && ch.rx_hz == ch.tx_hz && !ch.rx_only &&
-		ch.tx_hz != 0u && ch.tx_tone.type == TONE_NONE, board.power_count, trial & 255u, trial >> 8, RADIO_PA_PULSE_MS);
+		ch.tx_hz != 0u && ch.tx_tone.type == TONE_NONE, board.power_count);
 	// No order between levels here, so a computer doesn't apply it either
 	if (radio_pa_drive_free(ch.tx_hz, NULL))
 		dl_text(&t, "free=1\n");
@@ -267,139 +248,15 @@ static size_t slot_list(uint8_t *out, size_t cap)
 	return 1u + bytes;
 }
 
-#if CONFIG_PA_LEVEL_MENU
-// LEVEL_STORE's room (settings.c pa_store): the frequency in a slot already, or one of the first three slots free.
-// A new frequency with those three in use is a bad argument, the menu build's fourth slot free or not
-static bool level_store_room(uint32_t hz)
-{
-	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
-	if (!settings_pa_slots(slots))
-		return true;	// the store answers
-	bool room = false;
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-		if (slots[i].hz == hz)
-			return true;
-		if (i < SETTINGS_PA_PROFILES_OLD && slots[i].hz == 0u)
-			room = true;
-	}
-	return room;
-}
-#endif
-
 static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	if (!level_supported())
 		return status(out, DL_ST_UNAVAILABLE);
-	if (req[0] == DL_PATUNE_OP_LEVEL_INFO) {
-		if (len == 2u && req[1] != 0u)
-			radio_req_pa_keepalive(req[1]);
-		else if (len != 1u)
-			return status(out, DL_ST_BAD_ARG);
+	if (len == 1u && req[0] == DL_PATUNE_OP_LEVEL_INFO)
 		return level_info(out, cap);
-	}
-	if (req[0] == DL_PATUNE_OP_SLOT_LIST)
-		return len == 1u ? slot_list(out, cap) : status(out, DL_ST_BAD_ARG);
-	bool selected = req[0] == DL_PATUNE_OP_SLOT_STORE;
-	if (selected && (len != 10u + 4u * SETTINGS_PA_LEVELS || req[1] >= SETTINGS_PA_PROFILES))
-		return status(out, DL_ST_BAD_ARG);
-	if (len < 5u)
-		return status(out, DL_ST_BAD_ARG);
-	const uint8_t *freq = req + (selected ? 2 : 1);
-	uint32_t hz = get16(freq) | ((uint32_t)get16(freq + 2) << 16);
-	if (req[0] == DL_PATUNE_OP_LEVEL_TRIAL && len == 10u && req[5] < board.power_count &&
-	    req[8] != 0u && req[9] <= 1u) {
-		// Computer-controlled timed TX is deferred; manual-PTT trials only.
-		if (req[9] != 0u)
-			return status(out, DL_ST_REFUSED);
-		uint16_t step = get16(req + 6);
-		if (step != 0u && menu_owns())
-			return status(out, DL_ST_REFUSED);	// the calibration menu has the transmitter
-		if (step != 0u) {
-			uint16_t base = 0, min = 0, max = 0;
-			if (hz == 0u || radio_pa_drive_alias(hz, req[5]) != req[5] ||
-			    !radio_pa_drive_bounds(hz, req[5], &base, &min, &max) || step < min || step > max)
-				return status(out, DL_ST_BAD_ARG);
-		}
-		bool queued = radio_req_pa_trial(hz, req[5], step, req[8], false);
-		return status(out, queued ? DL_ST_OK : DL_ST_REFUSED);
-	}
-	if (!selected && (req[0] != DL_PATUNE_OP_LEVEL_STORE || len != 5u + 4u * board.power_count))
-		return status(out, DL_ST_BAD_ARG);
-	channel_t ch;
-	radio_get_channel_profile(&ch);
-	uint8_t trial = (uint8_t)radio_pa_trial_status();
-	if (hz == 0u || ch.rx_hz != hz || ch.tx_hz != hz || ch.mode != RADIO_MODE_FM || ch.rx_only ||
-	    ch.tx_tone.type != TONE_NONE || radio_get_state() != RS_IDLE || trial == RADIO_PA_ARMED || trial == RADIO_PA_KEYED)
-		return status(out, DL_ST_REFUSED);
-
-	settings_pa_profile_t profile = { .hz = hz };
-	settings_pa_profile_t expected = { .hz = selected ? get16(req + 6) | ((uint32_t)get16(req + 8) << 16) : 0u };
-	const uint8_t *values = req + (selected ? 10 : 5);
-	unsigned count = selected ? SETTINGS_PA_LEVELS : board.power_count;
-	bool any_override = false;
-	for (uint8_t l = 0; l < count; l++) {
-		uint16_t step = get16(values + 2u * l);
-		uint16_t prior = get16(values + 2u * (l + count));
-		if (selected)
-			expected.drive[l] = prior;
-		if (l >= board.power_count) {
-			if (step != 0u)
-				return status(out, DL_ST_BAD_ARG);
-			continue;
-		}
-		if (radio_pa_drive_alias(hz, l) != l) {
-			if (step != 0u)
-				return status(out, DL_ST_BAD_ARG);
-			continue;
-		}
-		profile.drive[l] = step;
-		expected.drive[l] = prior;
-		if (step != 0u)
-			any_override = true;
-	}
-	// An all-factory clear (every override 0) must always succeed even if factory calibration dips.
-	// A board with a free range (the calibration menu's) takes any level in it and checks the block rule below;
-	// the others keep the neighbor and ceiling limits
-	bool free_range = radio_pa_drive_free(hz, NULL);
-	if (any_override && !free_range) {
-		uint16_t max_prev = 0;
-		bool prev_overridden = false;
-		uint16_t last_override = 0;
-		for (uint8_t l = 0; l < board.power_count; l++) {
-			if (radio_pa_drive_alias(hz, l) != l)
-				continue;
-			uint16_t step = profile.drive[l];
-			uint16_t base = 0, min = 0, max = 0;
-			bool valid = radio_pa_drive_bounds_for(hz, l, profile.drive, &base, &min, &max);
-			if (step != 0u && (!valid || step < min || step > max))
-				return status(out, DL_ST_BAD_ARG);
-			if (!valid && base == 0u)
-				continue;
-			uint16_t effective = step != 0u ? step : base;
-			if (step != 0u && effective < max_prev)
-				return status(out, DL_ST_BAD_ARG);
-			if (prev_overridden && effective < last_override)
-				return status(out, DL_ST_BAD_ARG);
-			if (effective > max_prev)
-				max_prev = effective;
-			if (step != 0u) {
-				prev_overridden = true;
-				last_override = effective;
-			}
-		}
-	}
-	if (free_range && !pa_presets_valid(hz, profile.drive))
-		return status(out, DL_ST_BAD_ARG);
-#if CONFIG_PA_LEVEL_MENU
-	if (!selected && any_override && !level_store_room(hz))
-		return status(out, DL_ST_BAD_ARG);
-#endif
-	if (!radio_pa_store_begin(hz))
-		return status(out, DL_ST_REFUSED);
-	bool stored = selected ? settings_pa_store_slot(req[1], &profile, &expected, hal_millis()) :
-		settings_pa_store(&profile, expected.drive, hal_millis());
-	radio_pa_store_end();
-	return status(out, stored ? DL_ST_OK : DL_ST_REFUSED);
+	if (len == 1u && req[0] == DL_PATUNE_OP_SLOT_LIST)
+		return slot_list(out, cap);
+	return status(out, DL_ST_BAD_ARG);
 }
 #endif
 
@@ -413,12 +270,9 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 		dl_text_t t;
 		out[0] = DL_ST_OK;
 		dl_text_init(&t, (char *)out + 1, cap - 1);
-		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\npatune.level_step=%u\n",
-			board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u);
-		// menu_only: whether the menu is the radio's only power calibration (the Codeplug Editor's Power tuning then stays
-		// away). A menu build without the key (before item 134) is one whose menu is its only calibration
+		dl_text(&t, "patune.level_guide=1\npatune.level_slots=1\n");
 		if (CONFIG_PA_LEVEL_MENU)
-			dl_text(&t, "patune.level_menu=1\npatune.menu_only=%u\n", RFOUNDRY_PA_MENU_ONLY ? 1u : 0u);
+			dl_text(&t, "patune.level_menu=1\n");
 		if (pt != NULL)
 			info(pt, &t);
 		return 1 + t.len;
@@ -427,7 +281,7 @@ size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size
 	if (pt == NULL) {
 		return status(out, DL_ST_UNAVAILABLE);
 	}
-	if (len != 0u && req[0] >= DL_PATUNE_OP_GUIDED_GET && req[0] <= DL_PATUNE_OP_GUIDED_SET) {
+	if (len != 0u && req[0] == DL_PATUNE_OP_GUIDED_GET) {
 		return guided(pt, req, len, out, cap);
 	}
 	if (len == 1 && req[0] == DL_PATUNE_OP_INFO) {

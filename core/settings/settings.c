@@ -1167,9 +1167,28 @@ static void pa_undo_peer(settings_t *s, unsigned slot)
 }
 #endif
 
-static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
-		     uint32_t expected_hz, const uint16_t *expected, uint32_t now_ms)
+// Whether slot may take profile: no other slot is on its frequency and, in the menu's build, none in its 10 MHz block
+// (a block holds one slot). Two slots an older firmware left in one block may each change on their own frequency
+static bool pa_slot_free(const settings_pa_profile_t *slots, unsigned slot, uint32_t hz)
 {
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (i == slot || slots[i].hz == 0u)
+			continue;
+		if (slots[i].hz == hz)
+			return false;
+#if CONFIG_PA_LEVEL_MENU
+		if (slots[slot].hz != hz && settings_pa_block(slots[i].hz) == settings_pa_block(hz))
+			return false;
+#endif
+	}
+	return true;
+}
+
+bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
+			    const settings_pa_profile_t *expected, uint32_t now_ms)
+{
+	if (slot >= SETTINGS_PA_PROFILES)
+		return false;
 	storage_lock();
 	if (profile->hz == 0u || held || !have_flash) {
 		storage_unlock();
@@ -1180,59 +1199,20 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		remove = remove && profile->drive[i] == 0u;
 
 	settings_t *s = settings_begin();
-	bool selected = slot < SETTINGS_PA_PROFILES;
-#if CONFIG_PA_LEVEL_MENU
-	// A 10 MHz block holds one slot: another frequency of the block is refused, whichever way it is stored. Two
-	// slots an older firmware left in one block may each be cleared, or changed on their own frequency, by slot
-	// (SLOT_STORE, the menu's Save) or by frequency (LEVEL_STORE): the slot on the exact frequency is found first
-	unsigned exact = SETTINGS_PA_PROFILES;
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES && exact == SETTINGS_PA_PROFILES; i++) {
-		if (s->pa_profile[i].hz == profile->hz)
-			exact = i;
-	}
-	bool in_place = exact < SETTINGS_PA_PROFILES && (!selected || exact == slot);
-#endif
-	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
-#if CONFIG_PA_LEVEL_MENU
-		if (!remove && !in_place && s->pa_profile[i].hz != 0u && i != slot &&
-		    s->pa_profile[i].hz != profile->hz &&
-		    settings_pa_block(s->pa_profile[i].hz) == settings_pa_block(profile->hz)) {
-			settings_end(0);
-			storage_unlock();
-			return false;
-		}
-#endif
-		if (s->pa_profile[i].hz == profile->hz) {
-			if (selected && i != slot) {
-				settings_end(0);
-				storage_unlock();
-				return false;
-			}
-			slot = i;
-			break;
-		}
-		// By frequency (LEVEL_STORE) a new one takes one of the three slots that store has always had: the fourth of
-		// the menu's build is taken by slot only (SLOT_STORE, the menu's Save)
-		if (slot == SETTINGS_PA_PROFILES && s->pa_profile[i].hz == 0u && !remove && i < SETTINGS_PA_PROFILES_OLD)
-			slot = i;
-	}
-	static const settings_pa_profile_t empty = {0};
-	const settings_pa_profile_t *current = slot < SETTINGS_PA_PROFILES ? &s->pa_profile[slot] : &empty;
-	uint32_t prior_hz = current->hz;
-	bool same_drives = memcmp(current->drive, expected, sizeof(empty.drive)) == 0;
-	if (!same_drives || (selected && (prior_hz != expected_hz || (remove && profile->hz != prior_hz))) ||
-	    slot == SETTINGS_PA_PROFILES) {
-		bool unchanged = !selected && remove && same_drives;
+	settings_pa_profile_t prior = s->pa_profile[slot];
+	// The slot must still be as the caller read it, and a clear must name its frequency
+	if (memcmp(&prior, expected, sizeof(prior)) != 0 ||
+	    (remove ? profile->hz != prior.hz : !pa_slot_free(s->pa_profile, slot, profile->hz))) {
 		settings_end(0);
 		storage_unlock();
-		return unchanged;
+		return false;
 	}
 	settings_pa_profile_t next = remove ? (settings_pa_profile_t){0} : *profile;
 #if CONFIG_PA_LEVEL_MENU
 	settings_pa_undo_t undo = s->pa_undo;
-	if (memcmp(&s->pa_profile[slot], &next, sizeof(next)) != 0) {
+	if (memcmp(&prior, &next, sizeof(next)) != 0) {
 		pa_undo_unpeer(&s->pa_undo, slot);
-		s->pa_undo.before[slot] = s->pa_profile[slot];
+		s->pa_undo.before[slot] = prior;
 		s->pa_undo.mask |= 1u << slot;
 		pa_undo_peer(s, slot);
 	}
@@ -1242,8 +1222,7 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 	bool ok = save_pending();
 	if (!ok) {
 		s = settings_begin();
-		s->pa_profile[slot].hz = prior_hz;
-		memcpy(s->pa_profile[slot].drive, expected, sizeof(empty.drive));
+		s->pa_profile[slot] = prior;
 #if CONFIG_PA_LEVEL_MENU
 		s->pa_undo = undo;
 #endif
@@ -1349,17 +1328,6 @@ bool settings_pa_undo(uint8_t slot, uint32_t now_ms)
 	return ok;
 }
 #endif
-
-bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms)
-{
-	return pa_store(SETTINGS_PA_PROFILES, profile, 0u, expected, now_ms);
-}
-
-bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
-			    const settings_pa_profile_t *expected, uint32_t now_ms)
-{
-	return slot < SETTINGS_PA_PROFILES && pa_store(slot, profile, expected->hz, expected->drive, now_ms);
-}
 #endif
 
 void settings_get_stats(settings_stats_t *s)

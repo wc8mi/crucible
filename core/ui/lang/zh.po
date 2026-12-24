@@ -6502,18 +6502,18 @@ msgstr "起点：出厂值（存储值）"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_OVER_KEYED"
-msgid "Above factory High. Release PTT to stop."
-msgstr "高于出厂 High。松开 PTT 停止。"
+msgid "Above factory High. Release OK to stop."
+msgstr "高于出厂 High。松开 OK 停止。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_READ"
-msgid "Read the wattmeter. Release PTT to stop."
-msgstr "读取功率计。松开 PTT 停止。"
+msgid "Read the wattmeter. Release OK to stop."
+msgstr "读取功率计。松开 OK 停止。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_RELEASE"
-msgid "Release PTT to stop."
-msgstr "松开 PTT 停止。"
+msgid "Release OK to stop."
+msgstr "松开 OK 停止。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_OVER"
@@ -6522,13 +6522,13 @@ msgstr "高于出厂 High。电台可能过热失效。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_TESTED"
-msgid "Tested. Hold PTT to test again, or press OK to keep it."
-msgstr "已测试。按下 PTT 再测，或按 OK 保留。"
+msgid "Tested. Hold OK to test again, or press Back to keep it."
+msgstr "已测试。按下 OK 再测，或按返回保留。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_WATCH"
-msgid "Hold PTT to test. Watch the wattmeter."
-msgstr "按下 PTT 测试，注意功率计。"
+msgid "Hold OK to test. Watch the wattmeter."
+msgstr "按下 OK 测试，注意功率计。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_STEPS"
@@ -6542,8 +6542,8 @@ msgstr "上下键调节"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_ADJUST"
-msgid "Up Down adjust  OK done"
-msgstr "上下调节  OK 完成"
+msgid "Up Down adjust  Back done"
+msgstr "上下调节  返回完成"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE"
@@ -6556,19 +6556,14 @@ msgid "Connect a dummy load and a wattmeter."
 msgstr "请接功率计和 dummy load。"
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_INTRO_PTT"
-msgid "The radio sends a carrier only while you hold PTT, for 30 seconds at most."
-msgstr "只有按下 PTT 时发射载波，最长 30 秒。"
+msgctxt "PACAL_BODY_INTRO_TEST"
+msgid "The radio sends a carrier only while you hold OK on a level, for 30 seconds at most. PTT is off on this screen."
+msgstr "只有在功率级别上按下 OK 时发射载波，最长 30 秒。校准时 PTT 无效。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_INTRO_WHERE"
 msgid "Calibrate in a place where you may transmit."
 msgstr "请在允许发射的场所校准。"
-
-#: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_INTRO_CABLE"
-msgid "Unplug the programming cable."
-msgstr "请拔下写频线。"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_INTRO"

@@ -116,22 +116,25 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 	}
 }
 
-void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool (*send_edge)(bool down))
+void input_level_step(input_level_t *l, uint32_t raw)
 {
-	if (down == k->prev && down != k->held) {
-		if (down) {
-			k->held = true;
-			if (!blocked)
-				(void)send_edge(true);	// a lost press only means nothing keys
-		} else {
-			k->release = true;
-		}
+	if (!l->started) {
+		l->started = true;
+		l->prev = l->ignore = raw;
+		return;
 	}
-	// A release stays owed until it is queued, even if the key is pressed again first: until then the radio still
-	// takes the key as held. The new press is seen once the release went
-	if (k->release && send_edge(false)) {
-		k->release = false;
-		k->held = false;
+	uint32_t same = ~(raw ^ l->prev);
+	l->prev = raw;
+	uint32_t held = (l->held & ~same) | (raw & same);
+	l->ignore &= ~(same & ~raw);
+	l->held = held & ~l->ignore;
+}
+
+bool input_level_action(const input_level_t *l, const keymap_entry_t *map, uint8_t len, uint8_t action)
+{
+	for (uint8_t i = 0; i < len; i++) {
+		if (map[i].short_action == action && map[i].bit < 32u && (l->held & (1u << map[i].bit)) != 0u)
+			return true;
 	}
-	k->prev = down;
+	return false;
 }

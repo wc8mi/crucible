@@ -319,7 +319,7 @@ void radio_core_safe_start(bool on)
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
 // Used ahead of their definitions by the emergency and trunking code
-static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt);
+static void ptt_down(radio_sm_t *sm, uint32_t now_ms);
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 
 #if CONFIG_DMR_TRUNK
@@ -1684,9 +1684,6 @@ static void vfo_bind_air_memory(radio_sm_t *sm);
 #endif
 static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 
-#if CONFIG_PA_LEVEL_GUIDE
-static void pa_trial_stop(radio_sm_t *sm, bool finished);
-#endif
 #if CONFIG_PA_LEVEL_MENU
 static void pa_menu_drop(radio_sm_t *sm);
 
@@ -1706,9 +1703,7 @@ static void pa_menu_unkey(radio_sm_t *sm)
 	if (sm->view.state == RS_TX)
 		hw_tx_off(sm);
 	sm->pa_menu_polls = 0;	// the receiver settles again after the transmission
-	sm->pa_wait_release = sm->pa_wait_release || sm->ptt;	// still held: nothing keys until it is released
-	sm->ptt = false;
-	sm->view.pa_menu = sm->pa_wait_release ? RADIO_PA_MENU_RELEASE : RADIO_PA_MENU_OPEN;
+	sm->view.pa_menu = RADIO_PA_MENU_OPEN;
 	sm->view.state = RS_IDLE;
 	sm->view.tx_auto = false;
 	reset_tone(sm);
@@ -1723,7 +1718,6 @@ static void pa_menu_drop(radio_sm_t *sm)
 	pa_menu_unkey(sm);
 	sm->pa_menu = false;
 	sm->pa_menu_drive = 0;
-	sm->pa_menu_refused = false;
 	sm->pa_menu_ended = sm->pa_menu_session;	// the screen opens it again only as a new session
 	radio_pa_ext_lock();
 	pa_menu_rf = false;
@@ -1740,9 +1734,6 @@ static void pa_menu_drop(radio_sm_t *sm)
 
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
-#if CONFIG_PA_LEVEL_GUIDE
-	pa_trial_stop(sm, false);
-#endif
 #if CONFIG_PA_LEVEL_MENU
 	pa_menu_drop(sm);	// anything that retunes ends the calibration menu's hold
 #endif
@@ -2696,18 +2687,6 @@ static uint16_t pa_eff_drive(uint32_t hz, uint8_t level, const uint16_t *drives)
 	return board.radio->tx_drive_level(hz, level);
 }
 
-static volatile uint16_t pa_disconnect_count;
-
-void radio_sm_pa_disconnect(void)
-{
-	pa_disconnect_count = (uint16_t)(pa_disconnect_count + 1u);
-}
-
-uint16_t radio_sm_pa_disconnect_epoch(void)
-{
-	return pa_disconnect_count;
-}
-
 bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
 			       uint16_t *drive, uint16_t *min, uint16_t *max)
 {
@@ -2790,11 +2769,6 @@ static bool pa_drive_valid_for(uint32_t hz, uint8_t level, uint16_t step, const 
 	uint16_t normal, min, max;
 	return radio_pa_drive_bounds_for(hz, level, proposed, &normal, &min, &max) && step >= min && step <= max;
 }
-
-static bool pa_drive_valid(uint32_t hz, uint8_t level, uint16_t step)
-{
-	return pa_drive_valid_for(hz, level, step, NULL);
-}
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
@@ -2832,10 +2806,10 @@ static bool pa_menu_drive_ok(uint32_t hz, uint8_t level, uint16_t drive, const u
 	return drive != 0u && (drive == ref || (adjustable && drive >= min && drive <= max));
 }
 
-// While the menu holds the radio, only its own test keys: the held frequency, its level and drive, from the PTT key
-static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t level, const subtone_t *tone, bool ptt)
+// While the menu holds the radio, only its own test keys (pa_menu_test_start): the held frequency, its level and drive
+static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t level, const subtone_t *tone)
 {
-	if (!ptt || hz != sm->view.pa_menu_hz || level != sm->pa_menu_level || tone->type != TONE_NONE ||
+	if (!sm->pa_menu_start || hz != sm->view.pa_menu_hz || level != sm->pa_menu_level || tone->type != TONE_NONE ||
 	    pa_menu_deny_at(sm, hz) != TXDENY_NONE || !pa_menu_drive_ok(hz, level, sm->pa_menu_drive, sm->pa_menu_staged))
 		return false;
 	radio_ref_trim_tune(hz, false);
@@ -2849,15 +2823,11 @@ static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t l
 #endif
 
 static bool key_tx_on(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
-			 const subtone_t *tone, bool ptt)
+			 const subtone_t *tone)
 {
 #if CONFIG_PA_LEVEL_MENU
 	if (sm->pa_menu)
-		return pa_menu_keying(sm, hz, bw, power, tone, ptt);
-#endif
-#if CONFIG_PA_LEVEL_GUIDE
-	if (sm->pa_wait_release || sm->view.pa_store_held)
-		return false;
+		return pa_menu_keying(sm, hz, bw, power, tone);
 #endif
 	if (tx_held(sm)) {
 		return false;
@@ -2868,27 +2838,6 @@ static bool key_tx_on(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	}
 	radio_ref_trim_tune(hz, false);		// the transmit band's trim: a split may cross to the other band
 #if CONFIG_PA_LEVEL_GUIDE
-	uint16_t disc = pa_disconnect_count;
-	bool trial = sm->view.pa_trial == RADIO_PA_ARMED && sm->pa_hz == hz &&
-		     ptt && sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == hz &&
-		     tone->type == TONE_NONE &&
-		     disc == sm->pa_disconnect_epoch &&
-		     (int32_t)(sm->led_now - sm->pa_lease_deadline) < 0 &&
-		     (int32_t)(sm->led_now - sm->pa_deadline) < 0;
-	if (trial) {
-		uint8_t level = sm->pa_level;
-		bool keyed = pa_drive_valid(hz, level, sm->pa_step) && board.radio->tx_drive(sm->pa_step) &&
-			     board.radio->tx(hz, bw, level, tone);
-		if (!keyed)
-			(void)board.radio->tx_drive(0);
-		sm->view.pa_trial = keyed ? RADIO_PA_KEYED : RADIO_PA_REFUSED;
-		changed(sm);
-		return keyed;
-	}
-	if (disc != sm->pa_disconnect_epoch)
-		sm->pa_disconnect_epoch = disc;
-	if (sm->view.pa_trial == RADIO_PA_ARMED)
-		pa_trial_stop(sm, false);
 	uint8_t physical_level = radio_pa_drive_alias(hz, power);
 	settings_pa_profile_t saved;
 	settings_pa_profile(hz, &saved);
@@ -2900,16 +2849,15 @@ static bool key_tx_on(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 		return keyed;
 	}
 #endif
-	(void)ptt;	// only a calibration test asks who keys
 	return board.radio->tx(hz, bw, power, tone);
 }
 
 // Every key-up: the carrier counts as keyed for a host's drive runs only once the board's key-up has returned
 static bool key_tx(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
-			 const subtone_t *tone, bool ptt)
+			 const subtone_t *tone)
 {
 	pa_carrier_next();
-	bool keyed = key_tx_on(sm, hz, bw, power, tone, ptt);
+	bool keyed = key_tx_on(sm, hz, bw, power, tone);
 	if (keyed)
 		pa_carrier_up();
 	return keyed;
@@ -2995,115 +2943,6 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	}
 	return TXDENY_NONE;
 }
-
-#if CONFIG_PA_LEVEL_GUIDE
-static void pa_trial_stop(radio_sm_t *sm, bool finished)
-{
-	if (sm->view.pa_trial != RADIO_PA_ARMED && sm->view.pa_trial != RADIO_PA_KEYED)
-		return;
-	if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state == RS_TX) {
-		hw_tx_off(sm);
-		sm->pa_wait_release = sm->pa_wait_release || sm->ptt;
-		sm->ptt = false;
-		sm->view.state = RS_IDLE;
-		sm->view.tx_auto = false;
-		reset_tone(sm);
-		outputs(sm);
-	}
-	sm->view.pa_trial = finished ? RADIO_PA_MEASURED : RADIO_PA_REFUSED;
-	changed(sm);
-}
-
-static bool pa_trial_active(const radio_sm_t *sm)
-{
-	return sm->view.pa_trial == RADIO_PA_ARMED || sm->view.pa_trial == RADIO_PA_KEYED;
-}
-
-static void pa_trial_guard(radio_sm_t *sm, uint32_t now_ms)
-{
-	uint16_t disc = pa_disconnect_count;
-	if (disc != sm->pa_disconnect_epoch) {
-		sm->pa_disconnect_epoch = disc;
-		pa_trial_stop(sm, false);
-		return;
-	}
-	if (!pa_trial_active(sm))
-		return;
-	// The lease guards an armed trial. A trial the operator keyed with physical PTT ends at the release, the absolute
-	// deadline or the transmit time-out: where PTT shares the programming cable's receive line, the held key silences
-	// the host, so no keepalive can arrive until the release.
-	bool leased = sm->view.pa_trial == RADIO_PA_ARMED;
-	if (tx_held(sm) || sm->power_off_req || (leased && (int32_t)(now_ms - sm->pa_lease_deadline) >= 0))
-		pa_trial_stop(sm, false);
-	else if ((int32_t)(now_ms - sm->pa_deadline) >= 0)
-		pa_trial_stop(sm, false);
-	else if (sm->view.pa_trial == RADIO_PA_KEYED && sm->view.state != RS_TX)
-		pa_trial_stop(sm, false);
-}
-
-static void pa_store_hold(radio_sm_t *sm, const radio_req_t *req)
-{
-	if (req->arg < 0) {
-		if (-req->arg == sm->view.pa_store_ack)
-			sm->view.pa_store_held = false;
-	} else if (!sm->view.pa_store_held) {
-		const channel_t *ch = &sm->view.ch;
-		sm->view.pa_store_ack = (uint8_t)req->arg;
-		sm->view.pa_store_held = sm->view.state == RS_IDLE && !sm->ptt && !sm->pa_wait_release &&
-			!sm->hotspot && !BENCH_HELD(sm) && !sm->power_off_req && !pa_trial_active(sm) &&
-			req->arg2 != 0u && ch->rx_hz == req->arg2 && ch->tx_hz == req->arg2 &&
-			ch->mode == RADIO_MODE_FM && !ch->rx_only && ch->tx_tone.type == TONE_NONE;
-	}
-	changed(sm);
-}
-
-static void pa_trial_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
-{
-	uint32_t packed = (uint32_t)req->arg;
-	uint16_t step = (uint16_t)packed;
-	uint8_t token = (uint8_t)(packed >> 24);
-	if (step == 0u) {
-		if (token == 0u || sm->view.pa_token == token)
-			pa_trial_stop(sm, false);
-		return;
-	}
-	if (pa_trial_active(sm))
-		return;
-
-	uint8_t level = (uint8_t)((packed >> 16) & 15u);
-	uint32_t hz = req->arg2;
-	const channel_t *ch = &sm->view.ch;
-	sm->view.pa_token = token;
-	sm->view.pa_trial = RADIO_PA_REFUSED;
-	changed(sm);
-	// Computer-controlled timed TX is deferred; manual-PTT trials only.
-	if ((packed & (1u << 20)) != 0u || req->pa_epoch != pa_disconnect_count)
-		return;
-	if (sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->pa_wait_release ||
-	    sm->power_off_req ||
-	    sm->board_mode != RADIO_MODE_FM || ch->mode != RADIO_MODE_FM || ch->rx_hz != hz || ch->tx_hz != hz ||
-	    ch->tx_tone.type != TONE_NONE || tx_check(sm) != TXDENY_NONE ||
-	    !pa_drive_valid(hz, level, step))
-		return;
-#if CONFIG_SCAN
-	if (scan_on(&sm->scan))
-		return;
-#endif
-#if CONFIG_SATELLITE_TLE
-	if (sm->satellite_session)
-		return;
-#endif
-	sm->pa_hz = hz;
-	sm->pa_level = level;
-	sm->pa_step = step;
-	sm->pa_disconnect_epoch = req->pa_epoch;
-	sm->pa_deadline = now_ms + RADIO_PA_ARM_MS;
-	sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
-	sm->view.pa_trial = RADIO_PA_ARMED;
-	if (pa_disconnect_count != req->pa_epoch)
-		pa_trial_stop(sm, false);
-}
-#endif
 
 // The power level has no drive at hz while another level has one, so another level would transmit
 static bool level_uncalibrated(uint32_t hz, uint8_t power)
@@ -3727,7 +3566,7 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 			     SFR_RPT_RESUMING(sm), 0)) {	// the beacon schedule starts at the first poll
 		return false;
 	}
-	sm->dmr_keyed = key_tx(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none, false);
+	sm->dmr_keyed = key_tx(sm, ch->tx_hz, RADIO_BW_12K5, sm->view.power, &none);
 	if (!sm->dmr_keyed) {
 		radio_sfr_stop();	// the board refused the keying: no repeater that can't send
 		return false;
@@ -4281,7 +4120,7 @@ static void one_shot_follow(radio_sm_t *sm, uint32_t now_ms)
 
 // PTT on a DMR channel (band, RX-only and frequency checks passed): arm the board's per-burst keying, then the stack
 // decides when the bursts go out
-static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
+static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	const channel_t *ch = &sm->view.ch;
 	if (!sm->codec) {
@@ -4303,7 +4142,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
 		dmr_call_key_listening();
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, operator_ptt)) {
+		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
 			dmr_call_key_refused();
 			deny(sm, board_refusal(sm, ch->tx_hz));
 			return;
@@ -4459,7 +4298,7 @@ static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 		static const subtone_t none = { TONE_NONE, 0 };
 		const channel_t *ch = &sm->view.ch;
 		dmr_call_key_listening();
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
+		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
 			dmr_call_key_refused();
 			return false;
 		}
@@ -4790,7 +4629,7 @@ static void data_save_settings(uint32_t now_ms)
 // the alert tone and keeps the settings in the store (settings_t em_*) ---
 
 static uint32_t em_saved_serial;
-static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt);
+static void ptt_down(radio_sm_t *sm, uint32_t now_ms);
 
 static void emergency_init(const settings_t *st)
 {
@@ -4853,7 +4692,7 @@ static void emergency_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 	bool want = dmr_emergency_hot_mic();
 	if (want && !sm->em_keyed && !sm->ptt) {
-		ptt_down(sm, now_ms, false);
+		ptt_down(sm, now_ms);
 		sm->em_keyed = sm->ptt;		// held by the hot mic, even when refused (the deny shows until it ends)
 	} else if (!want && sm->em_keyed) {
 		sm->em_keyed = false;
@@ -5170,7 +5009,7 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none, false)) {
+		if (!key_tx(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none)) {
 			t3_send_refused(tx_held(sm) ? &radio_t3v.send_inhibit
 				      : tx_limit_allows(sm->view.ch.tx_hz) ? &radio_t3v.send_key : &radio_t3v.send_limit, now_ms);
 			return;
@@ -6043,7 +5882,7 @@ static void t3_als_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	bool want = t3_ms_als_tx(&t3m, now_ms);
 	if (want && !sm->t3_als_keyed && !sm->ptt) {
-		ptt_down(sm, now_ms, false);
+		ptt_down(sm, now_ms);
 		sm->t3_als_keyed = sm->ptt;
 		sm->t3_als_quiet_ms = 0;
 	} else if (!want && sm->t3_als_keyed) {
@@ -6204,7 +6043,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->t3_ptt_wait = false;
 			if (sm->ptt) {
 				sm->ptt = false;	// ptt_down runs again on the payload channel
-				ptt_down(sm, now_ms, false);
+				ptt_down(sm, now_ms);
 			}
 		} else if (t3m.ax.state == T3_AX_IDLE && t3m.ax.result != T3_RES_PENDING &&
 			   t3m.ax.result != T3_RES_GRANTED) {
@@ -8545,7 +8384,7 @@ static bool roam_probe(radio_sm_t *sm)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none, false)) {
+		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
 			return false;
 		}
 		sm->dmr_keyed = true;
@@ -8886,7 +8725,7 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
 		// APRS's own power level when it has one, else the radio's current one (a temporary change included), as for
 		// PTT. The settings' default (the board's default power) ignored a lowered level
 		if (!key_tx(sm, sm->aprs_job.hz, sm->aprs_job.narrow ? RADIO_BW_12K5 : RADIO_BW_25K,
-				     aprs_tx_power(sm->view.power), &none, false)) {
+				     aprs_tx_power(sm->view.power), &none)) {
 			aprs_rf_end(sm, APRS_RF_NO_KEY, now_ms);
 		}
 		break;
@@ -9572,7 +9411,7 @@ static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->fm_pre_ms = 0;
 	sm->ptt = false;
 	sm->fm_pre_go = 1;
-	ptt_down(sm, now_ms, !sm->host_audio);
+	ptt_down(sm, now_ms);
 	sm->fm_pre_go = 0;
 }
 #endif
@@ -10189,7 +10028,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	sm->view.tx_elapsed_ms = 0;
 	sm->tx_start_ms = now_ms;
 	outputs(sm);
-	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none, false)) {
+	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
 		o->tx_abort();
 		deny(sm, board_refusal(sm, hz));
 		return;
@@ -10282,7 +10121,7 @@ static void p25t_burst(radio_sm_t *sm, uint32_t hz)
 		return;
 	}
 	sm->air_tx = true;
-	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none, false)) {
+	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
 		radio_p25_tx_abort();		// AIR_TX_DONE follows: air_tick clears it
 		return;
 	}
@@ -10371,7 +10210,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 					deny(sm, TXDENY_REFUSED);	// the provider's path stopped: no new key-up until released
 			} else if (sm->ptt) {
 				sm->ptt = false;	// pressed again while the last one ended: a new transmission
-				ptt_down(sm, now_ms, false);
+				ptt_down(sm, now_ms);
 			}
 		}
 		changed(sm);
@@ -10435,7 +10274,7 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
+static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->ptt) {
 		return;
@@ -10542,7 +10381,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	}
 #endif
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
-		dmr_ptt_down(sm, now_ms, operator_ptt);
+		dmr_ptt_down(sm, now_ms);
 		return;
 	}
 #endif
@@ -10612,19 +10451,10 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	sm->tx_start_ms = now_ms;
 	outputs(sm);
 	const channel_t *ch = &sm->view.ch;
-	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone, operator_ptt)) {
+	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
 		deny(sm, board_refusal(sm, ch->tx_hz));
 		return;
 	}
-#if CONFIG_PA_LEVEL_GUIDE
-	// A calibration carrier has no lead signaling. The trial guard also enforces the transmit time-out.
-	if (sm->view.pa_trial == RADIO_PA_KEYED) {
-		uint32_t limit_ms = (uint32_t)sm->view.tot_s * 1000u;
-		if (limit_ms != 0u && limit_ms < sm->pa_deadline - now_ms)
-			sm->pa_deadline = now_ms + limit_ms;
-		return;
-	}
-#endif
 #if CONFIG_NET_USRP
 	// The board ends the injection itself at tx_off() / rx()
 	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
@@ -10671,7 +10501,7 @@ static void satellite_arm(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SIG_TONES
 	sm->fm_pre_go = 2;	// it needs the carrier at once
 #endif
-	ptt_down(sm, now_ms, false);
+	ptt_down(sm, now_ms);
 #if CONFIG_SIG_TONES
 	sm->fm_pre_go = 0;
 #endif
@@ -10852,7 +10682,7 @@ static void hotspot_arm(radio_sm_t *sm)
 		}
 		return;
 	}
-	sm->dmr_keyed = key_tx(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none, false);
+	sm->dmr_keyed = key_tx(sm, sm->hs_tx_hz, RADIO_BW_12K5, sm->hs_power, &none);
 	if (was && !sm->dmr_keyed) {
 		hw_rx(sm->hs_rx_hz, RADIO_BW_12K5, &none);	// refused now (TX inhibit): not left armed
 	}
@@ -10956,7 +10786,7 @@ static uint8_t cw_begin(radio_sm_t *sm, uint32_t hz, uint8_t power, const char *
 	sm->board_mode = RADIO_MODE_FM;
 	board.radio->set_mode(RADIO_MODE_FM);
 	sm->cw_phase = CW_KEYING;	// before tx(): cw_restore and outputs see it
-	if (!key_tx(sm, hz, RADIO_BW_12K5, power, &none, false) || !board.radio->tx_tone(sm->cw_tone_hz)) {
+	if (!key_tx(sm, hz, RADIO_BW_12K5, power, &none) || !board.radio->tx_tone(sm->cw_tone_hz)) {
 		cw_restore(sm);
 		cw_ended(sm, false, 0);
 		return 0;
@@ -11214,7 +11044,7 @@ static void bench_key(radio_sm_t *sm, uint16_t max_ms, uint32_t now_ms)
 	if (!sm->air_bench || sm->bench_keyed || board.air == NULL || max_ms == 0 || tx_check(sm) != TXDENY_NONE) {
 		return;
 	}
-	if (!key_tx(sm, sm->view.ch.tx_hz, RADIO_BW_12K5, 0, &none, false)) {	// level 0: the board's lowest (bench signals)
+	if (!key_tx(sm, sm->view.ch.tx_hz, RADIO_BW_12K5, 0, &none)) {	// level 0: the board's lowest (bench signals)
 		return;
 	}
 	if (!board.air->tx_begin()) {
@@ -12483,9 +12313,6 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 
 	memset(sm, 0, sizeof(*sm));
 	sm->led_now = now_ms;
-#if CONFIG_PA_LEVEL_GUIDE
-	sm->pa_disconnect_epoch = pa_disconnect_count;
-#endif
 	sm->vfo_import_serial = vfo_import_serial;
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res, st.aes_migration != SETTINGS_AES_READY);
@@ -12678,7 +12505,7 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 			return;
 		}
 		if (sm->view.state != RS_TX || !sm->ptt) {
-			ptt_down(sm, now_ms, false);
+			ptt_down(sm, now_ms);
 			sm->burst_keyed = sm->ptt;	// held by the burst, even when refused (the deny shows until release)
 			if (sm->view.state != RS_TX) {
 				return;
@@ -12766,8 +12593,7 @@ static void pa_menu_guard(radio_sm_t *sm, uint32_t now_ms)
 static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 {
 	if (!sm->pa_menu) {
-		if (sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->pa_wait_release || sm->view.state == RS_TX ||
-		    sm->power_off_req || sm->view.pa_store_held || pa_trial_active(sm))
+		if (sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.state == RS_TX || sm->power_off_req)
 			return;
 #if CONFIG_P25_PARROT
 		if (sm->p25_parrot)
@@ -12808,7 +12634,6 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 		pa_menu_rf = true;	// before anything keys: the debug link's drive writes stop here
 		radio_pa_ext_unlock();
 		sm->pa_menu = true;
-		sm->pa_menu_refused = false;
 		sm->view.state = RS_IDLE;
 		sm->view.pa_menu = RADIO_PA_MENU_OPEN;
 	}
@@ -12832,24 +12657,19 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 	changed(sm);
 }
 
-// What PTT tests (radio_pa_menu_want_t): the level and drive, on the frequency the menu meant. A test the radio refused
-// stays disarmed until the user arms again (a new arm count), so the screen's own refresh never brings it back
+// What a test keys (radio_pa_menu_want_t): the level and drive, on the frequency the menu meant
 static void pa_menu_level(radio_sm_t *sm, const radio_pa_menu_want_t *w)
 {
-	bool fresh = w->arm != sm->pa_menu_arm;
-	if (fresh) {
-		sm->pa_menu_arm = w->arm;
-		sm->pa_menu_refused = false;
-	}
 	bool bound = w->hz != 0u && w->hz == sm->view.pa_menu_hz;
-	uint16_t drive = bound && !sm->pa_menu_refused ? w->drive : 0u;
+	uint16_t drive = bound ? w->drive : 0u;
 	uint8_t level = w->level;
 	memcpy(sm->pa_menu_staged, w->staged, sizeof sm->pa_menu_staged);
 	if (sm->view.pa_menu != RADIO_PA_MENU_KEYED) {
+		// A refusal is about its own press and value: with another value, or none, the frequency's own checks answer
+		bool other = level != sm->pa_menu_level || drive != sm->pa_menu_drive;
 		sm->pa_menu_level = level;
 		sm->pa_menu_drive = drive;
-		// A refused press is about that press: once the user arms or disarms again, the frequency's own checks answer
-		if ((fresh || drive == 0u) && !sm->pa_menu_refused && sm->view.pa_menu_hz != 0u) {
+		if ((other || drive == 0u) && sm->view.pa_menu_hz != 0u) {
 			uint8_t deny = pa_menu_deny_at(sm, sm->view.pa_menu_hz);
 			if (deny != sm->view.pa_menu_deny) {
 				sm->view.pa_menu_deny = deny;
@@ -12886,7 +12706,7 @@ static void pa_menu_listen(radio_sm_t *sm)
 		sm->pa_menu_polls++;
 }
 
-// What the receiver says against a test on hz, read fresh at the press. An unlocked synthesizer refuses, as an
+// What the receiver says against a test on hz, read fresh at the key-down. An unlocked synthesizer refuses, as an
 // ordinary simplex PTT does (tx_check), and so does one the menu could not tune there, whose lock bit is another
 // frequency's. Busy channel lockout, as an FM channel's PTT has it (bcl_busy): the menu sends no tone and checks for
 // none, so any lockout setting refuses a carrier. Only a reading taken on hz after the receiver settled
@@ -12910,35 +12730,27 @@ static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
 	return carrier_heard(sm->view.squelch, st.noise) ? TXDENY_BUSY : TXDENY_NONE;
 }
 
-static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
+// The test key went down (radio_sm_pa_menu_want): key the drive, or say why not. PTT has no part in it, so sm->ptt stays
+// as it is and the first press after the menu closes is the channel's
+static void pa_menu_test_start(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!down) {
-		sm->ptt = false;
-		sm->pa_wait_release = false;
-		pa_menu_unkey(sm);
-		if (sm->view.pa_menu == RADIO_PA_MENU_RELEASE) {
-			sm->view.pa_menu = RADIO_PA_MENU_OPEN;
-			changed(sm);
-		}
-		return;
-	}
-	if (sm->ptt || sm->pa_wait_release || sm->view.pa_menu != RADIO_PA_MENU_OPEN || sm->pa_menu_drive == 0u)
+	if (sm->view.pa_menu != RADIO_PA_MENU_OPEN || sm->pa_menu_drive == 0u)
 		return;
 	static const subtone_t none = { TONE_NONE, 0 };
 	uint32_t hz = sm->view.pa_menu_hz;
-	sm->view.pa_menu_deny = pa_menu_deny_at(sm, hz);
-	if (sm->view.pa_menu_deny == TXDENY_NONE)
-		sm->view.pa_menu_deny = pa_menu_rx_deny(sm, hz);
-	changed(sm);
-	if (sm->view.pa_menu_deny != TXDENY_NONE || !key_tx(sm, hz, RADIO_BW_12K5, sm->pa_menu_level, &none, true)) {
-		if (sm->view.pa_menu_deny == TXDENY_NONE)
-			sm->view.pa_menu_deny = TXDENY_REFUSED;
-		// Nothing tests again until the release and a new arm from the user
-		sm->pa_menu_refused = true;
-		sm->pa_menu_drive = 0;
-		return;
+	uint8_t deny = pa_menu_deny_at(sm, hz);
+	if (deny == TXDENY_NONE)
+		deny = pa_menu_rx_deny(sm, hz);
+	if (deny == TXDENY_NONE) {
+		sm->pa_menu_start = true;
+		if (!key_tx(sm, hz, RADIO_BW_12K5, sm->pa_menu_level, &none))
+			deny = TXDENY_REFUSED;
+		sm->pa_menu_start = false;
 	}
-	sm->ptt = true;
+	sm->view.pa_menu_deny = deny;
+	changed(sm);
+	if (deny != TXDENY_NONE)
+		return;
 	uint32_t ms = RADIO_PA_ARM_MS;
 	if (sm->view.tot_s != 0u && sm->view.tot_s * 1000u < ms)
 		ms = sm->view.tot_s * 1000u;
@@ -12959,8 +12771,13 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		// What the menu holds comes from the screen's state (radio_sm_pa_menu_want); this only wakes the task
 		return true;
 	}
-	if (!sm->pa_menu)
-		return false;
+	if (!sm->pa_menu) {
+		if (req->type != RREQ_PTT || !sm->pa_menu_press)
+			return false;
+		// Still held since before the screen opened: nothing keys until a release
+		sm->pa_menu_press = req->arg != 0;
+		return sm->pa_menu_press;
+	}
 	switch (req->type) {
 	case RREQ_POWER_OFF:
 #if CONFIG_RADIO_DETOUR
@@ -12969,12 +12786,9 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		pa_menu_close(sm, now_ms);
 		return false;
 	case RREQ_PTT:
-		// The key itself, not a host or the debug link. Where the PTT pin is the cable's serial line, a line held
-		// low reads as the key (drivers/input/sharedptt), so the menu says to unplug the cable
-		if (req->arg2 == RADIO_PTT_CAL_KEY)
-			pa_menu_ptt(sm, req->arg != 0, now_ms);
-		else if (req->arg == 0)	// any release ends a test, should the key's own be lost; only the key's arms again
-			pa_menu_unkey(sm);
+		// A press the senders let through before the screen opened (radio_pa_menu_ptt_refused refuses the rest).
+		// It neither tests nor ends a test
+		sm->pa_menu_press = req->arg != 0;
 		return true;
 	case RREQ_MONITOR:
 		if (req->arg != 1 && sm->view.monitor) {
@@ -12997,17 +12811,17 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #if CONFIG_PA_LEVEL_MENU
 void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32_t now_ms)
 {
+	// A press is this read's or none's: one read while the menu can't test starts nothing later
+	bool pressed = w->test != sm->pa_menu_test;
+	sm->pa_menu_test = w->test;
 	pa_menu_guard(sm, now_ms);
 	if (sm->pa_menu && w->session != sm->pa_menu_session)
 		pa_menu_close(sm, now_ms);	// the screen closed (or closed and opened again since)
 	// A session the radio ended (a power-off, a detour) stays ended: the screen says so and closes
 	if (w->session == 0u || w->session == sm->pa_menu_ended)
 		return;
-	// A disarm, hold or close since the last read ends the test, even when the drive was written over since: the
-	// key stays released until PTT is (pa_menu_unkey), then the drive written last tests
-	bool stopped = w->stop != sm->pa_menu_stop;
-	sm->pa_menu_stop = w->stop;
-	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED && (stopped || w->hz != sm->view.pa_menu_hz))
+	// The key is up, or down again since the last read: that test is over
+	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED && (!w->testing || pressed || w->hz != sm->view.pa_menu_hz))
 		pa_menu_unkey(sm);
 	if (!sm->pa_menu || (sm->view.pa_menu != RADIO_PA_MENU_KEYED && w->hz != sm->view.pa_menu_hz)) {
 		pa_menu_hold(sm, w->hz, now_ms);
@@ -13016,6 +12830,8 @@ void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32
 		sm->pa_menu_session = w->session;
 	}
 	pa_menu_level(sm, w);
+	if (pressed && w->testing)
+		pa_menu_test_start(sm, now_ms);
 }
 
 void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
@@ -13039,9 +12855,15 @@ void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bo
 	else
 		memset(w->staged, 0, sizeof w->staged);
 	w->drive = drive;
-	w->arm++;
-	if (drive == 0u)
-		w->stop++;
+	if (!open || hold || drive == 0u)
+		w->testing = false;
+}
+
+void radio_pa_menu_put_test(radio_pa_menu_want_t *w, bool on)
+{
+	w->testing = on && w->session != 0u && w->hz != 0u && w->drive != 0u;
+	if (w->testing)
+		w->test++;
 }
 
 void radio_sm_pa_menu_source(radio_sm_t *sm, radio_pa_menu_read_t read)
@@ -13281,11 +13103,7 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_FM_TX_TONES
 	bool was_tx = sm->view.state == RS_TX && !sm->view.tx_auto;	// the radio's own transmission is not the user's key-up
 #endif
-	ptt_down(sm, now_ms, !sm->host_audio);
-#if CONFIG_PA_LEVEL_GUIDE
-	if (sm->view.pa_trial == RADIO_PA_KEYED)
-		return;
-#endif
+	ptt_down(sm, now_ms);
 #if CONFIG_FM_TX_TONES
 	if (!was_tx) {
 		channel_burst(sm, now_ms);
@@ -14803,53 +14621,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
-#if CONFIG_PA_LEVEL_GUIDE
-	pa_trial_guard(sm, now_ms);
 #if CONFIG_PA_LEVEL_MENU
 	pa_menu_sync(sm, now_ms);	// the screen's latest state first: a lost request can't leave an old one
 	if (pa_menu_request(sm, req, now_ms))
 		return;
-#endif
-	if (req->type == RREQ_PA_STORE_HOLD) {
-		pa_store_hold(sm, req);
-		return;
-	}
-	bool physical_ptt = req->arg2 != RADIO_PTT_REMOTE;
-	if (sm->view.pa_store_held) {
-		if (req->type == RREQ_PTT && physical_ptt)
-			sm->pa_wait_release = req->arg != 0;
-		return;
-	}
-	if (req->type == RREQ_PA_KEEPALIVE) {
-		if (pa_trial_active(sm) && req->arg == sm->view.pa_token)
-			sm->pa_lease_deadline = now_ms + RADIO_PA_LEASE_MS;
-		return;
-	}
-	if (req->type == RREQ_PA_TRIAL && (uint16_t)req->arg == 0u) {
-		pa_trial_request(sm, req, now_ms);
-		return;
-	}
-	if (req->type == RREQ_PTT) {
-		if (sm->pa_wait_release) {
-			if (req->arg == 0 && physical_ptt)
-				sm->pa_wait_release = false;
-			return;
-		}
-		if (pa_trial_active(sm) && !physical_ptt)
-			return;
-		if (req->arg2 == RADIO_PTT_CAL_KEY && !pa_trial_active(sm))
-			return;
-		if (sm->view.pa_trial == RADIO_PA_KEYED) {
-			if (req->arg == 0) {
-				sm->ptt = false;
-				pa_trial_stop(sm, true);
-			}
-			return;
-		}
-	} else if ((flags & RQ_ALERT) == 0 && req->type != RREQ_SAY && req->type != RREQ_PA_TRIAL) {
-		// Even a TX-only VFO edit that returns to the same frequency invalidates the trial.
-		pa_trial_stop(sm, false);
-	}
 #endif
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
@@ -14995,17 +14770,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_MIC_TEST
 	case RREQ_MIC_TEST: mic_test_request(sm, req, now_ms); break;
 #endif
-#if CONFIG_PA_LEVEL_GUIDE
-	case RREQ_PA_TRIAL: pa_trial_request(sm, req, now_ms); break;
-#endif
 	case RREQ_PTT:
 		ptt_request(sm, req, now_ms);
-#if CONFIG_PA_LEVEL_GUIDE
-		// A press the trial didn't key (busy channel lockout, any other refusal) used it up: the next press keys the
-		// channel's own drive, never the trial's
-		if (req->arg != 0 && sm->view.pa_trial == RADIO_PA_ARMED)
-			pa_trial_stop(sm, false);
-#endif
 		break;
 	case RREQ_MONITOR: monitor_request(sm, req, now_ms); break;
 	case RREQ_POWER: power_request(sm, req); break;
@@ -15778,7 +15544,7 @@ static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 		}
 		sm->vox_count = 0;
 		sm->vox_quiet_ms = 0;
-		ptt_down(sm, now_ms, false);
+		ptt_down(sm, now_ms);
 		sm->vox_keyed = sm->ptt;
 		sm->view.vox_keyed = sm->vox_keyed;
 		changed(sm);
@@ -15881,15 +15647,6 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
-#if CONFIG_PA_LEVEL_GUIDE
-	pa_trial_guard(sm, now_ms);
-	if (sm->view.pa_store_held)
-		return;
-	if (sm->view.pa_trial == RADIO_PA_KEYED) {
-		battery_poll(sm, now_ms);
-		return;
-	}
-#endif
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
 	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
@@ -16428,11 +16185,6 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	sm->led_now = now_ms;
 #if CONFIG_PA_LEVEL_MENU
 	pa_menu_sync(sm, now_ms);
-#endif
-#if CONFIG_PA_LEVEL_GUIDE
-	pa_trial_guard(sm, now_ms);
-	if (sm->view.pa_store_held || sm->view.pa_trial == RADIO_PA_KEYED)
-		return;
 #endif
 #if CONFIG_POSITION && (CONFIG_GPS || CONFIG_POSITION_HOST)
 	position_tick(now_ms);

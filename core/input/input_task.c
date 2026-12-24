@@ -32,6 +32,10 @@ static keymap_entry_t keymap_live[INPUT_KEYS_MAX], keymap_next[INPUT_KEYS_MAX];
 static volatile bool keymap_pending;
 static QueueHandle_t events;
 static volatile uint32_t raw_keys;
+#if CONFIG_PA_LEVEL_MENU
+static input_level_t level;		// the physical keys' level, input task only
+static volatile uint32_t level_actions[(ACT_COUNT + 31u) / 32u];	// the actions held in it (input_key_down)
+#endif
 static volatile int32_t enc_total;
 static int16_t enc_carry;		// detents the full queue couldn't take: sent with the next scan (input task only)
 static volatile uint32_t enc_deferred;	// how often that happened
@@ -135,16 +139,24 @@ static void switch_poll(uint32_t now)
 	}
 }
 
-#if CONFIG_PA_LEVEL_GUIDE
-static uint32_t ptt_key_mask(void)
+#if CONFIG_PA_LEVEL_MENU
+// After the gesture engine's step: an event the UI reads is never newer than the level it reads with it
+static void level_publish(uint32_t keys)
 {
-	uint32_t mask = 0;
+	uint32_t held[(ACT_COUNT + 31u) / 32u] = { 0 };
+	input_level_step(&level, keys);
 	for (uint8_t i = 0; i < engine.keymap_len; i++) {
-		const keymap_entry_t *m = &keymap_live[i];
-		if (m->short_action == ACT_PTT && m->raw_edges && m->bit < 32)
-			mask |= 1u << m->bit;
+		uint8_t a = keymap_live[i].short_action;
+		if (a < ACT_COUNT && input_level_action(&level, &keymap_live[i], 1, a))
+			held[a / 32u] |= 1u << (a % 32u);
 	}
-	return mask;
+	for (unsigned i = 0; i < sizeof held / sizeof held[0]; i++)
+		level_actions[i] = held[i];
+}
+
+bool input_key_down(uint8_t action)
+{
+	return action < ACT_COUNT && (level_actions[action / 32u] >> (action % 32u) & 1u) != 0u;
 }
 #endif
 
@@ -152,10 +164,6 @@ static void input_task(void *arg)
 {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
-#if CONFIG_PA_LEVEL_GUIDE
-	uint32_t physical_ptt_mask = ptt_key_mask();
-	input_ptt_key_t ptt_key = { 0 };
-#endif
 	for (;;) {
 		uint32_t now = hal_millis();
 		int8_t ienc;
@@ -185,19 +193,11 @@ static void input_task(void *arg)
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
-#if CONFIG_PA_LEVEL_GUIDE
-			physical_ptt_mask = ptt_key_mask();
-#endif
 		}
-#if CONFIG_PA_LEVEL_GUIDE
-		// Debounce before merging injection so a host hold cannot hide a physical release.
-		bool physical_ptt = (keys & physical_ptt_mask) != 0;
-		if (!engine.started)
-			ptt_key = (input_ptt_key_t){ .prev = physical_ptt, .held = physical_ptt };
-		else
-			input_ptt_key_step(&ptt_key, physical_ptt, ptt_blocked, radio_req_ptt_cal_key);
-#endif
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
+#if CONFIG_PA_LEVEL_MENU
+		level_publish(keys);
+#endif
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));
 	}
 }

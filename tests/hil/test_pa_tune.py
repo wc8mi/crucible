@@ -61,7 +61,7 @@ def test_pa_tune_reads(radio):
 
 @pytest.mark.feature("pa_tune")
 def test_pa_tune_guided_reads(radio):
-    """Read the advertised ranges and active profiles without staging a trial or writing flash."""
+    """Read the advertised ranges and active profiles without writing flash."""
     d = info(radio)
     if not d["guided"]:
         rfoundry_hil.skip("not_built", "the board does not offer guided power calibration")
@@ -79,7 +79,7 @@ def test_pa_tune_guided_reads(radio):
 
 @pytest.mark.feature("pa_level_guide")
 def test_pa_level_guide_reads(radio):
-    """Check advertised levels and aliases without arming a trial or writing settings."""
+    """Check advertised levels and aliases without writing settings."""
     try:
         _, data = radio.link.request(PATUNE, bytes([PATUNE_OP_LEVEL_INFO]))
     except DebugLinkError as e:
@@ -88,7 +88,7 @@ def test_pa_level_guide_reads(radio):
         raise
     values = parse_kv(data.decode("ascii", "replace"))
     count = int(values["levels"])
-    assert 0 < count <= 8 and int(values["pulse_ms"]) == 2000
+    assert 0 < count <= 8
     for index in range(count):
         base, low, high, saved, name = values[f"level.{index}"].split("|")
         alias = int(values.get(f"alias.{index}", index))

@@ -580,8 +580,8 @@ radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) -lm $(CRC16)
 
-# The power calibration features VERSION reports (build_info.c): PA_TUNE, and PA_LEVEL_MENU with the calibration menu,
-# where the Codeplug Editor leaves Power tuning out. The modes off: build_modes_now is not under test
+# The power calibration features VERSION reports (build_info.c): PA_TUNE, and PA_LEVEL_MENU with the calibration menu.
+# The modes off: build_modes_now is not under test
 BINFO       := buildInfoTest.c $(CORE)/hostlink/build_info.c
 BINFO_FLAGS := -DCONFIG_P25=0 -DCONFIG_NXDN=0 -DCONFIG_YSF=0 -DCONFIG_M17=0 -DCONFIG_DSTAR=0
 TESTS   += buildInfoPaTest buildInfoPaMenuTest
@@ -1589,33 +1589,21 @@ run-hwopt: hwoptTest hwoptTestNone
 
 # The debug link's PATUNE (transmit power tuning) against a fake board, and against a board without tuning
 TESTS   += paTuneDlTest paTuneDlTestNone
-PATUNET  := paTuneDlTest.c $(CORE)/debuglink/debuglink_patune.c $(CORE)/debuglink/dl_fmt.c $(CORE)/radio/pa_presets.c
+PATUNET  := paTuneDlTest.c $(CORE)/debuglink/debuglink_patune.c $(CORE)/debuglink/dl_fmt.c
 PATUNET_H := fuzz.h $(ROOT)/hal/hal_pa_tune.h $(ROOT)/hal/board.h $(CORE)/debuglink/debuglink.h $(CORE)/debuglink/debuglink_proto.h
 paTuneDlTest: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ $(PATUNET)
 paTuneDlTestNone: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DPATUNE_NONE_BOARD -o $@ $(PATUNET)
-# The menu-only radio built with the menu off: no menu keys in INFO
-TESTS   += paTuneDlTestMenuOff
-paTuneDlTestMenuOff: $(PATUNET) $(PATUNET_H)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DRFOUNDRY_PA_MENU_ONLY=1 -o $@ $(PATUNET)
 TESTS   += paTuneDlTestMenu
 paTuneDlTestMenu: $(PATUNET) $(PATUNET_H)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(PATUNET)
 
-# The menu as the DM-32UV builds it: its only power calibration (config/crucible.mk PA_MENU_ONLY, item 134)
-TESTS   += paTuneDlTestMenuOnly
-paTuneDlTestMenuOnly: $(PATUNET) $(PATUNET_H)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -DRFOUNDRY_PA_MENU_ONLY=1 \
-		-o $@ $(PATUNET)
-
 run: run-patune
-run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenuOff paTuneDlTestMenu paTuneDlTestMenuOnly
+run-patune: paTuneDlTest paTuneDlTestNone paTuneDlTestMenu
 	./paTuneDlTest
-	./paTuneDlTestMenuOff
 	./paTuneDlTestNone
 	./paTuneDlTestMenu
-	./paTuneDlTestMenuOnly
 .PHONY: run-patune
 # The support info (core/support, docs/spec/support-info.md): SHA-256, the image hash, the hardware lines and the debug
 # link's SUPPORT command, English only (no catalogs linked)

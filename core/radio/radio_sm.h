@@ -211,15 +211,15 @@ enum { RADIO_PA_MENU_REQ_WAKE };	// RREQ_PA_MENU's arg
 // SETTINGS_PA_LEVELS, which radio_sm.c checks: settings.h can reach this header before it defines that
 #define RADIO_PA_MENU_LEVELS	8u
 // What the calibration menu's screen wants the radio to hold (core/ui/ui_pacal.c), the whole of it at once: the radio
-// task reads it before every request and poll (radio_sm_pa_menu_want), so no lost request can leave an old drive armed
-// or a closed menu holding the radio. The screen writes it; nothing else does
+// task reads it before every request and poll (radio_sm_pa_menu_want), so no lost request can leave a test keyed or a
+// closed menu holding the radio. The screen writes it; nothing else does
 typedef struct {
 	uint32_t hz;		// the frequency to hold, 0 none yet (nothing keys)
-	uint32_t arm;		// counts the user's arms and disarms: a refused test stays disarmed until the next one
-	// Counts the writes with no drive (a disarm, a hold, a close). One the radio has not seen ends a test still keyed,
-	// also when a later arm wrote its drive over it before the radio read the state (Back, then Up)
-	uint32_t stop;
-	uint16_t drive;		// what PTT tests on hz, 0 nothing
+	uint16_t drive;		// what a test keys on hz, 0 nothing
+	// Counts the test key's presses. Each starts one test at most: one that ended or was refused never starts again
+	// by itself, and a press the radio reads late, after the key's release, starts none
+	uint8_t test;
+	bool testing;		// the test key is held: false ends the test. A hold, a close or a drive of 0 clears it
 	// Every level as the screen has it staged (0: the reference), what the drive's bounds are taken against: a
 	// neighbor staged past the slot saved at hz moves the limit with it (pa_presets.h)
 	uint16_t staged[RADIO_PA_MENU_LEVELS];
@@ -229,23 +229,20 @@ typedef struct {
 // Where the screen's state comes from (radio_task.c: a copy under its lock). False: the screen is closed
 typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
 // One write of the screen's state (radio_task.c, under its lock): open false closes; hold sets hz (0: none yet), opening
-// a session from *sessions if none is open; otherwise level and drive. staged NULL: nothing staged
+// a session from *sessions if none is open; otherwise level and drive, which a test still keyed follows. staged NULL:
+// nothing staged
 void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
 		       uint16_t drive, const uint16_t *staged);
-// A PTT press refused where it is made (radio_task.c, from every source: the key, rigctld, a network client): the
-// screen open (session) with nothing armed (drive 0), as on the intro and the levels page. It is never queued, so no
-// edge read after Back's close keys the channel, and nothing waits for a release
-static inline bool radio_pa_menu_ptt_refused(bool down, uint8_t session, uint16_t drive)
+// The test key went down (on) or up: only in an open session, with a drive to test
+void radio_pa_menu_put_test(radio_pa_menu_want_t *w, bool on);
+// PTT is off while the screen is open (session): a press is refused where it is made (radio_task.c post_ptt), from
+// every source: the key, rigctld, a network client, the debug link. It is never queued, so no press made on the screen
+// keys the channel after the screen closed, and the next press then does. A release always passes
+static inline bool radio_pa_menu_ptt_refused(bool down, uint8_t session)
 {
-	return down && session != 0u && drive == 0u;
+	return down && session != 0u;
 }
 #endif
-
-typedef enum {
-	RADIO_PTT_DIRECT,     // ordinary physical key edge
-	RADIO_PTT_REMOTE,     // host or combined input edge
-	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
-} radio_ptt_source_t;
 
 typedef enum {
 	RREQ_CH_STEP,		// arg: direction
@@ -254,7 +251,7 @@ typedef enum {
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
-	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up; arg2: radio_ptt_source_t
+	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
@@ -335,10 +332,7 @@ typedef enum {
 #endif
 	RREQ_SAY,		// voice prompts (CONFIG_VOICE_PROMPTS): arg radio_say_t, arg2 RADIO_SAY_KEY's key hash or
 				// RADIO_SAY_TEXT's slot seq (voice_text.h)
-	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
-	RREQ_PA_KEEPALIVE,
 	RREQ_PA_MENU,		// the calibration menu: RADIO_PA_MENU_REQ_* (what it holds is radio_pa_menu_want_t)
-	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -362,9 +356,6 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 
 typedef struct {
 	uint8_t type;		// radio_req_type_t
-#if CONFIG_PA_LEVEL_GUIDE
-	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
-#endif
 	int32_t arg;
 	uint32_t arg2;
 #if CONFIG_AIR
@@ -457,21 +448,17 @@ typedef struct {
 	radio_scan_heard_t heard[RADIO_SCAN_HEARD_MAX];	// view.scan_heard's entries, in its order
 	volatile uint32_t heard_seq;	// seqlock for radio_get_scan_heard (even = stable); avoids a second BSS copy
 #endif
-#if CONFIG_PA_LEVEL_GUIDE
-	uint32_t pa_deadline, pa_lease_deadline, pa_hz;
-	uint16_t pa_step;
-	uint8_t pa_level;
-	bool pa_wait_release;
-#endif
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio
-	bool pa_menu_refused;	// the last test was refused: nothing is armed until pa_menu_arm changes
+	bool pa_menu_start;	// the menu's own key-up is running (pa_menu_test_start): nothing else keys
+	// A PTT press queued before the screen opened, read after: swallowed. Set until a release, so it keys nothing
+	// after the close either
+	bool pa_menu_press;
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
-	uint16_t pa_menu_drive;	// 0: PTT keys nothing
+	uint16_t pa_menu_drive;	// 0: nothing to test
 	uint16_t pa_menu_staged[RADIO_PA_MENU_LEVELS];	// radio_pa_menu_want_t.staged: the bounds of pa_menu_drive
-	uint32_t pa_menu_arm;	// the want's arm count last seen
-	uint32_t pa_menu_stop;	// the want's stop count last seen
+	uint8_t pa_menu_test;	// the want's test count last seen
 	radio_pa_menu_read_t pa_menu_read;	// radio_sm_pa_menu_source
 	uint32_t pa_menu_deadline;
 	bool pa_menu_rx_ok;	// the receiver tuned pa_menu_hz itself (pa_menu_hold): its readings are that frequency's
@@ -487,9 +474,6 @@ typedef struct {
 	uint32_t vfo_talk_id;		// the DMR VFO's talk target (CONFIG_VFO with CONFIG_DMR), 0 = none chosen: talkgroup 9
 	bool vfo_talk_private;
 	uint8_t vfo_idx;		// which VFO the four above are: 0 or 1 (view.vfo_index)
-#if CONFIG_PA_LEVEL_GUIDE
-	uint16_t pa_disconnect_epoch;	// synced with radio_sm_pa_disconnect() to survive full-queue drops
-#endif
 	uint32_t vfo_import_serial;	// the CPS VFO A settings read by the radio
 	radio_vfo_memory_t vfo_memory[CONFIG_DUAL_WATCH ? 2 : 1];
 #if CONFIG_AIR
@@ -955,22 +939,6 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
-#if CONFIG_PA_LEVEL_GUIDE
-// Sticky host-link disconnect epoch: incremented on electrical disconnect or protocol switch so an armed or keyed
-// trial is always disarmed even when the radio request queue is full.
-void radio_sm_pa_disconnect(void);
-uint16_t radio_sm_pa_disconnect_epoch(void);
-static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
-{
-	uint32_t packed = drive | (uint32_t)level << 16 | (uint32_t)pulse << 20 | (uint32_t)token << 24;
-	return (radio_req_t){
-		.type = RREQ_PA_TRIAL,
-		.pa_epoch = radio_sm_pa_disconnect_epoch(),
-		.arg = (int32_t)packed,
-		.arg2 = hz,
-	};
-}
-#endif
 #if CONFIG_AIR
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif

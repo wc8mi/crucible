@@ -121,14 +121,16 @@ void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repea
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
 
-// The physical PTT key's own edges for the radio core (RADIO_PTT_CAL_KEY), apart from any injected PTT
+// The physical keys' debounced level (input_key_down), apart from the injected ones the gestures run on
 typedef struct {
-	bool prev, held;	// the last scan; what the radio was last told
-	bool release;		// a debounced release not queued yet
-} input_ptt_key_t;
-// One scan, debounced as every key. send queues an edge and is false when the queue is full. A refused release is
-// offered again on every following scan until it is queued, whatever the key does meanwhile, since the radio keeps a
-// test keyed until it comes. A press while blocked is not sent
-void input_ptt_key_step(input_ptt_key_t *k, bool down, bool blocked, bool (*send_edge)(bool down));
+	uint32_t prev;		// the last scan
+	uint32_t ignore;	// held at start-up, ignored until released
+	uint32_t held;
+	bool started;
+} input_level_t;
+// One scan of the physical keys: a bit changes once two scans agree
+void input_level_step(input_level_t *l, uint32_t raw);
+// Whether a key whose short action is action is held
+bool input_level_action(const input_level_t *l, const keymap_entry_t *map, uint8_t len, uint8_t action);
 
 #endif

@@ -1581,14 +1581,6 @@ static void test_hostlink_dtr(void)
 	CHECK(hostlink_session_check(&hs, false, true, true, 10) == HOSTLINK_LEAVE_USER);
 	hostlink_session_start(&hs, false);
 	CHECK(hostlink_session_check(&hs, false, false, false, 10) == HOSTLINK_LEAVE_GONE);
-
-	// Side disconnect edge detector (used to immediately disarm armed PA trials on link drop)
-	bool was = false;
-	CHECK(!hostlink_side_disconnected(&was, false) && !was);
-	CHECK(!hostlink_side_disconnected(&was, true) && was);
-	CHECK(!hostlink_side_disconnected(&was, true) && was);
-	CHECK(hostlink_side_disconnected(&was, false) && !was);
-	CHECK(!hostlink_side_disconnected(&was, false) && !was);
 }
 
 static void test_end(void)

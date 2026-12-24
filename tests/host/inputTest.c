@@ -390,60 +390,49 @@ static void test_inject_late_scans(void)
 	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 2);
 }
 
-static bool ptt_edges[16], ptt_full;
-static int ptt_n;
-static bool ptt_send(bool down)
+// The physical keys' held level (input_key_down), which the calibration test runs on
+static void test_level(void)
 {
-	if (ptt_full)
-		return false;
-	ptt_edges[ptt_n++] = down;
-	return true;
-}
+	static const keymap_entry_t map[] = {
+		{ .bit = 3, .short_action = ACT_SELECT, .long_action = ACT_BACK },
+		{ .bit = 4, .short_action = ACT_NAV_UP, .long_action = ACT_SELECT },
+	};
+	const uint32_t ok = 1u << 3, up = 1u << 4;
+	input_level_t l = { 0 };
+	input_level_step(&l, 0);
+	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));
+	input_level_step(&l, ok);
+	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));	// one scan is a bounce
+	input_level_step(&l, ok);
+	CHECK(input_level_action(&l, map, 2, ACT_SELECT) && !input_level_action(&l, map, 2, ACT_NAV_UP));
+	for (int i = 0; i < 500; i++)	// held for as long as the key is, past the long press
+		input_level_step(&l, ok);
+	CHECK(input_level_action(&l, map, 2, ACT_SELECT));
+	input_level_step(&l, 0);
+	CHECK(input_level_action(&l, map, 2, ACT_SELECT));	// a dropout of one scan doesn't release it
+	input_level_step(&l, ok);
+	CHECK(input_level_action(&l, map, 2, ACT_SELECT));
+	input_level_step(&l, ok | up);	// another key bouncing at the same time
+	input_level_step(&l, ok);
+	CHECK(input_level_action(&l, map, 2, ACT_SELECT) && !input_level_action(&l, map, 2, ACT_NAV_UP));
+	input_level_step(&l, 0);
+	input_level_step(&l, 0);
+	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));
+	// A key's long action is not its short one: only the key that is OK counts
+	input_level_step(&l, up);
+	input_level_step(&l, up);
+	CHECK(input_level_action(&l, map, 2, ACT_NAV_UP) && !input_level_action(&l, map, 2, ACT_SELECT));
 
-// The physical PTT key's edges for the radio core: a release its full queue refuses is not lost
-static void test_ptt_key(void)
-{
-	input_ptt_key_t k = { 0 };
-	input_ptt_key_step(&k, true, false, ptt_send);
-	CHECK(ptt_n == 0);	// one scan is a bounce
-	input_ptt_key_step(&k, true, false, ptt_send);
-	CHECK(ptt_n == 1 && ptt_edges[0]);
-
-	ptt_full = true;
+	// Held since the start: not held until it has been released
+	l = (input_level_t){ 0 };
 	for (int i = 0; i < 5; i++)
-		input_ptt_key_step(&k, false, false, ptt_send);
-	CHECK(ptt_n == 1);
-	ptt_full = false;
-	input_ptt_key_step(&k, false, false, ptt_send);
-	input_ptt_key_step(&k, false, false, ptt_send);
-	CHECK(ptt_n == 2 && !ptt_edges[1]);	// sent, and once
-
-	// Pressed again before the refused release could be queued (review of PR #582, blocker 2): the release still goes,
-	// first, and the new press after it, so the radio never takes the two presses as one long one
-	input_ptt_key_step(&k, true, false, ptt_send);
-	input_ptt_key_step(&k, true, false, ptt_send);
-	CHECK(ptt_n == 3 && ptt_edges[2]);
-	ptt_full = true;
-	input_ptt_key_step(&k, false, false, ptt_send);
-	input_ptt_key_step(&k, false, false, ptt_send);
-	input_ptt_key_step(&k, true, false, ptt_send);	// the key is down again while the queue is still full
-	CHECK(ptt_n == 3);
-	ptt_full = false;
-	input_ptt_key_step(&k, true, false, ptt_send);
-	CHECK(ptt_n == 4 && !ptt_edges[3]);	// the release, though the key is down
-	input_ptt_key_step(&k, true, false, ptt_send);
-	CHECK(ptt_n == 5 && ptt_edges[4]);	// then the new press
-	input_ptt_key_step(&k, false, false, ptt_send);
-	input_ptt_key_step(&k, false, false, ptt_send);
-	CHECK(ptt_n == 6 && !ptt_edges[5]);
-
-	// A blocked press is not sent; its release is, which the radio ignores
-	input_ptt_key_step(&k, true, true, ptt_send);
-	input_ptt_key_step(&k, true, true, ptt_send);
-	CHECK(ptt_n == 6);
-	input_ptt_key_step(&k, false, true, ptt_send);
-	input_ptt_key_step(&k, false, true, ptt_send);
-	CHECK(ptt_n == 7 && !ptt_edges[6]);
+		input_level_step(&l, ok);
+	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));
+	input_level_step(&l, 0);
+	input_level_step(&l, 0);
+	input_level_step(&l, ok);
+	input_level_step(&l, ok);
+	CHECK(input_level_action(&l, map, 2, ACT_SELECT));
 }
 
 int main(void)
@@ -461,7 +450,7 @@ int main(void)
 	test_dtmf();
 	test_dtmf_nav_keys();
 	test_inject_late_scans();
-	test_ptt_key();
+	test_level();
 	printf("# inputTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

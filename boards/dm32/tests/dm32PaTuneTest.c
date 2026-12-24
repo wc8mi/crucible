@@ -487,6 +487,28 @@ static void test_ignored(void)
 	CHECK(pt->clear() && !pt->ignored(VHF));
 }
 
+// The record with only guided profiles in it, as the firmware that calibrated from a computer stored them: tag 1, each
+// slot's frequency in 10 Hz steps from its lower edge, then its steps
+static void store_guided(const uint32_t offset[3], const uint16_t steps[3][DM32_POWER_LEVELS])
+{
+	enum { TAG = 2 * LEGACY_N + 2 * DM32_POWER_LEVELS * 5 };
+	static const record_sector_t sector = {
+		.addr = DM32_PA_SECTOR, .size = DM32_PA_SECTOR_SIZE, .magic = { 'D', '3', '2', 'Q' }, .record_size = REC,
+	};
+	uint8_t rec[REC - 8u] = { 0 };
+	rec[TAG] = 1;
+	for (unsigned p = 0; p < 3u; p++) {
+		for (unsigned b = 0; b < 3u; b++)
+			rec[TAG + 1u + 3u * p + b] = (uint8_t)(offset[p] >> (8u * b));
+		for (unsigned l = 0; l < DM32_POWER_LEVELS; l++)
+			rec[TAG + 10u + DM32_POWER_LEVELS * p + l] = (uint8_t)steps[p][l];
+	}
+	CHECK(record_sector_save(&flash, &sector, rec));
+	dm32_pa_tune_load(&flash);
+}
+
+// Guided profiles nothing writes now: a stored one still applies until CLEAR removes it, and one that no longer passes
+// the check at use is ignored
 static void test_guided_profiles(void)
 {
 	start();
@@ -500,39 +522,33 @@ static void test_guided_profiles(void)
 	uint16_t cap = g->get(1, &hz, v, &saved);
 	CHECK(hz == 446000000u && cap >= 150u && !saved);
 	const uint32_t custom = 446012500u;
-	const uint16_t upper[] = { 8, 16, 98, 150, 150 };
-	const uint16_t lower[] = { 9, 18, 80, 140, 150 };
-	const uint16_t bad_order[] = { 11, 10, 98, 150, 150 };
-	const uint16_t bad_cap[] = { 8, 16, 98, 150, 255 };
-	CHECK(g->set(1, custom, bad_order) == PA_TUNE_ORDER);
-	CHECK(g->set(1, custom, bad_cap) == PA_TUNE_RANGE);
-	CHECK(g->set(2, custom, upper) == PA_TUNE_RANGE);
-	CHECK(g->set(1, custom + 1u, upper) == PA_TUNE_RANGE);
-	CHECK(writes == 0);
-	CHECK(g->set(1, custom, upper) == PA_TUNE_OK);
-	CHECK(g->set(2, 436000000u, lower) == PA_TUNE_OK);
+	const uint32_t offset[3] = { 0, (custom - 440000000u) / 10u, (436000000u - 430000000u) / 10u };
+	const uint16_t good[3][DM32_POWER_LEVELS] = { { 0 }, { 8, 16, 98, 150, 150 }, { 9, 18, 80, 140, 150 } };
+	const uint16_t *upper = good[1], *lower = good[2];
+	store_guided(offset, good);
 	CHECK(dm32_pa_tune_drive(custom, 0) == upper[0] * 16u);
 	CHECK(dm32_pa_tune_drive(custom, 4) == upper[4] * 16u);
 	CHECK(dm32_pa_tune_drive(436000000u, 1) == lower[1] * 16u);
 	CHECK(dm32_pa_tune_drive(445000000u, 1) < 20u * 16u);
 	CHECK(dm32_pa_tune_drive(452500000u, 1) == pt->factory(UHF, LOW, 3) * 16u);
 	CHECK(dm32_pa_tune_drive(146000000u, 1) == dm32_level_drive_at(146000000u, 1));
-	write_fails = true;
-	CHECK(g->set(1, 449000000u, lower) == PA_TUNE_STORE);
-	CHECK(dm32_pa_tune_drive(custom, 1) == upper[1] * 16u);
-	write_fails = false;
-
-	dm32_pa_tune_load(&flash);
 	hz = 0u;
 	CHECK(g->get(1, &hz, v, &saved) > 0u && hz == custom && saved);
-	CHECK(memcmp(v, upper, sizeof upper) == 0);
-	CHECK(dm32_pa_tune_drive(436000000u, 1) == lower[1] * 16u);
+	CHECK(memcmp(v, upper, sizeof v) == 0);
 	CHECK(pt->own(UHF, LOW, 0) == NONE);
 
-	const uint16_t clear_slot[DM32_POWER_LEVELS] = { 0 };
-	CHECK(g->set(2, 0, clear_slot) == PA_TUNE_OK);
-	CHECK(dm32_pa_tune_drive(436000000u, 1) == dm32_level_drive_at(436000000u, 1));
-	CHECK(dm32_pa_tune_drive(custom, 1) == upper[1] * 16u);
+	// Falling steps, then a step above the band's cap: that profile is ignored, the other one applies
+	const uint16_t bad_order[3][DM32_POWER_LEVELS] = { { 0 }, { 11, 10, 98, 150, 150 }, { 9, 18, 80, 140, 150 } };
+	const uint16_t bad_cap[3][DM32_POWER_LEVELS] = { { 0 }, { 8, 16, 98, 150, 255 }, { 9, 18, 80, 140, 150 } };
+	for (int i = 0; i < 2; i++) {
+		start();
+		store_guided(offset, i ? bad_cap : bad_order);
+		CHECK(dm32_pa_tune_drive(custom, 1) == dm32_level_drive_at(custom, 1));
+		CHECK(dm32_pa_tune_drive(436000000u, 1) == lower[1] * 16u);
+	}
+
+	start();
+	store_guided(offset, good);
 	CHECK(pt->clear());
 	dm32_pa_tune_load(&flash);
 	hz = 0u;

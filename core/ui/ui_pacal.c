@@ -2,9 +2,9 @@
 // Copyright (c) 2026 David Behnke
 // Transmit power calibration on the radio: Settings > Advanced > Power calibration
 // (docs/spec/ui.md 2.8). One screen with pages, so leaving it always ends the radio's
-// hold. The user never types a power number: Up / Down move a level by whole steps, the physical PTT tests it on the
-// slot's frequency, and Save writes the slot, the same presets the Codeplug page reads (debuglink.md 3.31).
-// core/radio keys the test (radio.h radio_pa_menu_t) and keeps the bounds; this is the pages and the numbers
+// hold. The user never types a power number: Up / Down move a level by whole steps, holding OK tests it on the slot's
+// frequency, and Save writes the slot. PTT is off on this screen. core/radio keys the test (radio.h radio_pa_menu_t)
+// and keeps the bounds; this is the pages and the numbers
 #include "config.h"
 
 #if CONFIG_PA_LEVEL_MENU
@@ -12,6 +12,7 @@
 #include "board.h"
 #include "fmt.h"
 #include "gfx.h"
+#include "input/input.h"
 #include "radio/pa_presets.h"
 #include "ui.h"
 #include "ui_nav.h"
@@ -33,7 +34,11 @@ static struct {
 	uint32_t hz;		// the open slot's frequency
 	uint32_t typed;		// the frequency's digits so far
 	uint8_t digits;
-	bool open, typing, seen, keyed, tested, home_after, undo_after, rearm;
+	bool open, typing, seen, keyed, tested, home_after, undo_after;
+	bool dark;		// the screen is dark, or the key that lit it is still down
+	bool ok_up;		// OK was seen up on the Adjust page, so the next press is a test
+	bool testing;		// OK is down for a test
+	bool ok_swallow;	// OK is still down from a test on a page left since: its press is no choice there
 	uint32_t open_ms, key_ms, draw_ms;
 	tr_id_t why;		// why a step didn't move, followed by the other level's name when why_level >= 0
 	int8_t why_level;
@@ -374,6 +379,43 @@ static void disarm(void)
 	radio_req_pa_menu_level(pc.level, 0, pc.work.drive);
 }
 
+// Ends a test, and the next one needs OK up first
+static void test_stop(void)
+{
+	if (pc.testing)
+		radio_req_pa_menu_test(false);
+	pc.testing = false;
+	pc.ok_up = false;
+}
+
+// Off the Adjust page: nothing is armed, and OK, if still down, does nothing until it is up
+static void adjust_end(void)
+{
+	test_stop();
+	disarm();
+	pc.ok_swallow = input_key_down(ACT_SELECT);
+}
+
+// Holding OK on the Adjust page is the test. The key's level, not its events, which come at the release and at the long
+// press. The OK that opened the page, lit a dark screen or was down when a write ended tests nothing: it is seen up
+// first
+static void test_tick(void)
+{
+	bool down = input_key_down(ACT_SELECT);
+	if (!down && !input_pending())
+		pc.ok_swallow = false;
+	if (pc.page != P_ADJUST || pc.op != OP_NONE || pc.dark || ui_st.locked) {
+		test_stop();
+	} else if (!down) {
+		test_stop();
+		pc.ok_up = true;
+	} else if (pc.ok_up) {
+		pc.ok_up = false;
+		pc.testing = true;
+		radio_req_pa_menu_test(true);
+	}
+}
+
 static void adjust(uint8_t l)
 {
 	if (ui_view()->pa_menu_hz == pc.hz && ui_view()->pa_menu_deny != TXDENY_NONE) {
@@ -382,6 +424,7 @@ static void adjust(uint8_t l)
 	}
 	pc.level = l;
 	pc.tested = false;
+	pc.testing = pc.ok_up = false;
 	why(TR_NONE, -1);
 	go(P_ADJUST);
 	arm();
@@ -729,11 +772,11 @@ static void back(void)
 		leave_levels(false);
 		break;
 	case P_ADJUST:
-		if (ui_view()->pa_menu == RADIO_PA_MENU_KEYED) {
-			disarm();	// ends the test; armed again for the next press once the radio has stopped (menu_tick)
-			pc.rearm = true;
+		if (pc.testing || ui_view()->pa_menu == RADIO_PA_MENU_KEYED) {
+			pc.testing = true;	// a test the radio still shows ends too
+			test_stop();
 		} else {
-			disarm();
+			adjust_end();
 			to_levels(0);
 			for (uint16_t i = 0; i < level_count(); i++) {
 				if (level_at(i) == pc.level)
@@ -769,7 +812,7 @@ static void key(const input_event_t *ev)
 			// Home from anywhere, asking first where changes would be lost
 			bool editing = pc.page == P_LEVELS || pc.page == P_ADJUST || pc.page == P_SAVE || pc.page == P_CLEAR;
 			if (pc.page == P_ADJUST)
-				disarm();
+				adjust_end();
 			if (editing)
 				leave_levels(true);
 			else if (pc.page != P_DISCARD)
@@ -779,13 +822,13 @@ static void key(const input_event_t *ev)
 		}
 		return;
 	}
+	if (ev->action == ACT_SELECT && pc.ok_swallow)
+		return;
 	if (pc.page == P_ADJUST) {
 		int ten = ev->action == ACT_NAV_RIGHT ? 10 : ev->action == ACT_NAV_LEFT ? -10 : 0;
 		if ((updown != 0 || ten != 0) && move)
 			step(updown != 0 ? updown : ten);
-		else if (ev->action == ACT_SELECT && press && ui_view()->pa_menu != RADIO_PA_MENU_KEYED)
-			back();
-		return;
+		return;		// OK is the test key here (test_tick)
 	}
 	if (pc.page == P_FREQ) {
 		if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
@@ -805,7 +848,7 @@ static void key(const input_event_t *ev)
 		return;
 	}
 	if (pc.page == P_INTRO) {
-		// Until the radio has taken the menu, its PTT is the channel's: nothing here may look like a test
+		// Until the radio has taken the menu there is nothing to calibrate
 		if (ev->action == ACT_SELECT && press && pc.seen)
 			go(P_SLOTS);
 		return;
@@ -841,6 +884,10 @@ static void key(const input_event_t *ev)
 
 void ui_pacal_key(const input_event_t *ev)
 {
+	// OK on the Adjust page is the test key: a beep would come at its release, or over the test
+	if ((ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) &&
+	    !(ev->action == ACT_SELECT && (pc.page == P_ADJUST || pc.ok_swallow)))
+		ui_svc_beep(UI_BEEP_KEY);
 	key(ev);
 }
 
@@ -926,12 +973,10 @@ static void adjust_draw(void)
 	const char *note;
 	sb_init(&b, buf, sizeof buf);
 	if (keyed && over) {
-		note = TR(PACAL_BODY_OVER_KEYED, "Above factory High. Release PTT to stop.");
+		note = TR(PACAL_BODY_OVER_KEYED, "Above factory High. Release OK to stop.");
 	} else if (keyed) {
-		note = tall ? TR(PACAL_BODY_READ, "Read the wattmeter. Release PTT to stop.") :
-		       TR(PACAL_BODY_RELEASE, "Release PTT to stop.");
-	} else if (v->pa_menu == RADIO_PA_MENU_RELEASE) {
-		note = TR(PACAL_BODY_RELEASE, "Release PTT to stop.");
+		note = tall ? TR(PACAL_BODY_READ, "Read the wattmeter. Release OK to stop.") :
+		       TR(PACAL_BODY_RELEASE, "Release OK to stop.");
 	} else if (v->pa_menu_deny != TXDENY_NONE) {
 		note = ui_deny_text(v, v->pa_menu_deny, buf, sizeof buf);
 	} else if (over) {
@@ -942,16 +987,16 @@ static void adjust_draw(void)
 			sb_str(&b, level_name((uint8_t)pc.why_level));
 		note = buf;
 	} else if (pc.tested) {
-		sb_str(&b, TR(PACAL_BODY_TESTED, "Tested. Hold PTT to test again, or press OK to keep it."));
+		sb_str(&b, TR(PACAL_BODY_TESTED, "Tested. Hold OK to test again, or press Back to keep it."));
 		note = buf;
 	} else {
-		note = TR(PACAL_BODY_WATCH, "Hold PTT to test. Watch the wattmeter.");
+		note = TR(PACAL_BODY_WATCH, "Hold OK to test. Watch the wattmeter.");
 	}
 	y = ui_draw_wrapped(L->tiny, note, y, L->hint_y, over || (pc.why != TR_NONE && !keyed) ? ui_col.warn : ui_col.fg);
 	if (!keyed && ui_has_action(ACT_NAV_RIGHT) && y + L->tiny->h <= L->hint_y)
 		(void)ui_draw_wrapped(L->tiny, TR(PACAL_BODY_STEPS, "Left Right: 10 steps"), y, L->hint_y, ui_col.dim);
 	ui_draw_bottom(&ui_st, keyed ? TR(PACAL_HINT_TESTING, "Up Down adjust") :
-		       TR(PACAL_HINT_ADJUST, "Up Down adjust  OK done"));
+		       TR(PACAL_HINT_ADJUST, "Up Down adjust  Back done"));
 }
 
 static void draw(void)
@@ -971,13 +1016,10 @@ static void draw(void)
 		}
 		sb_str(&t, TR(PACAL_BODY_INTRO_LOAD, "Connect a dummy load and a wattmeter."));
 		sb_str(&t, "\n");
-		sb_str(&t, TR(PACAL_BODY_INTRO_PTT, "The radio sends a carrier only while you hold PTT, for 30 seconds "
-			      "at most."));
+		sb_str(&t, TR(PACAL_BODY_INTRO_TEST, "The radio sends a carrier only while you hold OK on a level, for 30 "
+			      "seconds at most. PTT is off on this screen."));
 		sb_str(&t, "\n");
 		sb_str(&t, TR(PACAL_BODY_INTRO_WHERE, "Calibrate in a place where you may transmit."));
-		sb_str(&t, "\n");
-		// Where PTT shares the cable's serial line, a line held low reads as the key
-		sb_str(&t, TR(PACAL_BODY_INTRO_CABLE, "Unplug the programming cable."));
 		text_page(TR(PACAL_TITLE, "Power Calibration"), text, TR(PACAL_HINT_INTRO, "OK continue  Back exit"));
 		break;
 	}
@@ -1094,7 +1136,7 @@ static void enter(void)
 	pc.open_ms = ui_st.now_ms;
 	pc.why = TR_NONE;
 	reload();
-	radio_req_pa_menu_hold(0);	// PTT does nothing from here until a level is being adjusted
+	radio_req_pa_menu_hold(0);	// PTT is off from here until leave()
 }
 
 static void leave(void)
@@ -1134,11 +1176,7 @@ static void menu_tick(const radio_view_t *v, uint32_t now_ms)
 		}
 	}
 	check_pending(now_ms);
-	if (pc.rearm && v->pa_menu != RADIO_PA_MENU_KEYED) {
-		pc.rearm = false;
-		if (pc.page == P_ADJUST)
-			arm();	// the test Back ended has stopped: the next press tests again
-	}
+	test_tick();
 	bool keyed = v->pa_menu == RADIO_PA_MENU_KEYED;
 	if (keyed != pc.keyed) {
 		pc.keyed = keyed;
@@ -1158,6 +1196,16 @@ void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	if (ui_frame()->scr == SCR_PACAL)
 		menu_tick(v, now_ms);
+}
+
+void ui_pacal_dark(bool dark)
+{
+	pc.dark = dark;
+}
+
+bool ui_pacal_key_watch(void)
+{
+	return ui_frame()->scr == SCR_PACAL && pc.page == P_ADJUST;
 }
 
 void ui_pacal_status(ui_pacal_status_t *s)

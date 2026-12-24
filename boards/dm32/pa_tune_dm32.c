@@ -446,43 +446,10 @@ static uint16_t guided_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *
 	return max;
 }
 
-static pa_tune_result_t guided_set(uint8_t point, uint32_t hz, const uint16_t *values)
-{
-	if (point >= GUIDED_POINTS) {
-		return PA_TUNE_RANGE;
-	}
-	bool empty = true;
-	for (uint8_t l = 0; l < LEVELS; l++) {
-		empty &= values[l] == 0u;
-	}
-	if (!empty) {
-		pa_tune_result_t result = guided_check(hz % 10u == 0u ? guided_cap(point, hz) : 0u, values);
-		if (result != PA_TUNE_OK) {
-			return result;
-		}
-	}
-	tuning_record_t next = stored;
-	if (next.guided_tag != GUIDED_TAG) {
-		memset(next.guided, 0, sizeof next.guided);
-		memset(next.guided_offset, 0, sizeof next.guided_offset);
-	}
-	next.guided_tag = GUIDED_TAG;
-	uint32_t offset = empty ? 0u : (hz - guided_points[point].low_hz) / 10u;
-	uint8_t *f = next.guided_offset[point];
-	f[0] = (uint8_t)offset;
-	f[1] = (uint8_t)(offset >> 8);
-	f[2] = (uint8_t)(offset >> 16);
-	for (uint8_t l = 0; l < LEVELS; l++) {
-		next.guided[point][l] = (uint8_t)values[l];
-	}
-	return save(&next) ? PA_TUNE_OK : PA_TUNE_STORE;
-}
-
 static const pa_tune_guided_t guided = {
 	.count = GUIDED_POINTS,
 	.points = guided_points,
 	.get = guided_get,
-	.set = guided_set,
 };
 
 static uint16_t level_drive(uint8_t band, uint8_t point, uint8_t level)

@@ -145,24 +145,15 @@ MAXIMAL_SKIP += MIC_AUTO
 CONFIG_AUDIO_AGC_ON_UPDATE ?= y
 
 # Power calibration on the radio (docs/spec/ui.md 2.8): the DM-32UV in phase 1. The other radios have no calibration menu until their
-# phase (their stored presets still apply, set over the debug link's PATUNE), so it is out of their maximal builds too.
+# phase (the presets they have stored still apply), so it is out of their maximal builds too.
 # It follows PA_LEVEL_GUIDE (recursive, as above). An explicit CONFIG_PA_LEVEL_MENU=y on another radio is not shipped
 # and not checked by CI: on the AT-D578UV's AT32 build (d578uva) it fails the stack check, the host task 180 bytes
 # short and the UI task 28 (boards/d578uva/board.mk)
 ifeq ($(BOARD),dm32)
 CONFIG_PA_LEVEL_MENU ?= $(CONFIG_PA_LEVEL_GUIDE)
-# The DM-32UV's menu is its only power calibration (item 134, Dave, 2026-12-23): a build with the menu says
-# patune.menu_only=1 in PATUNE INFO, and the Codeplug Editor offers no Power tuning. Another radio built with the menu
-# keeps the editor's page; a DM-32UV built without the menu too (INFO then has no menu keys). Fixed per radio, so the
-# flag never depends on a switch set later (MCU_DEFS is expanded at once)
-MCU_DEFS += -DRFOUNDRY_PA_MENU_ONLY=1
 else
 MAXIMAL_SKIP += PA_LEVEL_MENU
 endif
-# The flag as the compiler gets it (site/tests/editor-patune.test.mjs reads it beside print-config)
-print-pa-menu-only:
-	@echo 'PA_MENU_ONLY=$(if $(filter -DRFOUNDRY_PA_MENU_ONLY=1,$(MCU_DEFS)),y,n)'
-.PHONY: print-pa-menu-only
 
 # The board opts into the digital TX stage after its mic path is reviewed. The metadata name predates the shared stage.
 ifeq ($(BOARD_DMR_TX_AUDIO_STAGE),y)

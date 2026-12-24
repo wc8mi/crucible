@@ -391,8 +391,8 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "power_cal_slots", PACAL_INTRO " ok" },
 	{ "power_cal_levels", PACAL_INTRO_LEVELS },
 	{ "power_cal_adjust", PACAL_INTRO_LEVELS " down ok up up up" },
-	{ "power_cal_testing", PACAL_INTRO_LEVELS " down ok up up up pttdown wait:5000" },
-	{ "power_cal_save", PACAL_INTRO_LEVELS " down ok up up up ok 6" },
+	{ "power_cal_testing", PACAL_INTRO_LEVELS " down ok up up up okdown wait:5000" },
+	{ "power_cal_save", PACAL_INTRO_LEVELS " down ok up up up back 6" },
 #endif
 };
 

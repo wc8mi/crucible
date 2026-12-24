@@ -306,11 +306,12 @@ CONFIG_CRASH_SCREEN ?= $(CONFIG_CRASH_LOG)
 # docs/spec/support-info.md). Read only when asked, never at start-up. Needs nothing else
 CONFIG_SUPPORT_INFO ?= y
 # transmit power tuning: a person's own power amplifier drive values, used in place of the factory calibration and
-# stored apart from it (hal/hal_pa_tune.h); the debug link's PATUNE command reads and writes them for the Codeplug
-# Editor (docs/spec/debuglink.md 3.31). Only where the board offers it (BOARD_PA_TUNE := y in its board.mk, board.pa_tune);
+# stored apart from it (hal/hal_pa_tune.h); the debug link's PATUNE command reads and writes them
+# (tools/rfoundry_debug.py patune, docs/spec/debuglink.md 3.31). Only where the board offers it (BOARD_PA_TUNE := y in its board.mk, board.pa_tune);
 # on the others it isn't written (below). Needs nothing else
 CONFIG_PA_TUNE ?= $(if $(filter y,$(BOARD_PA_TUNE)),y,n)
-# Wattmeter wizard for boards with power-level drive readback and a one-transmission drive override.
+# Exact-frequency power presets, applied on transmit, for boards with power-level drive readback and a drive override.
+# The radio's menu (below) sets them; the debug link reads them
 CONFIG_PA_LEVEL_GUIDE ?= $(if $(and $(filter y,$(CONFIG_FM)),$(filter y,$(BOARD_PA_TUNE) $(BOARD_PA_LEVEL_GUIDE))),y,n)
 # Power calibration on the radio itself (Settings > Advanced; docs/spec/ui.md 2.8). Needs PA_LEVEL_GUIDE
 CONFIG_PA_LEVEL_MENU ?= n

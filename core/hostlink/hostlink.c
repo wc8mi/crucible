@@ -405,17 +405,9 @@ static size_t side_take(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 	return side->feed(buf, len, now);
 }
 
-static void side_notify_disconnect(void)
-{
-	if ((side != NULL) && (side->disconnect != NULL)) {
-		side->disconnect();
-	}
-}
-
 #if CONFIG_HOTSPOT
 static void hotspot_enter(uint32_t now)
 {
-	side_notify_disconnect();
 	mode = HOSTLINK_HOTSPOT;
 	mmdvm_framer_reset(&framer);
 	hostlink_session_start(&session, (board.host_port != NULL) && board.host_port->connected());
@@ -481,7 +473,6 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 		if (!fresh || !hostlink_kiss_second(buf[0])) {
 			noise_bytes++;
 		} else {
-			side_notify_disconnect();
 			mode = HOSTLINK_TNC;
 			dlog("hostlink: TNC (KISS)");
 			tnc->feed(&fend, 1, now);
@@ -508,7 +499,6 @@ static size_t tnc_probe(const uint8_t *buf, size_t len, uint32_t now, bool new_r
 	(void)len;
 	(void)now;
 #endif
-	side_notify_disconnect();
 	mode = HOSTLINK_TNC;
 	dlog("hostlink: TNC (KISS)");
 	return 0;
@@ -650,7 +640,6 @@ static size_t port_ppp(const uint8_t *buf, size_t len, uint32_t now)
 		    ((side != NULL) && side->in_frame(now))) {
 			return 0;
 		}
-		side_notify_disconnect();
 		ppp_begin(false, now);
 	}
 	size_t n = ppp_input(buf, len, now);
@@ -671,7 +660,6 @@ static void usb_switch_now(void)
 		return;
 	}
 	usb_switch = -1;
-	side_notify_disconnect();
 #if CONFIG_HOTSPOT
 	if (mode == HOSTLINK_HOTSPOT) {
 		leave_hotspot(HOSTLINK_LEAVE_USER);
@@ -693,7 +681,6 @@ static void ppp_switch_now(uint32_t now)
 		return;
 	}
 	ppp_switch = -1;
-	side_notify_disconnect();
 	if ((s == 0) && ppp_on) {
 		ppp_close(now);		// the serial protocols get the port back once the link has ended
 	} else if ((s == 1) && !hostlink_network_mode()) {
@@ -797,7 +784,6 @@ static void hostlink_task(void *arg)
 		vTaskDelete(NULL);
 		return;
 	}
-	bool side_connected = port->connected();
 
 	for (;;) {
 		rest_if_idle_starved();
@@ -809,10 +795,6 @@ static void hostlink_task(void *arg)
 
 		exit_requested = false;
 		(void)exit_now;
-
-		if (hostlink_side_disconnected(&side_connected, port->connected())) {
-			side_notify_disconnect();
-		}
 
 		while (more) {
 			size_t n = port->read(buf, sizeof(buf));

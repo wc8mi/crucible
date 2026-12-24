@@ -22,6 +22,10 @@ uint32_t input_idle_ms(void);
 uint32_t input_activity_seq(void);
 // True while any debounced physical key is currently held down
 bool input_any_held(void);
+// True while a physical key mapped to action (its short action) is down, debounced. Injected keys never count, nor a key
+// held since the start until it is released. For a screen that acts while a key is held: the key's events come only at
+// its release and at the long press
+bool input_key_down(uint8_t action);
 // Raw state for the diagnostics page: physical key bits held now, encoder detents since start
 uint32_t input_raw_keys(void);
 int32_t input_encoder_total(void);

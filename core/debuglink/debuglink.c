@@ -1005,18 +1005,10 @@ static bool side_in_frame(uint32_t now_ms)
 	return dl_parser_in_frame(&parser, now_ms);
 }
 
-static void side_disconnect(void)
-{
-#if CONFIG_PA_LEVEL_GUIDE
-	radio_req_pa_disconnect();
-#endif
-}
-
 static const hostlink_side_t side = {
 	.start = DL_SOF1,
 	.feed = side_feed,
 	.in_frame = side_in_frame,
-	.disconnect = side_disconnect,
 };
 
 void debuglink_start(void)

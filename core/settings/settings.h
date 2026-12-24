@@ -929,8 +929,9 @@ static inline uint32_t settings_pa_block(uint32_t hz)
 }
 #endif
 void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile);
-bool settings_pa_store(const settings_pa_profile_t *profile, const uint16_t *expected, uint32_t now_ms);
 bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES]);
+// Store profile in slot, or clear the slot with every drive 0 (profile then names its frequency). False when the slot is
+// not as expected any more, another slot has the frequency (the menu's build: its 10 MHz block), or it couldn't be saved
 bool settings_pa_store_slot(uint8_t slot, const settings_pa_profile_t *profile,
 			    const settings_pa_profile_t *expected, uint32_t now_ms);
 #endif

@@ -43,6 +43,7 @@
 
 #define SPLASH_MS		1000
 #define SPLASH_POLL_MS		20
+#define KEY_WATCH_MS	20u	// a screen follows a key's level (ui_pacal_key_watch)
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel on an 8-bit bus costs tens of ms). Not longer than this, so the screen keeps up
@@ -237,6 +238,10 @@ static void ui_task(void *arg)
 		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS, 100);
 		if (bl_ramp.active && wait > BL_RAMP_TICK_MS)
 			wait = BL_RAMP_TICK_MS;	// a backlight ramp steps on time
+#if CONFIG_PA_LEVEL_MENU
+		if (ui_pacal_key_watch() && wait > KEY_WATCH_MS)
+			wait = KEY_WATCH_MS;	// holding OK is no event until its release
+#endif
 		ui_rest();
 		// Nothing queued and a wait: input_next blocks until a key or the time-out, and the idle task gets in
 		bool rests = wait != 0 && !input_pending();
@@ -273,6 +278,9 @@ static void ui_task(void *arg)
 			radio_get_view(&view);
 			radio_view_for_screen(&view);
 		}
+#if CONFIG_PA_LEVEL_MENU
+		ui_pacal_dark(bl.pct == 0 || bl.wake_swallow);
+#endif
 		if (ui_app_tick(&view, now))
 			dirty = true;
 		ui_backlight_in_t bl_in = {

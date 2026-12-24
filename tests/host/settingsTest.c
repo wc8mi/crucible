@@ -16,6 +16,9 @@
 #include "audio/rx_agc.h"
 #include "dsp/tx_level.h"
 #include "sim/sim_flash.h"
+#if CONFIG_PA_LEVEL_GUIDE
+#include "pa_store.h"
+#endif
 
 static int failures;
 
@@ -2869,14 +2872,15 @@ static void test_pa_presets(void)
 	w->vfo_memory[0] = (radio_vfo_memory_t){ .mode = RADIO_MODE_M17 + 1u, .air.m17 = { .can = 5 } };
 	w->vfo_memory[1] = (radio_vfo_memory_t){ .mode = RADIO_MODE_NXDN + 1u, .air.nxdn = { .settings.tx_ran = 8 } };
 	settings_end(1);
-	CHECK(settings_pa_store(&a, empty, 1));
-	CHECK(settings_pa_store(&b, empty, 2));
-	CHECK(settings_pa_store(&c, empty, 3));
+	CHECK(test_pa_store(&a, empty, 1));
+	CHECK(test_pa_store(&b, empty, 2));
+	CHECK(test_pa_store(&c, empty, 3));
 #if CONFIG_PA_LEVEL_MENU
 	settings_pa_profile_t e = { .hz = 170000000u, .drive = { 111 } };
-	CHECK(!settings_pa_store(&e, empty, 3));	// the fourth slot is taken by slot only (test_pa_level_store_slots)
+	const settings_pa_profile_t unset = {0};
+	CHECK(settings_pa_store_slot(3, &e, &unset, 3));
 #endif
-	CHECK(!settings_pa_store(&d, empty, 4));
+	CHECK(!test_pa_store(&d, empty, 4));
 	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
 	CHECK(settings_pa_drive(vhf, 0) == 980);
 	boot();
@@ -2891,14 +2895,14 @@ static void test_pa_presets(void)
 		(st.slot - 2u) * STORAGE_SLOT_SIZE;
 	CHECK(st.slot >= 2 && legacy[9] >> 4 == 2 && legacy[10] == 40 && legacy[11] == 0);
 	settings_pa_profile_t clear = { .hz = uhf };
-	CHECK(!settings_pa_store(&clear, empty, 5));
+	CHECK(!test_pa_store(&clear, empty, 5));
 	sim_flash_cut_after(30);
-	CHECK(!settings_pa_store(&clear, a.drive, 5));
+	CHECK(!test_pa_store(&clear, a.drive, 5));
 	CHECK(settings_pa_drive(uhf, 0) == 650);
 	boot();
 	CHECK(settings_pa_drive(uhf, 0) == 650);
-	CHECK(settings_pa_store(&clear, a.drive, 6));
-	CHECK(settings_pa_store(&d, empty, 7));
+	CHECK(test_pa_store(&clear, a.drive, 6));
+	CHECK(test_pa_store(&d, empty, 7));
 	boot();
 	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(d.hz, 0) == 605);
 	CHECK(settings_pa_drive(vhf, 0) == 980);
@@ -2942,7 +2946,6 @@ static void test_pa_presets(void)
 static void test_pa_blocks(void)
 {
 	const settings_pa_profile_t none = {0};
-	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
 	settings_pa_profile_t v146 = { .hz = 146000000u, .drive = { 100 } };
 	settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
 	settings_pa_profile_t u449 = { .hz = 449999000u, .drive = { 250 } };
@@ -2972,7 +2975,6 @@ static void test_pa_blocks(void)
 	CHECK(settings_pa_drive(146000000u, 0) == 100);
 	// A second slot in a block is refused: 446.000 and 449.999 are both 440-449
 	CHECK(!settings_pa_store_slot(2, &u449, &none, 3));
-	CHECK(!settings_pa_store(&u449, empty, 3));
 	settings_pa_profile_t u441 = { .hz = 441000000u, .drive = { 210 } };
 	CHECK(!settings_pa_store_slot(2, &u441, &none, 3));
 	CHECK(settings_pa_slots(slots) && slots[2].hz == 0u && slots[1].hz == 446000000u);
@@ -3072,18 +3074,12 @@ static void test_pa_migrated_blocks(void)
 		settings_pa_profile_t u446b = { .hz = 446000000u, .drive = { 210 } };
 		CHECK(settings_pa_store_slot(0, &u446b, &u446, 3));
 		CHECK(settings_pa_drive(446000000u, 0) == 210 && settings_pa_drive(449000000u, 0) == 250);
-		// ... by frequency too (LEVEL_STORE, review of 7d12921be): the second slot's own frequency, its expected
-		// drives matching, is the exact match, not a new frequency in the first slot's block
-		settings_pa_profile_t u449b = { .hz = 449000000u, .drive = { 260 } };
-		CHECK(settings_pa_store(&u449b, u449.drive, 3));
+		// ... the second one too: its own frequency is no new frequency in the first slot's block
+		const settings_pa_profile_t u449b = { .hz = 449000000u, .drive = { 260 } };
+		CHECK(settings_pa_store_slot(1, &u449b, &u449, 3));
 		CHECK(settings_pa_drive(449000000u, 0) == 260 && settings_pa_drive(446000000u, 0) == 210);
-		CHECK(settings_pa_store(&(settings_pa_profile_t){ .hz = 449000000u, .drive = { 250 } }, u449b.drive, 3));
-		CHECK(settings_pa_store(&(settings_pa_profile_t){ .hz = 446000000u, .drive = { 205 } }, u446b.drive, 3));
-		CHECK(settings_pa_store(&u446b, (const uint16_t[SETTINGS_PA_LEVELS]){ 205 }, 3));
-		// and a new frequency of the block still is not, nor stale expected drives
-		CHECK(!settings_pa_store(&u445, (const uint16_t[SETTINGS_PA_LEVELS]){ 0 }, 3));
-		CHECK(!settings_pa_store(&u449b, (const uint16_t[SETTINGS_PA_LEVELS]){ 240 }, 3));
-		CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(445000000u, 0) == 0);
+		CHECK(!settings_pa_store_slot(1, &u449, &u449, 3));	// stale
+		CHECK(settings_pa_store_slot(1, &u449, &u449b, 3));
 		// Either one clears; the other then serves the whole block
 		settings_pa_profile_t gone = { .hz = which ? u449.hz : u446.hz };
 		CHECK(settings_pa_store_slot(which ? 1 : 0, &gone, which ? &u449 : &u446b, 4));
@@ -3092,36 +3088,7 @@ static void test_pa_migrated_blocks(void)
 	}
 }
 
-// LEVEL_STORE keeps to the three slots it has always had (debuglink.md 3.31): in the menu's build a new frequency with
-// the first three in use is refused, the fourth slot free or not. SLOT_STORE (and the menu's Save) takes the fourth,
-// and LEVEL_STORE then changes that frequency in place
-static void test_pa_level_store_slots(void)
-{
-	const settings_pa_profile_t none = {0};
-	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
-	const settings_pa_profile_t v146 = { .hz = 146000000u, .drive = { 100 } };
-	const settings_pa_profile_t u435 = { .hz = 435000000u, .drive = { 300 } };
-	const settings_pa_profile_t u466 = { .hz = 466000000u, .drive = { 400 } };
-	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
-	const settings_pa_profile_t u455 = { .hz = 455000000u, .drive = { 500 } };
-	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
-
-	sim_flash_create(FLASH_SIZE, &map);
-	boot();
-	CHECK(settings_pa_store(&v146, empty, 1) && settings_pa_store(&u435, empty, 2) && settings_pa_store(&u466, empty, 3));
-	CHECK(!settings_pa_store(&u446, empty, 4));
-	CHECK(settings_pa_slots(slots) && slots[3].hz == 0u && settings_pa_drive(446000000u, 0) == 0);
-	CHECK(settings_pa_store_slot(3, &u446, &none, 5));
-	const settings_pa_profile_t u446b = { .hz = u446.hz, .drive = { 210 } };
-	CHECK(settings_pa_store(&u446b, u446.drive, 6));
-	CHECK(settings_pa_slots(slots) && slots[3].hz == u446.hz && slots[3].drive[0] == 210);
-	// A clear of one of the three makes room for a new frequency there
-	CHECK(settings_pa_store(&(settings_pa_profile_t){ .hz = u466.hz }, u466.drive, 7));
-	CHECK(settings_pa_store(&u455, empty, 8));
-	CHECK(settings_pa_slots(slots) && slots[2].hz == u455.hz && slots[3].hz == u446.hz);
-}
-
-// The SLOT_STORE reversal (debuglink.md 3.31) of a slot that left an older firmware's pair: the block rule refuses
+// The reversal of a slot that left an older firmware's pair: the block rule refuses
 // its old frequency while the other slot of the pair is still there, unchanged. The slot's Undo puts it back, beside
 // that slot, as the radio was
 static void test_pa_reversal_from_pair(void)
@@ -3615,7 +3582,6 @@ int main(void)
 	test_pa_blocks();
 	test_pa_migrated_blocks();
 	test_pa_migrated_clear_undo();
-	test_pa_level_store_slots();
 	test_pa_reversal_from_pair();
 	test_pa_015_record();
 	test_pa_596_record();

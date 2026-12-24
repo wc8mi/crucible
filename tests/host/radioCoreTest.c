@@ -59,6 +59,9 @@ void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pa
 #include "dmr/dmrAes.h"
 #include "dmr/dmrData.h"
 #include "sim/sim_flash.h"
+#if CONFIG_PA_LEVEL_GUIDE
+#include "pa_store.h"
+#endif
 #include "sim/codeplug_copy_stub.h"
 #include "radio/vibe.h"
 #include "debuglink/debuglink.h"
@@ -1290,295 +1293,15 @@ static void test_tx_drive_clear_after_tx(void)
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
-static bool pa_disconnect_during_validate;
-
 static uint16_t pa_base(uint32_t hz, uint8_t power)
 {
-	if (pa_disconnect_during_validate) {
-		pa_disconnect_during_validate = false;
-		radio_sm_pa_disconnect();
-	}
 	return (hz > 400000000u ? 600u : 950u) + power * 200u;
 }
 
-static void pa_try(uint32_t hz, uint16_t drive, uint8_t token, bool timed)
+static void pa_ptt(int32_t edge)
 {
-	const radio_req_t r = radio_pa_trial_req(hz, 0u, drive, token, timed);
+	const radio_req_t r = { .type = RREQ_PTT, .arg = edge };
 	radio_sm_request(&sm, &r, now);
-}
-
-static void pa_ptt(int edge, radio_ptt_source_t ptt_source)
-{
-	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = ptt_source };
-	radio_sm_request(&sm, &r, now);
-}
-
-// Blocker 3: a physical press the trial didn't key (busy channel lockout) used the trial up
-static void test_pa_trial_refused_press(void)
-{
-	setup_codeplug();
-	const uint32_t uhf = 446000000u;
-	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
-	start();
-	fake_radio.tx_drive = pa_override;
-	fake_radio.tx_drive_level = pa_base;
-	radio_settings_t s = sm.set;
-	s.bcl = RADIO_BCL_CARRIER;
-	radio_sm_set_settings(&sm, &s, now);
-	poll_for(3 * RADIO_POLL_MS);	// the receiver's first reading: clear
-	pa_try(uhf, 650, 1, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	rx_signal(0, true);	// then a carrier comes
-	poll_for(3 * RADIO_POLL_MS);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	req(RREQ_PTT, 1);
-	CHECK(!hw.keyed && sm.view.tx_deny == TXDENY_BUSY && sm.view.pa_trial == RADIO_PA_REFUSED);
-	req(RREQ_PTT, 0);
-	rx_signal(120, true);
-	poll_for(3 * RADIO_POLL_MS);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && fake_trial_drive == 0);	// the channel's own drive
-	req(RREQ_PTT, 0);
-	fake_radio.tx_drive = NULL;
-	fake_radio.tx_drive_level = NULL;
-}
-
-static void test_pa_level_trials(void)
-{
-	setup_codeplug();
-	const uint32_t uhf = 446000000u;
-	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
-	start();
-	fake_radio.tx_drive = pa_override;
-	fake_radio.tx_drive_level = pa_base;
-
-	uint16_t base, min, max;
-	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600 && max == 800);
-	CHECK(radio_pa_drive_bounds(146520000u, 0, &base, &min, &max) && base == 950);
-	pa_try(uhf, 650, 1, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && hw.tx_calls == 0);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && hw.tx_power == 0 && fake_trial_drive == 650);
-	req(RREQ_PTT, 0);
-	radio_sm_tick(&sm, ++now);
-	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
-	CHECK(settings_pa_drive(uhf, 0) == 0 && settings_pa_drive(uhf, 1) == 0);
-	// Wrong frequency, above neighbor ceiling, and computer-keyed timed TX are all refused.
-	pa_try(146520000u, 650, 2, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	pa_try(uhf, 801, 3, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	pa_try(uhf, 660, 4, true);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed && fake_trial_drive == 0);
-	// Cancel matching token disarms armed trial; wrong token leaves it armed.
-	pa_try(uhf, 670, 6, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	pa_try(uhf, 0, 5, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	pa_try(uhf, 0, 6, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-
-	// Debug Link disconnect (step=0, token=0, hz=0) immediately disarms an armed trial before lease expiry.
-	pa_try(uhf, 670, 12, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	pa_try(0, 0, 0, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-
-	// Full-queue disconnect: sticky epoch disarms an armed trial immediately even if RREQ_PA_TRIAL(0) is dropped.
-	pa_try(uhf, 670, 13, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	radio_sm_pa_disconnect();
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-	// Pre-disconnect arm queued -> disconnect bumps epoch -> later arm enqueue fails (queue full) ->
-	// dequeuing the pre-disconnect arm must still be rejected by its per-request epoch.
-	const radio_req_t stale_arm = radio_pa_trial_req(uhf, 0u, 672u, 17u, false);
-	radio_sm_pa_disconnect();
-	const radio_req_t failed_later_arm = radio_pa_trial_req(uhf, 0u, 674u, 18u, false);
-	(void)failed_later_arm; // simulates failed enqueue on a full queue; must not refresh stale_arm's epoch
-	CHECK(stale_arm.pa_epoch != failed_later_arm.pa_epoch);
-	radio_sm_request(&sm, &stale_arm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-	// Disconnect firing mid-validation (after the initial epoch check, during pa_drive_valid())
-	// must NOT record the newer global epoch or leave the pre-disconnect arm active.
-	pa_disconnect_during_validate = true;
-	const radio_req_t mid_disc_arm = radio_pa_trial_req(uhf, 0u, 673u, 19u, false);
-	radio_sm_request(&sm, &mid_disc_arm, now);
-	CHECK(!pa_disconnect_during_validate);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-	// Sticky disconnect epoch also immediately unkeys a keyed trial on the next tick and requires PTT release.
-	pa_try(uhf, 675, 14, false);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 675);
-	radio_sm_pa_disconnect();
-	radio_sm_tick(&sm, ++now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 1);
-	CHECK(!hw.keyed);
-	req(RREQ_PTT, 0);
-
-	// UART-style silent link loss: host stops polling with no disconnect signal; keepalive expiry disarms
-	// before a later physical PTT or host PTT probe can reuse the stale armed trial.
-	pa_try(uhf, 680, 15, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	now += 500u;
-	req(RREQ_PA_KEEPALIVE, 15);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	now += RADIO_PA_LEASE_MS;
-	const radio_req_t host_ptt_down = { .type = RREQ_PTT, .arg = 1, .arg2 = RADIO_PTT_REMOTE };
-	const radio_req_t host_ptt_up = { .type = RREQ_PTT, .arg = 0, .arg2 = RADIO_PTT_REMOTE };
-	radio_sm_request(&sm, &host_ptt_down, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && fake_trial_drive == 0);
-	radio_sm_request(&sm, &host_ptt_up, now);
-	pa_try(uhf, 685, 16, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	now += RADIO_PA_LEASE_MS;
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-
-	pa_try(uhf, 675, 7, false);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
-	pa_try(uhf, 0, 7, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 1);
-	CHECK(!hw.keyed);
-	const radio_req_t host_up = { .type = RREQ_PTT, .arg2 = 1 };
-	radio_sm_request(&sm, &host_up, now);
-	req(RREQ_PTT, 1);
-	CHECK(!hw.keyed);
-	req(RREQ_PTT, 0);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-
-	pa_try(uhf, 675, 8, false);
-	now += 700u;
-	req(RREQ_PA_KEEPALIVE, 7);
-	now += RADIO_PA_LEASE_MS - 700u;
-	radio_sm_tick(&sm, now);
-	req(RREQ_PA_KEEPALIVE, 8);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	// A held PTT on a shared cable line silences the host: a trial keyed with physical PTT outlives the lease, and
-	// the release still reports the measurement.
-	pa_try(uhf, 675, 9, false);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
-	for (unsigned i = 0; i < 3u; i++) {
-		now += RADIO_PA_LEASE_MS;
-		radio_sm_tick(&sm, now);
-	}
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
-	req(RREQ_PTT, 0);
-	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
-	// With no keepalive, the absolute deadline still ends a keyed trial and waits for the release.
-	pa_try(uhf, 675, 15, false);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
-	now += RADIO_PA_ARM_MS - 1u;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
-	now += 1u;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-	req(RREQ_PTT, 1);
-	CHECK(!hw.keyed);
-	req(RREQ_PTT, 0);
-	// With no keepalive, the transmit time-out ends a keyed trial before the deadline.
-	sm.view.tot_s = 5;
-	pa_try(uhf, 675, 16, false);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
-	now += 4999u;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed);
-	now += 1u;
-	radio_sm_tick(&sm, now);
-	CHECK(sm.view.pa_trial != RADIO_PA_KEYED && !hw.keyed);
-	req(RREQ_PTT, 0);
-	sm.view.tot_s = 0;
-
-	req(RREQ_VFO, 1);
-	req(RREQ_VFO_SET, uhf);
-	req(RREQ_VFO_TX, uhf);
-	pa_try(uhf, 680, 11, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	req(RREQ_VFO_TX, uhf + 25000u);
-	req(RREQ_VFO_TX, uhf);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && fake_trial_drive == 0);
-	req(RREQ_PTT, 0);
-
-	const radio_req_t hold = { .type = RREQ_PA_STORE_HOLD, .arg = 23, .arg2 = uhf };
-	radio_sm_request(&sm, &hold, now);
-	CHECK(sm.view.pa_store_held && sm.view.pa_store_ack == 23);
-	req(RREQ_PTT, 1);
-	req(RREQ_VFO_TX, uhf + 25000u);
-	CHECK(!hw.keyed && sm.view.ch.tx_hz == uhf);
-	req(RREQ_PA_STORE_HOLD, -23);
-	req(RREQ_PTT, 1);
-	CHECK(!hw.keyed);
-	req(RREQ_PTT, 0);
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed);
-	radio_sm_request(&sm, &hold, now);
-	CHECK(!sm.view.pa_store_held);
-	req(RREQ_PTT, 0);
-
-	sm.view.tot_s = 1;
-	pa_ptt(1, RADIO_PTT_CAL_KEY);
-	CHECK(!hw.keyed);
-	pa_ptt(1, RADIO_PTT_REMOTE);
-	CHECK(hw.keyed && fake_trial_drive == 0);
-	pa_ptt(0, RADIO_PTT_REMOTE);
-	CHECK(!hw.keyed);
-	pa_try(uhf, 675, 12, false);
-	pa_ptt(1, RADIO_PTT_REMOTE);
-	pa_ptt(2, RADIO_PTT_REMOTE);
-	pa_ptt(0, RADIO_PTT_REMOTE);
-	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_ARMED);
-	pa_ptt(1, RADIO_PTT_CAL_KEY);
-	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
-	pa_ptt(1, RADIO_PTT_REMOTE);
-	pa_ptt(0, RADIO_PTT_REMOTE);
-	CHECK(hw.keyed && sm.view.pa_trial == RADIO_PA_KEYED);
-	now += 700u;
-	req(RREQ_PA_KEEPALIVE, 12);
-	radio_sm_tick(&sm, now + 299u);
-	CHECK(hw.keyed);
-	now += 300u;
-	radio_sm_tick(&sm, now);
-	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_REFUSED);
-	pa_ptt(0, RADIO_PTT_REMOTE);
-	pa_ptt(1, RADIO_PTT_REMOTE);
-	CHECK(!hw.keyed);
-	pa_ptt(0, RADIO_PTT_CAL_KEY);
-
-	// Computer-keyed timed TX remains refused even when a short TOT is configured.
-	pa_try(uhf, 675, 13, true);
-	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_REFUSED);
-
-	pa_try(uhf, 675, 14, false);
-	pa_ptt(1, RADIO_PTT_CAL_KEY);
-	pa_ptt(1, RADIO_PTT_REMOTE);
-	pa_ptt(0, RADIO_PTT_CAL_KEY);
-	CHECK(!hw.keyed && sm.view.pa_trial == RADIO_PA_MEASURED);
-	pa_ptt(0, RADIO_PTT_REMOTE);
-
-	fake_radio.tx_drive = NULL;
-	fake_radio.tx_drive_level = NULL;
 }
 
 static uint16_t pa_floor_val;
@@ -1635,39 +1358,10 @@ static void test_pa_level_bounds_and_isolation(void)
 	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && base == 600u && min == 467u && max == 800u);
 	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && base == 800u && min == 600u && max == 1000u);
 	CHECK(radio_pa_drive_bounds(uhf, 2, &base, &min, &max) && base == 1000u && min == 800u && max == 1000u);
-	pa_try(uhf, 466u, 20, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	pa_try(uhf, 1001u, 21, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-
-	// Second trial while armed is ignored (cannot queue or overwrite the active manual test).
-	pa_try(uhf, 650u, 22, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && sm.view.pa_token == 22u);
-	pa_try(uhf, 700u, 23, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED && sm.view.pa_token == 22u);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 650u);
-	req(RREQ_PTT, 0);
-	CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed);
-	// Next manual PTT cannot reuse the finished trial.
-	req(RREQ_PTT, 1);
-	CHECK(hw.keyed && fake_trial_drive == 0u);
-	req(RREQ_PTT, 0);
-
-	// Timeout ends an armed trial without transmitting.
-	pa_try(uhf, 660u, 24, false);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	for (unsigned i = 0; i < 40u; i++) {
-		now += 750u;
-		req(RREQ_PA_KEEPALIVE, 24);
-		radio_sm_tick(&sm, now);
-	}
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED && !hw.keyed);
-
 	// UHF level 0 (-L) saved alone leaves UHF L/H and VHF untouched, and survives reload.
 	const uint16_t empty[SETTINGS_PA_LEVELS] = { 0 };
 	settings_pa_profile_t uhf_low = { .hz = uhf, .drive = { 720u } };
-	CHECK(settings_pa_store(&uhf_low, empty, now));
+	CHECK(test_pa_store(&uhf_low, empty, now));
 	while (sm.view.power > 0u) req(RREQ_POWER, -1);
 	CHECK(sm.view.power == 0u);
 	req(RREQ_PTT, 1);
@@ -1688,15 +1382,8 @@ static void test_pa_level_bounds_and_isolation(void)
 	CHECK(settings_pa_drive(uhf, 0) == 720u && settings_pa_drive(uhf, 1) == 0u && settings_pa_drive(vhf, 0) == 0u);
 	req(RREQ_CH_STEP, -1); // back to UHF simplex
 
-	// Manual trial on level 1 must NOT cross saved level 0 (720); tied drive (720) is allowed.
+	// Level 1 must not go under the saved level 0 (720); the same drive is allowed
 	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && min == 720u && max == 1000u);
-	const radio_req_t cross_trial = radio_pa_trial_req(uhf, 1u, 719u, 25u, false);
-	radio_sm_request(&sm, &cross_trial, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	const radio_req_t tied_trial = radio_pa_trial_req(uhf, 1u, 720u, 26u, false);
-	radio_sm_request(&sm, &tied_trial, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_ARMED);
-	pa_try(uhf, 0, 26, false);
 
 	// Out-of-order single-level profile rejected by radio_pa_drive_bounds_for; tied & rising multi-level accepted.
 	const uint16_t bad_order[SETTINGS_PA_LEVELS] = { 720u, 700u, 0u };
@@ -1708,7 +1395,7 @@ static void test_pa_level_bounds_and_isolation(void)
 	settings_pa_profile_t tied_saved = { .hz = uhf, .drive = { 700u, 700u } };
 	CHECK(radio_pa_drive_bounds_for(uhf, 0, tied_saved.drive, &base, &min, &max) && 700u >= min && 700u <= max);
 	CHECK(radio_pa_drive_bounds_for(uhf, 1, tied_saved.drive, &base, &min, &max) && 700u >= min && 700u <= max);
-	CHECK(settings_pa_store(&tied_saved, uhf_low.drive, now));
+	CHECK(test_pa_store(&tied_saved, uhf_low.drive, now));
 	while (sm.view.power > 0u) req(RREQ_POWER, -1);
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && fake_trial_drive == 700u);
@@ -1718,7 +1405,7 @@ static void test_pa_level_bounds_and_isolation(void)
 	CHECK(hw.keyed && fake_trial_drive == 700u);
 	req(RREQ_PTT, 0);
 	settings_pa_profile_t clear = { .hz = uhf };
-	CHECK(settings_pa_store(&clear, tied_saved.drive, now));
+	CHECK(test_pa_store(&clear, tied_saved.drive, now));
 
 	// Equal-base levels (shared low base 1389, dropout floor 994): lowering level 1 alone violates non-decreasing order,
 	// lowering levels 0 and 1 together (rising OR tied) is accepted and honored by key_tx().
@@ -1732,7 +1419,7 @@ static void test_pa_level_bounds_and_isolation(void)
 	CHECK(radio_pa_drive_bounds_for(uhf, 0, both_low, &base, &min, &max) && 1100u >= min && 1100u <= max);
 	CHECK(radio_pa_drive_bounds_for(uhf, 1, both_low, &base, &min, &max) && 1100u >= min && 1100u <= max);
 	settings_pa_profile_t equal_pair = { .hz = uhf, .drive = { 1100u, 1100u } };
-	CHECK(settings_pa_store(&equal_pair, empty, now));
+	CHECK(test_pa_store(&equal_pair, empty, now));
 	while (sm.view.power > 0u) req(RREQ_POWER, -1);
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && fake_trial_drive == 1100u);
@@ -1741,7 +1428,7 @@ static void test_pa_level_bounds_and_isolation(void)
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && fake_trial_drive == 1100u);
 	req(RREQ_PTT, 0);
-	CHECK(settings_pa_store(&clear, equal_pair.drive, now));
+	CHECK(test_pa_store(&clear, equal_pair.drive, now));
 
 	// Aliased level (level 2 aliases to level 1).
 	fake_radio.tx_drive_level = pa_base;
@@ -1751,13 +1438,13 @@ static void test_pa_level_bounds_and_isolation(void)
 	CHECK(radio_pa_drive_bounds(uhf, 1, &base, &min, &max) && min == 600u && max == 800u);
 	CHECK(!radio_pa_drive_bounds(uhf, 2, &base, &min, &max));
 	settings_pa_profile_t alias_saved = { .hz = uhf, .drive = { 0u, 750u } };
-	CHECK(settings_pa_store(&alias_saved, empty, now));
+	CHECK(test_pa_store(&alias_saved, empty, now));
 	while (sm.view.power < 2u) req(RREQ_POWER, 1);
 	CHECK(sm.view.power == 2u);
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && fake_trial_drive == 750u);
 	req(RREQ_PTT, 0);
-	CHECK(settings_pa_store(&clear, alias_saved.drive, now));
+	CHECK(test_pa_store(&clear, alias_saved.drive, now));
 
 	// Dipping factory table (nominal 600 / 900 / 800): nominal top ceiling is 800 (not 900),
 	// worsening the dip (700 following 900) and exceeding nominal top (900) are rejected,
@@ -1777,23 +1464,13 @@ static void test_pa_level_bounds_and_isolation(void)
 	const uint16_t dip_fixed[SETTINGS_PA_LEVELS] = { 0u, 700u, 750u };
 	CHECK(radio_pa_drive_bounds_for(uhf, 1, dip_fixed, &base, &min, &max) && 700u >= min && 700u <= max);
 	CHECK(radio_pa_drive_bounds_for(uhf, 2, dip_fixed, &base, &min, &max) && 750u >= min && 750u <= max);
-	// Trials attempting 900 or 700 on level 2 or 900 on level 1 are refused.
-	const radio_req_t bad_dip_trial1 = radio_pa_trial_req(uhf, 2u, 700u, 30u, false);
-	radio_sm_request(&sm, &bad_dip_trial1, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	const radio_req_t bad_dip_trial2 = radio_pa_trial_req(uhf, 2u, 900u, 31u, false);
-	radio_sm_request(&sm, &bad_dip_trial2, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
-	const radio_req_t bad_dip_trial3 = radio_pa_trial_req(uhf, 1u, 900u, 32u, false);
-	radio_sm_request(&sm, &bad_dip_trial3, now);
-	CHECK(sm.view.pa_trial == RADIO_PA_REFUSED);
 	settings_pa_profile_t dip_saved = { .hz = uhf, .drive = { 0u, 700u, 750u } };
-	CHECK(settings_pa_store(&dip_saved, empty, now));
+	CHECK(test_pa_store(&dip_saved, empty, now));
 	while (sm.view.power < 2u) req(RREQ_POWER, 1);
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && fake_trial_drive == 750u);
 	req(RREQ_PTT, 0);
-	CHECK(settings_pa_store(&clear, dip_saved.drive, now));
+	CHECK(test_pa_store(&clear, dip_saved.drive, now));
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && fake_trial_drive == 0u);
 	req(RREQ_PTT, 0);
@@ -1832,9 +1509,9 @@ static void menu_level(uint8_t level, uint16_t drive)
 	test_pa_wake(&sm, now);
 }
 static void menu_close(void) { test_pa_write(&sm, false, false, 0, 0, 0); test_pa_wake(&sm, now); }
-static void menu_key(bool down) { pa_ptt(down, RADIO_PTT_CAL_KEY); }
+static void menu_key(bool down) { test_pa_test(&sm, down); test_pa_wake(&sm, now); }	// OK on the adjust page
 
-// The calibration menu's hold on the radio (docs/spec/ui.md 2.8): only the physical PTT keys, on the held frequency at the chosen
+// The calibration menu's hold on the radio (docs/spec/ui.md 2.8): only the menu's test keys, on the held frequency at the chosen
 // level and drive, and every end of a test leaves the transmitter off
 static void test_pa_level_menu(void)
 {
@@ -1869,13 +1546,7 @@ static void test_pa_level_menu(void)
 	menu_key(false);
 
 	menu_level(0, 650);
-	// Not a host, a combined edge or the plain request: only the key itself
-	pa_ptt(true, RADIO_PTT_REMOTE);
-	CHECK(!hw.keyed);
-	pa_ptt(true, RADIO_PTT_DIRECT);
-	CHECK(!hw.keyed);
 	req(RREQ_TONE_BURST, 1);
-	pa_try(uhf, 660, 1, true);
 	CHECK(!hw.keyed);
 	menu_key(true);
 	CHECK(hw.keyed && hw.tx_hz == slot && hw.tx_power == 0 && fake_trial_drive == 650 &&
@@ -1897,24 +1568,25 @@ static void test_pa_level_menu(void)
 	menu_key(true);
 	CHECK(hw.keyed && fake_trial_drive == 700);
 
-	// The 30 s deadline from key-up ends it, and nothing keys again before a release
+	// The 30 s deadline from key-up ends it, and nothing keys again before a new press
 	now += RADIO_PA_ARM_MS - 1u;
 	radio_sm_tick(&sm, now);
 	CHECK(hw.keyed);
 	now += 1u;
 	radio_sm_tick(&sm, now);
-	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
-	menu_key(true);
-	CHECK(!hw.keyed);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN && sm.view.state == RS_IDLE);
+	for (int i = 0; i < 5; i++) {
+		menu_level(0, 700);	// the key still held, the screen still writing
+		radio_sm_tick(&sm, ++now);
+		CHECK(!hw.keyed);
+	}
 	menu_key(false);
-	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 
 	// A drive of 0 (the screen was left) ends a test and disarms
 	menu_key(true);
 	CHECK(hw.keyed);
 	menu_level(0, 0);
-	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
-	menu_key(false);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 	menu_key(true);
 	CHECK(!hw.keyed);
 	menu_key(false);
@@ -1928,16 +1600,6 @@ static void test_pa_level_menu(void)
 	menu_level(0, 0);
 	CHECK(sm.view.pa_menu_deny == TXDENY_NONE);
 	menu_level(0, 650);
-
-	// Another release ends a test too (the key's own may be lost), and only the key's own release arms the next press
-	menu_key(true);
-	CHECK(hw.keyed);
-	pa_ptt(false, RADIO_PTT_DIRECT);
-	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
-	menu_key(true);
-	CHECK(!hw.keyed);
-	menu_key(false);
-	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 
 	// A reference under the floor is what the menu tests, and a live step comes back to it
 	fake_floor_value = 700;	// level 0: the reference 600, the floor 700, the next level 800
@@ -1974,19 +1636,16 @@ static void test_pa_level_menu(void)
 	uint16_t channel = sm.view.channel_number;
 	req(RREQ_CH_STEP, 1);
 	req(RREQ_VFO, 1);
-	pa_try(uhf, 660, 2, false);
-	CHECK(sm.view.channel_number == channel && !sm.view.vfo && sm.view.pa_menu == RADIO_PA_MENU_OPEN &&
-	      sm.view.pa_trial != RADIO_PA_ARMED);
+	CHECK(sm.view.channel_number == channel && !sm.view.vfo && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 
-	// Closing restores the channel; a held key stays dead until released, then PTT is the channel's again
+	// Closing ends the test and restores the channel; the next PTT is the channel's
 	menu_level(0, 650);
 	menu_key(true);
 	CHECK(hw.keyed);
 	menu_close();
 	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
 	menu_key(true);
-	req(RREQ_PTT, 1);
-	CHECK(!hw.keyed);
+	CHECK(!hw.keyed);	// no session: no test
 	menu_key(false);
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && hw.tx_hz == uhf && fake_trial_drive == 0);
@@ -2011,7 +1670,7 @@ static void test_pa_level_menu(void)
 	CHECK(hw.keyed);
 	now += 1u;
 	radio_sm_tick(&sm, now);
-	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 	menu_key(false);
 	sm.view.tot_s = 0;
 	menu_close();
@@ -2067,7 +1726,7 @@ static void test_pa_menu_staged_bounds(void)
 
 	const uint16_t empty[SETTINGS_PA_LEVELS] = { 0 };
 	settings_pa_profile_t saved = { .hz = uhf, .drive = { 700u, 700u } };
-	CHECK(settings_pa_store(&saved, empty, now));
+	CHECK(test_pa_store(&saved, empty, now));
 	uint16_t base, min, max, ref, lo, hi;
 	CHECK(radio_pa_drive_bounds(uhf, 0, &base, &min, &max) && max == 700u);	// the saved slot's own limit
 
@@ -2102,7 +1761,7 @@ static void test_pa_menu_staged_bounds(void)
 	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OFF);
 
 	settings_pa_profile_t clear = { .hz = uhf };
-	CHECK(settings_pa_store(&clear, saved.drive, now));
+	CHECK(test_pa_store(&clear, saved.drive, now));
 	fake_radio.tx_drive = NULL;
 	fake_radio.tx_drive_level = NULL;
 	fake_radio.tx_drive_now = NULL;
@@ -2153,7 +1812,6 @@ static void test_pa_menu_lost_requests(void)
 	req(RREQ_PTT, 1);
 	CHECK(!hw.keyed && sm.view.pa_menu != RADIO_PA_MENU_OFF);
 	req(RREQ_PTT, 0);
-	menu_key(false);
 
 	// A lost disarm: the old drive is never keyed again, however long after
 	menu_hold(slot);
@@ -2167,15 +1825,15 @@ static void test_pa_menu_lost_requests(void)
 	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 	menu_key(false);
 
-	// A disarm written over before the radio read it (Back, then Up): the test still ends, the key stays released
-	// until PTT is, then the drive written last tests
+	// A disarm written over before the radio read it (Back, then Up): the test still ends, and only a new press tests,
+	// with the drive written last
 	menu_level(0, 650);
 	menu_key(true);
 	CHECK(hw.keyed);
 	test_pa_write(&sm, true, false, 0, 0, 0);
 	test_pa_write(&sm, true, false, 0, 0, 660);
 	test_pa_wake(&sm, now);
-	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 	radio_sm_tick(&sm, ++now);
 	CHECK(!hw.keyed);
 	menu_key(false);
@@ -2189,7 +1847,7 @@ static void test_pa_menu_lost_requests(void)
 	test_pa_write(&sm, true, true, slot, 0, 0);
 	test_pa_write(&sm, true, false, 0, 0, 650);
 	radio_sm_tick(&sm, ++now);
-	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_RELEASE);
+	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 	menu_key(false);
 
 	// A lost close: the next tick ends the test and the hold
@@ -2208,8 +1866,9 @@ static void test_pa_menu_lost_requests(void)
 	CHECK(hw.keyed && hw.tx_hz == slot);
 	test_pa_write(&sm, true, true, other, 0, 0);
 	test_pa_write(&sm, true, false, 0, 0, 1100);
-	menu_key(false);	// the release finds the new state: no key-up on slot with the new drive
+	radio_sm_tick(&sm, ++now);	// no step on slot with the new drive
 	CHECK(!hw.keyed && sm.view.pa_menu_hz == other);
+	menu_key(false);
 	menu_key(true);
 	CHECK(hw.keyed && hw.tx_hz == other && fake_trial_drive == 1100);
 	menu_key(false);
@@ -2234,10 +1893,7 @@ static void test_pa_menu_lost_requests(void)
 // until menu_drain hands them to the radio, as the radio task reads them later
 enum { PTT_KEY, PTT_RIGCTLD, PTT_NETWORK, PTT_SOURCES };
 static const char *const ptt_names[PTT_SOURCES] = { "key", "rigctld", "network" };
-static struct {
-	int32_t edge;
-	radio_ptt_source_t source;
-} ptt_queue[8];
+static int32_t ptt_queue[8];
 static int ptt_queued;
 
 // CHECK, naming the case and source that failed
@@ -2248,37 +1904,31 @@ static void ptt_check(bool ok, const char *where, int from)
 		printf("  %s, from %s\n", where, ptt_names[from]);
 }
 
-static void ptt_send(int32_t edge, radio_ptt_source_t from)
+// radio_task.c's post_ptt
+static void ptt_send(int32_t edge)
 {
-	if (radio_pa_menu_ptt_refused(edge != 0, test_pa_want.session, test_pa_want.drive))
+	if (radio_pa_menu_ptt_refused(edge != 0, test_pa_want.session))
 		return;
 	CHECK(ptt_queued < (int)(sizeof ptt_queue / sizeof ptt_queue[0]));
-	ptt_queue[ptt_queued].edge = edge;
-	ptt_queue[ptt_queued++].source = from;
+	ptt_queue[ptt_queued++] = edge;
 }
 
-// One source's press or release: the key sends its own edge, then the input's merged one; rigctld a remote edge; a
-// network client (USRP) the host's
+// One source's press or release: the key and rigctld send the plain edge, a network client (USRP) the host's
 static void ptt_from(int from, bool down)
 {
-	if (from == PTT_KEY) {
-		ptt_send(down, RADIO_PTT_CAL_KEY);
-		ptt_send(down, RADIO_PTT_REMOTE);
-	} else {
-		ptt_send(from == PTT_NETWORK && down ? 2 : down, RADIO_PTT_REMOTE);
-	}
+	ptt_send(from == PTT_NETWORK && down ? 2 : down);
 }
 
 static void ptt_drain(void)
 {
 	for (int i = 0; i < ptt_queued; i++)
-		pa_ptt(ptt_queue[i].edge, ptt_queue[i].source);
+		pa_ptt(ptt_queue[i]);
 	ptt_queued = 0;
 }
 
 static bool ptt_nothing_keyed(void)
 {
-	return !hw.keyed && sm.view.state != RS_TX && !sm.ptt && !sm.pa_wait_release && sm.view.pa_trial != RADIO_PA_KEYED;
+	return !hw.keyed && sm.view.state != RS_TX && !sm.ptt && !sm.pa_menu_press;
 }
 
 static void pa_menu_ptt_setup(uint32_t uhf)
@@ -2313,72 +1963,74 @@ static void ptt_keys_channel(int from, uint32_t uhf)
 	CHECK(ptt_nothing_keyed());
 }
 
-// Every PTT press while the screen is open with nothing armed (the intro, the levels page) is refused, from every
-// source: no channel key, no carrier, no board trial and nothing waiting for a release. Armed, the key tests
-static void test_pa_menu_unarmed_refuses_ptt(void)
+// PTT is off on every page of the screen, from every source, armed or not, and during a test: no carrier, no channel
+// key, and nothing left behind. Closed, the next press is the channel's
+static void test_pa_menu_refuses_ptt(void)
 {
 	const uint32_t uhf = 446000000u, slot = 446500000u;
 	pa_menu_ptt_setup(uhf);
 
 	for (int from = 0; from < PTT_SOURCES; from++) {
-		menu_hold(0);	// the intro
-		ptt_from(from, true);
-		ptt_drain();
-		ptt_check(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OPEN, "intro", from);
-		ptt_from(from, false);
-		ptt_drain();
-		menu_hold(slot);	// the levels page, disarmed
-		menu_level(0, 0);
-		ptt_from(from, true);
-		ptt_drain();
-		ptt_check(ptt_nothing_keyed(), "levels", from);
-		// armed while the press is held: that press still keys nothing, as none of its downs was sent
+		static const char *const pages[] = { "intro", "levels", "adjust" };
+		for (int page = 0; page < 3; page++) {
+			menu_hold(page == 0 ? 0u : slot);
+			if (page != 0)
+				menu_level(0, page == 1 ? 0u : 650u);
+			int calls = hw.tx_calls;
+			ptt_from(from, true);
+			ptt_check(ptt_queued == 0, "never queued", from);
+			ptt_drain();
+			radio_sm_tick(&sm, ++now);
+			ptt_check(ptt_nothing_keyed() && hw.tx_calls == calls && sm.view.pa_menu == RADIO_PA_MENU_OPEN,
+				  pages[page], from);
+			ptt_from(from, false);
+			ptt_drain();
+			ptt_check(ptt_nothing_keyed(), "released", from);
+			menu_close();
+			ptt_keys_channel(from, uhf);
+		}
+		// A test is neither started nor ended by a press or its release
+		menu_hold(slot);
 		menu_level(0, 650);
-		radio_sm_tick(&sm, ++now);
-		CHECK(ptt_nothing_keyed());
-		ptt_from(from, false);
-		ptt_drain();
-		// armed, only the key tests
+		menu_key(true);
 		ptt_from(from, true);
 		ptt_drain();
-		CHECK(hw.keyed == (from == PTT_KEY));
 		ptt_from(from, false);
 		ptt_drain();
-		CHECK(!hw.keyed);
+		ptt_check(hw.keyed && fake_trial_drive == 650 && sm.view.pa_menu == RADIO_PA_MENU_KEYED, "test", from);
+		menu_key(false);
+		CHECK(ptt_nothing_keyed());
 		menu_close();
 		ptt_keys_channel(from, uhf);
 	}
 	pa_menu_ptt_teardown();
 }
 
-// Back, then a press: the channel's. A press, then Back before the radio reads anything: the press was refused when
-// it was made, so nothing reaches the radio after the close, and the channel keys at the next press
-static void test_pa_menu_ptt_around_back(void)
+// A press made on the screen and held across its close keys nothing: neither the close, nor time, nor the release.
+// The next press keys the channel
+static void test_pa_menu_ptt_held_across_exit(void)
 {
 	const uint32_t uhf = 446000000u;
 	pa_menu_ptt_setup(uhf);
 
 	for (int from = 0; from < PTT_SOURCES; from++) {
 		menu_hold(0);
-		menu_close();
-		ptt_keys_channel(from, uhf);
-
-		menu_hold(0);
 		ptt_from(from, true);
 		test_pa_write(&sm, false, false, 0, 0, 0);	// Back, its wake behind anything queued
 		ptt_drain();
 		test_pa_wake(&sm, now);
-		radio_sm_tick(&sm, ++now);
-		ptt_check(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OFF, "press then Back", from);
+		poll_for(500);
+		ptt_check(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OFF, "held", from);
 		ptt_from(from, false);
 		ptt_drain();
+		ptt_check(ptt_nothing_keyed(), "released", from);
 		ptt_keys_channel(from, uhf);
 	}
 	pa_menu_ptt_teardown();
 }
 
-// A press queued before the screen opened, read after the radio took the menu: refused there too, and it leaves
-// nothing behind once the menu closes
+// A press queued before the screen opened, read after the radio took the menu: the radio refuses it there, and it
+// keys nothing after the close either until it is released
 static void test_pa_menu_ptt_queued_before_open(void)
 {
 	const uint32_t uhf = 446000000u;
@@ -2386,17 +2038,121 @@ static void test_pa_menu_ptt_queued_before_open(void)
 
 	for (int from = 0; from < PTT_SOURCES; from++) {
 		ptt_from(from, true);	// sent with the screen closed
+		CHECK(ptt_queued == 1);
 		test_pa_write(&sm, true, true, 0, 0, 0);	// the intro opens before the radio reads the press
 		ptt_drain();
 		test_pa_wake(&sm, now);
-		ptt_check(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OPEN, "queued before open", from);
+		ptt_check(!hw.keyed && !sm.ptt && sm.view.pa_menu == RADIO_PA_MENU_OPEN, "queued before open", from);
 		menu_close();
 		radio_sm_tick(&sm, ++now);
-		CHECK(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
+		CHECK(!hw.keyed && !sm.ptt && sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
+		ptt_from(from, true);	// a repeated down of the same press (a host's)
+		ptt_drain();
+		ptt_check(!hw.keyed && !sm.ptt, "still held", from);
 		ptt_from(from, false);
 		ptt_drain();
 		ptt_keys_channel(from, uhf);
 	}
+	pa_menu_ptt_teardown();
+}
+
+// The screen closed and the press made before the radio read the close: the press is the channel's
+static void test_pa_menu_close_then_press(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	pa_menu_ptt_setup(uhf);
+
+	for (int from = 0; from < PTT_SOURCES; from++) {
+		menu_hold(slot);
+		menu_level(0, 650);
+		test_pa_write(&sm, false, false, 0, 0, 0);
+		ptt_from(from, true);
+		ptt_drain();
+		ptt_check(hw.keyed && hw.tx_hz == uhf && fake_trial_drive == 0 && sm.view.pa_menu == RADIO_PA_MENU_OFF,
+			  "closed", from);
+		ptt_from(from, false);
+		ptt_drain();
+		CHECK(ptt_nothing_keyed());
+	}
+	pa_menu_ptt_teardown();
+}
+
+// A host that repeats its key-down (rigctld's T 1, a network client's frames): each one on the screen is refused, the
+// first after the close keys the channel, as it would on any screen
+static void test_pa_menu_host_repeat(void)
+{
+	const uint32_t uhf = 446000000u;
+	pa_menu_ptt_setup(uhf);
+
+	for (int from = PTT_RIGCTLD; from < PTT_SOURCES; from++) {
+		menu_hold(0);
+		for (int i = 0; i < 20; i++) {
+			ptt_from(from, true);
+			ptt_drain();
+			ptt_check(ptt_nothing_keyed(), "repeat", from);
+		}
+		menu_close();
+		CHECK(ptt_nothing_keyed());
+		ptt_keys_channel(from, uhf);
+	}
+	pa_menu_ptt_teardown();
+}
+
+// The test key: one press, one test, from its press to its release. A wake lost to a full queue delays either to the
+// next poll or tick, and a press the radio reads after its release starts nothing
+static void test_pa_menu_test_key(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	pa_menu_ptt_setup(uhf);
+	menu_hold(slot);
+
+	menu_key(true);
+	CHECK(!hw.keyed);	// no drive yet
+	menu_level(0, 650);
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed);	// that press started no test, and the drive starts none later
+	menu_key(false);
+
+	test_pa_test(&sm, true);	// no wake
+	CHECK(!hw.keyed);
+	radio_sm_tick(&sm, ++now);
+	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650 && sm.view.pa_menu == RADIO_PA_MENU_KEYED);
+	test_pa_test(&sm, false);
+	CHECK(hw.keyed);
+	radio_sm_tick(&sm, ++now);
+	CHECK(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+
+	int calls = hw.tx_calls;
+	test_pa_test(&sm, true);
+	test_pa_test(&sm, false);	// released before the radio read the press
+	radio_sm_tick(&sm, ++now);
+	CHECK(!hw.keyed && hw.tx_calls == calls);
+
+	menu_key(true);		// released and pressed again between two reads: the first test ends, the second starts
+	CHECK(hw.keyed);
+	calls = hw.tx_calls;
+	int offs = hw.tx_off_calls;
+	test_pa_test(&sm, false);
+	test_pa_test(&sm, true);
+	radio_sm_tick(&sm, ++now);
+	CHECK(hw.keyed && hw.tx_off_calls == offs + 1 && hw.tx_calls == calls + 1);
+	menu_key(false);
+	CHECK(ptt_nothing_keyed());
+
+	// The radio's own look at the key (radio_task.c pa_menu_read) clears testing in the copy it reads: that ends the
+	// test, and the same press never starts another
+	menu_key(true);
+	CHECK(hw.keyed);
+	test_pa_key_up = true;
+	radio_sm_tick(&sm, ++now);
+	CHECK(ptt_nothing_keyed());
+	test_pa_key_up = false;
+	radio_sm_tick(&sm, ++now);
+	CHECK(ptt_nothing_keyed());
+	menu_key(false);
+
+	menu_close();
+	ptt_keys_channel(PTT_KEY, uhf);
 	pa_menu_ptt_teardown();
 }
 
@@ -2546,7 +2302,7 @@ static void test_pa_ext_lock(void)
 	fake_radio.tx_drive_now = NULL;
 }
 
-// Blockers 3 and 4: busy channel lockout refuses a menu test, and a refused test waits for a new arm
+// Blockers 3 and 4: busy channel lockout refuses a menu test, and a refused test waits for a new press
 static void test_pa_menu_busy_refused(void)
 {
 	setup_codeplug();
@@ -2574,12 +2330,9 @@ static void test_pa_menu_busy_refused(void)
 	rx_signal(120, true);
 	radio_sm_tick(&sm, ++now);
 	radio_sm_poll(&sm, ++now);
-	menu_key(true);
-	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);	// the refused arm stays refused
-	menu_key(false);
-	menu_level(0, 650);	// the user arms again
-	CHECK(sm.view.pa_menu_deny == TXDENY_NONE);
-	menu_key(true);
+	test_pa_wake(&sm, now);
+	CHECK(!hw.keyed && sm.view.pa_menu_deny == TXDENY_BUSY);	// the refusal stays, and starts nothing by itself
+	menu_key(true);	// the next press tests
 	CHECK(hw.keyed && fake_trial_drive == 650);
 	menu_key(false);
 	// After the transmission the receiver settles again before the next busy check
@@ -5905,7 +5658,7 @@ static void test_dmr_tx_end(void)
 #if CONFIG_PA_LEVEL_GUIDE
 #if CONFIG_PA_LEVEL_MENU
 // A slot saved at 146.000 MHz serves the whole 140-149 MHz block: a transmission at 146.520 MHz keys with its drive, and
-// LEVEL_INFO's profile (settings_pa_profile) agrees. Outside the block (150 MHz) the factory drive applies, and the
+// settings_pa_profile agrees. Outside the block (150 MHz) the factory drive applies, and the
 // profile is the factory one (hz set, drives 0)
 static void test_pa_slot_block_tx(void)
 {
@@ -5926,7 +5679,7 @@ static void test_pa_slot_block_tx(void)
 	settings_pa_profile_t slot = { .hz = 146000000u };
 	for (uint8_t l = 0; l < 3u; l++)
 		slot.drive[l] = (uint16_t)(pa_base(146000000u, l) + 11u);
-	CHECK(settings_pa_store(&slot, empty, now));
+	CHECK(test_pa_store(&slot, empty, now));
 
 	// The profile at any frequency in the block is the slot; outside it, the factory profile
 	settings_pa_profile_t got;
@@ -5985,7 +5738,7 @@ static void test_pa_settings_dmr_end(void)
 	fake_radio.tx_drive_level = pa_base;
 	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
 	const settings_pa_profile_t preset = { .hz = 438500000u, .drive = { 0, 0, 975 } };
-	CHECK(settings_pa_store(&preset, empty, now));
+	CHECK(test_pa_store(&preset, empty, now));
 	tx_end_ok = true;
 	req(RREQ_PTT, 1);
 	CHECK(hw.keyed && hw.tx_power == 2 && fake_trial_drive == 975);
@@ -23962,8 +23715,6 @@ int main(void)
 	test_tx_limit_op();
 	test_tx_drive_clear_after_tx();
 #if CONFIG_PA_LEVEL_GUIDE
-	test_pa_level_trials();
-	test_pa_trial_refused_press();
 	test_pa_level_bounds_and_isolation();
 #endif
 #if CONFIG_PA_LEVEL_MENU
@@ -23971,9 +23722,12 @@ int main(void)
 	test_pa_menu_staged_bounds();
 	test_pa_menu_owner();
 	test_pa_menu_lost_requests();
-	test_pa_menu_unarmed_refuses_ptt();
-	test_pa_menu_ptt_around_back();
+	test_pa_menu_refuses_ptt();
+	test_pa_menu_ptt_held_across_exit();
 	test_pa_menu_ptt_queued_before_open();
+	test_pa_menu_close_then_press();
+	test_pa_menu_host_repeat();
+	test_pa_menu_test_key();
 	test_pa_menu_busy_refused();
 	test_pa_ext_lock();
 	test_pa_level_free();
