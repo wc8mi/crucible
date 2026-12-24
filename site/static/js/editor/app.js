@@ -7,7 +7,7 @@
 
 import { h, t, tOr, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort, LinkError } from "../flasher/link.js";
+import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
@@ -25,8 +25,6 @@ import { readHeaderAt as nxdnHeader, ranges as nxdnRanges, erase as nxdnErase, p
 import { sourceOf, cleanSource, project, apply as applyNxdn, against, idList } from "../codeplug/callerid.js";
 import { reductionDialog } from "./nxdnpart.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
-import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
-import { patuneDialog, offersPowerTuning, connPatune, connPatuneRead, patuneKnown, patuneKey } from "./patune.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
@@ -780,47 +778,9 @@ function radioTab() {
 		const p = S.conn.probe;
 		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
 			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
-			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")),
-			...powerTuningPart());
+			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
 	}
 	return h("div", {}, ...parts);
-}
-
-// What the Radio tab shows of the radio on the line: drawn again when an answer changes it (askPatune)
-const radioTabSays = (c) => JSON.stringify([c?.radio?.name ?? null, c?.probe?.git ?? null, patuneKnown(c) && offersPowerTuning(c.patune)]);
-let radioTabShown = radioTabSays(null);
-// The Radio tab's transmit power tuning, only where the PATUNE INFO of the radio on the line now offers it
-// (patune.js). Without that answer (a read at the connection that timed out), or on a programming cable, where one
-// radio can be swapped for the next while the cable stays open, the tab asks again itself (askPatunePart), and
-// askPatune draws the tab again with the answer
-function powerTuningPart() {
-	const c = S.conn;
-	radioTabShown = radioTabSays(c);
-	if (patuneWanted(c)) askPatunePart(c);
-	if (!patuneKnown(c) || !offersPowerTuning(c.patune)) return [];
-	return [h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
-		h("p", {}, button(t("editor.patune.open"), openPowerTuning))];
-}
-
-// The Radio tab's own ask: c's PATUNE INFO while there is no answer, and on a cable the radio on the line again
-// (onLine), so a swapped radio's UID gets its own INFO. At most once every PATUNE_RETRY_MS for each connection, never
-// while an operation has the radio, and again on a timer while the tab stays shown
-const PATUNE_RETRY_MS = 5000;
-const patuneWanted = (c) => !c.transport.lost && (!patuneKnown(c) || !!c.cable);
-let patuneRetry = { conn: null, at: 0 }, patuneTimer = null;
-function askPatunePart(c) {
-	const now = Date.now();
-	const wait = patuneRetry.conn === c ? patuneRetry.at + PATUNE_RETRY_MS - now : 0;
-	if (wait <= 0 && !radioBusy) {
-		patuneRetry = { conn: c, at: now };
-		exclusive(() => (c.cable ? onLine(c) : askPatune(c)))
-			.catch((e) => diag.note("radio tab: radio not asked again", { error: e?.message || String(e) }));
-	}
-	clearTimeout(patuneTimer);
-	patuneTimer = setTimeout(() => {
-		patuneTimer = null;
-		if (S.conn === c && S.tab === "radio" && patuneWanted(c)) askPatunePart(c);
-	}, wait > 0 ? wait : PATUNE_RETRY_MS);
 }
 
 // --- Keys (keyspart.js): Settings > Keys of one radio ---
@@ -866,78 +826,6 @@ function keysSection() {
 			change(t("editor.undo.edit"), () => (S.model.general = { ...S.model.general, keySlots: next }));
 			if (at) document.getElementById(at)?.focus();
 		} });
-}
-
-// --- Transmit power tuning (patune.js) ---
-
-function openPowerTuning() {
-	return exclusive(async () => {
-		let c;
-		try {
-			c = await connect();
-			if (!c) return;
-			// a programming cable stays open while one radio is swapped for the next: the radio on the line now (its name,
-			// VERSION and PATUNE INFO) before the page says anything about it or saves its values with its identity
-			await onLine(c);
-			const link = c.transport.link;
-			// read again at each opening (patune.js connPatuneRead): the answer is kept for the Radio tab, and its error,
-			// unlike onLine's, is the page's. The tab is drawn again by this radio's answer either way
-			const query = () => link.patuneInfo();
-			let info;
-			try {
-				info = await connPatuneRead(c, query);
-			} finally {
-				refresh();
-			}
-			if (!info) return say(t("editor.patune.none", { radio: c.radio.name }), "warn");
-			// the same answer as the Radio tab's button (patune.js): a radio whose menu is its only calibration refuses
-			if (!offersPowerTuning(info)) return say(t("editor.patune.menu_radio", { radio: c.radio.name }), "warn");
-			const read = async () => {
-				const out = [];
-				for (let b = 0; b < info.bands.length; b++) out.push(await link.patuneGet(b, info.rows.length, info.bands[b].hz.length, info.levels));
-				return out;
-			};
-			const data = await read();
-			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
-			const probe = c.probe || S.conn?.probe;
-			// after a store or clear: the bands again, and which of them the radio ignores its own values for now. A failed
-			// INFO keeps the flags as they were (the store itself went through)
-			const reload = async () => {
-				try {
-					const fresh = await connPatuneRead(c, query);
-					for (const [i, b] of (fresh?.bands || []).entries()) if (info.bands[i]) info.bands[i].ignored = b.ignored;
-				} catch (e) {
-					diag.note("power tuning info failed", { error: e?.message || String(e) });
-				}
-				return read();
-			};
-			patuneDialog({ info, data, t, reload,
-				levelGuide: info.levelGuide ? {
-					read: (token) => link.patuneLevelInfo(token),
-					trial: (...args) => link.patuneLevelTrial(...args),
-					store: (...args) => link.patuneLevelStore(...args),
-					readSlots: info.levelSlots ? () => link.patuneLevelSlots() : null,
-					storeSlot: info.levelSlots ? (...args) => link.patuneLevelStoreSlot(...args) : null,
-					simTune: S.sim ? (hz) => S.fake.patune.levelTuneHz = hz : null,
-				} : null,
-				guide: {
-					read: (point, hz) => link.patuneGuideRead(point, hz, info.levels),
-					test: (point, hz, step, dmr) => link.patuneGuideTest(point, hz, step, dmr),
-					store: (point, hz, steps) => link.patuneGuideSet(point, hz, steps),
-				},
-				radio: { board: probe?.board || c.radio.id, name: c.radio.name, firmware: probe?.version?.release || probe?.git || "" },
-				store: (b, own) => link.patuneSet(b, own).then(() => diag.note("power tuning stored", { band: info.bands[b].name })),
-				clear: () => link.patuneClear().then(() => diag.note("power tuning cleared")),
-				error: (e) => {
-					diag.note("power tuning refused", { status: e?.status, error: e?.message });
-					if (e instanceof LinkError && e.status === 2) return t("editor.patune.err_values");
-					if (e instanceof LinkError && e.status === 7) return t("editor.patune.err_refused");
-					return radioError(e) || String(e?.message || e);
-				} });
-		} catch (e) {
-			await fail("power tuning", e);
-		}
-	});
 }
 
 // --- Signaling tone roll and preview ---
@@ -1081,16 +969,6 @@ function newCodeplug() {
 
 // --- Radio ---
 
-// PATUNE INFO, until the radio answers once a connection: the Radio tab offers Power tuning by the same answer the
-// page opens with (patune.js offersPowerTuning), so a radio whose menu is its only calibration shows no button. The
-// tab, when shown, is drawn again for the radio on the line once what it shows changed (a connection, a swap)
-async function askPatune(c) {
-	const info = await connPatune(c, () => c.transport.link.patuneInfo(),
-		(e) => diag.note("power tuning info failed", { error: e?.message || String(e) }));
-	if (c === S.conn && S.tab === "radio" && radioTabSays(c) !== radioTabShown) refresh();
-	return info;
-}
-
 async function connect() {
 	// a connection whose port went away (a radio unplugged, or restarted after a write) is made again: kept, every
 	// later read or write went to nothing and failed with no answer
@@ -1098,30 +976,19 @@ async function connect() {
 		diag.note("radio connection lost: connecting again");
 		await dropConnection();
 	}
-	if (S.conn) {
-		await askPatune(S.conn);	// asked again after a read that failed
-		return S.conn;
-	}
+	if (S.conn) return S.conn;
 	let stream, cable = false;
 	if (S.sim) {
 		// #sim-compact: firmware that reads a format C ID database; &release=vYY.M: a radio that runs that release;
 		// &git_time=N: a build of a commit from that time (Unix seconds)
 		const hash = location.hash;
-		// #sim-patune: a radio with transmit power tuning (fakepatune.js); &factory=refused: factory values it refuses;
-		// &rows=unused: a band whose levels come from its top row only; &guide=1: guided calibration
-		const patune = hash.startsWith("#sim-patune");
 		// &board=NAME: another radio (its debug link board name); &keys=N, &off=A,B: VERSION keys= and off=
 		const arg = (k) => hash.match(new RegExp(`[#&]${k}=([^&]*)`))?.[1];
-		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) :
-			patune ? (arg("guide") === "1" ? "Baofeng DM-36" : "MD-9600") : "DM-1701",
+		S.fake = S.fake || new FakeCpsRadio({ board: arg("board") ? decodeURIComponent(arg("board")) : "DM-1701",
 			image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign", keys: arg("keys") ?? null, off: arg("off") ?? null,
-			patune: patune ? new FakePaTune({ factory: arg("factory") === "refused" ? [REFUSED_FIRST] : [],
-				unused: arg("rows") === "unused" ? UNUSED_ROWS : [], guided: arg("guide") === "1",
-				levelGuide: arg("levels") === "1", levelSlots: arg("slots"),
-				levelTuneHz: arg("band") === "vhf" ? 146000000 : 446000000 }) : null,
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js). #sim-nxdn: firmware with NXDN
 			// caller ID (with &release=v0.15.0, a release the editor adds NXDN callsigns for: nxdn-iddb.md 5.4)
-			features: patune ? "FM,DMR,PA_TUNE" : hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
+			features: hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" :
 				hash.startsWith("#sim-nxdn") ? "FM,DMR,IDDB_COMPACT,NXDN,NXDN_ID_LOOKUP" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF,M17" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();
@@ -1162,7 +1029,6 @@ async function connect() {
 		diag.note("radio found", { radio: radio.id, board: probe.board, git: probe.git, features: probe.features });
 		// dbKnown: the radio's ID database is the model's (read or written since the model was loaded)
 		S.conn = { transport: tr, radio: sizedRadio(tr), probe, image: null, uid: null, cable, dbKnown: false };
-		await askPatune(S.conn);
 		return S.conn;
 	} catch (e) {
 		await tr.close();
@@ -1271,7 +1137,7 @@ async function exclusive(fn) {
 async function onLine(c) {
 	const uid = usableUid(await c.transport.who(S.radios));
 	c.radio = sizedRadio(c.transport);
-	c.probe = c.transport.probe;	// this radio's VERSION (who asks again), for the Radio tab and its PATUNE INFO
+	c.probe = c.transport.probe;	// this radio's VERSION (who asks again)
 	if (c.image && (!uid || uid !== c.uid)) {
 		diag.note("radio changed: read before write", { was: c.uid, now: uid });
 		c.image = null;
@@ -1286,11 +1152,7 @@ async function onLine(c) {
 		c.cacheUid = uid;
 		if (c.cache) diag.note("radio image from an earlier session", { bytes: bytes.length });
 	}
-	// another radio's answer is not this one's (patune.js connPatune): a new UID on the line is asked again, also where
-	// the rest of the key is the same
-	if (uid !== c.uid) c.patune = undefined;
 	c.uid = uid;
-	await askPatune(c);
 }
 
 // The radio's bytes as now known kept for the next session; the ID database's from the cache when this session

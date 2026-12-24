@@ -73,7 +73,7 @@ function editor() {
 		offerNxdnFit: (c, x, ticks) => { e.reduced = { x, ticks: { ...ticks } }; }, NXDN_MIN: nxdn.MIN_NAME, confirmDialog: (text, label, go) => { e.confirm = { text, go }; }, hasDb: (b) => !!readHeader(b) || !!nxdnHeader(b), equal, decodeGeneral, CodeplugImage, convertDb, RangeError,
 		RADIOS, dbHeader: readHeader, readSlots, keysReview: () => null, estimate: () => 1, fmtNum: String, madeFor: () => [],
 		problems: () => [], t: (k) => k, list: (x) => x.join(), diag: { note() {} }, sizedRadio: (tr) => tr.radio,
-		loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {}, refresh() {}, show() {}, askPatune: async () => {},
+		loadRadioImage: async () => null, keepRadioImage() {}, otherLayoutNote() {}, refresh() {}, show() {},
 		draftSoon() { e.drafts = (e.drafts ?? 0) + 1; }, ensureStorage: async () => true, connect: async () => S.conn,
 		exclusive: (fn) => fn(), withProgress: (title, fn) => fn({ set() {} }, undefined),
 		fail: async (stage, err) => { throw err; },

@@ -44,10 +44,10 @@ note = "This radio is still in testing. The AT32 version is in early testing. Th
 id = "dm36"
 note = "This radio is still in testing. FM and DMR voice testing is ongoing."
 
-# The radios whose builds ship the power calibration menu (CONFIG_PA_LEVEL_MENU, docs/spec/ui.md 2.8), each one's menu
-# its only power calibration (patune.menu_only; item 134, Dave, 2026-12-23). config/crucible.mk sets both by board;
-# site/tests/editor-patune.test.mjs checks every radio's builds against this record, so the menu moves to another
-# radio only by a change to both
+# The radios whose builds ship the power calibration menu (CONFIG_PA_LEVEL_MENU, docs/spec/ui.md 2.8): the only
+# power calibration, since the Codeplug Editor has none (item 134, Dave, 2026-12-23). config/crucible.mk sets the switch
+# by board; site/tests/pa-menu-builds.test.mjs checks every radio's builds against this record, so the menu moves to
+# another radio only by a change to both
 [pa_menu]
 boards = ["dm32"]
 
