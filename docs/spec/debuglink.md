@@ -187,9 +187,7 @@ does `features=`, and a build without the debug link sends them too, from the st
 CODEPLUG's area 1 (3.20, [voice-prompts.md](voice-prompts.md) 7.1). The radio's INFO says whether its board has an area.
 
 `PA_TUNE` is in `features=` in a build with `CONFIG_PA_TUNE` or `CONFIG_PA_LEVEL_GUIDE` (PATUNE, 3.31), and
-`PA_LEVEL_MENU` in a build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8). Whether the Codeplug Editor offers Power
-tuning comes from PATUNE INFO's `patune.menu_only` (3.31), not from `features=`: a menu build from before the flag
-reports the menu there only.
+`PA_LEVEL_MENU` in a build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8).
 
 `THEME_PACK` is in `features=` in a build with `CONFIG_THEME_PACKS`: a theme pack loads over CODEPLUG's area 2
 ([cps-fast.md](cps-fast.md) 3.9, [theme-packs.md](theme-packs.md)). The `storage` view's `settings.theme_pack` is the
@@ -1253,85 +1251,36 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 4 | COMMIT | band u8 | none. Stores the band's held rows as its own values: the whole band or nothing. Drops the held rows |
 | 5 | GUIDED_GET | slot u8, frequency u32 (Hz, 0 selects the saved or default frequency) | frequency u32, max step u16, flags u8 (bit 1: profile saved at this frequency; bit 0 is always 0), one u16 drive step per power level |
 | 6 | (removed) | was GUIDED_TEST, a drive staged for the next PTT | bad argument (2). Not to be used again |
-| 7 | GUIDED_SET | slot u8, frequency u32, one u16 drive step per power level (all 0 clears the slot) | none. Stores all levels together |
-| 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, `free=1` where the board leaves every level to the user at `hz` (absent otherwise, see below), and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
-| 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual; 1 refused; any other value a bad argument) | none. Drive 0 cancels the matching token |
-| 10 | LEVEL_STORE | frequency u32, replacement drives u16 per logical level, then expected drives u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
+| 7 | (removed) | was GUIDED_SET, which stored a guided profile | bad argument (2). Not to be used again |
+| 8 | LEVEL_INFO | none | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `free=1` where the board leaves every level to the user at `hz` (absent otherwise, see below), and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
+| 9 | (removed) | was LEVEL_TRIAL, a drive armed for the next PTT | bad argument (2). Not to be used again |
+| 10 | (removed) | was LEVEL_STORE, which stored a preset by its frequency | bad argument (2). Not to be used again |
 | 11 | SLOT_LIST | none | Three records in storage order (four in a build with `CONFIG_PA_LEVEL_MENU`: the reply is 20 bytes per slot). Each holds a frequency u32 and eight drives u16. An empty slot is all zeroes |
-| 12 | SLOT_STORE | slot index u8 (0–2, 0–3 with `CONFIG_PA_LEVEL_MENU`), new frequency u32, expected frequency u32, eight new drives u16, eight expected drives u16 | none. Store one slot, including a change of frequency, with one settings commit. The request is exactly 42 bytes and has no flags |
+| 12 | (removed) | was SLOT_STORE, which stored a preset by its slot | bad argument (2). Not to be used again |
 
-INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
-may still be absent. The radio reports drive counts, never estimated watts. It stores up to three exact-frequency
-presets in the settings journal. LEVEL_STORE keeps the same slot for an existing frequency or uses the first
-empty slot. It refuses a new frequency when all three slots are in use. A `CONFIG_PA_LEVEL_MENU` build has a fourth
-slot that only SLOT_STORE and the menu's Save fill: there LEVEL_STORE changes a frequency held in any of the four
-slots, but a new frequency with the first three slots in use answers bad argument (2), the fourth slot free or not. Saving one frequency leaves the others,
-the factory values and any legacy band tables in place.
-On transmit, a preset applies at its saved frequency and physical power level. A level with an alias uses the
-same adjustment as its canonical level. Send zero in the aliased slots; both LEVEL_STORE and SLOT_STORE refuse
-nonzero values on aliased levels.
+INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations (8 and 11), and
+`patune.level_slots=1` for SLOT_LIST. INFO of a `CONFIG_PA_LEVEL_MENU` build also reports `patune.level_menu=1`. The
+factory table may still be absent. The radio reports drive counts, never estimated watts.
+
+This link reads the presets and never stores or tests one. The radio's own menu does both ([ui.md](ui.md) 2.8). A
+build without the menu still applies the presets already in its settings journal, and nothing in it changes them:
+CLEAR and COMMIT apply to the row tables and the guided profiles only.
+On transmit, a preset applies at its saved frequency and physical power level, or in its 10 MHz block in a
+`CONFIG_PA_LEVEL_MENU` build. A level with an alias uses the same adjustment as its canonical level.
 
 `free=1` in LEVEL_INFO: the board leaves every level to the user at that frequency (`hal_radio_t.tx_drive_range`, as
 for the calibration menu, [ui.md](ui.md) 2.8). Each level's `min` and `max` are then the board's whole drive range
-there, and LEVEL_TRIAL, LEVEL_STORE and SLOT_STORE check a drive against that range only. The levels need not rise,
-and a level may be above the factory top level's drive. A drive of 0 still means the factory drive, and the menu
-build's 10 MHz block rule still applies. The menu warns above the board's own threshold; the debug link does not.
+there. The levels need not rise, and a level may be above the factory top level's drive. A drive of 0 still means the
+factory drive.
 
-Without `free=1`, the lowest level's minimum bound respects the board's hardware turn-on or ramp
-floor (`hal_radio_t.tx_drive_floor`), no non-zero override may exceed the board's nominal top power level's drive,
-and trials and stores enforce non-decreasing (`<=`) ordering against all effective neighbors so no non-zero override
-can introduce or worsen a dip even on a dipping factory table. Valid tied neighboring presets are accepted; an
-all-zero store always clears all overrides back to factory calibration even if factory levels dip, and a level whose
-tunable bounds are currently empty still reports its factory `base` (with `min=0` and `max=0`) and any `saved` value so
-clearing that level to zero remains permitted in both single-level and all-level restores. The firmware checks
-calibrated limits and ordering again at key-up and clears the override when FM or digital transmit ends.
+Without `free=1`, the lowest level's minimum bound respects the board's hardware turn-on or ramp floor
+(`hal_radio_t.tx_drive_floor`), no override may exceed the board's nominal top power level's drive, and the levels may
+not fall (`<=`) against their effective neighbors. A level whose tunable bounds are empty still reports its factory
+`base` (with `min=0` and `max=0`) and any `saved` value. The firmware checks the calibrated limits and the order again
+at key-up, and clears the override when FM or digital transmit ends.
 
-While the radio's calibration menu holds the transmitter (`CONFIG_PA_LEVEL_MENU`, [ui.md](ui.md) 2.8), LEVEL_TRIAL with
-a nonzero drive answers REFUSED, as do RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8): the menu chose
-the drive its tests key. A cancel (drive 0) still goes through.
-
-LEVEL_TRIAL queues a manual-PTT trial on the radio task, stamping the current disconnect epoch into each queued
-request so a pre-disconnect arm cannot be revived by a later enqueue attempt. It requires idle tone-free simplex FM, normal transmit
-checks and a calibrated drive within safe bounds. A request with `timed` 1 (a computer-timed transmission) is refused
-(`REFUSED`); any other value but 0 is a bad argument (2).
-While a trial is already armed or keyed, another start request is ignored until the active trial ends or is canceled.
-Manual mode arms one PTT for up to 30 seconds. The configured transmit time-out can end the transmission sooner.
-Only physical PTT can start or release a manual trial. Host and injected PTT are ignored during a trial.
-On USB CDC links, any electrical Debug Link disconnect or protocol switch bumps a sticky disconnect epoch
-checked by the radio state machine and key-up path, so a disconnect disarms at once and cannot be dropped even when the
-radio request queue is full.
-An armed test has a one-second lease: the editor renews it with the token in LEVEL_INFO, and lease expiry disarms the
-test. The lease does not apply once physical PTT has keyed the test. Where PTT shares the programming cable's receive
-line, the held key grounds the line, so no request reaches the radio until the release. A keyed test ends at the
-release (3, measured), at the 30-second deadline from arming (4) and at the transmit time-out. A matching cancel, a
-channel change or power-off also end a test. The radio then waits for physical PTT release before allowing another
-transmission. Poll LEVEL_INFO with the token to read 0 (none), 1 (armed), 2 (keyed), 3 (ended), or 4 (refused or
-canceled). The lease cannot extend the
-absolute deadline or restart an expired trial.
-
-LEVEL_STORE reserves the same idle frequency on the radio task until the settings write finishes. It compares the
-expected drives with the current preset before it writes. A successful reply means the values are stored. The legacy CLEAR and COMMIT operations apply to their original tables and
-older guided profiles only.
-
-INFO reports `patune.level_slots=1` for the two slot operations. SLOT_LIST reads the committed settings.
-SLOT_STORE uses the same idle, simplex FM and drive checks as LEVEL_STORE. It is 42 bytes: a request with a byte
-more (a later firmware's flags) is a bad argument (2), and nothing is written. INFO of a `CONFIG_PA_LEVEL_MENU` build
-reports `patune.level_menu=1` and `patune.level_step`, the drive counts in one unit of the menu, and
-`patune.menu_only`: 1 where the menu is the radio's only power calibration (`RFOUNDRY_PA_MENU_ONLY`, set by the build),
-0 where the Codeplug Editor's Power tuning is offered beside it. A menu build without the key (before it) counts as 1.
-The new frequency
-must match the radio's current receive and transmit frequency. Alias levels and indexes beyond the board's levels
-must carry zero new drive. The radio compares the slot's expected frequency and all eight expected drives under the
-storage lock. It also refuses a frequency in another slot. In a `CONFIG_PA_LEVEL_MENU` build a slot serves its 10 MHz
-block: a store is refused when another slot holds a frequency of the new frequency's block, unless the slot stored
-(the selected one; for LEVEL_STORE, the one found on that frequency) already holds that exact frequency (two slots an older firmware left in one block can each be changed on their own
-frequency, and each can be cleared). All-zero new drives clear only a selected slot at its own frequency. A
-successful replacement updates the frequency and drives in one commit. Other slots keep their indexes and values. To
-undo a replacement, tune to the previous frequency and send the previous values as the new drives and the now-saved
-slot as the expected record. In a `CONFIG_PA_LEVEL_MENU` build that reversal answers REFUSED when the replacement took
-the slot out of a block it shared with an older firmware's other slot, and that slot is still in the block: the
-previous frequency would be a second slot of the block. The menu's Undo of the slot puts it back beside the other one
-([ui.md](ui.md) 2.8), as long as the other slot is unchanged.
+While the radio's calibration menu holds the transmitter, RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8) answer
+REFUSED: the menu chose the drive its tests key.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band
@@ -1344,9 +1293,8 @@ ROW request selects the automatic drive.
 
 Boards with guided calibration advertise `patune.guided`, the default frequencies in Hz separated by `|`, and
 `patune.guide.<slot>.range`, the inclusive lower and upper bounds in Hz separated by `|`. GUIDED_GET reports a
-maximum of 0 if the frequency lacks usable calibration. GUIDED_SET refuses writes while transmitting (7), and
-refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted. No operation tests a
-guided profile's drive: a radio's levels are tested from its own menu ([ui.md](ui.md) 2.8) or with LEVEL_TRIAL.
+maximum of 0 if the frequency lacks usable calibration. A profile that an earlier firmware's guided calibration stored
+still applies on transmit. This link reads it (GUIDED_GET) and removes it (CLEAR), and stores no new one.
 
 - COMMIT and CLEAR are refused (7) while transmitting, and when the board can't store them. ROW only holds values, so
   it is taken at any time.
@@ -1359,19 +1307,7 @@ guided profile's drive: a radio's levels are tested from its own menu ([ui.md](u
 
 `rfoundry_debug.py patune` prints the description and each band's values (`--json` as JSON). `patune set BAND ROW POINT
 VALUE ...` changes own values and keeps the band's others (`factory` for VALUE removes one); `patune clear` removes them
-all legacy overrides. The Codeplug Editor uses exact-frequency calibration when available and the older guided
-profiles when those are advertised. Otherwise it guides measurements at the radio's
-factory frequency points and stages edits to the selected row for review. Edits use ROW and COMMIT and remain in
-use until changed or cleared. For a band with one usable row, the advanced table offers a slider to scale the
-factory drive values together. The scale uses the same band store operation as individual edits. The editor
-offers none of this where INFO says the menu is the radio's only calibration (`patune.menu_only=1`, or
-`patune.level_menu=1` without the key): that radio is calibrated from its own menu ([ui.md](ui.md) 2.8). The editor
-reads INFO once a connection, for a radio whose `features=` has `PA_TUNE`, and decides both the Radio tab's button and
-the page from it. The answer belongs to the radio on the line: after a swap on an open cable, or a read that failed,
-the editor asks again at the next operation. The Radio tab asks itself when it is drawn and again every 5 s while it
-stays open without an answer, and on a programming cable it identifies the radio on the line every 5 s too, so a
-swapped radio's new UID gets its own INFO. It never asks while another operation has the radio, and draws itself
-again with the answer.
+all row overrides and guided profiles. No page of the site uses PATUNE.
 
 ### 3.32 LINK_HOLD
 
@@ -1407,8 +1343,8 @@ without `CONFIG_CRASH_LOG` answers unavailable to a watch.
 - RX2 BRIDGE and RESTART need their token and are refused while transmitting. The bridge keeps the transmitter off
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
-- PATUNE writes only the board's own tuning record. COMMIT, CLEAR, and GUIDED_SET are refused while transmitting.
-  LEVEL_TRIAL arms a drive for the operator's next PTT (3.31).
+- PATUNE writes only the board's own tuning record. COMMIT and CLEAR are refused while transmitting. No operation
+  keys the transmitter or stages a drive (3.31).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).

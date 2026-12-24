@@ -99,9 +99,9 @@ Each page is a record with its own length, and a short page fills the fields it 
 | The next save numbers past the newest record of any page | Sequence numbers stay unique |
 | No save erases a sector holding a page of the set in force (up to 32 sectors are tracked) | A page that an older firmware left behind stays readable until the next full save |
 
-The power calibration editor can replace one exact-frequency preset by slot index
-([Debug link](debuglink.md#331-patune)). Comparison and replacement hold the storage lock through the commit.
-The on-flash settings format stays the same.
+The radio's calibration menu replaces one exact-frequency preset by slot index ([ui.md](ui.md) 2.8). Comparison and
+replacement hold the storage lock through the commit. A build without the menu reads and applies the presets and never
+writes one.
 
 A build with `CONFIG_PA_LEVEL_MENU` ([ui.md](ui.md) 2.8) keeps four slots (the others three) and adds page 4, 84 bytes: a
 mask and, for each of the four slots, the preset from before its last change (a save or a clear). Bit n of the mask

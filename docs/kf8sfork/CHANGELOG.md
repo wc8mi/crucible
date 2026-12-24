@@ -11,6 +11,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Power calibration: hold OK to transmit.** On a radio with the **Power calibration** menu, holding **OK** on a power
+  level transmits the test, and **Back** keeps the value. **PTT** does not transmit while the menu is open, from the
+  key, rigctld or the network. It works as usual once the menu is closed. Host-tested; untested on a radio.
+- **The Codeplug Editor no longer calibrates the transmit power.** The Power tuning page and the debug link operations
+  that tested and stored levels for it are gone. Calibration is done on the radio. A radio without the menu has no way
+  to calibrate its levels until it gets the menu. Values already stored in a radio still apply.
+
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).
