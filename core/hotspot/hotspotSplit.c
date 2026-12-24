@@ -660,8 +660,8 @@ static void sched_expire(void)
 	}
 }
 
-// The earliest queued burst's boundary, µs from now (INT32_MAX: none)
-static int32_t sched_first_us(void)
+// The earliest queued burst's boundary, µs from now (INT32_MAX: none), and its mark (NULL: not asked)
+static int32_t sched_first_us(uint32_t *mark)
 {
 	uint32_t c, t;
 	int8_t ts;
@@ -674,7 +674,12 @@ static int32_t sched_first_us(void)
 		if (sp.sched[i].used) {
 			int32_t u = until_boundary(sp.sched[i].counter - sp.cbase, c, t);
 
-			best = (u < best) ? u : best;
+			if (u < best) {
+				best = u;
+				if (mark != NULL) {
+					*mark = sp.sched[i].mark;
+				}
+			}
 		}
 	}
 	return best;
@@ -685,7 +690,7 @@ static bool mark_live(uint32_t mark)
 {
 	uint32_t now = hotspot_press_mark();
 
-	return (now != 0 && mark == now) || (sp.keyed && mark == sp.key_mark);
+	return mark != 0 && (mark == now || (sp.keyed && mark == sp.key_mark));
 }
 
 // The host asks for the transmitter
@@ -728,6 +733,7 @@ static void sched_clear(void)
 static void tx_poll(uint32_t now_ms)
 {
 	const hal_dmr_modem_t *m = modem();
+	uint32_t first_mark = 0;
 
 	if (sp.cooldown && ((int32_t)(now_ms - sp.cooldown_ms) >= 0)) {
 		sp.cooldown = false;
@@ -759,9 +765,10 @@ static void tx_poll(uint32_t now_ms)
 		if (!sp.keyed) {
 			sched_expire();
 		}
-		if (!sp.keyed && !sp.want_key && !sp.cooldown && !hotspot_guard_cooling() && (sched_first_us() < SPLIT_SCHED_KEY_US)) {
+		if (!sp.keyed && !sp.want_key && !sp.cooldown && !hotspot_guard_cooling() &&
+		    (sched_first_us(&first_mark) < SPLIT_SCHED_KEY_US)) {
 			sp.want_key = true;	// a queued burst keys up in time for its slot (a TS1 slot first)
-			sp.want_mark = hotspot_press_mark();	// theirs: drop_stale left no others
+			sp.want_mark = first_mark;	// that burst's, not what is current now
 			sp.sched_key = true;
 			sp.sched_last_ms = now_ms;
 		}
@@ -777,8 +784,9 @@ static void tx_poll(uint32_t now_ms)
 		if (sp.stream == SPLIT_STREAM_BUFFER) {
 			tx_feed(now_ms);	// two bursts ahead per slot, then key
 		}
-		if (hotspot_press_mark() != sp.want_mark) {
-			drop_stale();		// TX inhibit came on in this poll
+		if (!mark_live(sp.want_mark)) {
+			m->bs_key(false);	// TX inhibit came on in this poll: out of the modem's queues too (tx_feed)
+			drop_stale();
 			return;
 		}
 		m->bs_key(true);
@@ -818,7 +826,7 @@ static void tx_poll(uint32_t now_ms)
 	if (sp.stream == SPLIT_STREAM_SCHED) {
 		sched_commit(now_ms);
 		sched_expire();
-		if (sp.sched_key && drained && (sched_first_us() == INT32_MAX) &&
+		if (sp.sched_key && drained && (sched_first_us(NULL) == INT32_MAX) &&
 		    ((uint32_t)(now_ms - sp.sched_last_ms) >= SPLIT_SCHED_HANG_MS)) {
 			tx_unkey();	// a key-up the queued bursts made ends after them
 			bsOutboundReset(&sp.out);
@@ -1724,7 +1732,7 @@ static void split_command(const uint8_t *p, uint8_t len, uint32_t t_rx, uint32_t
 static void tx_cwid(const uint8_t *p, uint8_t len)
 {
 	if (sp.cw || sp.keyed || sp.want_key || sp.unkey_req || bsOutboundBusy(&sp.out) || cooling() ||
-	    (sched_first_us() != INT32_MAX) || (len == 0)) {
+	    (sched_first_us(NULL) != INT32_MAX) || (len == 0)) {
 		nak(MMDVM_SEND_CWID, MMDVM_NAK_FULL);
 		return;
 	}

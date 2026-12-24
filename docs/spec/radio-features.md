@@ -417,6 +417,8 @@ request made under a block, or before one, is never sent after it, however late 
 | CW ID | as the host's command comes in | not sent, `cw_busy` ends |
 | A hotspot host's voice call, stream or data list | at its first frame; it goes on until its end frame, or 1 s without a frame (a data list: `HOTSPOT_DATA_GAP_MS`) | the rest of the call goes nowhere, not even as a late entry |
 | A split duplex key-up (`DMR_START` 01) | at the first one after a 00, a role change or 2 s of host silence | the key-up and its bursts are dropped |
+| A scheduled split duplex burst | as the host's command comes in; the key-up made for it has its mark | the key-up and the burst are dropped |
+| A repeater's key-up ([sfr.md](sfr.md) 2) | as each burst is heard or comes from the host; an idle beacon's when it is due | the bursts, and a key-up the modem refused and the runner would try again |
 | DMR data the user or a host sends, APRS | as the message, packet or frame is handed in ([dmr-data.md](dmr-data.md) 12.6.5, [aprs.md](aprs.md) 6) | ends failed, its retries too |
 | VOX | the last time the microphone was quiet | the voice has to stop and start again (3.4) |
 
@@ -429,6 +431,8 @@ request made under a block, or before one, is never sent after it, however late 
 - **Hotspot keying.** On boards that key per burst, the armed keying is dropped in the first pass of the radio task after
   a block began, even if the block is gone by then, and armed again once the mark is not 0 and nothing from before the
   block is being sent.
+- **Right before the start.** The last comparison comes after everything the start needs is prepared. When it fails, the
+  bursts or symbols already in the modem's queues are cleared too, so the next transmission doesn't send them.
 - **On the air.** The block alone doesn't cut a transmission that is on the air. A PTT transmission goes on until its
   release; a hotspot one is cut when the inhibit itself is applied, as before.
 - **Answers** (DMR data responses, TMS ACKs, ARS), an automatic APRS beacon and the emergency alarm are asked for by

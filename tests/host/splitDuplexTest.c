@@ -649,7 +649,17 @@ static bool r_cw_id(const char *callsign, uint8_t len)
 }
 static bool r_cw_busy(void) { return cw.busy; }
 static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
-static uint32_t r_press_mark(void) { return press; }
+static unsigned press_off_at;	// TX inhibit comes on at this read of the mark from now (0: it doesn't)
+static uint32_t press_off_to;	// ... and the mark is this from there (0, or a new one: on and off again)
+static uint32_t off_keyups;	// ... the key-ups made before it
+static uint32_t r_press_mark(void)
+{
+	if (press_off_at != 0 && --press_off_at == 0) {
+		press = press_off_to;
+		off_keyups = ssim.keyups;
+	}
+	return press;
+}
 static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power,
 	.leave = r_leave, .cw_id = r_cw_id, .cw_busy = r_cw_busy, .cw_abort = r_cw_abort,
 	.press_mark = r_press_mark };
@@ -2536,8 +2546,82 @@ static void test_inhibit(void)
 	press = 1;
 }
 
+// TX inhibit coming on at each read of the mark on the way to a key-up (a DMR_START with a call buffered, a scheduled
+// burst), or on and off again: no key-up from there on, and the next one doesn't send what the modem's queues had been given for it
+static void test_inhibit_reads(void)
+{
+	uint8_t head[33], term[33];
+	int32_t ph;
+	uint8_t fl, ts;
+	uint32_t c, t;
+
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, head);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, term);
+	for (int c4 = 0; c4 < 4; c4++) {
+		bool sched = (c4 & 1) != 0;
+		unsigned refused = 0, made = 0;
+
+		for (unsigned at = 1; at <= 400; at++) {
+			press_off_at = 0;
+			press = 1;
+			if (sched) {
+				start_sched(0);
+				CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+				run_ms(100);
+				epoch(&c, &t, &ts);
+				c = (c + 5u) & ~1u;
+				CHECK(sched_cmd(c, 1, 0x41, head) < 0xE0);
+			} else {
+				session(&ssim_modem);
+				CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+				run_ms(100);
+				net(MMDVM_DMR_DATA1, 0x41, head);
+				net(MMDVM_DMR_DATA1, 0x42, term);
+			}
+			press_off_at = at;
+			press_off_to = c4 < 2 ? 0 : 2;
+			run_ms(600);
+			if (press_off_at != 0) {
+				CHECK(ssim.keyups == 1);	// made before that read
+				made++;
+				break;
+			}
+			CHECK(ssim.keyups == off_keyups);
+			if (off_keyups != 0) {
+				made++;
+				continue;
+			}
+			refused++;
+			CHECK(!ssim.keyed && ssim.qn[0] == 0 && ssim.qn[1] == 0);
+			press = 2;
+			run_ms(1100);
+			CHECK(ssim.keyups == 0);
+			unsigned from = ssim.air_n;
+			if (sched) {
+				epoch(&c, &t, &ts);
+				c = (c + 9u) & ~1u;
+				CHECK(sched_cmd(c, 1, 0x41, head) < 0xE0);
+			} else {
+				host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);	// with no voice
+			}
+			run_ms(600);
+			CHECK(ssim.keyups == 1);
+			unsigned n = 0;
+			for (unsigned i = from; i < ssim.air_n; i++) {
+				n += ssim.air[i].b.kind == DMR_BURST_VOICE_LC_HEADER || ssim.air[i].b.kind == DMR_BURST_TERMINATOR_LC;
+			}
+			CHECK(n == (sched ? 1u : 0u));	// its own header alone
+		}
+		CHECK(refused >= 2 && made >= 1);	// both sides of the key-up were met
+	}
+	press_off_at = 0;
+	press_off_to = 0;
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_reads();
 	test_inhibit();
 	test_tact();
 	test_hamming1712();
