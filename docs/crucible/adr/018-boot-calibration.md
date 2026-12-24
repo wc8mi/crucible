@@ -6,12 +6,12 @@
 | | |
 |---|---|
 | Status | Proposed; targets 0.18. No code written, nothing built or tested for this record |
-| Date | 2026-12-24, revision 2: the owner's choices after the size study, and the 16 findings of the review |
+| Date | 2026-12-24, revision 3: the owner's answers to all eight questions, and the corrections of the second review |
 | Decides | How the radio enters, runs and leaves power calibration. Item 134 |
-| Amends | ADR 017 (power calibration on the radio): how its menu opens, and its radio phases. Its steps, slots, bounds and JSON file backup stay, except the parts cut on the MD-UV380 |
+| Amends | ADR 017 (power calibration on the radio): how its menu opens, its radio phases, and D8's rule that only the DM-32UV has four slots and block matching ([Q6](#q6-the-fourth-slot)). Its steps, bounds and JSON file backup stay, except the parts cut on the MD-UV380 |
 
-"Owner" marks a decision by the owner. Everything else is this record's proposal. Questions Q1 to Q8 are
-[open for the owner](#open-questions-for-the-owner); a recommendation there is not a decision.
+"Owner" marks a decision by the owner. Everything else is this record's proposal. The owner has answered questions Q1
+to Q8 ([The owner's answers](#the-owners-answers)). No question is open.
 
 Code references are to PR 599's head, `e4ce11bcd`, which this branch contains. Line numbers will move.
 [Not checked](#not-checked) lists what this record takes from a report or has not verified.
@@ -20,15 +20,13 @@ Code references are to PR 599's head, `e4ce11bcd`, which this branch contains. L
 
 - **Settings > Advanced > Power calibration** checks that the radio is free, then restarts it.
 - The restart carries a one-shot mark in memory that survives a reset. The next start reads it, clears it and comes up
-  in calibration mode.
+  in calibration mode. The first page needs an OK before anything else.
 - Calibration mode never starts the host task and never puts the radio core in normal operation. No running service has
   to be paused or handed over.
 - Leaving always restarts the radio normally.
-- All six non-AnyTone radios can hold the menu. The three STM32F4 radios need shorter code, and two of them also need
-  compiler size flags. The MD-UV380 loses six parts of the menu, Undo among them ([section 7](#7-flash)).
-
-**Eight questions need the owner.** Q1 to Q5 change the design of the start, the restart, Save and the cable check, so
-they come before code. Q6 comes before any image without the menu can follow one with it.
+- The target is the menu on all six non-AnyTone radios. The three STM32F4 radios need shorter code, and two of them also
+  need compiler size flags. The MD-UV380 loses six parts of the menu, Undo among them ([section 7](#7-flash)). The
+  builds with the boot mode still have to prove that it fits.
 
 ## Context
 
@@ -53,9 +51,16 @@ The review of this record's first draft found the direction sound but asked for 
 | DMR ARS deregistration | Skipped at the restart, because the restart drops the registration | e6415 |
 | Clear and Undo | Both stay in calibration mode, with Save, except where a radio's cut removes Undo (the MD-UV380) | e6415, revision brief |
 | Compiler size flags | Accepted for every radio that needs them, of the DM-1701, MD-UV380 and MD-9600 that the size study measured | revision brief, 2026-12-24 |
-| MD-UV380 | Keeps calibration, with all six menu parts cut: 3,564 bytes spare | revision brief |
+| MD-UV380 | Keeps calibration, with all six menu parts cut: 3,564 bytes spare. The entry stores the channel's transmit frequency across the restart ([Q8](#q8-the-frequency-on-the-md-uv380)) | revision brief, e6567 |
 | DM-1701 | No cuts: 1,976 bytes spare | revision brief |
 | MD-9600 | No change. It fits | revision brief |
+| Handoff | Reason `B`, and an OK on the first page ([Q1](#q1-the-handoff-what-may-start-calibration)) | e6567 |
+| Between the last check and the reset | A short restarting gate refuses transmit, host and flash entry ([Q2](#q2-the-gap-between-the-last-check-and-the-reset)) | e6567 |
+| A restart that returns | Carry on where it was, with a message ([Q3](#q3-a-restart-that-returns)) | e6567 |
+| Power lost during Save, Clear or Undo | The screen says to keep the radio on. The result shows only after the readback ([Q4](#q4-power-lost-during-save-clear-or-undo)) | e6572 |
+| UART readiness | Read the UART setup back. If it is wrong, start normally ([Q5](#q5-the-cable-and-uart-readiness)) | e6567 |
+| Slots | Every 0.18 image stores and uses four slots ([Q6](#q6-the-fourth-slot)) | e6572 |
+| Idle USB | The check uses sessions, plus the USB connected signal where there is one ([Q7](#q7-an-idle-usb-connection)) | e6572 |
 
 **One conflict, settled by the exception above.** The study's six parts include Undo. Cutting all six means the
 MD-UV380 has Save and Clear but no Undo, so on that radio a Save or a Clear can't be taken back.
@@ -68,12 +73,13 @@ An earlier idea, a key held at power-on (e6390), is not in the later direction (
 
 **Use the restart reason that the crash log already keeps.** `crash_boot_t.soft` holds a tag and one reason byte in
 memory that survives a reset (`hal/hal_crash.h:77-90`). `crash_reboot` sets the reason, restarts, and takes the reason
-back if the restart returns (`core/crash/crash.c:185-193`). Add one reason:
+back if the restart returns (`core/crash/crash.c:185-193`). Add two reasons:
 
 | Reason | Letter | Meaning |
 |---|---|---|
 | `CRASH_WHY_CALIBRATION` (exists, `hal/hal_crash.h:136`) | `A` | Leaving calibration. The next start is normal |
 | `CRASH_WHY_CALIBRATION_ENTER` (new) | `B` (unused today) | The next start is calibration mode |
+| `CRASH_WHY_CALIBRATION_FAILED` (new) | `F` (unused today) | Calibration mode failed part way through its start. The next start is normal and says so |
 
 The start already does most of the rest. `app_start` calls `crash_init` before it creates the first task
 (`core/app/app.c:178-184`). `crash_init` reads the reason and then sets the word to 0 (`core/crash/crash.c:110`,
@@ -81,7 +87,7 @@ The start already does most of the rest. `app_start` calls `crash_init` before i
 
 | Existing mechanism | Survives | Verdict |
 |---|---|---|
-| Restart reason | A reset | **Use it.** Shared by all platforms, already cleared at each start. [Q1](#q1-the-handoff-what-may-start-calibration) decides whether it needs a second proof |
+| Restart reason | A reset | **Use it.** Shared by all platforms, already cleared at each start. The first page's OK limits what a wrong entry can do ([Q1](#q1-the-handoff-what-may-start-calibration), Owner) |
 | ROM DFU flag in an RTC backup register (`platform/stm32f4/sysboot.c:109-136`) | A reset | No. STM32F4 only |
 | Settings store | A power loss | No. A radio switched off in calibration would come back in it |
 
@@ -93,18 +99,25 @@ The start already does most of the rest. `app_start` calls `crash_init` before i
 | The word reads 0 after it is cleared, by a volatile read | New check, as the DFU flag does. Memory that can't be cleared must not loop into calibration |
 | The image has the menu, and the board has a level lookup, a drive setter and a valid number of power levels | The same test as the menu row (`core/ui/ui_svc_radio.c:333-335`) |
 | Storage, settings and codeplug pass the tests in [finding 12](#finding-12-a-failed-calibration-boot) | The slots and the limits come from them |
+| On the MD-UV380, the stored frequency is valid | There is no other way to give one ([Q8](#q8-the-frequency-on-the-md-uv380)) |
 
 What happens to the mark in each case:
 
 | Case | Result |
 |---|---|
 | No retained memory, or `CONFIG_CRASH_LOG` off (`core/crash/crash.h:62-77`) | No reason can be kept. The menu depends on that switch and is not built without it. With no memory at run time, the entry is refused |
-| Arming fails: `B` does not read back | The radio does not restart. A message says calibration can't start |
-| The restart returns | The reason is taken back. [Q3](#q3-a-restart-that-returns) decides the rest |
-| A reset before the start reads `B` | `B` stays, so the next start that gets that far may be calibration. [Q1](#q1-the-handoff-what-may-start-calibration) |
+| Arming fails: `B` does not read back | The radio does not restart. The mark is taken back as below. A message says calibration can't start |
+| The restart returns | The mark is taken back as below. [Q3](#q3-a-restart-that-returns) gives the rest |
+| A reset before the start reads `B` | `B` stays, so the next start that gets that far may be calibration. It stops at the first page |
 | Clearing fails | Normal start, no retry |
 | Any reset after the clear | Normal start |
-| A crash in calibration mode | Reason `C` (`core/crash/crash_capture.c:99`), so a normal start |
+| A crash in calibration mode | Reason `C` (`core/crash/crash_capture.c:99`), or `N` for a fault inside the capture. Both give a normal start |
+
+**Taking the mark back** is new work. Today `crash_why_undo` writes 0 only if it finds the expected word, and does not
+read the result (`core/crash/crash.c:179-183`). The entry must write 0 to the word, whatever it holds, and read it back
+by a volatile read. If it does not read 0, the mark may still be valid. The radio then works on, and the message adds
+that the next start may open calibration. That start stops at the first page, where nothing can transmit, and Back
+restarts the radio normally. Any later restart with a reason of its own also replaces the mark.
 
 ### 2. What runs in calibration mode
 
@@ -113,7 +126,7 @@ the host link.
 
 | Part | Calibration mode | How |
 |---|---|---|
-| Board, display, keys, storage, settings, codeplug | Runs | Unchanged, including the resume of an interrupted codeplug write (`app.c:109-129`) |
+| Board, display, keys, storage, settings, codeplug | Runs | The same steps in the same order, including the resume of an interrupted codeplug write (`app.c:109-129`). **Their results are new:** each step has to report what it did, because today's interfaces can't tell "nothing to do" from "failed". [Finding 12](#finding-12-a-failed-calibration-boot) lists what is needed and what each result leads to |
 | UI | Runs, opens on the calibration screen | No home screen, no other menu |
 | Radio core | Its own initialization path, then held for calibration | [Below](#the-radio-cores-calibration-path) |
 | Housekeeping loop | Runs | Saves settings, runs storage jobs, watches the power switch (`app.c:165-175`) |
@@ -131,29 +144,37 @@ mode (ADR 017).
 | Debug link, CPS, CPS Fast, update loader, hotspot, TNC, PPP, network, SNMP, TFTP, DMR IP gateway, network APRS | `hostlink_start` is not called. It creates the one task they all run in (`core/hostlink/hostlink.c:754-946`). `cps_openfw_start` is not called either |
 | USB | Its task is created by the host port's `start()` (`drivers/usb/usb_device.c:350-362`), which is not called |
 | DMR data, ARS, texts, emergency, trunking, scan, roaming, CW ID | The radio core returns early while the menu holds it (`core/radio/radio_sm.c:15713-15725`, `16281-16283`), and the calibration path does not initialize them |
-| APRS over RF, position | **New gate.** `position_tick` and `aprs_rf_retry_tick` run before that return (`radio_sm.c:16269-16274`) |
+| APRS over RF, position | **New gate.** `position_init` and `position_load` run at the top of `radio_sm_init`, and `position_tick` and `aprs_rf_retry_tick` run before that return (`radio_sm.c:12328-12342`, `16269-16274`) |
 | Satellite tracking | **New gate.** `radio_task.c:409-414` and `477` handle it outside the menu's request filter |
 | Saved channel, VFO or mode | **New path.** `radio_sm_init` tunes it before the radio task exists |
+| Radio core start-up work outside `radio_sm_init` | **New gate.** `radio_core_start` settles an interrupted zone edit, loads the voice pack header and starts the hotspot's radio side (`radio_task.c:531-600`) |
 
 DMR data, scan, APRS and satellite share the radio task. "Does not start" means one flag fixed for the whole boot, not
 a missing task. The voice modem's own task may exist, but no digital mode is started.
 
 #### The radio core's calibration path
 
-A hold set when the radio task starts comes too late. `radio_core_start` calls `radio_sm_init`, which clears the state
-object, restores the VFOs, initializes DMR and the other modes, selects the saved channel and tunes it, all before the
-task is created. So:
+A hold set when the radio task starts comes too late. `radio_core_start` calls `radio_sm_init`, which starts the
+position service, clears the state object, restores the VFOs, initializes DMR and the other modes, selects the saved
+channel and tunes it, all before the task is created. So:
 
 1. The start stores the calibration choice outside the state object, as `radio_core_safe_start` does
    (`app.c:141-143`). The `memset` in `radio_sm_init` then can't erase it.
-2. `radio_sm_init` reads it right after its `memset` and takes the calibration path before the first tune.
-3. That path runs only this list, and anything added to it needs a reason:
+2. `radio_core_start` and `radio_sm_init` read it first. `position_init` and `position_load`, which today run **before**
+   the `memset`, move behind the normal-start branch. A test placed right after the `memset` would be too late for them.
+3. After the `memset`, the calibration path is taken before the first tune.
+4. The radio task has the same choice. Its loop runs the calibration tick, the clock, the battery and the menu's
+   requests, and none of the per-pass hooks of the services below (`radio_task.c:403-414`, `467-483`).
+5. The path runs only this list, and anything added to it needs a reason:
 
 | Initialized | Skipped |
 |---|---|
 | State defaults, settings preferences the test uses (busy channel lockout, TX time-out, limits) | VFO restore, channel, zone and scan selection |
-| The FM receiver and transmitter, held and muted on the first slot's frequency, or on the board's default calibration frequency when no slot is set | DMR calls and data, NXDN, YSF, M17, D-STAR, P25 |
-| Battery reading, PTT state, the menu hold | Position, APRS, satellite, trunking, roaming |
+| The FM receiver and transmitter, off and muted. **The receiver stays untuned until a validated frequency exists:** the slot the user opened, the frequency typed for a new slot, or on the MD-UV380 the stored one. There is no default frequency | DMR calls and data, NXDN, YSF, M17, D-STAR, P25, hotspot |
+| Locks, the request queue, battery reading, PTT state, the menu hold | Position, APRS, satellite, trunking, roaming, voice prompts |
+
+An interrupted zone edit is not settled in calibration mode, because no zone is used. It stays pending, and the normal
+start after leaving settles it.
 
 A board may still power or configure its GPS module in board setup (`boards/dm32/board.c:229`,
 `boards/db25d/board.c:307`, `boards/md9600/board.c:352`). Nothing processes a position.
@@ -171,11 +192,12 @@ drive shown. Anywhere else in calibration mode it does nothing.
 | Only the menu's test can key the transmitter | `radio_sm.c:2819-2841` | Stays. The last line of defense |
 | TX inhibit, test TX limit, bands, broadcast, AM receive, hardware option, critical battery | `radio_sm.c:2785-2805` | Stays. The broadcast and AM checks need a change for images without those features ([finding 16](#finding-16-radios-over-the-normal-image-budget)) |
 | Busy channel | `radio_sm.c:12777-12812` | Stays, and follows the user's **busy channel lockout**: on, the test waits for a settled, clear receiver; off, a busy channel does not refuse the test, as with ordinary PTT |
-| Synthesizer lock, on a radio with that check | The same function | Stays, whatever the lockout setting is |
+| Synthesizer lock | The same function | Stays, whatever the lockout setting is. It exists only with `CONFIG_SYNTH_LOCK`, and only where the radio can receive the test frequency |
+| A frequency the radio can transmit on but not receive | The same function | As today. With the lockout on, the test is refused. With it off, the test is allowed, and no receiver reading or lock reading backs it. The transmit checks above still apply |
 | Drive limits per level | `radio_sm.c:2812-2817` | Stays |
 | Test ends on release, after 30 s, or at the TX time-out if shorter | `radio_sm.c:12836-12839` | Stays |
 | A press counts only for the level on screen when it was read | `radio_sm.c:12817-12822` | Stays. Paging still happens in this mode |
-| A key held at the first key scan does nothing until released | Every radio (`core/input/input_engine.c:40-59`) | Stays |
+| A key held at the first key scan does nothing until released | Every radio (`core/input/input_engine.c:40-59`), with the first PTT level read before the scan (`core/input/input_task.c:192-204`) | Both stay, also in this start-up order |
 | A shared or plugged PTT line must first settle high | Radios with such a line (`drivers/input/plugptt`, `drivers/input/sharedptt`) | Stays. The first scan can hide a line that is already low, so the row above is not enough there |
 
 The owner's "frequency blocks and settings in effect" is about the normal start after leaving. This record applies the
@@ -191,13 +213,14 @@ calls it (`core/hostlink/hostlink.c:812`).
 **Without the host task, cable data could read as a PTT press and key the test carrier.** So on these radios:
 
 - The calibration start calls the port's `start()` itself, before the input task starts.
-- No part of the application reads or answers the bytes. The counters still run when the receive buffer is full
-  (`platform/hrc7000/uart.c:199-209`).
+- Nobody drains the host port's receive buffer or acts on a host request. The counters still run when that buffer is
+  full (`platform/hrc7000/uart.c:199-209`).
 - The DB25-D PRO's hand mic keys arrive on the same line and are decoded in the receive interrupt
-  (`boards/db25d/mic_db25d.c:14-21`). They also need the port started, and nothing else. A second, separate mic PTT pin
-  has its own settled-high guard.
-- `start()` always reports success, so its result proves nothing. [Q5](#q5-the-cable-and-uart-readiness) decides what
-  does.
+  (`boards/db25d/mic_db25d.c:14-21`). This is application code that reads each byte, and it stays. It also needs the
+  port started, and nothing else. A second, separate mic PTT pin has its own settled-high guard.
+- `start()` always reports success, so its result proves nothing. The start reads the UART's setup back: format, receive
+  interrupt and its handler. If any is wrong, the radio starts normally and the test is never armed
+  ([Q5](#q5-the-cable-and-uart-readiness), Owner).
 
 The other radios in scope use USB as the host port (`boards/dm1701/board.c:190`, `boards/mduv380/board.c:226`,
 `boards/md9600/board.c:188`), and PTT is a separate input. Their port is not started, so a computer sees no device.
@@ -205,12 +228,14 @@ The other radios in scope use USB as the host port (`boards/dm1701/board.c:190`,
 | Cable case in calibration mode, shared line | Result |
 |---|---|
 | Good bytes arriving at the normal rate | Filtered, no PTT |
-| Malformed bytes, or bytes that arrive late | The gate acts on timing and framing errors, not on "data" as such. It is built to filter them, and the attended test has to show it |
+| Malformed bytes that keep coming | Filtered: each flagged byte restarts the time the line has to be low (`drivers/input/sharedptt/shared_ptt.c:26-81`) |
 | Line already low at the start | No PTT until it has gone high |
-| Line pulled low after that, with no data | **Reads as PTT.** On the Adjust page it sends a test, until 30 s or the TX time-out |
+| A break or a malformed byte, then the line stays low with no more bytes for the hold time | **Reads as PTT.** The gate can't tell it from a key press, which looks the same |
+| Line pulled low after it was high, with no data | **Reads as PTT.** On the Adjust page it sends a test, until 30 s or the TX time-out |
 
-The last case exists today, and software can't tell it from a finger. **The page before the restart and the first
-calibration page both say to unplug the cable.** The second notice needs an OK before any page that can transmit.
+The last two cases exist today, and software can't tell them from a finger. **The page before the restart and the first
+calibration page both say to unplug the cable.** The first page's OK is both the confirmation of Q1 and the
+acknowledgment of this notice. No page that can transmit opens without it.
 
 ### 5. Power off, and DMR before the restart
 
@@ -219,7 +244,7 @@ calibration page both say to unplug the cable.** The second notice needs an OK b
 | Switched off in calibration mode | The test stops, settings are saved, the supply drops (`core/app/app.c:60-86`). The next start is normal |
 | Switched off during a Save, Clear or Undo | A write already running finishes first, because both run on the housekeeping task. A write queued just before the switch-off can also still run and show its result, because the loop runs jobs before it checks the switch (`app.c:165-174`) |
 | Automatic power off | The same. If the knob keeps the radio on, the switch-off is canceled and the radio stays in calibration mode, not transmitting |
-| Supply lost | The next start is normal. [Finding 13](#finding-13-power-loss-during-save-clear-or-undo) covers a write that was running |
+| Supply lost | The next start is normal, because the mark was cleared before this mode began. The one exception is a supply lost between arming and the clear, on a radio whose memory outlives it ([finding 2](#finding-2-a-watchdog-power-on-or-crash-never-enters)). [Finding 13](#finding-13-power-loss-during-save-clear-or-undo) covers a write that was running |
 
 **Shutdown needs its own answer in calibration mode.** `power_off` waits up to 3 s for DMR to deregister, and the DMR
 data tick is what ends that wait (`radio_sm.c:13896-13897`). That tick does not run here. On a power-off request the
@@ -242,33 +267,62 @@ restart and that a computer must be unplugged. OK there runs the checks:
 
 | Order | Check | Asked of | If not |
 |---|---|---|---|
-| 1 | No computer session (Owner) | `hostlink_computer_session` (`core/hostlink/hostlink.c:203-226`) | "Not now: a computer is connected" |
-| 2 | No write waiting or running, and no TFTP write open or being committed | The storage job queue, and a new TFTP test ([finding 14](#finding-14-tftp-and-restart-admission)) | "Not now: the radio is busy" |
-| 3 | Not transmitting, nothing in progress, not switching off | The radio core, with the existing list (`radio_sm.c:12635-12686`) | "Not now: the radio is busy" |
-| 4 | Battery not critical | **New here.** Today only the transmit guard asks (`radio_sm.c:2785-2805`) | "Not now: the battery is low" |
-| 5 | Settings saved, then checks 1 to 4 again | The storage job, just before the restart | The same message; a failed save says so |
-| 6 | Restart with reason `B` | `crash_reboot` | It returned: [Q3](#q3-a-restart-that-returns) |
+| 1 | No computer session, and no program on the USB port (Owner) | `hostlink_computer_session` (`core/hostlink/hostlink.c:203-226`), and on a USB host port also its connected signal (`drivers/usb/usb_device.c:364-372`) | "Not now: a computer is connected" |
+| 2 | No write waiting or running, no TFTP write open or being committed, and no codeplug write left to resume | The storage job queue, and a new TFTP question ([finding 14](#finding-14-tftp-and-restart-admission)) | "Not now: the radio is busy". For a write left to resume: "Turn the radio off and on first" |
+| 3 | Not transmitting, not switching off, and none of the work on the radio core's list | The radio core, with the existing list (`radio_sm.c:12635-12686`) | "Not now: the radio is busy" |
+| 4 | Battery not critical | **New in the entry check.** Transmit paths ask today; the calibration entry does not | "Not now: the battery is low" |
+| 5 | MD-UV380: the channel or VFO has a valid transmit frequency | The checks ADR 017 makes for a typed one | "The radio can't transmit there" |
+| 6 | Settings written and read back, also when nothing has changed | The storage job | The save's own message |
+| 7 | **Close the restarting gate, then ask 1 to 5 again** | All of the above | The gate opens again, and the same message shows |
+| 8 | Arm `B` and the MD-UV380's frequency, read both back, restart | `crash_reboot` | The restart returned: [Q3](#q3-a-restart-that-returns) |
 
-The save comes before the last checks because it can be slow. [Q2](#q2-the-gap-between-the-last-check-and-the-reset)
-decides how to treat what starts between check 5 and the reset.
+The save comes before the last checks because it can be slow. A setting that changes after it is written by the restart
+job itself, behind the gate.
+
+The list in check 3 covers calls, messages, scans and tests that a restart would cut. It does not name every request
+that may be on its way to the radio core. The gate has to catch those.
+
+**The restarting gate** (Owner, [Q2](#q2-the-gap-between-the-last-check-and-the-reset)):
+
+| Rule | Detail |
+|---|---|
+| It closes before the last checks | If the checks came first, work could start between them and the gate |
+| What it refuses | Every new key-up, host session or host mode change, and flash write or storage job, except the restart job's own |
+| Work taken before it closed | Still counts. The last checks see the storage queue, the radio core's queue and a host request being served. If one is waiting or running, the entry is refused |
+| One lock | Each entry point asks the gate and takes its work in one step, under the lock that also closes the gate. A flag read without that lock leaves the same gap |
+| The radio core answers for itself | It confirms from its own task that it is unkeyed and will not key |
+| It always opens again | On each refusal, on an arm that does not read back, and on a restart that returns |
 
 **Receiving does not refuse the entry.** Hearing a call or a busy channel is not work that a restart damages, and on a
 busy channel the user could never enter.
 
-**Limits of the computer check:**
+**Limits of the computer check** (accepted by the owner, [Q7](#q7-an-idle-usb-connection)):
 
 - It sees *sessions*: programming, hotspot, TNC, PPP, active or selected USB network, a held debug link, an open
   satellite transfer and CPS Fast.
 - Single debug link commands and an idle Codeplug page do not count (`docs/spec/ui.md` 2.8).
+- The USB connected signal means that a program has the port open. A computer that is plugged in with no program on the
+  port is not refused.
 - The serial cable gives no plugged or unplugged signal (`platform/hrc7000/uart.c:288-293`).
-- A USB port has a connected signal (`drivers/usb/usb_device.c:364-372`), but the helper does not use it.
-  [Q7](#q7-an-idle-usb-connection) asks whether it should.
 - An unnoticed computer can't do anything in calibration mode, because nothing answers it. What remains is the low line
   in section 4.
 
-**Leaving.** Back, long Back and the end of the steps all restart, after any write has finished
-(`core/ui/ui_pacal.c:1202-1211`). A failed write keeps the screen open. The settings are saved first, and a failed save
-is shown, not ignored. The radio never returns to the channel in the same run.
+**Leaving.** These actions leave calibration, and each one restarts the radio:
+
+| Action | Result |
+|---|---|
+| Back on the first page or on the slot list | Leaves |
+| Long Back on any page | Leaves, after a question if changes would be lost |
+| Back on an inner page | Goes one page up. It does not leave |
+| Any Back while a test transmits | Nothing. The test ends first, when PTT is released |
+
+**The exit waits for the result of a write, not only for its end.** The storage worker clears its busy bit before it
+sends the result to the screen (`core/ui/ui_svc_storage.c:2514-2526`). An exit that waits for that bit alone can restart
+before the user sees a failed Save. So the exit waits until the screen has taken the result, in all three states:
+queued, running, and result on its way. A failed write keeps the screen open.
+
+The settings are saved first, and a failed save is shown, not ignored. The radio never returns to the channel in the
+same run.
 
 ### 7. Flash
 
@@ -281,9 +335,15 @@ image, no codec. Free is the 737,280-byte region less the image.
 | MD-UV380, 10 W | 5,140 | -9,248 | -3,304 | 280 | **3,564** | Six cuts: **3,564 free** |
 | MD-9600 | 21,928 | **6,988** | 12,256 | 15,924 | 19,344 | No change: **6,988 free** |
 
-The menu costs 14,416 bytes on the DM-1701, 14,388 on the MD-UV380 (10 W) and 14,940 on the MD-9600. On the DM-32UV the
-earlier reviews give 15,724 and 16,104 for two different build pairs. The first draft's single estimate of 13,276 bytes
-for every radio was wrong.
+The menu costs 14,416 bytes on the DM-1701, 14,388 on the MD-UV380 (10 W) and 14,940 on the MD-9600. The study did not
+build the DM-32UV. Two recorded pairs give its normal image's cost:
+
+| DM-32UV pair | Menu on | Menu off | Cost |
+|---|---|---|---|
+| Review of `e4ce11bcd` | 849,988 | 834,264 | 15,724 |
+| Report on an earlier head of PR 599 | 846,728 | 830,624 | 16,104 |
+
+The first draft's single estimate of 13,276 bytes for every radio was wrong.
 
 **What the choices include:**
 
@@ -294,6 +354,8 @@ for every radio was wrong.
   change nearly all machine code, so each radio that gets them needs a timing, stack and listening check. The DM-1701
   and MD-UV380 need them. The MD-9600 fits without them, so it keeps today's flags. The owner's
   acceptance names it too, so it can have them later if new code uses its room.
+- **The study recommended something else:** the flags on all three radios, and only the Save review cut on the MD-UV380.
+  The owner chose more room on the MD-UV380 instead.
 - **The six cuts, MD-UV380 only:**
 
 | Cut | What the MD-UV380 user loses |
@@ -305,13 +367,17 @@ for every radio was wrong.
 | Debug link `pacal.*` keys | Nothing in this mode, because the debug link does not run |
 | Typed frequency | Calibration uses the channel's own transmit frequency |
 
-The last cut needs work in this design: calibration mode has no channel. The entry has to pass the selected channel's
-transmit frequency across the restart, or the menu has to offer a list of channels from the codeplug.
-[Q8](#q8-the-frequency-on-the-md-uv380) asks which.
+The last cut needs work in this design, because calibration mode has no channel. The entry stores the channel's transmit
+frequency across the restart ([Q8](#q8-the-frequency-on-the-md-uv380), Owner). The study saw 336 bytes saved by this cut
+without the flags. That is not the saving in the chosen build, and it does not include the code that stores the
+frequency.
 
-**The room is not all spare.** None of these figures include the boot mode or code that 0.18 has added since that base.
-The DM-1701 has 1,976 bytes for both. If they do not fit, the choice goes back to the owner; the size alone does not
-permit a cut.
+**The room is not all spare.** None of these figures include the boot mode, the fourth slot in images without the menu,
+or code that 0.18 has added since that base. The DM-1701 has 1,976 bytes for all of it. If it does not fit, the choice
+goes back to the owner; the size alone does not permit a cut.
+
+The MD-UV380 figures are for the 10 W build. The study reports no figure for its other power option with all six cuts,
+so that build has to be measured too.
 
 **The HR_C7000 radios have room.** v0.16.1 images, before the menu:
 
@@ -323,9 +389,9 @@ permit a cut.
 
 The DB25-D PRO's install image is 775,756 bytes, of which 4,096 are the first stage outside the application region.
 
-**Cost with the menu off must be zero,** apart from the slot compatibility of [Q6](#q6-the-fourth-slot). All of it
-builds only under `CONFIG_PA_LEVEL_MENU`. Today `config/crucible.mk:146-155` turns that on for the DM-32UV only; 0.18
-extends it radio by radio.
+**Cost with the menu off must be zero,** apart from the four slots of [Q6](#q6-the-fourth-slot). All of the menu and the
+boot mode builds only under `CONFIG_PA_LEVEL_MENU`. Today `config/crucible.mk:146-155` turns that on for the DM-32UV
+only; 0.18 extends it radio by radio.
 
 Proposed order: DM-32UV, then DM-36 and DB25-D PRO, then MD-9600, DM-1701 and MD-UV380. Each radio needs its drive
 limits and its own bench check first (ADR 017).
@@ -334,14 +400,17 @@ limits and its own bench check first (ADR 017).
 
 | Where | What it proves |
 |---|---|
-| Host, `crashTest.c` | Reason `B` is read once and cleared. Power-on, crash, reasons `A` and `S`, a wrong tag, an arm that does not read back and a word that will not clear all lead to a normal start or no restart. A reset before `B` is read, and one after, each give the result Q1 chooses, with and without a chip reset cause |
-| Host, new start-up test | With the flag: the host link is never started, and the UART is started before input. Each failure in finding 12 gives its stated result. The unread crash record and the safe start survive. Needs the choice of mode split out of `app.c` so it can be tested |
-| Host, `radioCoreTest.c` | The calibration path never tunes the saved channel, not even once. From the first pass, no key-up except the test. DMR data, ARS, APRS, position, satellite, scan and roaming never run over a long simulated time. Power off does not wait, and a canceled one leaves the radio unkeyed |
-| Host, `radioCoreTest.c` | Every limit in section 3 refuses the test, also with AM receive and broadcast FM not built. Lockout on and off. PTT held at the start does nothing until released |
-| Host, `sharedPttTest.c` | With only the port started and nothing reading it, good, malformed and late bytes never read as PTT, also after the buffer is full |
-| Host, `settingsTest.c` | A supply cut at each flash write of Save, Clear and Undo, and of a Clear of the last slot, loads either the whole old set or the whole new set. The round trip of Q6: four slots and Undo, another image, a settings save there, and back |
-| Host, network tests | A TFTP write whose link is gone ends by itself. The entry is refused while either TFTP file is open or being committed |
-| Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. Save, Clear, Undo, and the MD-UV380's menu without its six parts. Leaving waits for the write and its result, and always restarts. A failed settings save. A restart that returns |
+| Host, `crashTest.c` | Reason `B` is read once and cleared. Crash (`C` and `N`), reasons `A`, `F` and `S`, a wrong tag, an arm that does not read back and a word that will not clear all lead to a normal start or no restart. So does power-on, except with a kept `B` and a software cause, which gives the first page |
+| Host, `crashTest.c` | A restart that returns, and an arm that fails, with a word that then clears and with one that does not. Each is followed by the next reset, with and without a chip reset cause. The result is a normal start, or the first page and nothing more |
+| Host, new start-up test | With the flag: the host link is never started, and the UART is started before input. Each row of finding 12 gives its stated result, with "nothing to do", "recovered" and "failed" told apart. A failure after the radio core's start restarts with `F`, and a restart that returns there never arms the transmitter. The unread crash record and the safe start survive. Needs the choice of mode split out of `app.c` so it can be tested |
+| Host, `radioCoreTest.c` | The calibration path never tunes the saved channel, not even once, and does not tune at all before a frequency is validated. The position service, the zone settle, the voice pack and the hotspot are not started. From the first pass, no key-up except the test. DMR data, ARS, APRS, position, satellite, scan and roaming never run over a long simulated time. Power off does not wait, and a canceled one leaves the radio unkeyed |
+| Host, `radioCoreTest.c` | Every limit in section 3 refuses the test, also with AM receive and broadcast FM not built. Lockout on and off, with and without `CONFIG_SYNTH_LOCK`, also on a frequency the radio can't receive. PTT held at the start does nothing until released |
+| Host, `sharedPttTest.c` | With only the port started and nothing reading it, good bytes and bursts of malformed or late bytes never read as PTT, also after the buffer is full. A break followed by a quiet low line does read as PTT, which records the limit. A UART whose setup reads back wrong gives a normal start |
+| Host, `settingsTest.c` | A supply cut at each flash write of Save, Clear and Undo, and of a Clear of the last slot, loads either the whole old set or the whole new set. The verified save writes a record on a new radio with no change to save |
+| Host, `settingsTest.c`, slots | Four slots and Undo, then an image without the menu, a settings save there, and back: all four slots and Undo are still there. In both images each slot gives the same drive inside its block, at its own frequency and outside the block. Old three-slot records load. The MD-UV380's layout, four slots and no Undo page, has its own run |
+| Host, gate test | For transmit, host and flash entry: work queued before the gate, work that arrives as it closes, and work after it. Nothing is running at the reset, and the gate is open again after each refusal and after a restart that returns |
+| Host, network tests | For both TFTP files, over PPP and USB network: the link ends before, during and after the commit, with the results of finding 14. The entry is refused while a write is open, being committed or left to resume |
+| Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. The first page's OK. Save, Clear, Undo, and the MD-UV380's menu without its six parts. "Keep the radio on" shows until the readback. Leaving waits for the write and its result, in the queued, running and result-on-its-way states, and always restarts. A failed settings save. A restart that returns. MD-UV380 entry with no transmit frequency |
 | Builds | Each radio in scope, default, maximal and hotspot image, menu on and off: zero warnings, stack check, and the exact sizes with commit and toolchain, recorded here |
 | Attended bench, no RF | The mark survives the restart on each radio, also through the DB25-D PRO's first stage. A power cycle returns to normal. Switch-off time |
 | Attended bench, cable, no RF | [Finding 15](#finding-15-cable-and-ptt) lists the cases |
@@ -365,7 +434,7 @@ exit. The slot values and the restart reason can be read then. The menu's own ha
 | The shutdown exception for ARS | `pa_menu_off` and `pa_menu_dereg` in `radio_sm.c` |
 | The planned host task park, never built | The quiesce plan for PR 599 |
 
-If the owner chooses option B of Q2, a short form of the session refusal stays for the moment of the restart.
+A short form of the session refusal stays for the moment of the restart: the gate of Q2.
 
 **The last review's blockers:**
 
@@ -377,8 +446,10 @@ If the owner chooses option B of Q2, a short form of the session refusal stays f
 
 **Not solved:**
 
-- A line held low with no data reads as PTT (section 4).
-- A serial cable with nothing talking on it is not detected (section 6).
+- A line held low with no data reads as PTT, also after a break or a malformed byte (section 4).
+- A serial cable with nothing talking on it is not detected, and neither is a USB cable with no program on the port
+  (section 6).
+- After a power loss in a Save, the radio does not say which set it kept. The user opens the slot to see (Q4).
 - Other restarts, such as the debug link's own reboot, can still cut a TFTP upload. That is a separate bug.
 - Accuracy still depends on the user's wattmeter and load.
 - No calls or messages are received in calibration mode, and entry and exit each take a full start.
@@ -387,27 +458,27 @@ If the owner chooses option B of Q2, a short form of the session refusal stays f
 ## Review findings
 
 The numbers are those of the review of the first draft. **State** says how this record answers the finding.
-"Re-checked" means read again in the source of this branch for this revision. "Not re-verified" means taken from the
-review or the size study.
+"Re-checked" means read again in the source of this branch. "Second review" means that the review of revision 2 read
+it. "Not re-verified" means taken from a review or the size study.
 
 | # | Subject | Review | State |
 |---|---|---|---|
 | 1 | Restart reason | Verified | Kept |
-| 2 | "Never enters" | Wrong | Corrected; Q1 |
+| 2 | "Never enters" | Wrong | Corrected; Q1 answered |
 | 3 | Normal start, host ownership | Verified | Kept |
-| 4 | Radio core hold | Wrong | Resolved: own initialization path |
-| 5 | UART counters; `start()` | Verified; wrong | Counters kept; Q5 |
+| 4 | Radio core hold | Wrong | Resolved: own initialization path, before the position service |
+| 5 | UART counters; `start()` | Verified; wrong | Counters kept; Q5 answered |
 | 6 | PTT path; clear receiver | Verified; wrong | Resolved: follows the lockout setting |
-| 7 | Restart, ARS; exit failure | Verified; wrong | Restart kept; exit failure is new work; Q3 |
+| 7 | Restart, ARS; exit failure | Verified; wrong | Restart kept; exit failure is new work; Q3 answered |
 | 8 | Shutdown wait | Verified | Resolved |
-| 9 | Refusal inputs | Verified, omissions | Resolved; Q7 for USB |
+| 9 | Refusal inputs | Verified, omissions | Resolved; Q7 answered |
 | 10 | Flash | Verified in part; wrong | Corrected |
-| 11 | Boot loops, stale mark | Gap | Resolved, except Q1 |
-| 12 | Failed calibration boot | Gap | Resolved |
-| 13 | Power loss in a write | Gap | Stored data resolved; Q4 for the screen |
-| 14 | TFTP, restart admission | Gap | TFTP resolved; Q2, Q3 |
-| 15 | Cable and PTT | Gap | Notices and test resolved; Q5, Q7 |
-| 16 | Radios over budget | Gap | Resolved by the owner's choices; Q6 for the fourth slot |
+| 11 | Boot loops, stale mark | Gap | Resolved, with a failed take-back |
+| 12 | Failed calibration boot | Gap | Resolved in the design; needs new result interfaces |
+| 13 | Power loss in a write | Gap | Resolved; Q4 answered |
+| 14 | TFTP, restart admission | Gap | Resolved in the design; Q2 and Q3 answered |
+| 15 | Cable and PTT | Gap | Resolved, with the quiet-low limit; Q5 and Q7 answered |
+| 16 | Radios over budget | Gap | Resolved by the owner's choices; Q6 answered |
 
 ### Finding 1: the restart reason
 
@@ -428,11 +499,15 @@ Re-checked: all of the above in the source. Not re-verified: that the memory sur
 | STM32F4 | Flags, in the order watchdog, software, power-on, brown-out, pin (`platform/stm32f4/crash_stm32.c:101-118`) | A watchdog reset is told apart. A power-on that finds the software flag still set is not |
 
 The exposure is short: from arming `B` to the clear in `crash_init`. The user asked for calibration just before it.
-Nothing can transmit without the Adjust page and a new PTT press. A crash after `crash_init` writes `C`; a crash before
-it writes a reason only once the retained pointer is set up.
+Nothing can transmit without the first page's OK, the Adjust page and a new PTT press. A crash after `crash_init`
+normally writes `C`, and a fault inside the capture writes `N`. A crash before it writes a reason only once the retained
+pointer is set up.
+
+A supply loss in that exposure is not always a normal start either. If the memory outlives it, the HR_C7000 sees `B`
+and calls it `software`.
 
 The handoff is [Q1](#q1-the-handoff-what-may-start-calibration). Re-checked: both platforms' reset causes, the soft
-mark, and `crash_init`. Not re-verified: whether the STM32F4's kept memory outlives a loss of supply on each radio.
+mark, and `crash_init`. Not re-verified: whether the kept memory outlives a loss of supply on each radio.
 
 ### Finding 3: normal start and host ownership
 
@@ -441,8 +516,8 @@ host registration are inside `hostlink_start`, and the host task serves hotspot,
 USB task is created by the port's `start()`. The recovery of an interrupted CPS Fast or TFTP codeplug write at start-up
 does not depend on those services, so it also works in a calibration start.
 
-Re-checked: `app.c`, `hostlink_start` and the USB task's creation. Not re-verified: `core/app/watchdog.c`, that the
-stall check waits for a first host pass and that the idle watchdog is independent.
+Re-checked: `app.c`, `hostlink_start` and the USB task's creation. Second review: the stall check waits for a first host
+pass, and the idle watchdog is independent (`core/app/watchdog.c`).
 
 ### Finding 4: the radio core hold came too late
 
@@ -450,7 +525,11 @@ stall check waits for a first host pass and that the idle watchdog is independen
 calibration path is taken before the first tune, and the list of what it initializes is closed. GPS module setup is
 separate from position processing. "The radio receives nothing" is corrected: it measures the channel, muted.
 
-Re-checked: `radio_sm_init`'s order, its `memset`, the tune before the task is created, and the position, APRS and
+Revision 2 still put the branch too late. `position_init` and `position_load` run before the `memset`
+(`radio_sm.c:12328-12342`), and `radio_core_start` has start-up work of its own. Section 2 now covers both. The "board's
+default calibration frequency" of revision 2 had no source and is gone.
+
+Re-checked: `radio_sm_init`'s order, `radio_core_start`, the tune before the task is created, and the position, APRS and
 satellite ticks outside the hold. Not re-verified: what each board's GPS setup does to the hardware, and that the held
 FM receiver needs nothing from the skipped initializers. The first implementation step has to show that by test.
 
@@ -461,11 +540,12 @@ buffer is full, and the DB25-D PRO's mic tap runs before the buffer write.
 
 **`start()` proves nothing.** It returns true always, and the UART setup drops its format result
 (`platform/hrc7000/uart.c:233-255`, `271-293`). The first draft's "if that fails, the radio starts normally" could
-never happen. [Q5](#q5-the-cable-and-uart-readiness) replaces it. "Nothing answers" means the application only: the
-DB25-D PRO's first stage still offers its own UART handshake at every start (`boot/db25d/boot.c:21-35`).
+never happen. [Q5](#q5-the-cable-and-uart-readiness) replaces it. "Nothing answers" means the host port only: the
+DB25-D PRO's mic keys are still decoded, and its first stage still offers its own UART handshake at every start
+(`boot/db25d/boot.c:21-35`).
 
-Re-checked: `uart.c`, both input files, the mic tap and the first stage. Not re-verified: the separate PTT inputs of
-the three STM32F4 boards (`boards/uv380_family/input_uvf.c:59-63`, `boards/md9600/input_md9600.c:119-124`).
+Re-checked: `uart.c`, both input files, the mic tap and the first stage. Second review: the separate PTT inputs of the
+three STM32F4 boards (`boards/uv380_family/input_uvf.c:56-63`, `boards/md9600/input_md9600.c:119-124`).
 
 ### Finding 6: PTT path, and "a settled, clear receiver"
 
@@ -473,9 +553,10 @@ the three STM32F4 boards (`boards/uv380_family/input_uvf.c:59-63`, `boards/md960
 and drive at key-up, and ends on release, inhibit, 30 s or the TX time-out.
 
 **The clear receiver is conditional.** Section 3 now says so: with **busy channel lockout** off, a busy channel does not
-refuse the test. The synthesizer lock check is separate and stays. Both start-up guards stay, because the shared-line
-gate covers a case that the input engine can't see. The first draft's "extended to every radio" is dropped: the input
-engine already does that everywhere.
+refuse the test. The synthesizer lock check is separate. It needs `CONFIG_SYNTH_LOCK` and a frequency the radio can
+receive, and section 3 gives the result without them. All three start-up guards stay: the PTT level read before the
+first scan, the first scan itself, and the settled-high gate, which covers a case that the input engine can't see. The
+first draft's "extended to every radio" is dropped: the input engine already does that everywhere.
 
 Re-checked: `pa_menu_rx_deny`, `pa_menu_test_start`, `input_engine.c` and both line guards.
 
@@ -490,8 +571,8 @@ releases the radio if the restart returns (`core/ui/ui_svc_storage.c:2604-2615`)
 
 - A failed settings save on leaving keeps calibration mode open and says so. The user can try again or turn the radio
   off.
-- A restart that returns never gives the radio back to the channel. [Q3](#q3-a-restart-that-returns) decides what the
-  user gets.
+- A restart that returns never gives the radio back to the channel. Calibration stays open and can't transmit
+  ([Q3](#q3-a-restart-that-returns), Owner).
 
 Re-checked: all of the above in the source. Not re-verified: how fast RF stops. That is a bench check.
 
@@ -500,8 +581,9 @@ Re-checked: all of the above in the source. Not re-verified: how fast RF stops. 
 **Verified by the review; resolved in [section 5](#5-power-off-and-dmr-before-the-restart).** The radio core unkeys and
 answers the shutdown itself, and a canceled automatic shutdown leaves calibration open and unkeyed.
 
-Re-checked: `power_off` in `app.c`, the request, the busy flag and the cancel. Not re-verified: the ARS state inside
-`dmrDataService.c`. A server's expiry time is outside the firmware.
+Re-checked: `power_off` in `app.c`, the request, the busy flag and the cancel. Second review: the ARS state inside
+`dmrDataService.c`. A reset drops the radio's own state only. The server's registration, and when it expires, is outside
+the firmware.
 
 ### Finding 9: refusal inputs
 
@@ -509,65 +591,96 @@ Re-checked: `power_off` in `app.c`, the request, the busy flag and the cancel. N
 
 | Omission | Answer |
 |---|---|
-| No critical battery check | Check 4, new |
-| "Nothing on the air" was not defined | Receiving does not refuse. Transmitting and work in progress do |
-| No idle USB check | [Q7](#q7-an-idle-usb-connection) |
+| No critical battery check | Check 4, new in the calibration entry. Other transmit paths already ask (`radio_sm.c:2659-2665`, `2944-2952`) |
+| "Nothing on the air" was not defined | Receiving does not refuse. Transmitting does, and so does the work on the radio core's list |
+| The list does not cover every request on its way | The restarting gate of Q2 |
+| No idle USB check | [Q7](#q7-an-idle-usb-connection): the USB connected signal is part of check 1 |
 | "Can set its drive" was too weak | The same test as the menu row: level lookup, drive setter, valid number of levels |
 
-Re-checked: the session helper, the radio core's list, the transmit guard and the menu row's test.
+Re-checked: the session helper, the radio core's list, the transmit guards and the menu row's test.
 
 ### Finding 10: flash
 
 **Corrected in [section 7](#7-flash).** The DB25-D PRO has 125,364 bytes free, not 121,268: the first draft counted the
 first stage as application. The single menu estimate is replaced by a measurement for each STM32F4 radio.
 
-Two gaps stay. The DM-32UV figures of 13,276, 15,724 and 16,104 bytes do not agree, and none is tied to a recorded
-build pair. The DM-36 and DB25-D PRO menu cost is not measured. The implementation has to record on and off builds with
-commit and toolchain for each radio.
+| Figure | Where it comes from |
+|---|---|
+| DM-32UV, 15,724 and 16,104 bytes | Two recorded pairs of different builds ([section 7](#7-flash)). They do not contradict each other |
+| DM-32UV, 13,276 bytes | PR 599's own report. The size study repeats it and did not build it |
+| 15,472 bytes (DM-32UV, maximal) and 13,096 bytes (an AnyTone build) | Withdrawn. No recorded pair, and AnyTone is out of scope |
+| DM-1701, 6,944 and 6,868 bytes free | Two different measurements: an earlier review's, and the study's |
 
-Not re-verified: every figure. The v0.16.1 sizes, the hotspot images' free space (178,360 to 184,384 bytes on the
-STM32F4 radios) and the DM-32UV pairs are the review's; the STM32F4 figures are the size study's.
+One gap stays: the DM-36 and DB25-D PRO menu cost is not measured. The implementation has to record on and off builds
+with commit and toolchain for each radio.
+
+Second review: the archived v0.16.1 images' lengths (811,432, 800,844 and 775,756 bytes), the first stage's 4,096 bytes,
+the three STM32F4 images, and the hotspot images' free space (178,360 to 184,384 bytes on the STM32F4 radios). It also
+compared section 7's table with the size study. No build was repeated for this record.
 
 ### Finding 11: boot loops and a mark left set
 
-**Resolved in [section 1](#1-the-trigger),** in the two tables: arming is read back, clearing is read back before
-anything can arm the transmitter, and a failed clear starts normally with no retry. A mark that can't be cleared is
-seen again at every start and gives a normal start each time, so there is no loop.
+**Resolved in [section 1](#1-the-trigger):** arming is read back, clearing is read back before anything can arm the
+transmitter, and a failed clear starts normally with no retry. A mark that can't be cleared is seen again at every start
+and gives a normal start each time, so there is no loop.
+
+**Taking the mark back can fail too,** after a restart that returns or an arm that does not read back. Revision 2 did
+not cover it. Section 1 now writes 0, reads it back and tells the user when that fails. The worst result is one start
+that stops at the first page.
 
 The DB25-D PRO's first stage runs before `B` is read. It delays the start, and a host that answers its handshake can
-hold the radio there. `B` then stays until the application starts, which is the residual case of Q1.
+hold the radio there. `B` then stays until the application starts, and the first page's OK covers that case too.
 
-The tests in section 8 put a fault before and after the clear. Re-checked: `crash_init` clears the word without a
-readback today, so that check is new. Not re-verified: how long the first stage's window lasts on a radio.
+The tests in section 8 put a fault before and after the clear, and after a failed take-back. Re-checked: `crash_init`
+clears the word and `crash_why_undo` takes it back, both without a readback today. Not re-verified: how long the first
+stage's window lasts on a radio.
 
 ### Finding 12: a failed calibration boot
 
-**Resolved.** The normal start ignores most of these results today; the calibration start must not.
+**Resolved in the design. It needs new result interfaces,** so "unchanged" in revision 2 was wrong. The normal start
+ignores most of these results today, and several functions can't tell the cases apart:
+
+| Function | What it says today | What the calibration start needs |
+|---|---|---|
+| `storage_ready()` (`core/storage/storage.c:437-440`) | The flash is configured and the area is ours | Also the journal replay's result. `replay()` returns nothing and can leave its work for the next start (`storage.c:253-285`) |
+| `cps_fast_resume()`, `tftp_codeplug_resume()` (`core/cps/cps_fast.c:874-905`, `core/net/tftp_codeplug.c:508-540`) | False for "nothing to resume" and for "failed" | Three results: **nothing to do, recovered, unresolved** |
+| `codeplug_init()` (`core/codeplug/codeplug.c:564-608`) | The built-in codeplug for a blank area and for another firmware's codeplug | Blank, foreign, loaded or read error |
+| The codeplug migration (`codeplug.c:1253-1315`) | "None" also when there was a codeplug it could not use | None needed, done or failed, and the result of the settings write after it |
+| `settings_flush()` (`core/settings/settings.c:962-992`) | Success without a write when nothing has changed | A save that always writes a record and reads it back |
+| The start of the board radio, radio core, input and UI | Nothing, or a result nobody checks | Started or not |
+
+The normal start keeps its behavior. It may ignore the new results as it does now.
 
 | Step | Accepted | Otherwise |
 |---|---|---|
-| Storage | `storage_ready()`: writable, and the area is ours | Normal start |
-| Settings (`core/settings/settings.h:831-836`) | `SETTINGS_LOADED`, `SETTINGS_UPGRADED` | Normal start for defaults, RAM only and foreign data. A new radio may have no saved record yet, so the save before the restart has to write one even when no setting has changed |
-| Interrupted write resumed at start-up | Finished | Normal start |
-| Codeplug | Any that loads, also the built-in one or an empty one. Slots and limits do not come from channels | Normal start if the migration fails |
-| UART readiness, shared-line radios | As Q5 decides | Normal start |
-| Radio core start | Initialized, and its task created. The function has to return a result, which it does not today | **Restart with reason `A`** |
-| Input or UI task | Created | Restart with reason `A` |
+| Storage | Ours and writable, with the journal's result "nothing to do" or "recovered" | Normal start |
+| Settings (`core/settings/settings.h:831-836`) | `SETTINGS_LOADED`, `SETTINGS_UPGRADED` | Normal start for defaults, RAM only and foreign data. A new radio may have no saved record yet, so check 6 of the entry writes one even when no setting has changed |
+| Interrupted codeplug write | Nothing to do, or recovered | Normal start for "unresolved". The write stays pending, as today |
+| Codeplug | One that loads, the built-in one over a blank area, or an empty one. Slots and limits do not come from channels | Normal start for a foreign codeplug, because the user has to deal with it first, and for a read error |
+| Codeplug migration | None needed, or done and its settings written | Normal start if either fails |
+| UART setup, shared-line radios | Reads back right (Q5) | Normal start |
+| Stored frequency, MD-UV380 | Valid (Q8) | Normal start |
+| Radio core start | Initialized, and its task created | **Restart with reason `F`** |
+| Input or UI task | Created | Restart with reason `F` |
 
 The line between the two results is the radio core's start. Before it, nothing of calibration has begun, so the start
 continues as a normal one. After it, the radio is partly in calibration mode, and only a clean restart is safe. Reason
-`A` can't lead back to calibration, so this can't loop.
+`F` can't lead back to calibration, so this can't loop.
 
-**The user sees** "Calibration could not start" with a short reason on the normal screen. After a restart with `A`, the
-reason itself is lost, so the message is the general one. Storing more would need another kept word.
+**If that restart returns,** the radio stays where it is, unkeyed and with the test never armed. If the screen works, it
+says "Turn the radio off and on". The mark was cleared at the start, so the next start is normal.
+
+**The user sees** "Calibration could not start" on the normal screen. Reason `F` is separate from the ordinary exit's
+`A`, so a normal exit never shows this message, and a report shows which one happened. If the start continued as a
+normal one, the message can add the failed step. After a restart with `F`, the step itself is lost.
 
 **The crash record and the safe start stay.** Calibration mode does not mark an unread crash record as read. The safe
 start after a crash is decided from the unread record, so the normal start after calibration decides it again. The safe
 start after a watchdog reset lasts one start only; it can't be lost here, because a start with that cause does not
 enter calibration on a chip that reports it.
 
-Re-checked: `settings_init`'s results, `storage_ready`, and that `app.c` does not check the radio core or its task. Not
-re-verified: the return values inside `storage.c` and `codeplug.c`.
+Re-checked: every function in the first table except the migration and the start functions, and that `app.c` does not
+check the radio core or its task. Second review: those two.
 
 ### Finding 13: power loss during Save, Clear or Undo
 
@@ -586,9 +699,10 @@ MD-UV380 there is no Undo page, and the rule is the same.
 **The first draft was wrong that the screen never reports a save after a switch-off begins.** The loop runs storage
 jobs before it checks the switch.
 
-What the user is told is [Q4](#q4-power-lost-during-save-clear-or-undo). A restart waits until the write *and* its
-result are done. Re-checked: the save order, the readback, the last-slot case and the loop order. Not re-verified: a
-real supply cut on a radio.
+What the user is told is [Q4](#q4-power-lost-during-save-clear-or-undo) (Owner): "Keep the radio on" during the write,
+and the result only after the readback. A restart waits until the write is done *and* the screen has taken its result
+([section 6](#6-checks-before-the-restart)). Re-checked: the save order, the readback, the last-slot case, the loop
+order and the busy bit that clears first. Not re-verified: a real supply cut on a radio.
 
 ### Finding 14: TFTP and restart admission
 
@@ -605,13 +719,27 @@ Requirements:
 | Requirement | Why |
 |---|---|
 | One TFTP question, "is a write open or being committed", for both files and any link | Check 2 asks it |
-| The end of a link, PPP or USB network, ends its transfer. The time-out also counts while a send is failing | Else a lost link refuses calibration until the radio is turned off |
-| An ended contact database write leaves the database marked as not valid, and the upload has to be repeated | It has already erased the old data |
+| The end of a link, PPP or USB network, ends or finishes its transfer, as the next table says. The time-out also counts while a send is failing | Else a lost link refuses calibration until the radio is turned off |
 | The last check asks "is another job waiting", not `storage_job_busy()` | The restart runs as a storage job, so that function is always true there (`core/storage/storage.c:705-714`) |
 
-**The admission race is open:** [Q2](#q2-the-gap-between-the-last-check-and-the-reset) for what may start between the
-last check and the reset, and [Q3](#q3-a-restart-that-returns) for what is released. Not re-verified: every caller that
-can start a flash write outside the storage job.
+**What the end of a link does.** Today's abort callback is not enough: once the codeplug's staging record is written, it
+leaves the write open and nothing carries it on (`core/net/tftp_codeplug.c:481-485`).
+
+| Transfer, when its link ends | Result | The calibration entry |
+|---|---|---|
+| Codeplug, before the staging record | The transfer ends. What was staged is not used, and the old codeplug stays | Free again |
+| Codeplug, after the staging record | **The commit goes on without the link,** one sector at a time, until it is done | Refused until it is done |
+| Codeplug, and a sector of that commit fails | The commit ends. The record stays, and the next start resumes it | Refused, because the record is there. The message says to turn the radio off and on |
+| Contact database, not complete | The transfer ends. The database is marked as not valid and has to be sent again, because the write has already erased the old one | Free again |
+| Contact database, committed, final acknowledgment not sent | The data is complete and stays valid. Only the reply is lost | Free again |
+
+A write that is really still running always refuses the entry. The tests cover both files over both links, and the step
+from queued work to the last check to the gate.
+
+**The admission race is resolved by the gate of [Q2](#q2-the-gap-between-the-last-check-and-the-reset),** and
+[Q3](#q3-a-restart-that-returns) says what is released. Re-checked: the codeplug commit and its abort, and the contact
+database's last step. Not re-verified: every caller that can start a flash write outside the storage job. The
+implementation has to list them, because each one needs the gate.
 
 ### Finding 15: cable and PTT
 
@@ -620,10 +748,11 @@ can start a flash write outside the storage job.
 | Transport | The entry check proves | It can't prove |
 |---|---|---|
 | Serial cable | No session is open | That the cable is unplugged. There is no signal for it |
-| USB | No session is open; with Q7, no program has the port open | That the plug is out |
+| USB | No session is open, and no program has the port open | That the plug is out |
 
-Resolved: the notice comes twice, before the restart and before any page that can transmit (section 4). The statement
-about cable data is corrected: the gate acts on received timing and framing errors.
+Resolved: the notice comes twice, before the restart and before any page that can transmit (section 4). The owner
+accepts what the checks can't prove (Q7). The statement about cable data is corrected: the gate acts on received timing
+and framing errors, and it does not filter every malformed byte.
 
 The attended test, on each shared-line radio, on the Adjust page with a dummy load or with the transmitter inhibited,
 has to show:
@@ -633,10 +762,11 @@ has to show:
 | A proper PTT press and release | One test, ends on release |
 | PTT or the line low from power-on | Nothing until it has gone high |
 | Quiet low after that | Reads as PTT, and ends at 30 s or the TX time-out. Recorded as the known limit |
-| Good, malformed and late bytes | No test |
+| Good bytes, and bursts of malformed or late bytes | No test |
+| A break or a malformed byte, then a quiet low line | Reads as PTT, the same known limit |
 | More bytes than the buffer holds | No test |
 | The DB25-D PRO's two mic inputs: the shared line and the separate PTT pin | Each keys on its own, neither keys on the other's data |
-| UART not ready, forced in a test build | As Q5 decides |
+| UART setup reads back wrong, forced in a test build | Normal start with a message. The test is never armed |
 
 The host port's readiness is [Q5](#q5-the-cable-and-uart-readiness). Re-checked: the shared-line gate, the plug guard,
 the USB connected signal and `docs/spec/gotchas.md` 16.2, 16.3 and 16.5. Do not provoke the latched line of 16.5 on
@@ -648,9 +778,14 @@ purpose more than needed: it draws current.
 image, so the first draft's hotspot image route is dropped. Each radio still needs exact on and off sizes and a stack
 check for its default, maximal and hotspot images.
 
-**The fourth slot is open:** [Q6](#q6-the-fourth-slot). The menu stores four slots and an image without it stores three.
-An image without the menu loads the first three and drops the fourth, and its next settings save writes only three and
-no Undo. Released firmware of the 0.16 line accepts only a three-slot page, so it does not use a four-slot one at all.
+**The slots are resolved by [Q6](#q6-the-fourth-slot).** Two things differ between images today, not one:
+
+| Image | Slots kept | A slot applies to | Undo |
+|---|---|---|---|
+| PR 599 with the menu | Four | Its 10 MHz block | Kept |
+| PR 599 without the menu | The first three. Its next settings save writes only three | Its exact frequency only | Dropped at that save |
+| Released 0.16 line | Three. It refuses a four-slot page and then uses no slot at all | Its exact frequency only | None |
+
 A user can meet this by installing the hotspot image or an older version.
 
 **Transmit limits without AM receive and broadcast FM.** The normal images of the DM-1701, MD-UV380, MD-9600 and DB25-D
@@ -659,102 +794,151 @@ guard then has no AM or broadcast check (`radio_sm.c:2785-2805`) and relies on t
 those frequencies in every image, so the implementation either builds the two frequency tests with the menu or proves
 for each board, by a host test, that the band table refuses them.
 
-Re-checked: the three and four slot layouts, the exact length test in `releases/0.16`, and the switches. Not
-re-verified: each board's band table.
+Re-checked: the slot layouts, both matching rules (`core/settings/settings.c:1083-1109`), the exact length test and the
+exact match in `releases/0.16`, and the switches. Not re-verified: each board's band table.
 
-## Open questions for the owner
+## The owner's answers
+
+The owner answered all eight questions on 2026-12-24 (item 134, e6567 for Q1, Q2, Q3, Q5 and Q8, e6572 for Q4, Q6 and
+Q7). Each entry gives the answer, what it does not cover, and the options not taken.
 
 ### Q1. The handoff: what may start calibration?
 
-Findings 2 and 11. On the HR_C7000 the radio can't tell a watchdog or reset pin from its own restart while `B` is set.
+**Answer: reason `B`, and an OK on the first page before anything else.**
 
-| Option | For | Against |
-|---|---|---|
-| A. Reason `B` alone, with the leftover case documented | Smallest. The user asked for calibration a moment before | A radio that reset for another cause can show the calibration screen once |
-| **B. Reason `B`, and the first page needs an OK before anything else (recommended)** | The same page carries the second unplug notice. A wrong entry costs one Back key | One more key press. A wrong entry still shows the page |
-| C. A second kept word with a check value, written last and cleared first, plus option A or B | Rejects a damaged or half-written mark | More kept memory and platform code. It still can't tell a watchdog reset after both words are written |
+On the HR_C7000 the radio can't tell a watchdog or reset pin from its own restart while `B` is set. The OK does not
+prove why the radio started. It limits what a wrong start can do: the user sees one page, nothing can transmit, and Back
+restarts the radio normally. This also covers a mark that stayed after a failed take-back (section 1).
 
-No option excludes a watchdog reset completely on the HR_C7000, because the chip does not report it.
+The same page carries the second notice to unplug the cable. One OK serves both.
+
+| Not taken | Why |
+|---|---|
+| Reason `B` alone | A wrong start would open the menu itself |
+| A second kept word with a check value | It finds a damaged mark, not the cause of the reset. More kept memory and platform code |
 
 ### Q2. The gap between the last check and the reset
 
-Finding 14. A key press, a radio request, a host session or a flash write can begin after the last check.
+**Answer: a short restarting gate that refuses transmit, host and flash entry.**
+[Section 6](#6-checks-before-the-restart) has its rules. The gate closes before the last checks, covers work taken earlier, and is asked under one lock.
 
-| Option | For | Against |
-|---|---|---|
-| A. Check again just before the reset and accept the rest | Smallest. The gap is short once the settings save comes first | A write that starts in the gap is cut, as with any restart today |
-| **B. A short "restarting" gate: new transmissions, host sessions and flash writes are refused from the last check to the reset (recommended)** | Nothing can start in the gap | One shared flag that each of those entry points must ask, and it must be released on every refusal and on Q3's failure |
-| C. Stop the scheduler or the host task before the last check | No entry point has to ask | A stopped task may hold a lock the check or the save needs. PR 599's plan to park the host task drew eight findings |
+It protects this restart only. Other restarts, such as the debug link's, stay as they are.
+
+| Not taken | Why |
+|---|---|
+| Check again and accept the rest | A write that starts in the gap is cut |
+| Stop the host task or the scheduler | Not a simple choice next to the gate. With only the host task stopped, the radio and the keys go on. A stopped task may hold a lock the save needs. Either way needs its own proof |
 
 ### Q3. A restart that returns
 
-Findings 7 and 14. `crash_reboot` can return when the platform refuses the restart. It should not happen; the radio
-needs a defined state if it does.
+**Answer: carry on where it was, with a message.** `crash_reboot` can return when the platform refuses the restart. It
+should not happen; the radio needs a defined state if it does.
 
-| Option | On entry | On leaving |
+| Restart | What the radio does | Message |
 |---|---|---|
-| **A. Carry on where it was (recommended)** | The gate is released, the radio works on, and a message says calibration can't start | Calibration stays open, unable to transmit, and asks the user to turn the radio off and on |
-| B. Always hold | The radio stops at "Turn the radio off and on" | The same |
-| C. Fall back to a watchdog reset | The radio stops feeding the watchdog, so it resets | The same |
+| Entry (`B`) | The mark and the stored frequency are taken back, the gate opens, and the radio works on | "Calibration can't start" |
+| Leaving (`A`) | Calibration stays open and can't transmit. Back tries the restart again | "The radio can't restart. Turn the radio off and on" |
+| Failed calibration start (`F`) | The radio stays unkeyed, and the test is never armed ([finding 12](#finding-12-a-failed-calibration-boot)) | "Turn the radio off and on" |
 
-B is simplest to prove but takes a working radio away on entry. C needs platform work, and on the HR_C7000 the normal
-restart is already a watchdog reset.
+| Not taken | Why |
+|---|---|
+| Always hold | Takes a working radio away on entry |
+| Let the watchdog reset the radio | A starved watchdog alone does not switch the transmitter off or protect a flash write first. It would need that work on each platform, and an answer for a watchdog that is not running |
 
 ### Q4. Power lost during Save, Clear or Undo
 
-Finding 13. The stored set is always whole, old or new. The user may not know which.
+**Answer: the screen says "Keep the radio on", and the result shows only after the readback.**
 
-| Option | For | Against |
-|---|---|---|
-| **A. The screen says "Saving: keep the radio on" and reports the result only after the readback. After a power loss, the user opens the slot to see (recommended)** | No new stored data. The slot list shows what is in effect | The user has to look |
-| B. A notice at the next start: "The last calibration change was not saved" | The user is told | Needs a stored "write started" mark, so one more flash write for each Save, and a start-up message |
-| C. No Save, Clear or Undo at low battery, plus option A | Avoids the most likely cause on a handheld | Refuses work at a level where the radio still runs. Does not help a pulled battery |
+The stored set is always whole, old or new ([finding 13](#finding-13-power-loss-during-save-clear-or-undo)). After a
+power loss the radio does not say which one it kept. The user opens the slot to see it, and the usage guide has to say
+so.
+
+| Not taken | Why |
+|---|---|
+| A notice at the next start | A "write started" mark can't tell a power loss before page 0's commit from one after it. The notice would need a mark tied to the saved set, and a way to clear it |
+| Refuse Save, Clear and Undo at low battery | A battery rule that could be added to any answer. It does not help when the battery is pulled |
 
 ### Q5. The cable and UART readiness
 
-Findings 5 and 15. On the shared-line radios the UART must be receiving before PTT can be trusted. The port's `start()`
-can't say so.
+**Answer: read the UART's setup back. If it is wrong, start normally.** This applies to the shared-line radios (DM-32UV,
+DM-36 and DB25-D PRO). The readback covers the format, the receive interrupt and its handler, and needs a new platform
+interface.
 
-| Option | For | Against |
-|---|---|---|
-| A. The unplug notice only; `start()` is best effort | No platform code | A dead receiver is not noticed. A cable left in could then key a test |
-| **B. Read the UART's setup back: format, receive interrupt and its handler. If wrong, start normally (recommended)** | Catches a failed setup, with the normal start as the answer | New platform interface. Proves the setup, not that a byte would arrive |
-| C. Option B, and the Adjust page arms only after the line has read high for a set time on that page | Also covers a cable that holds the line low when the page opens | A short wait on each page. A line pulled low later still reads as PTT |
+It proves the setup. It does not prove that a byte would arrive, and it does not find an idle cable.
 
-No option finds an idle cable.
+| Not taken | Why |
+|---|---|
+| The unplug notice only | A dead receiver would go unnoticed, and a cable left in could key a test |
+| Also wait for a high line on each Adjust page | Not asked for. The start's settled-high guard stays |
 
 ### Q6. The fourth slot
 
-Finding 16. A menu image stores four slots and Undo; an image without the menu keeps three.
+**Answer: every 0.18 image stores and uses four slots.** This covers images with and without the menu, the hotspot image
+among them, on each radio that has calibration slots. The AnyTone radios have slots but do not get the menu.
 
-| Option | For | Against |
-|---|---|---|
-| **A. Every 0.18 image stores and uses four slots, and keeps the Undo page unchanged when it can't use it (recommended)** | Nothing is lost between 0.18 images | Costs some flash and RAM in images without the menu, not measured |
-| B. An image without the menu uses three slots but writes the longer pages back unchanged | Nothing is lost on the way back | The fourth slot has no effect while that image runs, and the user has to be told. Needs room to hold the page during a save |
-| C. The menu offers three slots | One layout for all images, also for the released 0.16 line | One slot fewer than PR 599. Undo is still lost. Slots saved by the 0.15.10 menu build need a rule for the fourth |
+| Rule | Detail |
+|---|---|
+| Kept | Four slots, in the same page layout in every image of a radio |
+| Used | A slot gives the same power in every image. The proposal is ADR 017's block rule everywhere: the slot on the exact frequency first, else the slot whose 10 MHz block holds it. Exact matching in the images without the menu would not be "using" the slot as the user set it |
+| Undo | An image without the menu writes the Undo page back unchanged. If something in that image changes a slot, that slot's Undo is dropped, so an Undo never brings back values from before a later edit |
+| MD-UV380 | Four slots and no Undo page in every image |
 
-None helps when a user goes back to a released version, except C for the slots. The usage guide should say to save the
-JSON file first (ADR 017). On the MD-UV380 the Undo page is never written, so only the slots matter there.
+**This amends ADR 017 D8,** which gives four slots and block matching to the DM-32UV only and leaves the other radios on
+three slots and exact frequencies. The effect on slots users already have:
+
+- **A slot saved for one frequency starts to apply to its whole 10 MHz block.** A slot on 146.000 MHz then also sets the
+  power at 144.300 MHz. The release notes and the usage guide have to say so.
+- Two old slots in one block keep their own exact frequencies only, until the user clears one. PR 599 already does this
+  (`core/settings/settings.c:1086-1101`).
+
+**Going back to a released version still loses slots.** The 0.16 line refuses a four-slot page, so no slot applies, and
+its next save drops slot 4 and Undo with the rest. The usage guide should say to save the JSON file first (ADR 017).
+
+The cost in images without the menu, in flash and RAM, is not measured.
+
+| Not taken | Why |
+|---|---|
+| Keep four, use three in images without the menu | The fourth slot would have no effect there, and the user would have to be told |
+| Three slots everywhere | Matches the 0.16 line's page, but 0.16 would still apply them to exact frequencies only. One slot fewer, and slot 4 of the 0.15.10 menu build would need a rule |
 
 ### Q7. An idle USB connection
 
-Findings 9 and 15. The owner's rule is that a connected computer refuses the entry. On the DM-1701, MD-UV380 and
-MD-9600 the USB port can say that a program has it open.
+**Answer: sessions, plus the USB connected signal where there is one.** Check 1 uses that signal on the DM-1701,
+MD-UV380 and MD-9600.
 
-| Option | For | Against |
+The owner's rule is that a connected computer refuses the entry. With this answer the owner accepts how far a check can
+go:
+
+| Radio's port | Refused | Not noticed |
 |---|---|---|
-| A. Sessions only, on every radio | The same rule everywhere | A computer with the port open but silent is not refused |
-| **B. Sessions, plus the USB connected signal where there is one (recommended)** | Closer to the owner's rule on three radios | The signal follows the program, not the plug. The rule differs by radio |
+| USB | A session, or a program that has the port open (`drivers/usb/usb_device.c:364-372`) | A computer plugged in with no program on the port |
+| Serial cable | A session | A cable with nothing talking on it. There is no signal for it |
+
+The two notices to unplug the cable stand in for the rest.
+
+| Not taken | Why |
+|---|---|
+| Sessions only | Misses an open but silent program on three radios |
+| The state of the USB bus itself (`drivers/usb/usb_device.c:83-91`), which the second review named | Would also find a computer with no program on the port. It can't see a pulled plug, and a computer that sleeps looks the same as none. It can be added later if the signal proves too weak |
 
 ### Q8. The frequency on the MD-UV380
 
-Section 7. The cut of the typed frequency assumes a current channel, and calibration mode has none.
+**Answer: the entry stores the channel's transmit frequency across the restart. The six cuts stay.**
 
-| Option | For | Against |
-|---|---|---|
-| **A. The entry stores the selected channel's transmit frequency and passes it across the restart (recommended)** | The user picks the channel before the menu, as the study assumed | Another kept word, or a settings field. One restart for each new frequency |
-| B. Keep the typed frequency and take its flash from the spare | The menu works as on the other radios | Less spare: the cut saves 336 bytes in the study's order without the flags. Changes the owner's choice of six cuts |
-| C. A list of the codeplug's channels in calibration mode | Several frequencies in one visit | New code, likely more than the cut saves |
+| Rule | Detail |
+|---|---|
+| Source | The transmit frequency of the active channel or VFO, as ADR 017 has it for a new slot |
+| No frequency, or one the radio can't transmit on | The entry is refused: "The radio can't transmit there" |
+| Where it is kept | Next to the reason, in the same memory. It belongs to that one restart: armed with `B`, read back with it, and cleared with it on every path |
+| Checked again at the start | With the same band and limit checks. If it fails, the radio starts normally. There is no default frequency |
+| Use | It opens the slot whose block holds it, or gives a new slot its frequency. For another frequency, the user leaves, picks another channel and enters again |
+
+It costs another kept word. The implementation has to check that both platforms have room for it next to the reason.
+
+| Not taken | Why |
+|---|---|
+| Keep the typed frequency | Would reopen the choice of six cuts, and would need a measurement of the chosen build |
+| A list of channels in calibration mode | New code that checks channels, likely more than the cut saves |
 
 ### Smaller points
 
@@ -762,6 +946,7 @@ Section 7. The cut of the typed frequency assumes a current channel, and calibra
 |---|---|
 | Should calibration mode leave by itself after a long idle time? | No. It stays until the user leaves or the radio switches off |
 | What if the boot mode does not fit in the DM-1701's 1,976 bytes? | Back to the owner with measured sizes. The first candidate is the `pacal.*` debug link keys, which nothing can read in this mode |
+| How does a slot apply in an image without the menu? | By its 10 MHz block, as with the menu. The answer to Q6 says "uses"; this is what the record takes it to mean |
 
 ## Alternatives
 
@@ -771,7 +956,7 @@ Section 7. The cut of the typed frequency assumes a current channel, and calibra
 | Park the host task while the menu is open | Eight findings, each needing more handover code |
 | Key held at power-on | Hard to discover, needs a free key on each radio. The reason byte could support it later |
 | Separate calibration firmware | An extra install |
-| The menu only in the STM32F4 radios' hotspot image (first draft) | The menu now fits their normal images. Changing images also risks the fourth slot |
+| The menu only in the STM32F4 radios' hotspot image (first draft) | The menu now fits their normal images. Changing images would be one more step for the user |
 
 ## Not checked
 
@@ -779,12 +964,13 @@ Section 7. The cut of the typed frequency assumes a current channel, and calibra
 |---|---|
 | Nothing above has run on a radio | True for the whole record |
 | The reason byte survives the restart | `docs/spec/crash-log.md` section 6 records it for bench radios of both families. A comment in `platform/hrc7000/crash_hrc.c:6-8` still says unverified. Not confirmed for each radio in scope |
-| STM32F4 sizes, shrinks, flags and cuts | From the size study of 2026-12-24 (item 134). Every build passed the stack check. The prototypes with the flags or the cuts were not host tested, the full CI did not run, and the setting for boards without a free drive range was not host tested |
-| Menu size on the DM-32UV, DM-36 and DB25-D PRO | Three reports disagree for the DM-32UV; the other two are not measured |
-| Size of the boot mode, of Q6's options, and of 0.18's code since the study's base | Not measured |
-| v0.16.1 image sizes and hotspot free space | From the review, not read again |
+| STM32F4 sizes, shrinks, flags and cuts | From the size study of 2026-12-24 (item 134). Every build passed the stack check. Cuts 4 to 6 gave one compiler warning, an unused function, which a real change has to remove. The shared store prototype left out the optional DMR IP entry, which a real change has to keep. The prototypes with the flags or the cuts were not host tested, the full CI did not run, and the setting for boards without a free drive range was not host tested |
+| Menu size on the DM-32UV, DM-36 and DB25-D PRO | The DM-32UV has two recorded pairs of earlier builds. The other two are not measured |
+| That all six radios can hold the menu | A target. No image with the boot mode has been built |
+| Size of the boot mode, of four slots in images without the menu, of the stored frequency, and of 0.18's code since the study's base | Not measured |
+| v0.16.1 image sizes and hotspot free space | The second review checked the archived files. Not read again here |
 | Timing, stack use and audio with the compiler flags | Needs a check on each radio that gets them |
 | A transmission stops at once on a restart | Both platforms' code switches the transmitter off first. The time is a bench check |
-| `core/app/watchdog.c`, `dmrDataService.c`, `storage.c` and `codeplug.c` return values, and the STM32F4 boards' PTT inputs | From the review, not read again |
+| `core/app/watchdog.c`, `dmrDataService.c`, the codeplug migration, and the STM32F4 boards' PTT inputs | From the second review, not read again here |
 | Audio path or GPS module that needs its own gate | Not checked |
 | Drive limits and calibration on the DM-36, DB25-D PRO and STM32F4 radios | Not checked |
