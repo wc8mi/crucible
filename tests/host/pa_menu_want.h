@@ -11,6 +11,7 @@
 
 static radio_pa_menu_want_t test_pa_want;
 static uint8_t test_pa_sessions;
+static uint32_t test_pa_arms;
 static uint16_t test_pa_staged[RADIO_PA_MENU_LEVELS];
 
 static bool test_pa_read(radio_pa_menu_want_t *w)
@@ -35,7 +36,7 @@ static void test_pa_write(radio_sm_t *sm, bool open, bool hold, uint32_t hz, uin
 	test_pa_source(sm);
 	if (!open || hold)
 		memset(test_pa_staged, 0, sizeof test_pa_staged);
-	radio_pa_menu_put(&test_pa_want, &test_pa_sessions, open, hold, hz, level, drive,
+	radio_pa_menu_put(&test_pa_want, &test_pa_sessions, &test_pa_arms, open, hold, hz, level, drive,
 			  open && !hold ? test_pa_staged : NULL);
 }
 
@@ -44,6 +45,13 @@ static inline void test_pa_stage(radio_sm_t *sm, const uint16_t staged[RADIO_PA_
 {
 	test_pa_source(sm);
 	memcpy(test_pa_staged, staged, sizeof test_pa_staged);
+}
+
+// The radio's own PTT, read now (radio_req_ptt_key): the press names the test on the screen
+static inline radio_req_t test_pa_key(bool down)
+{
+	return (radio_req_t){ .type = RREQ_PTT, .arg = down ? RADIO_PTT_KEY : RADIO_PTT_UP,
+			      .arg2 = down ? test_pa_want.arm : 0u };
 }
 
 static void test_pa_wake(radio_sm_t *sm, uint32_t now_ms)

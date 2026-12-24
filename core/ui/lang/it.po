@@ -6569,6 +6569,11 @@ msgid "Unplug the programming cable."
 msgstr "Scollega il cavo di programmazione."
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_RESTART"
+msgid "The radio restarts when you leave this menu."
+msgstr "La radio si riavvia quando si esce da questo menu."
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_INTRO"
 msgid "OK continue  Back exit"
 msgstr "OK avanti  Indietro esci"
@@ -6652,6 +6657,11 @@ msgstr "Scartare le modifiche al profilo "
 msgctxt "PACAL_TITLE_CLEAR"
 msgid "Clear slot "
 msgstr "Cancella profilo "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_RESTART"
+msgid "The radio is restarting"
+msgstr "La radio si sta riavviando"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_STOPPED"

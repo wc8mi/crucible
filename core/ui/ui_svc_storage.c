@@ -2587,6 +2587,20 @@ bool ui_svc_pacal_busy(void)
 	return pacal_job.busy;
 }
 
+static void pacal_restart_job(void *ctx)
+{
+	(void)ctx;
+	(void)settings_flush();
+	if (board.system != NULL)
+		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_CALIBRATION);	// returns only when it failed
+	radio_req_pa_menu_close();
+}
+
+bool ui_svc_pacal_restart(void)
+{
+	return storage_job_post(pacal_restart_job, NULL);
+}
+
 uint16_t ui_svc_pacal_unit(void)
 {
 	return board.radio != NULL && board.radio->tx_drive_step != 0u ? board.radio->tx_drive_step : 1u;

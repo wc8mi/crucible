@@ -255,8 +255,10 @@ block has one slot. The user never types a power number.
 9. Select **Save slot**. Read the list and the 10 MHz block. Push **OK**.
 
 In the **Power calibration** menu, **PTT** transmits only on the page of a power level. It uses the frequency and the
-power on the screen. You cannot close the page while the radio transmits. After you close the menu, **PTT** operates as
-usual.
+power on the screen. You cannot close the page while the radio transmits.
+
+When you close the menu, the radio starts again. Then the saved values apply. If you did not save, the radio keeps the
+previous values.
 
 When **Busy Channel Lockout** is on, the radio does not transmit on a busy channel. When the channel is clear,
 release **PTT** and hold it again.

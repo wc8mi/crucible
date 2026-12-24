@@ -272,6 +272,44 @@ static void test_radio_task_pa_menu(void)
 	task_channel_keys(PTT_KEY, uhf);
 }
 
+// The physical key read on Levels and handled once Adjust has its drive: the press is the scan's, not the queue's
+static void test_radio_task_queued_press(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u, moved = 441250000u;
+	task_menu_open(slot, 0);
+	int calls = hw.tx_calls;
+	task_key(BIT_PTT, true);
+	for (int scan = 0; scan < 20 && task_queued == 0; scan++)
+		input_scan();	// the radio task doesn't run: the press waits in its queue
+	CHECK(task_queued == 1);
+	radio_req_pa_menu_level(0, 650, NULL);
+	task_run(300);
+	CHECK(task_idle() && hw.tx_calls == calls && task_menu() == RADIO_PA_MENU_OPEN);
+	task_key(BIT_PTT, false);
+	task_run(100);
+	task_key(BIT_PTT, true);
+	task_run(100);
+	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650 && task_menu() == RADIO_PA_MENU_KEYED);
+	task_key(BIT_PTT, false);
+	task_run(100);
+
+	// A codeplug written meanwhile, then the close and a press in one go
+	chans[1].rx_hz = chans[1].tx_hz = moved;
+	cp_serial++;
+	task_run(100);
+	CHECK(task_idle() && hw.rx_hz == slot);
+	radio_req_pa_menu_close();
+	radio_req_ptt_key(true);
+	task_run(60);
+	CHECK(hw.keyed && hw.tx_hz == moved);
+	radio_req_ptt_key(false);
+	task_run(100);
+	chans[1].rx_hz = chans[1].tx_hz = uhf;
+	cp_serial++;
+	task_run(100);
+	task_channel_keys(PTT_KEY, uhf);
+}
+
 static void test_radio_task(void)
 {
 	const keymap_entry_t *map = board.keymap;
@@ -285,6 +323,7 @@ static void test_radio_task(void)
 	input_start();
 	task_run(60);
 	test_radio_task_pa_menu();
+	test_radio_task_queued_press();
 	pa_menu_ptt_teardown();
 	board.keymap = map;
 	board.keymap_len = len;

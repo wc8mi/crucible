@@ -10,6 +10,7 @@
 // The caps change at run time here (the status LED's colors): defined writable, the core sees it const
 #define board board_as_declared
 #include "board.h"
+#include "hal_crash.h"
 #undef board
 extern board_t board;	// what the core's inline helpers read (ref_trim.h): the writable one, defined below
 #include "radio/pa_presets.h"
@@ -1236,7 +1237,17 @@ static void rx_signal(uint8_t noise, bool tone_ok)
 }
 
 void storage_lock(void) {}
-bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why) { (void)sys; (void)mode; (void)why; return false; }
+// A radio that doesn't restart, with the reason it was asked to
+static int reboots;
+static uint8_t reboot_why;
+bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why)
+{
+	(void)sys;
+	(void)mode;
+	reboots++;
+	reboot_why = why;
+	return false;
+}
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
@@ -1296,12 +1307,6 @@ static void test_tx_drive_clear_after_tx(void)
 static uint16_t pa_base(uint32_t hz, uint8_t power)
 {
 	return (hz > 400000000u ? 600u : 950u) + power * 200u;
-}
-
-static void pa_ptt(int32_t edge)
-{
-	const radio_req_t r = { .type = RREQ_PTT, .arg = edge };
-	radio_sm_request(&sm, &r, now);
 }
 
 static uint16_t pa_floor_val;
@@ -1509,8 +1514,15 @@ static void menu_level(uint8_t level, uint16_t drive)
 	test_pa_wake(&sm, now);
 }
 static void menu_close(void) { test_pa_write(&sm, false, false, 0, 0, 0); test_pa_wake(&sm, now); }
+#if !RCT_RADIO_TASK
+void radio_req_pa_menu_close(void) { menu_close(); }	// ui_svc_pacal_restart's, on a radio that can't restart
+#endif
 // The radio's own PTT (radio_req_ptt_key)
-static void menu_key(bool down) { req(RREQ_PTT, down ? RADIO_PTT_KEY : RADIO_PTT_UP); }
+static void menu_key(bool down)
+{
+	const radio_req_t r = test_pa_key(down);
+	radio_sm_request(&sm, &r, now);
+}
 
 // The calibration menu's hold on the radio (docs/spec/ui.md 2.8): only the radio's PTT keys, on the held frequency at the chosen
 // level and drive, and every end of a test leaves the transmitter off
@@ -1866,7 +1878,7 @@ static void test_pa_menu_lost_requests(void)
 // and ptt_drain hands the queue to the radio, as the radio task reads it later
 enum { PTT_KEY, PTT_RIGCTLD, PTT_NETWORK, PTT_SOURCES };
 static const char *const ptt_names[PTT_SOURCES] = { "key", "rigctld", "network" };
-static int32_t ptt_queue[8];
+static radio_req_t ptt_queue[8];
 static int ptt_queued;
 
 // CHECK, naming the case and source that failed
@@ -1881,13 +1893,15 @@ static void ptt_from(int from, bool down)
 {
 	static const int32_t held[PTT_SOURCES] = { RADIO_PTT_KEY, RADIO_PTT_DOWN, RADIO_PTT_HOST_AUDIO };
 	CHECK(ptt_queued < (int)(sizeof ptt_queue / sizeof ptt_queue[0]));
-	ptt_queue[ptt_queued++] = down ? held[from] : RADIO_PTT_UP;
+	// The radio's own key names the test on the screen when it is read, not when the queue is
+	ptt_queue[ptt_queued++] = from == PTT_KEY ? test_pa_key(down) :
+				  (radio_req_t){ .type = RREQ_PTT, .arg = down ? held[from] : RADIO_PTT_UP };
 }
 
 static void ptt_drain(void)
 {
 	for (int i = 0; i < ptt_queued; i++)
-		pa_ptt(ptt_queue[i]);
+		radio_sm_request(&sm, &ptt_queue[i], now);
 	ptt_queued = 0;
 }
 
@@ -2005,6 +2019,102 @@ static void test_pa_menu_test_key(void)
 	pa_menu_ptt_teardown();
 }
 
+// A press belongs to the test the screen showed when it was read. One read on Levels and still queued when Adjust gets
+// its drive keys nothing, nor does one from another level; a step of the same level keeps the press
+static void test_pa_menu_queued_press(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	pa_menu_ptt_setup(uhf);
+	menu_hold(slot);
+
+	// Levels: read before the drive, handled after it
+	ptt_from(PTT_KEY, true);
+	menu_level(0, 650);
+	int calls = hw.tx_calls;
+	ptt_drain();
+	poll_for(300);
+	CHECK(ptt_nothing_keyed() && hw.tx_calls == calls && sm.view.pa_menu == RADIO_PA_MENU_OPEN);
+	ptt_from(PTT_KEY, false);
+	ptt_from(PTT_KEY, true);
+	ptt_drain();
+	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650);
+	menu_key(false);
+
+	// Adjust, back to Levels, another Adjust: the press was for the first one
+	ptt_from(PTT_KEY, true);
+	menu_level(0, 0);
+	menu_level(0, 650);
+	calls = hw.tx_calls;
+	ptt_drain();
+	CHECK(ptt_nothing_keyed() && hw.tx_calls == calls);
+	ptt_from(PTT_KEY, false);
+	ptt_from(PTT_KEY, true);
+	menu_level(1, 850);
+	ptt_drain();
+	CHECK(ptt_nothing_keyed() && hw.tx_calls == calls);
+	ptt_from(PTT_KEY, false);
+	menu_level(0, 650);
+
+	// A step of the level on the screen is the same test, with the new drive
+	ptt_from(PTT_KEY, true);
+	menu_level(0, 660);
+	ptt_drain();
+	CHECK(hw.keyed && fake_trial_drive == 660);
+	menu_key(false);
+
+	// Leaving with a press queued: the radio's hold stays with nothing armed until it restarts
+	ptt_from(PTT_KEY, true);
+	menu_hold(0);
+	calls = hw.tx_calls;
+	ptt_drain();
+	for (int from = 0; from < PTT_SOURCES; from++) {
+		ptt_from(from, true);
+		ptt_drain();
+		poll_for(200);
+		ptt_check(ptt_nothing_keyed() && hw.tx_calls == calls, "waiting for the restart", from);
+		ptt_from(from, false);
+		ptt_drain();
+	}
+	menu_close();
+	pa_menu_ptt_teardown();
+}
+
+// A codeplug written while the menu holds the radio (a CPS Fast write): nothing is keyed on the frequency from before.
+// The reference trim's retune ends a test and reaches the held frequency, and the channel at the close
+static void test_pa_menu_codeplug_write(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u, moved = 441250000u;
+	pa_menu_ptt_setup(uhf);
+	menu_hold(slot);
+	menu_level(0, 650);
+
+	add(1, "UHF simplex", moved, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	cp_serial++;
+	poll_for(200);
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && hw.rx_hz == slot);
+	menu_key(true);
+	CHECK(hw.keyed && hw.tx_hz == slot);	// a test stays on the slot's frequency
+	menu_key(false);
+	// The close and the press reach the radio with no poll between them
+	menu_close();
+	menu_key(true);
+	CHECK(hw.keyed && hw.tx_hz == moved && hw.rx_hz == moved);
+	menu_key(false);
+
+	menu_hold(slot);
+	menu_level(0, 650);
+	menu_key(true);
+	CHECK(hw.keyed);
+	hw.rx_hz = 0;
+	req(RREQ_RETUNE, 0);
+	CHECK(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OPEN && hw.rx_hz == slot);
+	hw.rx_hz = 0;
+	menu_close();
+	CHECK(hw.rx_hz == moved);
+	ptt_keys_channel(PTT_KEY, moved);
+	pa_menu_ptt_teardown();
+}
+
 // The channel's own transmission on hz: the drive the board was given, 0 for its own
 static uint16_t channel_drive(uint32_t hz)
 {
@@ -2019,7 +2129,17 @@ static uint16_t channel_drive(uint32_t hz)
 	return drive;
 }
 
-// Leaving the menu, without turning the radio off: after Save the channels of the calibrated block transmit with the
+// The restart that ends the menu: the hold stays with nothing armed, then the settings come from flash again
+static void pa_menu_restart(void)
+{
+	menu_hold(0);
+	(void)settings_flush();
+	CHECK(storage_init());
+	settings_init();
+	start();
+}
+
+// Leaving the menu, by the radio's restart or by a close where it can't restart: after Save the channels of the calibrated block transmit with the
 // new value, after an exit without Save with the one before, and outside the block nothing changes
 static void test_pa_menu_exit(void)
 {
@@ -2052,7 +2172,10 @@ static void test_pa_menu_exit(void)
 		menu_key(true);
 		CHECK(hw.keyed && fake_trial_drive == unsaved);
 		menu_key(false);
-		menu_close();
+		if (i == 0)
+			menu_close();
+		else
+			pa_menu_restart();
 		CHECK(channel_drive(uhf) == (i == 0 ? before : first));
 		CHECK(channel_drive(outside) == control);
 
@@ -2066,7 +2189,10 @@ static void test_pa_menu_exit(void)
 		p.drive[level] = steps[i];
 		CHECK(test_pa_store(&p, was, now));
 		memcpy(was, p.drive, sizeof was);
-		menu_close();
+		if (i == 0)
+			menu_close();
+		else
+			pa_menu_restart();
 		CHECK(channel_drive(uhf) == steps[i]);
 		CHECK(channel_drive(outside) == control);
 	}
@@ -2074,6 +2200,29 @@ static void test_pa_menu_exit(void)
 	settings_pa_profile_t clear = { .hz = uhf };
 	CHECK(test_pa_store(&clear, was, now));
 	CHECK(channel_drive(uhf) == before);
+
+	// The screen's restart waits for a Save on the storage task, and a radio that can't restart gets its channel back
+	static const hal_system_t sys = { 0 };
+	const hal_system_t *had = board.system;
+	board.system = &sys;
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	CHECK(ui_svc_pacal_slots(slots));
+	settings_pa_profile_t next = { .hz = uhf };
+	next.drive[level] = first;
+	menu_hold(uhf);
+	CHECK(ui_svc_pacal_store(0, &next, &slots[0]) && ui_svc_pacal_busy());
+	menu_hold(0);
+	reboots = 0;
+	CHECK(!ui_svc_pacal_restart());
+	storage_job_poll();
+	CHECK(reboots == 0 && !ui_svc_pacal_busy() && ui_svc_pacal_restart() && reboots == 0);
+	menu_key(true);
+	CHECK(ptt_nothing_keyed() && radio_pa_menu_owns());
+	menu_key(false);
+	storage_job_poll();
+	CHECK(reboots == 1 && reboot_why == CRASH_WHY_CALIBRATION && !radio_pa_menu_owns() && hw.rx_hz == uhf);
+	CHECK(channel_drive(uhf) == first);
+	board.system = had;
 	pa_menu_ptt_teardown();
 	sim_flash.map = NULL;
 	storage_init();
@@ -23658,6 +23807,8 @@ int main(void)
 	test_pa_menu_lost_requests();
 	test_pa_menu_only_own_ptt();
 	test_pa_menu_test_key();
+	test_pa_menu_queued_press();
+	test_pa_menu_codeplug_write();
 	test_pa_menu_exit();
 	test_pa_menu_busy_refused();
 	test_pa_ext_lock();

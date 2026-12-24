@@ -161,6 +161,7 @@ const char *crash_why_name(uint8_t why)
 	case CRASH_WHY_KEYRUN: return "keyrun";
 	case CRASH_WHY_CPS: return "cps";
 	case CRASH_WHY_SETTINGS_RESET: return "settings_reset";
+	case CRASH_WHY_CALIBRATION: return "calibration";
 	case CRASH_WHY_CRASH: return "crash";
 	case CRASH_WHY_CAPTURE_FAULT: return "capture_fault";
 	case CRASH_WHY_POWER_KEY: return "power_key";

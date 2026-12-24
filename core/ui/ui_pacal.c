@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // Transmit power calibration on the radio: Settings > Advanced > Power calibration
-// (docs/spec/ui.md 2.8). One screen with pages, so leaving it always ends the radio's
-// hold. The user never types a power number: Up / Down move a level by whole steps, the radio's PTT tests it on the
-// slot's frequency, and Save writes the slot. PTT does nothing on the other pages. core/radio keys the test (radio.h
-// radio_pa_menu_t) and keeps the bounds; this is the pages and the numbers
+// (docs/spec/ui.md 2.8). One screen with pages, so leaving it always ends the same way: the radio keeps its hold with
+// nothing armed, and restarts once no write is on its way. The user never types a power number: Up / Down move a level
+// by whole steps, the radio's PTT tests it on the slot's frequency, and Save writes the slot. PTT does nothing on the
+// other pages. core/radio keys the test (radio.h radio_pa_menu_t) and keeps the bounds; this is the pages and the
+// numbers
 #include "config.h"
 
 #if CONFIG_PA_LEVEL_MENU
@@ -34,11 +35,15 @@ static struct {
 	uint32_t typed;		// the frequency's digits so far
 	uint8_t digits;
 	bool open, typing, seen, keyed, tested, home_after, undo_after;
+	bool home_wait;		// long Back came while a write was pending: Home once its result is here
 	uint32_t open_ms, key_ms, draw_ms;
 	tr_id_t why;		// why a step didn't move, followed by the other level's name when why_level >= 0
 	int8_t why_level;
 	char toast[72];		// ui_toast keeps the pointer
 } pc;
+
+// The menu was left after the radio took it: the restart is due (outside pc, which enter() clears)
+static bool restart;
 
 // ---- values ----
 
@@ -366,6 +371,8 @@ static void why(tr_id_t text, int level)
 
 static void arm(void)
 {
+	if (restart)
+		return;		// the radio is about to restart: nothing keys in between
 	radio_req_pa_menu_level(pc.level, effective(&pc.work, pc.level), pc.work.drive);
 }
 
@@ -474,12 +481,14 @@ static void undo(void)
 void ui_pacal_stored(bool ok)
 {
 	uint8_t op = pc.op;
+	bool home = pc.home_wait;
 	pc.op = OP_NONE;
+	pc.home_wait = false;
 	if (ui_frame()->scr != SCR_PACAL || op == OP_NONE)
 		return;
 	disarm();	// the pages it opens have nothing to test
 	reload();
-	if (!ok) {
+	if (!ok) {	// the changes stay, and so does the menu: leaving now would lose them
 		ui_toast(TR(PACAL_TOAST_NOT_SAVED, "Couldn't save: try again"));
 		if (op == OP_UNDO)
 			ui_dirty();
@@ -487,7 +496,9 @@ void ui_pacal_stored(bool ok)
 	}
 	if (op == OP_UNDO) {
 		toast_slot(TR(PACAL_TOAST_UNDONE, ": undone"));
-		if (stored()->hz == 0u)
+		if (home)
+			ui_go_home();
+		else if (stored()->hz == 0u)
 			to_slots();
 		else
 			open_slot();
@@ -496,7 +507,10 @@ void ui_pacal_stored(bool ok)
 	load_work();
 	toast_slot(op == OP_CLEAR || stored()->hz == 0u ? TR(PACAL_TOAST_CLEARED, " cleared. Undo is in this list.") :
 		   TR(PACAL_TOAST_SAVED, " saved. Undo is in this list."));
-	to_levels(0);
+	if (home)
+		ui_go_home();
+	else
+		to_levels(0);
 }
 
 // Whether the pending write shows in the slot: an Undo is used up, and a Save or Clear left what it sent (a slot with
@@ -755,10 +769,11 @@ static void key(const input_event_t *ev)
 	int turn = ev->action == ACT_ENC_STEP ? (ev->value > 8 ? 8 : ev->value < -8 ? -8 : ev->value) : 0;
 	int updown = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 : turn;
 
-	// A write's end changes the page, so until then nothing may arm a level. Long Back still leaves
+	// A write's end changes the page, so until then nothing may arm a level. Long Back leaves once the
+	// result is here (ui_pacal_stored)
 	if (pc.op != OP_NONE) {
 		if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG)
-			ui_go_home();
+			pc.home_wait = true;
 		return;
 	}
 	if (ev->action == ACT_BACK) {
@@ -975,6 +990,8 @@ static void draw(void)
 		// Where PTT shares the cable's serial line, a line held low reads as the key
 		sb_str(&t, "\n");
 		sb_str(&t, TR(PACAL_BODY_INTRO_CABLE, "Unplug the programming cable."));
+		sb_str(&t, "\n");
+		sb_str(&t, TR(PACAL_BODY_INTRO_RESTART, "The radio restarts when you leave this menu."));
 		text_page(TR(PACAL_TITLE, "Power Calibration"), text, TR(PACAL_HINT_INTRO, "OK continue  Back exit"));
 		break;
 	}
@@ -1097,7 +1114,14 @@ static void enter(void)
 static void leave(void)
 {
 	pc.open = false;
-	radio_req_pa_menu_close();	// the radio task applies it before its next request or poll (radio.h)
+	if (!pc.seen && ui_view()->pa_menu == RADIO_PA_MENU_OFF) {
+		radio_req_pa_menu_close();	// the radio was busy and never took the menu: nothing to restart for
+		return;
+	}
+	// The hold stays, with nothing armed, until the restart: no key can transmit in between (radio.h)
+	radio_req_pa_menu_hold(0);
+	restart = true;
+	ui_toast(TR(PACAL_TOAST_RESTART, "The radio is restarting"));
 }
 
 const ui_scr_def_t ui_pacal_screen = {
@@ -1150,6 +1174,11 @@ void ui_pacal_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	if (ui_frame()->scr == SCR_PACAL)
 		menu_tick(v, now_ms);
+	// A write in progress ends first, and a radio about to switch off does only that. A storage task busy with another
+	// job refuses, so this asks again on the next tick
+	if (restart && !ui_svc_pacal_busy() && v->pa_menu != RADIO_PA_MENU_KEYED && !v->power_off &&
+	    !ui_app_power_off_due() && ui_svc_pacal_restart())
+		restart = false;
 }
 
 void ui_pacal_status(ui_pacal_status_t *s)

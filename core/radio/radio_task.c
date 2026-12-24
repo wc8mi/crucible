@@ -891,6 +891,9 @@ static radio_pa_menu_want_t pa_want;
 // pa_want.session, read without the lock to skip the copy when closed
 static volatile uint8_t pa_want_session;
 static uint8_t pa_sessions;
+static uint32_t pa_arms;
+// pa_want.arm, for the task that reads PTT
+static volatile uint32_t pa_want_arm;
 
 // Only a wake: the next poll applies the state if the queue is full
 static void pa_menu_wake(void)
@@ -905,8 +908,9 @@ static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint
 	if (view_lock == NULL)
 		return;
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	radio_pa_menu_put(&pa_want, &pa_sessions, open, hold, hz, level, drive, staged);
+	radio_pa_menu_put(&pa_want, &pa_sessions, &pa_arms, open, hold, hz, level, drive, staged);
 	pa_want_session = pa_want.session;
+	pa_want_arm = pa_want.arm;
 	xSemaphoreGive(view_lock);
 	pa_menu_wake();
 }
@@ -932,9 +936,19 @@ static bool pa_menu_read(radio_pa_menu_want_t *w)
 }
 #endif
 
+static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait);
+
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
 void radio_req_ptt(bool down) { post(RREQ_PTT, down ? RADIO_PTT_DOWN : RADIO_PTT_UP, pdMS_TO_TICKS(50)); }
-void radio_req_ptt_key(bool down) { post(RREQ_PTT, down ? RADIO_PTT_KEY : RADIO_PTT_UP, pdMS_TO_TICKS(50)); }
+void radio_req_ptt_key(bool down)
+{
+#if CONFIG_PA_LEVEL_MENU
+	uint32_t arm = pa_want_arm;	// the test on the screen now, not the one there when the radio task gets to it
+#else
+	uint32_t arm = 0;
+#endif
+	post_pair(RREQ_PTT, down ? RADIO_PTT_KEY : RADIO_PTT_UP, down ? arm : 0u, pdMS_TO_TICKS(50));
+}
 void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? RADIO_PTT_HOST_AUDIO : RADIO_PTT_UP, pdMS_TO_TICKS(50)); }
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }

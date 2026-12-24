@@ -253,6 +253,7 @@ static void test_reset(void)
 	// Each name has its word
 	CHECK(strcmp(crash_why_name(CRASH_WHY_CAPTURE_FAULT), "capture_fault") == 0);
 	CHECK(strcmp(crash_why_name(CRASH_WHY_POWER_KEY), "power_key") == 0);
+	CHECK(strcmp(crash_why_name(CRASH_WHY_CALIBRATION), "calibration") == 0);
 	CHECK(strcmp(crash_why_name('?'), "other") == 0);
 
 	// A chip with flags: they come through as read

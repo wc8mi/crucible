@@ -171,6 +171,7 @@ nobody asked for isn't read as software's.
 | `K` | `keyrun` | a debug link key run's restart |
 | `P` | `cps` | the codeplug programming port |
 | `E` | `settings_reset` | a reset to defaults from the menu |
+| `A` | `calibration` | leaving the power calibration menu |
 | `C` | `crash` | a crash capture's restart; the record says more |
 | `N` | `capture_fault` | a fault inside a capture: no record |
 | `W` | `power_key` | the power key, after a standby the board holds in a loop |

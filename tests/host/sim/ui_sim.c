@@ -2459,6 +2459,8 @@ static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends 
 static uint16_t pacal_drive;
 static settings_pa_profile_t pacal_slots[SETTINGS_PA_PROFILES], pacal_before[SETTINGS_PA_PROFILES];
 static uint32_t pacal_undo_mask;
+static uint32_t pacal_restarts;	// the menu's restarts ("pacalrestart=")
+static bool pacal_restarted;
 static bool sim_pacal_rejected;	// "pacalrejected": the start refused a calibration of another layout
 
 static void pacal_reset(void)
@@ -2473,6 +2475,8 @@ static void pacal_reset(void)
 	memset(pacal_slots, 0, sizeof pacal_slots);
 	memset(pacal_before, 0, sizeof pacal_before);
 	pacal_undo_mask = 0;
+	pacal_restarts = 0;
+	pacal_restarted = false;
 	sim_pacal_rejected = false;
 }
 
@@ -2662,6 +2666,16 @@ bool ui_svc_pacal_undo(uint8_t slot)
 		memset(&pacal_before[slot], 0, sizeof pacal_before[slot]);
 		pacal_undo_mask &= ~(1u << slot);
 	}
+	return true;
+}
+
+// One storage job at a time, as storage_job_post. The restart itself is sim_restart's, outside the UI's tick
+bool ui_svc_pacal_restart(void)
+{
+	if (pacal_job != 0u)
+		return false;
+	pacal_restarts++;
+	pacal_restarted = true;
 	return true;
 }
 
@@ -4317,6 +4331,8 @@ static void sim_key_ev(const input_event_t *ev)
 	sim_backlight_step();
 }
 
+static void sim_restart(void);
+
 static void step(void)
 {
 	now_ms += TICK_MS;
@@ -4366,9 +4382,41 @@ static void step(void)
 #endif
 	if (ui_app_tick(&view, now_ms))
 		ui_app_draw();
+#if CONFIG_PA_LEVEL_MENU
+	if (pacal_restarted) {	// the calibration menu was left
+		pacal_restarted = false;
+		radio_req_pa_menu_close();
+		sim_restart();
+	}
+#endif
 	sim_backlight_step();
 	if (tick_hook != NULL)
 		tick_hook(now_ms);
+}
+
+// Power off and on, or a restart: the screens start over, the settings stay
+static void sim_restart(void)
+{
+	to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
+	view.scan = 0;
+#if CONFIG_YSF
+	memset(&sim_wx, 0, sizeof sim_wx);
+	sim_wx.asked_cmd = YSF_WX_NONE;
+	sim_wx_cmd = -1;
+	sim_wx_arg = 0;
+	sim_wx_fav_dirty = false;	// only committed flash (sim_wx_fav) survives reboot
+#endif
+#if CONFIG_BATTERY_GRAPH
+	batt_hist_init(&sim_batt_hist);
+	view.battery_mv = 0;
+#endif
+#if MENU_GRID_ICONS
+	ui_grid_set(true);	// as a radio starts, before its settings are read
+#endif
+	ui_app_init();
+	sim_act_ms = now_ms;
+	sim_act_seq++;
+	ui_backlight_init(&sim_bl, now_ms);
 }
 
 static void advance(uint32_t ms)
@@ -5111,6 +5159,7 @@ static bool check(const char *kv, char *err, size_t len)
 		else if (strcmp(key, "pacaltest") == 0) snprintf(got, sizeof got, "%u", p.test);
 		else if (strcmp(key, "pacaldrive") == 0) snprintf(got, sizeof got, "%u", pacal_drive);
 		else if (strcmp(key, "pacalstored") == 0) snprintf(got, sizeof got, "%u", pacal_slots[0].drive[1]);
+		else if (strcmp(key, "pacalrestart") == 0) snprintf(got, sizeof got, "%u", (unsigned)pacal_restarts);
 		else if (strcmp(key, "pacalradio") == 0) snprintf(got, sizeof got, "%u", view.pa_menu);
 		else snprintf(got, sizeof got, "?");
 	}
@@ -6599,27 +6648,8 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_apply_setting(UI_SET_MENU_LIST, 1);
 		return true;
 	}
-	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
-		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
-		view.scan = 0;
-#if CONFIG_YSF
-		memset(&sim_wx, 0, sizeof sim_wx);
-		sim_wx.asked_cmd = YSF_WX_NONE;
-		sim_wx_cmd = -1;
-		sim_wx_arg = 0;
-		sim_wx_fav_dirty = false;	// only committed flash (sim_wx_fav) survives reboot
-#endif
-#if CONFIG_BATTERY_GRAPH
-		batt_hist_init(&sim_batt_hist);
-		view.battery_mv = 0;
-#endif
-#if MENU_GRID_ICONS
-		ui_grid_set(true);	// as a radio starts, before its settings are read
-#endif
-		ui_app_init();
-		sim_act_ms = now_ms;
-		sim_act_seq++;
-		ui_backlight_init(&sim_bl, now_ms);
+	if (strcmp(t, "reboot") == 0) {
+		sim_restart();
 		advance(200);
 		return true;
 	}
@@ -7033,8 +7063,8 @@ static bool run_token(char *t, char *err, size_t len)
 		pacal_noresult = true;
 		return true;
 	}
-	if (strcmp(t, "pacalslow") == 0) {	// a write takes two seconds
-		pacal_slow_ms = 2000;
+	if (strcmp(t, "pacalslow") == 0) {	// a write takes two seconds, or pacalslow:<ms>
+		pacal_slow_ms = arg != NULL ? (uint32_t)atoi(arg) : 2000u;
 		return true;
 	}
 	if (strcmp(t, "pacalmute") == 0 || strcmp(t, "pacalunmute") == 0) {

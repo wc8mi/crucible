@@ -221,14 +221,17 @@ typedef struct {
 	uint16_t staged[RADIO_PA_MENU_LEVELS];
 	uint8_t level;
 	uint8_t session;	// 0: closed. Each opening of the screen has its own; one the radio ended stays ended
+	// 0: no drive to test. Each time a level gets its drive it is another number, kept while that drive is stepped:
+	// a press keys only the test the screen showed when the press was read (radio_req_ptt_key)
+	uint32_t arm;
 } radio_pa_menu_want_t;
 // Where the screen's state comes from (radio_task.c: a copy under its lock). False: the screen is closed
 typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
 // One write of the screen's state (radio_task.c, under its lock): open false closes; hold sets hz (0: none yet), opening
-// a session from *sessions if none is open; otherwise level and drive, which a test still keyed follows. staged NULL:
-// nothing staged
-void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
-		       uint16_t drive, const uint16_t *staged);
+// a session from *sessions if none is open; otherwise level and drive, which a test still keyed follows, with a new arm
+// from *arms when the level had none. staged NULL: nothing staged
+void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, uint32_t *arms, bool open, bool hold, uint32_t hz,
+		       uint8_t level, uint16_t drive, const uint16_t *staged);
 #endif
 
 // RREQ_PTT's arg: up, or who holds PTT
@@ -236,7 +239,7 @@ enum {
 	RADIO_PTT_UP,
 	RADIO_PTT_DOWN,		// a host (rigctld)
 	RADIO_PTT_HOST_AUDIO,	// ... that sends its own audio (USRP)
-	RADIO_PTT_KEY,		// the radio's own keys: the one that keys the calibration menu's test
+	RADIO_PTT_KEY,		// the radio's own keys: the one that keys the calibration menu's test (arg2: which, .arm)
 };
 
 typedef enum {
@@ -449,6 +452,7 @@ typedef struct {
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
 	uint16_t pa_menu_drive;	// 0: nothing to test
+	uint32_t pa_menu_arm;	// radio_pa_menu_want_t.arm of that drive
 	uint16_t pa_menu_staged[RADIO_PA_MENU_LEVELS];	// radio_pa_menu_want_t.staged: the bounds of pa_menu_drive
 	radio_pa_menu_read_t pa_menu_read;	// radio_sm_pa_menu_source
 	uint32_t pa_menu_deadline;

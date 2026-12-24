@@ -133,6 +133,7 @@ enum {
 	CRASH_WHY_KEYRUN = 'K',		// a debug link key run's restart
 	CRASH_WHY_CPS = 'P',		// the codeplug programming port
 	CRASH_WHY_SETTINGS_RESET = 'E',	// a reset to defaults from the menu
+	CRASH_WHY_CALIBRATION = 'A',	// leaving the power calibration menu
 	CRASH_WHY_CRASH = 'C',		// a crash capture's restart (the record says more)
 	CRASH_WHY_CAPTURE_FAULT = 'N',	// a fault inside a capture: no record
 	CRASH_WHY_POWER_KEY = 'W',	// the power key after a standby

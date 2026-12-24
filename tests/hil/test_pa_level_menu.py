@@ -5,16 +5,16 @@ CONFIG_PA_LEVEL_MENU).
 
 test_pa_level_menu_pages (no transmission): the row, found by its label (ui.row), opens pacal.screen=intro, then the
 slots, a slot's levels and one level's adjust page, where Up moves a step unless the level is at its limit. It leaves
-without saving, so the stored slots don't change, and sends no PTT. The radio's transmit and receive frequency are
-back afterwards.
+without saving, so the stored slots don't change, and sends no PTT. Leaving restarts the radio, which comes back on
+its transmit and receive frequency.
 
 test_pa_level_menu_injected_ptt (--allow-rf, since a firmware fault would transmit): on the adjust page an injected
-PTT doesn't key. A test with the radio's own PTT key is a manual step of the feature (features.toml)."""
+PTT doesn't key. Both restart the radio (--allow-reboot). A test with the radio's own PTT key is a manual step of the feature (features.toml)."""
 import time
 
 import pytest
 
-from rfoundry_hil import skip
+from rfoundry_hil import LONG, DebugLinkError, as_int, skip
 
 ROW = "Power calibration"
 
@@ -69,6 +69,26 @@ def _to_adjust(radio):
     return v
 
 
+def _leave(radio):
+    """Long Back leaves from any page and the radio restarts. Nothing to do when the menu was never opened."""
+    v = radio.view(["link"])
+    if not v.get("pacal.screen"):
+        radio.go_home()
+        return
+    up_before, t_before = as_int(v["uptime_ms"]), time.monotonic()
+    try:
+        radio.link.key("back", LONG)
+        time.sleep(3.0)
+    except (DebugLinkError, OSError):
+        pass  # the link can drop before the answer
+    radio.reconnect(30.0, "the restart after the power calibration menu")
+    v = radio.view(["link"])
+    passed_ms = (time.monotonic() - t_before) * 1000
+    assert as_int(v["uptime_ms"]) < up_before + passed_ms - 1000, "the radio didn't restart"
+    assert v["pacal.screen"] == "", v
+
+
+@pytest.mark.reboot
 @pytest.mark.feature("pa_level_menu")
 @pytest.mark.needs_switch("PA_LEVEL_MENU")
 def test_pa_level_menu_pages(radio):
@@ -91,14 +111,13 @@ def test_pa_level_menu_pages(radio):
             radio.press("down")
             radio.press("ok")  # Yes, discard
         _page(radio, "slots")
-        radio.press("back")
-        radio.wait_for(lambda s: s.get("pacal.screen") == "", 3, sections=("link",), what="the screen closed")
     finally:
-        radio.go_home()
-    radio.wait_for(lambda s: (s.get("rx_hz"), s.get("tx_hz")) == before, 3, what="the radio back on its frequency")
+        _leave(radio)
+    radio.wait_for(lambda s: (s.get("rx_hz"), s.get("tx_hz")) == before, 5, what="the radio back on its frequency")
 
 
 @pytest.mark.radio_tx
+@pytest.mark.reboot
 @pytest.mark.feature("pa_level_menu")
 @pytest.mark.needs_switch("PA_LEVEL_MENU")
 def test_pa_level_menu_injected_ptt(radio):
@@ -114,4 +133,4 @@ def test_pa_level_menu_injected_ptt(radio):
         finally:
             radio.link.ptt(False)
     finally:
-        radio.go_home()
+        _leave(radio)

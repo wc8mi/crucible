@@ -6571,6 +6571,11 @@ msgid "Unplug the programming cable."
 msgstr "请拔下写频线。"
 
 #: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_RESTART"
+msgid "The radio restarts when you leave this menu."
+msgstr "退出此菜单后电台会重启。"
+
+#: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_INTRO"
 msgid "OK continue  Back exit"
 msgstr "OK 继续  返回 退出"
@@ -6654,6 +6659,11 @@ msgstr "放弃更改？存储位 "
 msgctxt "PACAL_TITLE_CLEAR"
 msgid "Clear slot "
 msgstr "清除存储位 "
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_TOAST_RESTART"
+msgid "The radio is restarting"
+msgstr "电台正在重启"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TOAST_STOPPED"

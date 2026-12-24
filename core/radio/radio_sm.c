@@ -11863,6 +11863,13 @@ static uint32_t zone_sum(const radio_sm_t *sm)
 #endif
 #endif
 
+// The codeplug, a zone or the settings changed (radio_req_reload), and the radio can take it in now
+static bool reload_due(const radio_sm_t *sm)
+{
+	return (sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) &&
+	       !ZONE_WRITE_BUSY() && !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX;
+}
+
 static void reload(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t *st = &st_copy;
@@ -12571,6 +12578,12 @@ static void pa_menu_close(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	pa_menu_drop(sm);
 	tune(sm, now_ms);	// back to the channel or VFO from before
+	// The polls reload nothing while the menu holds the radio, so a codeplug written meanwhile is read here: PTT can
+	// be the very next request
+	if (reload_due(sm)) {
+		reload(sm, now_ms);
+		persist(sm, now_ms);
+	}
 	outputs(sm);
 	changed(sm);
 }
@@ -12663,6 +12676,7 @@ static void pa_menu_level(radio_sm_t *sm, const radio_pa_menu_want_t *w)
 	bool bound = w->hz != 0u && w->hz == sm->view.pa_menu_hz;
 	uint16_t drive = bound ? w->drive : 0u;
 	uint8_t level = w->level;
+	sm->pa_menu_arm = drive != 0u ? w->arm : 0u;
 	memcpy(sm->pa_menu_staged, w->staged, sizeof sm->pa_menu_staged);
 	if (sm->view.pa_menu != RADIO_PA_MENU_KEYED) {
 		// A refusal is about its own press and value: with another value, or none, the frequency's own checks answer
@@ -12731,10 +12745,11 @@ static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
 }
 
 // The radio's own PTT went down (pa_menu_request): key the drive, or say why not. Without a drive (no level on the
-// screen) nothing happens. sm->ptt is the channel's and stays as it is
-static void pa_menu_test_start(radio_sm_t *sm, uint32_t now_ms)
+// screen), or when the press was read before this one got its drive, nothing happens. sm->ptt is the channel's and
+// stays as it is
+static void pa_menu_test_start(radio_sm_t *sm, uint32_t arm, uint32_t now_ms)
 {
-	if (sm->view.pa_menu != RADIO_PA_MENU_OPEN || sm->pa_menu_drive == 0u)
+	if (sm->view.pa_menu != RADIO_PA_MENU_OPEN || sm->pa_menu_drive == 0u || arm == 0u || arm != sm->pa_menu_arm)
 		return;
 	static const subtone_t none = { TONE_NONE, 0 };
 	uint32_t hz = sm->view.pa_menu_hz;
@@ -12782,10 +12797,16 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		return false;
 	case RREQ_PTT:
 		if (req->arg == RADIO_PTT_KEY)
-			pa_menu_test_start(sm, now_ms);
+			pa_menu_test_start(sm, req->arg2, now_ms);
 		else if (req->arg == RADIO_PTT_UP)
 			pa_menu_unkey(sm);
 		return true;	// a host's press does nothing
+	case RREQ_RETUNE:
+		// The reference trim: it ends a test, and the held frequency is tuned again with it. The channel gets its own
+		// tune when the menu closes (retune_due waits until then)
+		pa_menu_unkey(sm);
+		pa_menu_hold(sm, sm->view.pa_menu_hz, now_ms);
+		return false;
 	case RREQ_MONITOR:
 		if (req->arg != 1 && sm->view.monitor) {
 			sm->view.monitor = false;
@@ -12824,8 +12845,8 @@ void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32
 	pa_menu_level(sm, w);
 }
 
-void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
-		       uint16_t drive, const uint16_t *staged)
+void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, uint32_t *arms, bool open, bool hold, uint32_t hz,
+		       uint8_t level, uint16_t drive, const uint16_t *staged)
 {
 	if (!open) {
 		w->session = 0;
@@ -12838,8 +12859,11 @@ void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bo
 		}
 		w->hz = hz;
 	} else {
+		if (drive != 0u && (w->drive == 0u || level != w->level) && ++*arms == 0u)
+			*arms = 1u;
 		w->level = level;
 	}
+	w->arm = open && !hold && drive != 0u ? *arms : 0u;
 	if (staged != NULL)
 		memcpy(w->staged, staged, sizeof w->staged);
 	else
@@ -15629,8 +15653,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
-	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
-	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
+	if (reload_due(sm)) {
 #if CONFIG_MODE_SEARCH
 		if (mode_searching(sm)) {
 			mode_search_stop(sm, now_ms);

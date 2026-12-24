@@ -3244,7 +3244,8 @@ static const flow_t flows[] = {
 	{ "S power calibration hidden without it", MK_ADVANCED, "up", "hides=Power_calibration", 1, false },
 	{ "S power calibration opens on Before you start", "pacal " MK_ADVANCED " up", "ok",
 	  "screen=pacal pacal=intro shows=Power_Calibration shows=dummy", 1, false },
-	{ "S power calibration intro Back leaves", PACAL_OPEN, "back", "screen=group", 1, false },
+	// Leaving the menu restarts the radio, whichever way: the screens start over on Home
+	{ "S power calibration intro Back restarts", PACAL_OPEN, "back", "screen=home pacalrestart=1", 1, false },
 	{ "S power calibration slot list", PACAL_OPEN, "ok", "pacal=slots shows=Slot_1 shows=Slot_3 shows=Empty", 1, false },
 	// PR #599 review, finding 2: a calibration of another layout was not loaded, and the slot list says so
 	{ "S power calibration says an unsupported calibration was not loaded", "pacalrejected " PACAL_OPEN, "ok",
@@ -3307,8 +3308,8 @@ static const flow_t flows[] = {
 	  "pacal=adjust pacaltest=1 tx=1", 1, false },
 	{ "S power calibration Back works again after the test", PACAL_L " pttdown wait:500 back pttup", "back",
 	  "pacal=levels pacaltest=0 pacaldrive=0", 1, false },
-	{ "S power calibration PTT is the channel's once the screen closed", PACAL_L " ptt long:back", "pttdown",
-	  "screen=home tx=2 pacalradio=0", 1, false },
+	{ "S power calibration PTT is the channel's after the restart", PACAL_L " ptt long:back wait:200", "pttdown",
+	  "screen=home tx=2 pacalradio=0 pacalrestart=1", 1, false },
 	{ "S power calibration OK keeps the value", PACAL_L " up up up", "ok", "pacal=levels shows=Changed", 1, false },
 	{ "S power calibration Back keeps the value", PACAL_L " up up up", "back", "pacal=levels shows=Changed", 1, false },
 	{ "S power calibration save asks first", PACAL_L " up up up back", "6", "pacal=save shows=+3_(68) pacalstored=0", 1,
@@ -3333,18 +3334,33 @@ static const flow_t flows[] = {
 	  false },
 	{ "S power calibration keep editing", PACAL_L " up back back", "ok", "pacal=levels shows=Changed", 1, false },
 	{ "S power calibration long Back asks too", PACAL_L " up", "long:back", "pacal=discard", 1, false },
-	{ "S power calibration long Back then discard is Home", PACAL_L " up long:back", "down ok", "screen=home", 2,
+	{ "S power calibration long Back then discard restarts", PACAL_L " up long:back", "down ok",
+	  "screen=home pacalrestart=1 pacalstored=0", 2, false },
+	{ "S power calibration long Back unchanged restarts", PACAL_LEVELS, "long:back", "screen=home pacalrestart=1", 1,
 	  false },
-	{ "S power calibration long Back unchanged is Home", PACAL_LEVELS, "long:back", "screen=home", 1, false },
-	{ "S power calibration Back from the slots", PACAL_OPEN " ok", "back", "screen=group", 1, false },
-	{ "S power calibration stopped by the radio", PACAL_LEVELS, "pacalstop", "screen=home toast=Calibration_stopped", 0,
+	{ "S power calibration Back from the slots restarts", PACAL_OPEN " ok", "back", "screen=home pacalrestart=1", 1,
 	  false },
+	{ "S power calibration no restart while the menu is open", PACAL_L " up ptt ok 6 ok wait:200", "back wait:500",
+	  "pacal=slots pacalrestart=0 pacalstored=1056", 1, false },
+	{ "S power calibration stopped by the radio restarts too", PACAL_LEVELS, "pacalstop wait:200",
+	  "screen=home pacalrestart=1", 0, false },
 	{ "S power calibration keys wait for a slow save", "pacalslow " PACAL_L " up up up back 6 ok", "ok wait:3000 "
 	  "pttdown wait:300", "pacal=levels pacaltest=0 pacaldrive=0 tx=0 pacalstored=1088", 2, false },
-	{ "S power calibration long Back during a slow save", "pacalslow " PACAL_L " up up up back 6 ok",
-	  "long:back wait:3000", "screen=home pacalradio=0 pacalstored=1088", 1, false },
-	{ "S power calibration a lost close is sent again", PACAL_LEVELS " pacalmute long:back", "pacalunmute wait:600",
-	  "screen=home pacalradio=0", 0, false },
+	// Long Back during a save waits for its result: nothing keys and nothing restarts until then
+	{ "S power calibration long Back during a slow save waits", "pacalslow:9000 " PACAL_L " up up up back 6 ok",
+	  "long:back pttdown wait:500 pttup", "screen=pacal pacalrestart=0 pacaltest=0 tx=0", 2, false },
+	{ "S power calibration long Back during a slow save restarts after it", "pacalslow " PACAL_L " up up up back 6 ok",
+	  "long:back wait:3000", "screen=home pacalradio=0 pacalrestart=1 pacalstored=1088", 1, false },
+	{ "S power calibration a fresh PTT after that restart", "pacalslow " PACAL_L " up up up back 6 ok long:back "
+	  "pttdown wait:3000 pttup", "pttdown", "screen=home tx=1 pacalradio=0 pacalrestart=1", 1, false },
+	{ "S power calibration long Back during a slow save that fails stays", "pacalslow pacalfail " PACAL_L " up up up "
+	  "back 6 ok", "long:back wait:3000", "pacal=levels shows=Changed pacalrestart=0 pacalstored=0", 1, false },
+	{ "S power calibration long Back during a slow undo", PACAL_L " up up up back 6 ok wait:200 pacalslow 7",
+	  "long:back wait:3000", "screen=home pacalrestart=1 pacalstored=0", 1, false },
+	{ "S power calibration long Back during a save whose result is lost", "pacalslow pacalnoresult " PACAL_L " up up up "
+	  "back 6 ok", "long:back wait:4000", "screen=home pacalrestart=1 pacalstored=1088", 1, false },
+	{ "S power calibration restarts while the radio task lags", PACAL_LEVELS " pacalmute long:back",
+	  "pacalunmute wait:600", "screen=home pacalradio=0 pacalrestart=1", 0, false },
 	{ "S power calibration a lost disarm is sent again", PACAL_L " pacalmute back", "pacalunmute wait:600",
 	  "pacal=levels pacaldrive=0 pacaltest=0 tx=0", 0, false },
 	{ "S power calibration a lost value is sent again", PACAL_L " pacalmute up", "pacalunmute wait:600",
@@ -3370,7 +3386,7 @@ static const flow_t flows[] = {
 	{ "S power calibration a lost undo result", PACAL_L " up up up back 6 ok wait:200 pacalnoresult", "7 wait:1000",
 	  "pacal=slots toast=Slot_1:_undone shows=Empty", 1, false },
 	{ "S power calibration radio busy", "pacalbusy pacal " MK_ADVANCED " up", "ok wait:2000",
-	  "screen=group toast=Not_now", 1, false },
+	  "screen=group toast=Not_now pacalrestart=0", 1, false },
 #endif
 };
 

@@ -560,22 +560,41 @@ A monochrome build keeps the keys and has only the lists (`MENU_GRID_ICONS`).
 
 `CONFIG_PA_LEVEL_MENU` (needs `CONFIG_PA_LEVEL_GUIDE`), `ui_pacal.c`.
 One screen, `pacal`, with pages, so leaving it from any
-page ends the radio's hold. The row is Settings > Advanced > Power calibration.
+page ends the same way: the radio restarts. The row is Settings > Advanced > Power calibration.
 Levels are calibrated on the radio only: no page of the site and no debug link operation tests a level or stores a
 preset ([debuglink.md](debuglink.md) 3.31).
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock on
 their own. The radio's own PTT key is the test key:
 
-| Start of a transmission | Adjust page | Any other page | Screen closed |
+| Start of a transmission | Adjust page | Any other page, and until the restart | After the restart |
 |---|---|---|---|
 | The radio's PTT key | A test, on the slot's frequency at the level and drive shown | Nothing | Keys the channel |
 | PTT from rigctld, a network client or the debug link, a tone burst, anything by itself | Nothing | Nothing | As usual |
 
 **One check, at the key-up** (`key_tx_on` in `radio_sm.c`): while the menu holds the radio, only its own test keys. The
 radio's keys post PTT as `RADIO_PTT_KEY` (`radio_req_ptt_key`), a host as another value, so a host's press starts no
-test. The input task drops an injected PTT while the menu is open (`take_injected`). There is no state after the
-screen closes: PTT keys the channel again, and a press that is debounced or queued while the screen closes may key it.
+test. The input task drops an injected PTT while the menu is open (`take_injected`).
+
+**A press belongs to the test it was read for.** Each time a level gets its drive (the adjust page opens, or shows
+another level) the screen's state takes a new number (`radio_pa_menu_want_t.arm`), and `radio_req_ptt_key` sends the
+number in force when the key was read. The radio core starts a test only when it is still the current one. A press read
+on another page and handled after the adjust page opened keys nothing. Stepping the drive keeps the number.
+
+**Leaving restarts the radio.** Back, long Back, a session the radio ended and the discard page all go through the
+screen's `leave`. From there until the restart the radio stays held with nothing to test, so no source can key it. The
+restart is the ordinary one (`crash_reboot`, reason `calibration` in [crash-log.md](crash-log.md) 1.3): it runs on the
+storage task after the settings are written, and the start reads the settings and the codeplug again.
+
+| Case | What happens |
+|---|---|
+| A write (Save, Clear, Undo) is in progress | Long Back waits for its result. After a success the radio restarts; after a failure the menu stays open with the changes |
+| The storage task is busy with another job | The screen asks again on each tick |
+| The radio is switching off | It switches off. It restarts only if switching off fails |
+| The radio was busy and never took the menu | The menu closes without a restart |
+| The board can't restart, or the restart fails | The radio returns to its channel, with a codeplug written meanwhile loaded first |
+
+There is no rule after the restart: PTT keys the channel as on any start.
 
 A test ends at the release of PTT (a host's release too), after 30 s or at the TX time-out, whichever is first. The
 next one needs another press. OK and Back do nothing during a test, so the screen can't be left while the radio
@@ -583,18 +602,20 @@ transmits. A power-off ends the test. Where the PTT pin is also the programming 
 reads as the PTT key, so the first page says to unplug the cable. The board's own filter of that line
 (`drivers/input/sharedptt`) is the only one: the menu adds none.
 
-Anything that retunes the radio ends the hold, and the screen closes with "Calibration stopped". Opening the screen also
+A change of the channel, the VFO or the scan ends the hold: the screen closes with "Calibration stopped" and the radio
+restarts. A new reference trim (`RREQ_RETUNE`) ends a test and is applied to the held frequency, and the screen stays
+open. A codeplug written over the cable meanwhile is not loaded until the radio leaves the menu. Opening the screen also
 ends an APRS beacon still listening for a clear channel, and a roaming search. A session the radio ended stays ended:
 the screen has to open a new one.
 
 The radio's request queue can be full, so what the radio has to hold is not a request. The screen writes it to a
 mailbox (`radio_task.c`, `radio_pa_menu_want_t`): open or closed, the slot's frequency, the level and drive a test
-keys (0: nothing to test), and every level as the screen has it staged. The radio task reads the mailbox before each
-request, poll and tick, and a queued wake only makes it read sooner, so a lost request can't leave the radio held after
-a close. The PTT key goes from the input task to the radio task, so a test ends at its release even if the UI task does
+keys (0: nothing to test) and its number, and every level as the screen has it staged. The radio task reads the mailbox before each
+request, poll and tick, and a queued wake only makes it read sooner, so a lost request can't leave a
+level armed after the screen left it. The PTT key goes from the input task to the radio task, so a test ends at its release even if the UI task does
 not run. The intro takes OK only once the radio holds.
 
-While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
+While a slot is being written, the keys do nothing but long Back, which leaves once the result is here. The result comes as a UI event, which a full
 event queue drops, so half a second after the write has ended without one, the screen reads the slot instead.
 
 A test is refused, with the reason on the adjust page, where ordinary PTT would be: the radio's transmit checks,
@@ -621,7 +642,7 @@ frequency in no slot's block uses the factory drive, in any band.
 
 | Page | Shows | Keys |
 |---|---|---|
-| intro | the load, wattmeter and programming cable warnings, and what holding PTT does | OK continues, Back exits |
+| intro | the load, wattmeter and programming cable warnings, what holding PTT does, and that leaving restarts the radio | OK continues, Back exits |
 | slots | the four slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
 | empty | New frequency, Undo last save (an empty slot with something to undo) | OK chooses |
 | freq | the frequency, first the channel's TX frequency | digits type MHz, Back deletes a digit, OK checks it: it must be in a TX band, not in another slot, and pass the radio's transmit checks |
