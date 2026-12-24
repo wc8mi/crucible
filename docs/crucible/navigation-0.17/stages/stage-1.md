@@ -190,34 +190,43 @@ promises nothing for a test build. Stage 1 only writes them down, and none has a
 | Nothing shows that a codeplug is loaded | `core/radio/radio_sm.c:15363` to `:15372` | `reload()` starts when `codeplug_serial()` has changed. It waits during a transmission, a zone write, hotspot mode and the bench mode. The screen shows nothing |
 | The tools report what is stored, and not what is loaded | `core/cps/cps_openfw.c:443` to `:460`, `core/net/tftp.c:394` to `:429`, `site/static/js/editor/app.js:1772` to `:1784` | USB programming has an answer for each sector. A TFTP client gets its last answer after the copy. The web editor compares what it wrote, but before a later restart |
 | A copy that fails at the start, without a message | `core/storage/storage.c:252` to `:284`, `core/cps/cps_fast.c:865` to `:895`, `core/net/tftp_codeplug.c:508` to `:537`. The results: `core/app/app.c:109` to `:129` | An interrupted sector, or the last copy of the web tools or of TFTP, is tried once at each start. If it fails, the start goes on with a codeplug that is partly old, and nothing is shown |
-| A staged record that is left, and is copied over a newer codeplug | `core/cps/cps_fast.c:495` to `:514`, `:738` to `:752`. TFTP: `core/net/tftp_codeplug.c:276` to `:291` | A new staged write of the web tools is refused while the record is there. A new TFTP write first tries to finish an old TFTP copy, and goes on when that fails. A direct write and USB programming do not look at the record. The next start then copies the old record over what they wrote. If that copy fails before it changes anything, the comparison after that start finds no difference, and a later start can still copy it |
+| A staged record that is left, and is copied over a newer codeplug | `core/cps/cps_fast.c:495` to `:514`, `:738` to `:752`. TFTP: `core/net/tftp_codeplug.c:276` to `:291` | A new staged write of the web tools is refused while the record is there. A new TFTP write first tries to finish an old TFTP copy, and goes on when that fails. A direct write and USB programming do not look at the record. The next start then copies the old record over what they wrote. If that copy fails before it changes anything, a comparison after that start would find no difference, and a later start can still copy it |
 | The erase of the staging marker is not checked | `core/cps/cps_fast.c:850` to `:854`, `core/net/tftp_codeplug.c:470` to `:473` | A write can report success and still leave its record, with the result of the row above |
 | Transmissions without PTT at a restart | The start of the radio core and the host link: `core/app/app.c:143`, `:162`. Hotspot: `core/hostlink/hostlink.c:746` to `:798`, `:924` to `:934`. APRS: `core/radio/radio_sm.c:8743` to `:8772`, `:15425` | They start after the attempt to finish a copy, whether it worked or not. Nothing holds them until the codeplug is known to be complete |
 
-**TX inhibit is not part of the advice in section 5.2.** The radio has this setting, and it could be of use for the
-separate work:
+**TX inhibit.** The radio has this setting. Which transmissions it stops on each board, and whether it is always kept
+over a restart, has not been checked. That has to be done before the separate work relies on it. What the code shows:
 
-- It stops every start, also without PTT, because `key_tx()` refuses while it is on (`core/radio/radio_sm.c:2556`,
-  `:2683`). The keying that hotspot mode keeps ready is dropped (`:11781`).
+- `key_tx()` refuses while it is on, with and without PTT (`core/radio/radio_sm.c:2556`, `:2683`). The keying
+  that hotspot mode keeps ready is dropped (`:11781`).
 - It is kept in the radio's settings (`:11642`, `:11674`), which a codeplug write does not touch
   (`core/cps/cps_openfw.c:360`, `core/cps/cps_fast.c:159`), and it is loaded before anything can transmit
   (`core/app/app.c:117`, `:143`).
-- **But** you cannot set it on the radio or in the web tools, only from a computer over the debug link. It is saved two
-  seconds after the change. If the settings cannot be read at the start, it is off (`core/settings/settings.c:484` to
-  `:500`), and that is the kind of failure that the advice is about.
+- It can only be set from a computer over the debug link, not on the radio or in the web tools. It is saved two seconds
+  after the change. If the settings cannot be read at the start, it is off (`core/settings/settings.c:484` to `:500`).
 
-**Reading a codeplug back after a restart.** Both ways read the flash again, so they compare what is stored after the
-last copy (`core/cps/cps_fast.c:388` to `:436`, `core/cps/cps_openfw.c:244` to `:262`):
+**What a comparison with the radio does today.** The web editor and `tools/cps_client.py` both read what is stored after
+the last copy (`core/cps/cps_fast.c:388` to `:436`, `core/cps/cps_openfw.c:244` to `:262`). Neither compares everything:
 
-- **Write to Radio** in the web editor reads the codeplug again and compares it with the open one
-  (`site/static/js/editor/app.js:1475`, `:1495`, `site/static/js/editor/writeparts.js:58`). It leaves out the VFOs and
-  the last channel of each zone, which the radio changes itself. For the caller ID data, *The radio already has the
-  same* is not a new comparison.
-- The codeplug has to be opened from its file for that. In a page that is still open from the write, the settings area
-  counts as not edited, so the page takes the radio's own and shows no difference there, also when that area was not
-  copied (`site/static/js/editor/app.js:1489`, `:1812`, `site/static/js/codeplug/kv.js:273`).
-- `tools/cps_client.py verify` compares a saved image byte by byte. A difference in the VFO A record or in the last
-  channel of a zone can come from the radio itself. If the file has no valid settings area, that area is left out.
+- **The comparison of the web editor belongs to its write, and is not read-only.** *Write to Radio* first makes the
+  storage ready (`ensureStorage()`, `site/static/js/editor/app.js:1134` to `:1149`, `:1467`), and only then reads and
+  compares (`:1475`, `:1495`). If the settings region is the radio's own and the range of the caller ID database holds
+  foreign data, that range is claimed without a question. If the settings region is foreign, a dialog asks first, and
+  then it is claimed (`:1153` to `:1170`). A claim can erase the foreign blocks
+  (`site/static/js/codeplug/transport.js:378` to `:383`, `core/storage/storage.c:467` to `:494`,
+  `drivers/flash/nand_store/nand_store.c:354` to `:374`). *Cancel* in the write dialog does not undo that. *Read from
+  Radio* does not call `ensureStorage()` (`app.js:1321` to `:1349`).
+- That comparison leaves out the VFOs and the last channel of each zone, which the radio changes itself
+  (`site/static/js/editor/writeparts.js:25` to `:28`, `:57` to `:69`). It handles the caller ID data separately, and
+  *The radio already has the same* is not a new comparison there.
+- If the settings area of the file is not valid, or the radio's is of a newer format, the editor takes the radio's own
+  and shows no difference there (`app.js:1485` to `:1497`, `site/static/js/codeplug/kv.js:273` to `:280`). The same
+  happens in a page that is still open from the write, because the area counts as not edited, also when that area was
+  not copied (`app.js:1489`, `:1812`).
+- `tools/cps_client.py verify` compares byte by byte, but only in the selected regions, `radio` by default
+  (`tools/cps_client.py:57` to `:62`, `:233` to `:248`, `:628`, `:692` to `:700`). A match is not a match of the whole
+  image. It leaves the settings area out if the area in the file is not valid, or if the radio's is of a newer format
+  (`:600` to `:615`). A difference in the VFO A record or in the last channel of a zone can come from the radio itself.
 
 ## Changes of owner (appendix A)
 
