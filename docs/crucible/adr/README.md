@@ -20,6 +20,8 @@ record's supporting material (prototypes, screens) goes in a folder with the sam
 | [012](012-dstar.md) | D-STAR DV: a new air mode on core/air, voice on the in-tree 2400 bit/s MBE codec, the fork's engine ported | Accepted (revision 2: D-STAR deferred) |
 | [013](013-md9600-repeater-image.md) | A second image per radio: the MD-9600 repeater build (D1-D8); revision 2: a hotspot image for every radio | Accepted (revision 2: hotspot image on every radio) |
 | [015](015-views-and-quick-watch-slots.md) | Views: Channel and Quick Watch as resting views, five favorite slots | Accepted (amendment 1) |
+| [017](017-on-radio-power-calibration.md) | Power calibration on the radio: a menu for the slots, a backup, and the page's part | Proposed (revised 2026-12-21, item 134; ADR 018 amends it) |
+| [018](018-boot-calibration.md) | Power calibration as a boot mode | Proposed, draft (item 134; what this branch holds: [calibration-0.18.md](../calibration-0.18.md)) |
 
 ## How to add one
 
