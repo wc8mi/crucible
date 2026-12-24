@@ -312,9 +312,9 @@ Replay: a header with a good CRC and "all done" pending finishes the sectors not
 been erased yet, so it is merged with the data from J0 again. A staged one is copied from J1, but only when the
 binding matches J1: it proves that J1 is the copy for this entry and this one of its two sectors, before the sector is
 erased. A longer write (none of the core's callers makes one) goes sector by sector through `storage_sector_write`.
-The bytes are merged in the shared 4 KB buffer, which is shared with the CPS shim's pending sector (`storage_buffer_acquire`), so an edit
-while a CPS write is going on fails cleanly instead of waiting. A replay uses a small buffer of its own, because the
-shared one may hold the data to be saved.
+The bytes are merged in the shared 4 KB buffer, which is shared with the CPS shim's pending sector
+(`storage_buffer_acquire`), so an edit while a CPS write is going on fails cleanly instead of waiting. A replay uses a
+small buffer of its own, because the shared one may hold the data to be saved.
 
 **An entry without a binding** comes from firmware before it, which wrote entries of up to 4072 bytes. One that isn't
 staged is finished as above. One that is staged is copied only when J1 is exactly what the sector merged with the
@@ -329,8 +329,8 @@ is held:
   settings ring has no journal and is still saved.
 - Each of those calls, and each start, tries to finish the entry first. When the fault has gone, nothing is lost and
   the save goes ahead.
-- When that repair changed the sectors the call was about to write, and they don't hold the call's data now, the call
-  still fails once: the caller may have built the data from the damaged content. The next one works.
+- When the entry just finished covers bytes the call was about to write, and they don't hold the call's data now, the
+  call still fails once: the caller may have built the data from the damaged content. The next one works.
 - A start whose repair ran and failed programs one byte of the count in J0 (offsets 21 to 23, 0x00 = counted). A power
   cut during the repair, storage that isn't mounted and a J0 that can't be read don't count.
 - After three counted starts (`J_TRIES`), the next save after start-up retires the entry and goes ahead
@@ -391,8 +391,8 @@ a good CRC or retired) exists anywhere in the region. Then:
 Junk beside a valid record of ours (a torn erase of our own ring) is not foreign: the slots are skipped and
 reused once their sector comes round.
 
-**Ownership mark.** When the region is ours but the settings ring holds no valid record (a blank flash), `storage_init()` programs
-one valid settings slot of layout 0 and sequence 0 (no payload) in the first free slot. The settings load their
+**Ownership mark.** When the region is ours but the settings ring holds no valid record (a blank flash),
+`storage_init()` programs one valid settings slot of layout 0 and sequence 0 (no payload) in the first free slot. The settings load their
 defaults past it (no settings layout is 0) and the first real save gets sequence 1. From then on a valid record
 always exists, because saves never erase the sector with the newest record, so a power cut inside a journal
 rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot.

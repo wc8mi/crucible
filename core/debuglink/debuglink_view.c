@@ -675,8 +675,8 @@ static void storage_section(dl_text_t *t)
 	dl_text(t, "storage.job_busy=%u\n", storage_job_busy());
 	dl_text(t, "storage.sector_writes=%u\nstorage.sector_skips=%u\n", (unsigned)st.sector_writes,
 		(unsigned)st.sector_skips);
-	dl_text(t, "storage.replays=%u\nstorage.errors=%u\n", (unsigned)st.replays, (unsigned)st.errors);
-	dl_text(t, "storage.pending=%u\nstorage.dropped=%u\n", st.pending, (unsigned)st.dropped);
+	dl_text(t, "storage.replays=%u\nstorage.errors=%u\nstorage.pending=%u\nstorage.dropped=%u\n", (unsigned)st.replays,
+		(unsigned)st.errors, st.pending, (unsigned)st.dropped);
 	storage_region_t rg = storage_region();
 	dl_text(t, "storage.region=%s\nstorage.journal=%s\n", (unsigned)rg < 3 ? regions[rg] : "?",
 		rg == STORAGE_REGION_FOREIGN ? "foreign" : (rg == STORAGE_REGION_OURS ? "ok" : "none"));

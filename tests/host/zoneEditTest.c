@@ -484,12 +484,22 @@ static void test_refusals(void)
 	z = zone_of("Twice", (const uint16_t[]){ 10, 11, 10 }, 3);
 	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_IN_ZONE);
 	CHECK(codeplug_zone_count() == count && zone_edit_shifts() == s0 && codeplug_serial() == serial);
-	// The zone records can't be written: the channel written for it is deleted again
+	// The zone records can't be written. The journal holds the zone, so no other save is taken: the channel stays, and
+	// the next start finishes the zone with the channel in it
 	sim_flash_bad_range(0x8000u, 0x8000u);
 	uint16_t n = codeplug_free_channel();
 	CHECK(zone_edit_add_new(1, 0, n, &c) == ZONE_EDIT_FAILED);
-	CHECK(!codeplug_channel(n, &c) && codeplug_free_channel() == n);
+	CHECK(codeplug_channel(n, &c) && codeplug_zone(1, &z) && zone_list_find(&z, n) < 0);
 	sim_flash_bad_range(0, 0);
+	boot_again();
+	CHECK(codeplug_channel(n, &c) && codeplug_zone(1, &z) && z.count == 2 && z.channels[0] == n && z.channels[1] == 10);
+	// The same without a restart: the next save finishes it
+	n = codeplug_free_channel();
+	sim_flash_bad_range(0x8000u, 0x8000u);
+	CHECK(zone_edit_remove(1, 0) == ZONE_EDIT_FAILED);
+	sim_flash_bad_range(0, 0);
+	CHECK(zone_edit_add_new(0, 0, n, &c) == ZONE_EDIT_OK);	// finishes the removal first
+	CHECK(codeplug_zone(1, &z) && z.count == 1 && z.channels[0] == 10);
 }
 
 static int find_named(const char *name)
