@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
+#include "dmr/dmrDataService.h"	// dmrDataIntent_t
 #include "radio/scan.h"
 #if CONFIG_QUICK_WATCH
 #include "radio/quickwatch.h"
@@ -539,8 +540,12 @@ typedef struct {
 	// The hold on the selected channel while a text, call alert or radio check is live (dmr-data.md 12.11)
 	bool tgt_hop;			// the radio is moving by itself (a scan or watch hop), not at anyone's request
 	bool data_bound;		// tuned where the live request goes: not to be tuned there again
-	uint32_t sel_key, sel_hz, sel_serial;	// the selected PTT channel, its record's transmit settings and the
-	uint8_t sel_mode, sel_ts, sel_cc;	// codeplug_serial they were read at (data_selected_end)
+	// The selected channel as data requests are bound to it (data_intent): its record as last read, and the settings
+	// in force the last time the radio was tuned to it
+	dmrDataIntent_t intent_record, intent_last;
+	uint32_t intent_serial;
+	uint32_t intent_zserial;	// a Dual Watch side in another zone, as last looked up
+	uint16_t intent_zone, intent_zpos, intent_zch;	// intent_zone: its index + 1, 0 before the first
 	uint32_t data_ok_ms;		// since when a scan or watch has not been waiting on a refusal
 #endif
 #if CONFIG_AIR

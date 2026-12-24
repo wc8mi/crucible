@@ -1858,6 +1858,17 @@ static void wake_listen(bool listen)
 	}
 }
 
+static void data_end(uint8_t err);
+
+// The list's owner takes it back just before a key-up (a changed channel): nothing is keyed
+static bool data_refused(void)
+{
+	if (!s.data_active || s.data.ok == NULL || s.data.ok(s.data.ctx))
+		return false;
+	data_end(DMR_TX_ERR_STALLED);
+	return true;
+}
+
 static void tx_wakeup(uint32_t now)
 {
 	uint8_t tries = s.cfg.wakeup_attempts ? s.cfg.wakeup_attempts : DMR_CALL_WAKEUP_ATTEMPTS;
@@ -1868,6 +1879,8 @@ static void tx_wakeup(uint32_t now)
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 		return;
 	}
+	if (data_refused())
+		return;
 	wake_listen(false);
 	s.slot_waiting = false;
 	dmr_csbk_bs_activation(s.cfg.own_id, csbk);
@@ -2039,6 +2052,8 @@ static void tx_start_data(uint32_t now)
 {
 	dmr_timing_t timing;
 
+	if (data_refused())
+		return;
 	wake_listen(false);
 
 	if (s.cfg.rmo)

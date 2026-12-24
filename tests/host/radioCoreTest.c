@@ -22887,6 +22887,7 @@ static unsigned hold_keys, hold_keys_off_a;	// data transmissions, and those not
 static uint32_t hold_key_hz;		// the uplink of the last one
 static unsigned hold_keys_elsewhere;	// those on another uplink than hold_want_hz
 static uint32_t hold_want_hz;
+static uint8_t hold_key_cc, hold_key_ts;
 
 static void hold_run(uint32_t ms)
 {
@@ -22900,6 +22901,8 @@ static void hold_run(uint32_t ms)
 				hold_keys++;
 				hold_keys_off_a += hw.tx_hz != HOLD_A_TX || sim.cfg.cc != 2 || sim.last_ts != 1;
 				hold_key_hz = hw.tx_hz;
+				hold_key_cc = sim.cfg.cc;
+				hold_key_ts = sim.last_ts;
 				hold_keys_elsewhere += hw.tx_hz != hold_want_hz;
 			}
 			seen = sim.tx_begins;
@@ -23787,8 +23790,277 @@ static void test_data_hold_intent(void)
 	}
 }
 
+// What PTT talks on is bound when a request is sent: a change that leaves a selection with the same number or the same VFO
+// index, or one the radio task hasn't taken up yet, keys nothing. It fails once and the next request goes out
+static uint32_t bind_event;	// the last delivery event before the request
+
+static bool bind_send(unsigned kind)
+{
+	dmrDataServiceResetStats();
+	hold_keys = hold_keys_off_a = hold_keys_elsewhere = 0;
+	bind_event = dmr_data_last_event().serial;
+	return hold_start(kind);
+}
+
+static void bind_refused(const char *name, unsigned kind)
+{
+	int was = failures;
+	hold_run(60000);
+	CHECK(hold_state(kind) == DMR_REQ_FAILED);
+	CHECK(hold_keys == 0);
+	CHECK(dmr_data_last_event().serial == bind_event + 1u);
+	CHECK(kind != 0 || hold_failed(0) == 1);
+	if (failures != was) {
+		printf("  %s kind %u: state %u keys %u at %u cc %u ts %u\n", name, kind, hold_state(kind), hold_keys,
+		       (unsigned)hold_key_hz, hold_key_cc, hold_key_ts);
+	}
+}
+
+static void bind_fresh(const char *name, unsigned kind, uint32_t tx, uint8_t cc, uint8_t ts)
+{
+	int was = failures;
+	hold_want_hz = tx;
+	CHECK(bind_send(kind));
+	hold_run(60000);
+	CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+	CHECK(hold_key_cc == cc && hold_key_ts == ts);
+	if (failures != was) {
+		printf("  %s fresh kind %u: keys %u at %u cc %u ts %u\n", name, kind, hold_keys, (unsigned)hold_key_hz,
+		       hold_key_cc, hold_key_ts);
+	}
+}
+
+// Just after a poll: the next ticks run before the radio task reads anything again
+static void bind_after_poll(void)
+{
+	while (now % RADIO_POLL_MS != 0) {
+		hold_run(5);
+	}
+}
+
+// VFO 0 as a copy of A (split: TX HOLD_A_TX, CC 2, TS 1), selected
+static void bind_vfo_setup(void)
+{
+	hold_setup(446000000u);
+	req(RREQ_VFO_COPY, 0);
+	hold_run(100);
+	CHECK(sm.view.vfo);
+}
+
+static void bind_vfo_import(uint32_t hz, uint8_t cc, uint8_t ts)
+{
+	settings_t *st = settings_begin();
+	st->vfo_rx_hz = hz;
+	st->vfo_tx_hz = hz;
+	st->vfo_cc = cc;
+	st->vfo_ts = ts;
+	settings_set_vfo_mode_bw(st, RADIO_MODE_DMR, RADIO_BW_12K5);
+	settings_vfo_imported();
+	settings_end(now);
+}
+
+static void bind_dual_vfo(void)
+{
+	bind_vfo_setup();
+	const ui_dual_ref_t v0 = { true, 0, 0 }, b = { false, 0, 0 }, pair[2] = { v0, b };
+	CHECK(ui_svc_dual(pair, 0));
+	CHECK(hold_on(3));
+}
+
+#if CONFIG_QUICK_WATCH
+static void bind_qw(uint32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = (int32_t)arg, .arg2 = (int32_t)arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
+#define BIND_QW_PIN	(RQW_PIN_VFO | ((uint32_t)RADIO_MODE_DMR << 16))
+
+static void test_data_hold_bind_quickwatch(unsigned kind)
+{
+	// The watch's marked pin is VFO 0 on another frequency: the same VFO index, another channel
+	for (unsigned once = 0; once < 2; once++) {
+		bind_vfo_setup();
+		bind_qw(BIND_QW_PIN, 446000000u);
+		CHECK(bind_send(kind));
+		req(RREQ_SCAN, once ? RSCAN_QUICK_ONCE : RSCAN_QUICK);
+		bind_refused("qw vfo pin", kind);
+		bind_fresh("qw vfo pin", kind, 446000000u, sm.view.dmr.cc, sm.view.dmr.ts);
+	}
+	// Split VFO to a simplex pin with the same transmit frequency
+	bind_vfo_setup();
+	bind_qw(BIND_QW_PIN, HOLD_A_TX);
+	CHECK(bind_send(kind));
+	req(RREQ_SCAN, RSCAN_QUICK);
+	bind_refused("qw split to simplex", kind);
+	// VFO busy, the request taken and waiting, then the watch starts
+	bind_vfo_setup();
+	bind_qw(BIND_QW_PIN, 446000000u);
+	hear_call(true, 201, 9991234, 2, 1, false);
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991234);
+	CHECK(bind_send(kind));
+	hold_run(10);
+	for (unsigned i = 0; i < 3; i++) {
+		burst_lc(lc, 2, true);
+	}
+	CHECK(hold_live(kind) && hold_keys == 0);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	bind_refused("qw busy vfo", kind);
+	// Two VFO pins while the watch looks at the other one: marked, swapped, set
+	for (unsigned op = 0; op < 3; op++) {
+		bind_vfo_setup();
+		bind_qw(BIND_QW_PIN, HOLD_A_TX);
+		bind_qw(BIND_QW_PIN, 446000000u);
+		req(RREQ_SCAN, RSCAN_QUICK);
+		for (int i = 0; i < 2000 && (sm.quickwatch.at != 1 || sim.tx_active); i++) {
+			hold_run(5);
+		}
+		CHECK(sm.quickwatch.ptt_at == 0 && sm.quickwatch.at == 1);
+		CHECK(bind_send(kind));
+		if (op == 0) {
+			bind_qw(RQW_MARKER, 1);
+		} else if (op == 1) {
+			bind_qw(RQW_SWAP, 1u << 8);
+		} else {
+			bind_qw(RQW_SET_VFO | ((uint32_t)RADIO_MODE_DMR << 24), 447000000u);
+		}
+		bind_refused(op == 0 ? "qw mark" : op == 1 ? "qw swap" : "qw set vfo", kind);
+	}
+	// A codeplug timeslot edit while the watch is on B
+	hold_setup(446000000u);
+	intent_pin(1, 4);
+	intent_pin(0, 3);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(hold_on(3));
+	bind_after_poll();
+	CHECK(bind_send(kind));
+	chans[4].timeslot = 2;
+	cp_serial++;
+	bind_refused("qw codeplug ts", kind);
+	bind_fresh("qw codeplug ts", kind, HOLD_A_TX, 2, 2);
+}
+#endif
+
+static void test_data_hold_bind(void)
+{
+	for (unsigned kind = 0; kind < 3; kind++) {
+#if CONFIG_QUICK_WATCH
+		test_data_hold_bind_quickwatch(kind);
+#endif
+		// A codeplug write with no reload request, read by a tick before the poll: scan on B
+		for (unsigned stop = 0; stop < 2; stop++) {
+			hold_setup(446000000u);
+			req(RREQ_SCAN, RSCAN_ZONE);
+			CHECK(hold_on(3));
+			bind_after_poll();
+			CHECK(bind_send(kind));
+			chans[4].tx_hz = INTENT_EDIT_TX;
+			cp_serial++;
+			if (stop) {
+				req(RREQ_SCAN, RSCAN_STOP);
+			}
+			bind_refused(stop ? "scan codeplug tx stop" : "scan codeplug tx", kind);
+			bind_fresh("scan codeplug tx", kind, INTENT_EDIT_TX, 2, 1);
+		}
+		// The same with Dual Watch on B: color code
+		hold_setup(446000000u);
+		hold_dual(false);
+		CHECK(hold_on(3));
+		bind_after_poll();
+		CHECK(bind_send(kind));
+		chans[4].color_code = 9;
+		cp_serial++;
+		bind_refused("dual codeplug cc", kind);
+		bind_fresh("dual codeplug cc", kind, HOLD_A_TX, 9, 1);
+		// VFO 0 imported while Dual Watch is on B: frequency, color code only, timeslot only
+		static const struct { uint32_t hz; uint8_t cc, ts; const char *name; } imp[] = {
+			{ 435000000u, 9, 2, "dual vfo import" },
+			{ HOLD_A_TX, 9, 1, "dual vfo import cc" },
+			{ HOLD_A_TX, 2, 2, "dual vfo import ts" },
+		};
+		for (unsigned i = 0; i < 3; i++) {
+			bind_dual_vfo();
+			CHECK(bind_send(kind));
+			bind_vfo_import(imp[i].hz, imp[i].cc, imp[i].ts);
+			req(RREQ_RELOAD, 0);
+			bind_refused(imp[i].name, kind);
+			bind_fresh(imp[i].name, kind, imp[i].hz, imp[i].cc, imp[i].ts);
+		}
+		// A control that leaves the selected channel alone, on the send tick with Dual Watch on B
+		hold_setup(446000000u);
+		hold_dual(false);
+		CHECK(hold_on(3));
+		hold_want_hz = HOLD_A_TX;
+		CHECK(bind_send(kind));
+		req(RREQ_SQUELCH, 1);
+		hold_run(60000);
+		CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+		if (!hold_keys) {
+			printf("  dual squelch kind %u: state %u\n", kind, hold_state(kind));
+		}
+			// Split VFO 0 at the top of the band retuned to its TX frequency: simplex, the same transmit frequency
+		bind_vfo_setup();
+		uint32_t hi = 0;
+		for (unsigned i = 0; i < board.band_count; i++) {
+			if (board.bands[i].hi_hz >= HOLD_A_TX) {
+				hi = board.bands[i].hi_hz;
+				break;
+			}
+		}
+		req(RREQ_VFO_SET, (int32_t)(hi - 5000000u));
+		req(RREQ_VFO_TX, (int32_t)hi);
+		hold_run(100);
+		CHECK(sm.view.dmr.rmo && sm.view.ch.tx_hz == hi);
+		CHECK(bind_send(kind));
+		req(RREQ_VFO_SET, (int32_t)hi);
+		CHECK(!sm.view.dmr.rmo && sm.view.ch.tx_hz == hi);
+		bind_refused("split to simplex", kind);
+		bind_fresh("split to simplex", kind, hi, 2, 1);
+		// A's repeater is being woken when A's TX frequency is edited: the wake-up never turns into data
+		hold_setup(446000000u);
+		sim.repeater = false;
+		CHECK(bind_send(kind));
+		unsigned begins = sim.tx_begins;
+		for (int i = 0; i < 400 && sim.tx_begins == begins; i++) {
+			run(5);
+		}
+		CHECK(sim.tx_begins == begins + 1u && hold_live(kind));
+		chans[4].tx_hz = INTENT_EDIT_TX;
+		cp_serial++;
+		begins = sim.tx_begins;
+		sim.repeater = true;		// the repeater comes up just after the edit
+		run(60000);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED && sim.tx_begins == begins);
+		if (hold_state(kind) != DMR_REQ_FAILED || sim.tx_begins != begins) {
+			printf("  wake then edit kind %u: state %u keys %u\n", kind, hold_state(kind),
+			       sim.tx_begins - begins);
+		}
+		hold_run(5);		// count what run() keyed
+		bind_fresh("wake then edit", kind, INTENT_EDIT_TX, 2, 1);
+	}
+	// Sent once, then A's TX frequency edited: no more tries, and the answer is still taken
+	hold_setup(446000000u);
+	hold_want_hz = HOLD_A_TX;
+	CHECK(bind_send(0));
+	hold_run(2000);
+	CHECK(hold_keys == 1 && sms_send_state() == DMR_REQ_SENDING);
+	chans[4].tx_hz = INTENT_EDIT_TX;
+	cp_serial++;
+	hold_run(100);
+	CHECK(sms_send_state() == DMR_REQ_SENDING);
+	hold_answer();
+	CHECK(sms_send_state() == DMR_REQ_OK && hold_keys == 1);
+	if (sms_send_state() != DMR_REQ_OK) {
+		printf("  sent then edited: state %u keys %u\n", sms_send_state(), hold_keys);
+	}
+	hold_run(60000);
+	CHECK(hold_keys == 1);
+}
+
 static void test_data_hold(void)
 {
+	test_data_hold_bind();
 	test_data_hold_dual();
 	test_data_hold_failed_tune();
 	test_data_hold_deliberate();

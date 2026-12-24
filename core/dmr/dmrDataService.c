@@ -113,6 +113,7 @@ static bool txStarted = false;			// the list under way is on air: its payload st
 // or the target it was made for has changed. Its payload start and its end are told to nobody, so they can't touch the
 // request made after it
 static bool txVoid = false;
+static dmrDataIntent_t intentLive;		// the channel PTT talks on, as the host last published it (under lock())
 #define LIST_ON_AIR(kind)	(txRunning && txStarted && !txVoid && (txKind == (kind)))
 #define TRIES_USED_UP		255		// a request cut by a target move: no producer sends it again
 static uint32_t txPendingSince;
@@ -169,6 +170,7 @@ static bool blockWindowValid;
 // Our own call alert / radio check
 static struct
 {
+	dmrDataIntent_t intent;
 	uint8_t kind;						// 0 none, DMR_DATA_EV_CALL_ALERT_ACKED (alert), DMR_DATA_EV_RADIO_CHECK_OK (check)
 	uint32_t dst;
 	uint8_t state;						// dmr_req_state_t
@@ -182,6 +184,7 @@ static struct
 // Our own SMS
 static struct
 {
+	dmrDataIntent_t intent;
 	uint32_t dst;
 	bool group;
 	bool ack;
@@ -220,6 +223,7 @@ static struct
 // Requests from other tasks (dmr_data_api.h), taken at the next tick
 static struct
 {
+	dmrDataIntent_t smsIntent, sigIntent;
 	bool smsPending;
 	uint32_t smsDst;
 	bool smsGroup;
@@ -1305,6 +1309,7 @@ bool dmrDataServiceSendSMSFormat(bool group, uint32_t dst, const char *text, boo
 	sms.tries = 0;
 	sms.waiting = false;
 	sms.sent = false;
+	sms.intent.kind = DMR_INTENT_NONE;	// takeMailbox binds one the user sent
 	strncpy(sms.text, text, sizeof(sms.text) - 1u);	// no snprintf: it would bring the C library's printf in
 	sms.text[sizeof(sms.text) - 1u] = '\0';
 	sms.state = DMR_REQ_QUEUED;
@@ -1414,6 +1419,7 @@ static bool signalStart(uint8_t kind, uint32_t dst)
 	sig.tries = 0;
 	sig.waiting = false;
 	sig.sent = false;
+	sig.intent.kind = DMR_INTENT_NONE;
 	sig.startedAt = now;
 	sig.state = DMR_REQ_QUEUED;
 	if (!canTransmit())
@@ -2094,6 +2100,8 @@ void dmrDataServicePowerOffCanceled(void)
 	ars.powerOff = ARS_POWER_OFF_NONE;
 }
 
+static void intentCheck(void);
+
 // --- Tick ---
 
 static void takeMailbox(void)
@@ -2105,6 +2113,7 @@ static void takeMailbox(void)
 	uint8_t sigKind = 0;
 	static char text[sizeof(mailbox.smsText)];
 	dmrDataSettings_t newSettings;
+	dmrDataIntent_t smsIntent = { 0 }, sigIntent = { 0 };
 
 	lock();
 	if (mailbox.smsPending && !channel.deferRequests)
@@ -2115,6 +2124,7 @@ static void takeMailbox(void)
 		smsAck = mailbox.smsAck;
 		smsFormat = mailbox.smsFormat;
 		memcpy(text, mailbox.smsText, sizeof(text));
+		smsIntent = mailbox.smsIntent;
 		mailbox.smsPending = false;
 	}
 	if (mailbox.sigPending && !channel.deferRequests)
@@ -2122,6 +2132,7 @@ static void takeMailbox(void)
 		sigReq = true;
 		sigKind = mailbox.sigKind;
 		sigDst = mailbox.sigDst;
+		sigIntent = mailbox.sigIntent;
 		mailbox.sigPending = false;
 	}
 	if (mailbox.settingsPending)
@@ -2136,11 +2147,21 @@ static void takeMailbox(void)
 	{
 		dmrDataServiceSetSettings(&newSettings);
 	}
-	if (smsReq && !dmrDataServiceSendSMSFormat(smsGroup, smsDst, text, smsAck, smsFormat) && (sms.state != DMR_REQ_FAILED))
+	bool smsTaken = smsReq && dmrDataServiceSendSMSFormat(smsGroup, smsDst, text, smsAck, smsFormat);
+	if (smsTaken)
+	{
+		sms.intent = smsIntent;
+	}
+	else if (smsReq && (sms.state != DMR_REQ_FAILED))
 	{
 		post(DMR_DATA_EV_SMS_FAILED, smsDst);// another one still running
 	}
-	if (sigReq && !signalStart(sigKind, sigDst) && (sig.state != DMR_REQ_FAILED))
+	bool sigTaken = sigReq && signalStart(sigKind, sigDst);
+	if (sigTaken)
+	{
+		sig.intent = sigIntent;
+	}
+	else if (sigReq && (sig.state != DMR_REQ_FAILED))
 	{
 		post((sigKind == DMR_DATA_EV_CALL_ALERT_ACKED) ? DMR_DATA_EV_CALL_ALERT_FAILED : DMR_DATA_EV_RADIO_CHECK_FAILED, sigDst);
 	}
@@ -2188,6 +2209,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	}
 	dmrDataSetPrivacy(&channel.privacy);
 
+	intentCheck();
 	takeMailbox();
 
 	if (csbkAnswerPending && !dmrDataServiceIsBusy() && canTransmit())
@@ -2385,9 +2407,9 @@ static void ipxCut(void)
 }
 
 // The same for our text, call alert and radio check
-static void userCut(void)
+static void userCut(bool text, bool signal)
 {
-	if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
+	if (text && ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING)))
 	{
 		if (!sms.sent)
 		{
@@ -2403,7 +2425,7 @@ static void userCut(void)
 			}
 		}
 	}
-	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
+	if (signal && ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING)))
 	{
 		if (!sig.sent)
 		{
@@ -2419,30 +2441,6 @@ static void userCut(void)
 			}
 		}
 	}
-}
-
-void dmrDataServiceUserGiveUp(void)
-{
-	lock();
-	holdEvents = true;
-	// Their waiting list is dropped, and one accepted and not started is void; lists for anything else stay
-	if ((txKind == TXK_SMS) || (txKind == TXK_SIGNAL) || ((txKind == TXK_IP) && ipx.sms))
-	{
-		if (!txStarted)
-		{
-			txVoid = true;
-		}
-		if (!txRunning)
-		{
-			txPending = false;
-		}
-	}
-	if (ipx.sms)
-	{
-		ipxCut();
-	}
-	userCut();
-	postHeld();
 }
 
 // Mailbox entries just taken out, never sent. Beside one, a request made on the radio task may still run (it went on
@@ -2478,17 +2476,12 @@ static void mailFailed(bool smsMail, bool sigMail)
 	}
 }
 
-void dmrDataServiceUserCancelUnsent(void)
+// Ends the text (with its mailbox entry) and/or the call alert or radio check, and nothing else: a waiting list of
+// theirs is dropped, one accepted and not started is void, one never on air fails and a sent one gets no more tries.
+// Under lock() with the events held
+static void userEnd(bool smsMail, bool sigMail, bool text, bool signal)
 {
-	lock();
-	holdEvents = true;
-	bool smsMail = mailbox.smsPending, sigMail = mailbox.sigPending;
-	mailbox.smsPending = mailbox.sigPending = false;
-	bool textUnsent = !sms.sent && !(ipx.sms && ipx.sent) &&
-			((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING));
-	bool sigUnsent = !sig.sent && ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING));
-	// Their waiting list is dropped, and one accepted and not started is void
-	if ((textUnsent && ((txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms))) || (sigUnsent && (txKind == TXK_SIGNAL)))
+	if ((text && ((txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms))) || (signal && (txKind == TXK_SIGNAL)))
 	{
 		if (!txStarted)
 		{
@@ -2499,23 +2492,109 @@ void dmrDataServiceUserCancelUnsent(void)
 			txPending = false;
 		}
 	}
-	if (textUnsent)
+	if (text && ipx.sms)
 	{
-		if (ipx.sms)
+		ipxCut();
+	}
+	userCut(text, signal);
+	if (smsMail || sigMail)
+	{
+		mailFailed(smsMail, sigMail);
+		if (smsMail)
 		{
-			ipxCut();// ends the text too
+			mailbox.smsPending = false;
 		}
-		else
+		if (sigMail)
 		{
-			smsFinish(DMR_REQ_FAILED);
+			mailbox.sigPending = false;
 		}
 	}
-	if (sigUnsent)
-	{
-		signalFinish(false);
-	}
-	mailFailed(smsMail, sigMail);
+}
+
+void dmrDataServiceUserGiveUp(void)
+{
+	lock();
+	holdEvents = true;
+	userEnd(false, false, true, true);
 	postHeld();
+}
+
+// The bound channel is still the published one. A request bound before the radio had been tuned to its channel takes
+// the settings in force from the first time it is
+static bool intentMatches(dmrDataIntent_t *bound, const dmrDataIntent_t *live)
+{
+	if (bound->kind == DMR_INTENT_NONE)
+	{
+		return true;
+	}
+	if ((live == NULL) || (bound->kind != live->kind) || (bound->id != live->id) || (bound->rx_hz != live->rx_hz) ||
+			(bound->tx_hz != live->tx_hz) || (bound->mode != live->mode) || (bound->cc != live->cc) ||
+			(bound->ts != live->ts) || (bound->dmo != live->dmo))
+	{
+		return false;
+	}
+	if (!live->applied)
+	{
+		return true;
+	}
+	if (!bound->applied)
+	{
+		*bound = *live;
+		return true;
+	}
+	return (bound->on_rx_hz == live->on_rx_hz) && (bound->on_tx_hz == live->on_tx_hz) &&
+			(bound->on_mode == live->on_mode) && (bound->on_cc == live->on_cc) && (bound->on_ts == live->on_ts) &&
+			(bound->on_rmo == live->on_rmo);
+}
+
+void dmrDataServiceSetIntent(const dmrDataIntent_t *intent)
+{
+	lock();
+	intentLive = *intent;
+	unlock();
+}
+
+// Ahead of the mailbox: every manual request still for the published channel, or ended
+static void intentCheck(void)
+{
+	// Nothing published, so nothing is bound (only the tick's own task writes it)
+	if (intentLive.kind == DMR_INTENT_NONE)
+	{
+		return;
+	}
+	lock();
+	holdEvents = true;
+	bool smsMail = mailbox.smsPending && !intentMatches(&mailbox.smsIntent, &intentLive);
+	bool sigMail = mailbox.sigPending && !intentMatches(&mailbox.sigIntent, &intentLive);
+	bool text = ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING)) && (sms.tries != TRIES_USED_UP) &&
+			!intentMatches(&sms.intent, &intentLive);
+	bool signal = ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING)) && (sig.tries != TRIES_USED_UP) &&
+			!intentMatches(&sig.intent, &intentLive);
+	userEnd(smsMail, sigMail, text, signal);
+	postHeld();
+}
+
+bool dmrDataServiceListAllowed(const dmrDataIntent_t *live)
+{
+	lock();
+	bool text = (txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms);
+	bool signal = (txKind == TXK_SIGNAL);
+	dmrDataIntent_t *bound = text ? &sms.intent : signal ? &sig.intent : NULL;
+	bool ok = (bound == NULL) || (bound->kind == DMR_INTENT_NONE) || (!txVoid && intentMatches(bound, live));
+
+	if (ok)
+	{
+		unlock();
+		return true;
+	}
+	holdEvents = true;
+	if (!txVoid)
+	{
+		userEnd(false, false, text, signal);
+	}
+	txPending = false;// a refused start must not be offered again
+	postHeld();
+	return false;
 }
 
 // The transmit target (frequency, mode, slot, color code) changed: every request made before it is for the old one.
@@ -2528,14 +2607,19 @@ void dmrDataServiceUserCancelUnsent(void)
 // target. The list on air goes on to its end; one accepted and not yet started is void, with nothing attributed to it
 // All of it in one critical section, so no other task sees one request ended and another still running, or an earlier
 // success where its cancelled request should show; only the events are posted after
-static void targetMoved(bool keepMailbox)
+static void targetMoved(bool hop)
 {
 	// One cutoff for every mailbox, the datagram's too: what a task submits after this critical section is for the
 	// new target
 	lock();
 	holdEvents = true;
-	bool smsMail = !keepMailbox && mailbox.smsPending, sigMail = !keepMailbox && mailbox.sigPending;
-	if (!keepMailbox)
+	bool smsMail = !hop && mailbox.smsPending, sigMail = !hop && mailbox.sigPending;
+	// A bound request outlives a hop: intentCheck and dmrDataServiceListAllowed keep it off any other channel
+	bool text = !hop || (sms.intent.kind == DMR_INTENT_NONE);
+	bool signal = !hop || (sig.intent.kind == DMR_INTENT_NONE);
+	bool keptList = (!text && ((txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms))) ||
+			(!signal && (txKind == TXK_SIGNAL));
+	if (!hop)
 	{
 		mailbox.smsPending = mailbox.sigPending = false;
 	}
@@ -2547,11 +2631,11 @@ static void targetMoved(bool keepMailbox)
 #endif
 	// A list waiting for the channel is dropped, whoever it was for (replies owed for the old target, registrations
 	// asked for again by their own schedule); one accepted and not started is void
-	if (!txStarted)
+	if (!txStarted && !keptList)
 	{
 		txVoid = true;
 	}
-	if (!txRunning)
+	if (!txRunning && !keptList)
 	{
 		txPending = false;
 	}
@@ -2560,8 +2644,11 @@ static void targetMoved(bool keepMailbox)
 #if CONFIG_DMR_TMS
 	tmsAckPending = false;
 #endif
-	ipxCut();
-	userCut();
+	if (text || !ipx.sms)
+	{
+		ipxCut();
+	}
+	userCut(text, signal);
 	emergencyFinish(emg.sent);// a repeat of it went: sent, and no more repeats on the new target
 
 	mailFailed(smsMail, sigMail);
@@ -3408,6 +3495,7 @@ bool sms_send(uint32_t dst, bool group, const char *text, bool ack_requested, dm
 		mailbox.smsDst = dst;
 		mailbox.smsGroup = group;
 		mailbox.smsAck = ack_requested;
+		mailbox.smsIntent = intentLive;
 		mailbox.smsFormat = format;
 		strncpy(mailbox.smsText, text, sizeof(mailbox.smsText) - 1u);
 		mailbox.smsText[sizeof(mailbox.smsText) - 1u] = '\0';
@@ -3479,6 +3567,7 @@ static bool signalRequest(uint8_t kind, uint32_t dst)
 	{
 		mailbox.sigKind = kind;
 		mailbox.sigDst = dst;
+		mailbox.sigIntent = intentLive;
 		mailbox.sigPending = true;
 		ok = true;
 	}

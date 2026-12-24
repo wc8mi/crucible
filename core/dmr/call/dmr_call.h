@@ -394,6 +394,8 @@ typedef struct {
 	void *ctx;
 	uint8_t count;		// bursts in the list, for the time-out
 	const char *tag;	// what the list is for, in the TX trace ("ars", "sms", "roam"); NULL = "data"
+	// Asked before every key-up for the list, wake-ups and retries included. False: the list ends without keying
+	bool (*ok)(void *ctx);
 } dmr_data_source_t;
 
 // Send a burst list now: on our slot, one burst per frame, the repeater woken first through a repeater that isn't
