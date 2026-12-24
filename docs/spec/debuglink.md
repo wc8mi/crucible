@@ -1263,7 +1263,9 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 INFO reports `patune.level_guide=1` when the radio supports the exact-frequency operations. Its factory table
 may still be absent. The radio reports drive counts, never estimated watts. It stores up to three exact-frequency
 presets in the settings journal. LEVEL_STORE keeps the same slot for an existing frequency or uses the first
-empty slot. It refuses a new frequency when all three slots are in use. Saving one frequency leaves the others,
+empty slot. It refuses a new frequency when all three slots are in use. A `CONFIG_PA_LEVEL_MENU` build has a fourth
+slot that only SLOT_STORE and the menu's Save fill: there LEVEL_STORE changes a frequency held in any of the four
+slots, but a new frequency with the first three slots in use answers bad argument (2), the fourth slot free or not. Saving one frequency leaves the others,
 the factory values and any legacy band tables in place.
 On transmit, a preset applies at its saved frequency and physical power level. A level with an alias uses the
 same adjustment as its canonical level. Send zero in the aliased slots; both LEVEL_STORE and SLOT_STORE refuse
@@ -1320,7 +1322,10 @@ block: a store is refused when another slot holds a frequency of the new frequen
 frequency, and each can be cleared). All-zero new drives clear only a selected slot at its own frequency. A
 successful replacement updates the frequency and drives in one commit. Other slots keep their indexes and values. To
 undo a replacement, tune to the previous frequency and send the previous values as the new drives and the now-saved
-slot as the expected record.
+slot as the expected record. In a `CONFIG_PA_LEVEL_MENU` build that reversal answers REFUSED when the replacement took
+the slot out of a block it shared with an older firmware's other slot, and that slot is still in the block: the
+previous frequency would be a second slot of the block. The menu's Undo of the slot puts it back beside the other one
+([ui.md](ui.md) 2.8), as long as the other slot is unchanged.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band

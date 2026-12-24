@@ -243,6 +243,13 @@ static inline int32_t radio_ptt_cal_edge(bool down, bool menu_open)
 {
 	return down ? (menu_open ? 1 | RADIO_PTT_CAL_MENU : 1) : 0;
 }
+// The mark for the press the input is debouncing, kept at every scan (radio_pa_menu_ptt_scan): the screen was open at
+// some scan since the key went down. A press that began under the screen and is debounced after Back's close is
+// still the menu's. seen: the last scan's mark; down: the key at this scan; open: the screen's state now
+static inline bool radio_ptt_menu_scan(bool seen, bool down, bool open)
+{
+	return down && (seen || open);
+}
 #endif
 
 typedef enum {

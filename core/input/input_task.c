@@ -192,6 +192,9 @@ static void input_task(void *arg)
 #if CONFIG_PA_LEVEL_GUIDE
 		// Debounce before merging injection so a host hold cannot hide a physical release.
 		bool physical_ptt = (keys & physical_ptt_mask) != 0;
+#if CONFIG_PA_LEVEL_MENU
+		radio_pa_menu_ptt_scan(physical_ptt);
+#endif
 		if (!engine.started)
 			ptt_key = (input_ptt_key_t){ .prev = physical_ptt, .held = physical_ptt };
 		else

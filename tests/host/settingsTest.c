@@ -2874,7 +2874,7 @@ static void test_pa_presets(void)
 	CHECK(settings_pa_store(&c, empty, 3));
 #if CONFIG_PA_LEVEL_MENU
 	settings_pa_profile_t e = { .hz = 170000000u, .drive = { 111 } };
-	CHECK(settings_pa_store(&e, empty, 3));	// the fourth slot: the three above fill the others
+	CHECK(!settings_pa_store(&e, empty, 3));	// the fourth slot is taken by slot only (test_pa_level_store_slots)
 #endif
 	CHECK(!settings_pa_store(&d, empty, 4));
 	CHECK(settings_pa_drive(uhf, 0) == 650 && settings_pa_drive(uhf, 1) == 0);
@@ -3090,6 +3090,62 @@ static void test_pa_migrated_blocks(void)
 		CHECK(settings_pa_slots(slots) && slots[which ? 1 : 0].hz == 0u);
 		CHECK(settings_pa_drive(447000000u, 0) == (which ? 210 : 250));
 	}
+}
+
+// LEVEL_STORE keeps to the three slots it has always had (debuglink.md 3.31): in the menu's build a new frequency with
+// the first three in use is refused, the fourth slot free or not. SLOT_STORE (and the menu's Save) takes the fourth,
+// and LEVEL_STORE then changes that frequency in place
+static void test_pa_level_store_slots(void)
+{
+	const settings_pa_profile_t none = {0};
+	const uint16_t empty[SETTINGS_PA_LEVELS] = {0};
+	const settings_pa_profile_t v146 = { .hz = 146000000u, .drive = { 100 } };
+	const settings_pa_profile_t u435 = { .hz = 435000000u, .drive = { 300 } };
+	const settings_pa_profile_t u466 = { .hz = 466000000u, .drive = { 400 } };
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	const settings_pa_profile_t u455 = { .hz = 455000000u, .drive = { 500 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_pa_store(&v146, empty, 1) && settings_pa_store(&u435, empty, 2) && settings_pa_store(&u466, empty, 3));
+	CHECK(!settings_pa_store(&u446, empty, 4));
+	CHECK(settings_pa_slots(slots) && slots[3].hz == 0u && settings_pa_drive(446000000u, 0) == 0);
+	CHECK(settings_pa_store_slot(3, &u446, &none, 5));
+	const settings_pa_profile_t u446b = { .hz = u446.hz, .drive = { 210 } };
+	CHECK(settings_pa_store(&u446b, u446.drive, 6));
+	CHECK(settings_pa_slots(slots) && slots[3].hz == u446.hz && slots[3].drive[0] == 210);
+	// A clear of one of the three makes room for a new frequency there
+	CHECK(settings_pa_store(&(settings_pa_profile_t){ .hz = u466.hz }, u466.drive, 7));
+	CHECK(settings_pa_store(&u455, empty, 8));
+	CHECK(settings_pa_slots(slots) && slots[2].hz == u455.hz && slots[3].hz == u446.hz);
+}
+
+// The SLOT_STORE reversal (debuglink.md 3.31) of a slot that left an older firmware's pair: the block rule refuses
+// its old frequency while the other slot of the pair is still there, unchanged. The slot's Undo puts it back, beside
+// that slot, as the radio was
+static void test_pa_reversal_from_pair(void)
+{
+	const settings_pa_profile_t u446 = { .hz = 446000000u, .drive = { 200 } };
+	const settings_pa_profile_t u449 = { .hz = 449000000u, .drive = { 250 } };
+	const settings_pa_profile_t u455 = { .hz = 455000000u, .drive = { 250 } };
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *w = settings_begin();	// as an older record loads
+	w->pa_profile[0] = u446;
+	w->pa_profile[1] = u449;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_pa_store_slot(1, &u455, &u449, 2));
+	CHECK(!settings_pa_store_slot(1, &u449, &u455, 3));
+	CHECK(settings_pa_slots(slots) && slots[1].hz == u455.hz);
+	CHECK(settings_pa_undo_blocked(1) == SETTINGS_PA_PROFILES && settings_pa_undo(1, 4));
+	CHECK(settings_pa_slots(slots) && memcmp(&slots[0], &u446, sizeof u446) == 0 &&
+	      memcmp(&slots[1], &u449, sizeof u449) == 0);
+	CHECK(settings_pa_drive(449000000u, 0) == 250 && settings_pa_drive(446000000u, 0) == 200);
 }
 
 // PR #582 round 2, blocker 4: clearing one of an older firmware's two slots in a block leaves the other serving the
@@ -3559,6 +3615,8 @@ int main(void)
 	test_pa_blocks();
 	test_pa_migrated_blocks();
 	test_pa_migrated_clear_undo();
+	test_pa_level_store_slots();
+	test_pa_reversal_from_pair();
 	test_pa_015_record();
 	test_pa_596_record();
 #endif

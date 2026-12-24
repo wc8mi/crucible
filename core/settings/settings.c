@@ -1211,7 +1211,9 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 			slot = i;
 			break;
 		}
-		if (slot == SETTINGS_PA_PROFILES && s->pa_profile[i].hz == 0u && !remove)
+		// By frequency (LEVEL_STORE) a new one takes one of the three slots that store has always had: the fourth of
+		// the menu's build is taken by slot only (SLOT_STORE, the menu's Save)
+		if (slot == SETTINGS_PA_PROFILES && s->pa_profile[i].hz == 0u && !remove && i < SETTINGS_PA_PROFILES_OLD)
 			slot = i;
 	}
 	static const settings_pa_profile_t empty = {0};

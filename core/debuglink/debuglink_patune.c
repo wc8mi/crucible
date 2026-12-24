@@ -294,6 +294,25 @@ static size_t slot_list(uint8_t *out, size_t cap)
 	return 1u + bytes;
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// LEVEL_STORE's room (settings.c pa_store): the frequency in a slot already, or one of the first three slots free.
+// A new frequency with those three in use is a bad argument, the menu build's fourth slot free or not
+static bool level_store_room(uint32_t hz)
+{
+	settings_pa_profile_t slots[SETTINGS_PA_PROFILES];
+	if (!settings_pa_slots(slots))
+		return true;	// the store answers
+	bool room = false;
+	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
+		if (slots[i].hz == hz)
+			return true;
+		if (i < SETTINGS_PA_PROFILES_OLD && slots[i].hz == 0u)
+			room = true;
+	}
+	return room;
+}
+#endif
+
 static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	if (!level_supported())
@@ -398,6 +417,10 @@ static size_t level_request(const uint8_t *req, uint16_t len, uint8_t *out, size
 	}
 	if (free_range && !pa_presets_valid(hz, profile.drive))
 		return status(out, DL_ST_BAD_ARG);
+#if CONFIG_PA_LEVEL_MENU
+	if (!selected && any_override && !level_store_room(hz))
+		return status(out, DL_ST_BAD_ARG);
+#endif
 	if (!radio_pa_store_begin(hz))
 		return status(out, DL_ST_REFUSED);
 	bool stored = selected ? settings_pa_store_slot(req[1], &profile, &expected, hal_millis()) :

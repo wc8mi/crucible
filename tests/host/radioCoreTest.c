@@ -15,6 +15,9 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "radio/pa_presets.h"
 #include "radio/radio_sm.h"
 #include "pa_menu_want.h"
+#if CONFIG_PA_LEVEL_MENU
+#include "input/input_engine.h"
+#endif
 #include "codeplug/codeplug_modes.h"
 #if CONFIG_APRS
 #include "aprs/aprs_beacon.h"	// APRS_WHY_*
@@ -2255,6 +2258,80 @@ static void test_pa_menu_lost_requests(void)
 	menu_hold(slot);	// a new opening of the screen holds again
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN);
 	menu_close();
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+
+// The input task's scans of the PTT key (input_task.c): radio_task.c's mark for the press at each scan, then the
+// debounced edge input_ptt_key_step sends, tagged as radio_req_ptt_cal_key tags it
+static input_ptt_key_t scan_key;
+static bool scan_mark;
+
+static bool scan_send(bool down)
+{
+	pa_ptt(radio_ptt_cal_edge(down, scan_mark || test_pa_want.session != 0u), RADIO_PTT_CAL_KEY);
+	return true;
+}
+
+static void scan_ptt(bool down)
+{
+	scan_mark = radio_ptt_menu_scan(scan_mark, down, test_pa_want.session != 0u);
+	input_ptt_key_step(&scan_key, down, false, scan_send);
+}
+
+// A press first seen on the unarmed intro, Back's close read before the next scan debounces it: the press is still
+// the menu's, and nothing keys the channel until the key is released
+static void test_pa_menu_close_debounced_press(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+	scan_key = (input_ptt_key_t){ 0 };
+	scan_mark = false;
+
+	menu_hold(0);
+	scan_ptt(true);		// scan 1: the key down under the intro, not debounced yet
+	CHECK(!hw.keyed);
+	menu_close();		// Back, and the radio reads the close
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
+	scan_ptt(true);		// scan 2: the debounced down, then the engine's merged edge
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed && sm.view.state != RS_TX);
+	for (int i = 0; i < 5; i++) {
+		scan_ptt(true);
+		radio_sm_tick(&sm, ++now);
+	}
+	CHECK(!hw.keyed);
+	scan_ptt(false);
+	scan_ptt(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
+	// The next press, with the menu closed, is the channel's
+	scan_ptt(true);
+	scan_ptt(true);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed && hw.tx_hz == uhf);
+	scan_ptt(false);
+	scan_ptt(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
+	// A bounce under the screen leaves no mark: a press after the close keys
+	menu_hold(0);
+	scan_ptt(true);
+	scan_ptt(false);
+	menu_close();
+	scan_ptt(true);
+	scan_ptt(true);
+	pa_ptt(1, RADIO_PTT_DIRECT);
+	CHECK(hw.keyed);
+	scan_ptt(false);
+	scan_ptt(false);
+	pa_ptt(0, RADIO_PTT_DIRECT);
+	CHECK(!hw.keyed);
 
 	fake_radio.tx_drive = NULL;
 	fake_radio.tx_drive_level = NULL;
@@ -23956,6 +24033,7 @@ int main(void)
 	test_pa_menu_stale_drive();
 	test_pa_menu_lost_requests();
 	test_pa_menu_close_held_key();
+	test_pa_menu_close_debounced_press();
 	test_pa_menu_busy_refused();
 	test_pa_ext_lock();
 #if CONFIG_PA_TUNE

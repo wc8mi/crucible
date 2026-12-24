@@ -576,9 +576,10 @@ radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/cal
 		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_BATTERY_GRAPH=1 -o $@ $(RCORE) -lm $(CRC16)
 
 TESTS   += radioCorePaLevelTest
-radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
+radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(CORE)/input/input_engine.c $(CORE)/input/input_engine.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) -lm $(CRC16)
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) \
+		$(CORE)/input/input_engine.c -lm $(CRC16)
 
 # The power calibration features VERSION reports (build_info.c): PA_TUNE, and PA_LEVEL_MENU with the calibration menu,
 # where the Codeplug Editor leaves Power tuning out. The modes off: build_modes_now is not under test

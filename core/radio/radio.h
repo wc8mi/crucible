@@ -987,6 +987,11 @@ void radio_req_ptt_remote(bool down);
 #if CONFIG_PA_LEVEL_GUIDE
 // Physical input edges that combine with no host-injected state.
 bool radio_req_ptt_cal_key(bool down);	// false: the queue is full, the edge was not sent
+#if CONFIG_PA_LEVEL_MENU
+// The PTT key at each input scan, before the edge that scan may send: a press that began while the calibration menu's
+// screen was open is sent as the menu's (radio_sm.h radio_ptt_menu_scan), however the close and the debounce fall
+void radio_pa_menu_ptt_scan(bool down);
+#endif
 #endif
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle

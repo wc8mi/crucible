@@ -572,8 +572,9 @@ nothing keys on a timer. Where the PTT pin is also the programming cable's seria
 PTT key, so the first page says to unplug the cable. A test ends at any PTT release, after 30 s or at the TX time-out,
 whichever is first, and the next test needs PTT released. A PTT press made while the screen is open, on any page,
 keys nothing after the screen closes until PTT is released. The key's own edge reaches the radio task before the
-ordinary one and says whether the screen was open when it was sent (`RADIO_PTT_CAL_MENU`), so the press is held
-whether the radio task reads Back's close before or after the queued edges. Anything that retunes the radio ends the hold, and the screen
+ordinary one and says whether the screen was open at any input scan of the press, from the first scan that saw the
+key down (`RADIO_PTT_CAL_MENU`). The press is held whether Back's close comes before the debounce or the radio task
+reads the close before or after the queued edges. Anything that retunes the radio ends the hold, and the screen
 closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and
 a roaming search. A session the radio ended stays ended: the screen has to open a new one.
 

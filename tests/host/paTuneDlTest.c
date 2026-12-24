@@ -530,6 +530,31 @@ static void test_levels(void)
 		CHECK(cmd(flagged, sizeof(flagged)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
 	}
 	CHECK(!has_info("patune.level_check=1\n"));
+
+#if CONFIG_PA_LEVEL_MENU
+	// LEVEL_STORE keeps to three slots in the menu's build (debuglink.md 3.31): a new frequency with the first three in
+	// use is a bad argument though the fourth is free. A frequency a slot holds, the fourth too, is stored in place
+	settings_pa_profile_t kept[SETTINGS_PA_PROFILES];
+	memcpy(kept, slots, sizeof kept);
+	memset(slots, 0, sizeof slots);
+	slots[0].hz = 146000000u;
+	slots[1].hz = 435000000u;
+	slots[2].hz = 466000000u;
+	uint8_t fourth[] = { DL_PATUNE_OP_LEVEL_STORE, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+		(uint8_t)(hz >> 24), 650u & 255u, 650u >> 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	writes = level_writes;
+	CHECK(cmd(fourth, sizeof(fourth)) == 1 && out[0] == DL_ST_BAD_ARG && level_writes == writes);
+	slots[3].hz = hz;
+	CHECK(cmd(fourth, sizeof(fourth)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 1u);
+	slots[3].hz = 0u;
+	slots[2].hz = 0u;
+	fourth[11] = 650u & 255u;	// the drives stored just now are the expected ones
+	fourth[12] = 650u >> 8;
+	fourth[5] = 660u & 255u;
+	fourth[6] = 660u >> 8;
+	CHECK(cmd(fourth, sizeof(fourth)) == 1 && out[0] == DL_ST_OK && level_writes == writes + 2u);
+	memcpy(slots, kept, sizeof slots);
+#endif
 }
 
 #if CONFIG_PA_LEVEL_MENU
