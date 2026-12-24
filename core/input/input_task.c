@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The input task: scans board.input every INPUT_SCAN_MS, runs the gesture engine, queues events for the UI.
 // PTT and MONITOR edges also go straight to the radio core so they work whatever the UI is doing.
 // Keys injected by the host (input_inject_*, for the debug link) are ORed into the scan here.
@@ -206,6 +207,17 @@ static void input_task(void *arg)
 	}
 }
 
+// The key engine (this task) and the host's injected actions (the hostlink task, at this task's priority) both take press
+// ids from engine.press_id. The engine's id is taken in a critical section, as post_direct's is, so neither can be
+// overwritten by the other between its read and its store
+static uint32_t press_alloc_locked(uint32_t *counter)
+{
+	taskENTER_CRITICAL();
+	uint32_t id = input_press_next(counter);
+	taskEXIT_CRITICAL();
+	return id;
+}
+
 void input_start(void)
 {
 	events = xQueueCreate(INPUT_QUEUE_LEN, sizeof(input_event_t));
@@ -213,6 +225,7 @@ void input_start(void)
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	memcpy(keymap_live, board.keymap, n * sizeof(keymap_live[0]));
 	input_engine_init(&engine, keymap_live, n, hal_millis());
+	input_engine_set_press_alloc(&engine, press_alloc_locked);
 	switch_follow_init(&sw_follow);
 #if CONFIG_DTMF
 	input_engine_set_dtmf(&engine, dtmf_edge, NULL);
@@ -256,6 +269,12 @@ uint32_t input_activity_seq(void)
 	uint32_t seq = engine.press_seq + wake_seq;
 	taskEXIT_CRITICAL();
 	return seq;
+}
+
+// The id of the last key press the engine began: a press with an id up to it began before now (one word, no lock)
+uint32_t input_press_id(void)
+{
+	return engine.press_id;
 }
 
 bool input_any_held(void)
@@ -401,6 +420,7 @@ static input_inject_t post_direct(uint8_t action, uint8_t gesture, int8_t value)
 {
 	uint32_t now = hal_millis();
 	input_inject_t r = INPUT_INJ_OK;
+	uint32_t press = 0;
 
 	if (events == NULL) {
 		return INPUT_INJ_NO_KEY;
@@ -413,10 +433,13 @@ static input_inject_t post_direct(uint8_t action, uint8_t gesture, int8_t value)
 		wake_ms = now;
 		wake_seq++;
 		wake_set = true;
+		// A press of its own, numbered with the keys' (input_event_t.press): the UI can tell one queued before an
+		// editor ended from one sent after, as for a key
+		press = input_press_next(&engine.press_id);	// inside the critical section the engine's allocator takes too
 	}
 	taskEXIT_CRITICAL();
 	if (r == INPUT_INJ_OK) {
-		input_event_t ev = { .action = action, .gesture = gesture, .value = value };
+		input_event_t ev = { .action = action, .gesture = gesture, .value = value, .press = press };
 		last_source = INPUT_SRC_HOST;
 		xQueueSend(events, &ev, 0);
 	}

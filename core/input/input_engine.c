@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Gestures from key masks (docs/ux/information-architecture.md section 2): PRESS on release before the long-press
 // threshold, LONG once at the threshold, REPEAT while held after LONG for repeating keys, DOWN / UP for raw-edge keys,
 // ENC_STEP (DOWN, value = detents) for the encoder. Several keys may be held at once; each is tracked on its own.
@@ -28,12 +29,17 @@ void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx)
 	e->dtmf_ctx = ctx;
 }
 
-static void send(input_emit_t emit, void *ctx, uint8_t action, uint8_t gesture, int8_t value)
+void input_engine_set_press_alloc(input_engine_t *e, input_press_alloc_t alloc)
+{
+	e->press_alloc = alloc;
+}
+
+static void send(input_emit_t emit, void *ctx, uint8_t action, uint8_t gesture, int8_t value, uint32_t press)
 {
 	if (action == ACT_NONE) {
 		return;
 	}
-	input_event_t ev = { .action = action, .gesture = gesture, .value = value };
+	input_event_t ev = { .action = action, .gesture = gesture, .value = value, .press = press };
 	emit(&ev, ctx);
 }
 
@@ -69,10 +75,11 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 			k->down = true;
 			k->long_done = false;
 			k->t_down = now_ms;
+			k->press = e->press_alloc != NULL ? e->press_alloc(&e->press_id) : input_press_next(&e->press_id);
 			char digit = e->dtmf != NULL ? input_dtmf_digit(m) : 0;
 			k->dtmf = digit != 0 && e->dtmf(digit, true, e->dtmf_ctx);
 			if (m->raw_edges) {
-				send(emit, ctx, m->short_action, GESTURE_DOWN, 0);
+				send(emit, ctx, m->short_action, GESTURE_DOWN, 0, k->press);
 			}
 		} else if (k->dtmf) {
 			// A DTMF hold: only its end, to the same callback (it took the down, so it is still set)
@@ -87,9 +94,9 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 			k->down = false;
 			if (m->raw_edges) {
 				// value 1: the key's long press ran before this release (a monitor key with a hold function)
-				send(emit, ctx, m->short_action, GESTURE_UP, k->long_done ? 1 : 0);
+				send(emit, ctx, m->short_action, GESTURE_UP, k->long_done ? 1 : 0, k->press);
 			} else if (!k->long_done) {
-				send(emit, ctx, m->short_action, GESTURE_PRESS, 0);
+				send(emit, ctx, m->short_action, GESTURE_PRESS, 0, k->press);
 			}
 		} else if (down && (!m->raw_edges || m->long_action != m->short_action)) {
 			// A raw-edge key whose long action differs (a monitor key with a hold function, keyassign.c) gets its
@@ -98,19 +105,19 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 				if (now_ms - k->t_down >= input_long_threshold(m->long_action, long_ms)) {
 					k->long_done = true;
 					k->t_next = now_ms + repeat_ms;
-					send(emit, ctx, m->long_action, GESTURE_LONG, m->raw_edges ? 1 : 0);
+					send(emit, ctx, m->long_action, GESTURE_LONG, m->raw_edges ? 1 : 0, k->press);
 				}
 			} else if (m->repeat && !m->raw_edges && (int32_t)(now_ms - k->t_next) >= 0) {
 				k->t_next += repeat_ms;
 				if ((int32_t)(now_ms - k->t_next) >= 0) {	// fell behind: no burst of repeats
 					k->t_next = now_ms + repeat_ms;
 				}
-				send(emit, ctx, m->long_action, GESTURE_REPEAT, 0);
+				send(emit, ctx, m->long_action, GESTURE_REPEAT, 0, k->press);
 			}
 		}
 	}
 
 	if (enc != 0) {
-		send(emit, ctx, ACT_ENC_STEP, GESTURE_DOWN, enc);
+		send(emit, ctx, ACT_ENC_STEP, GESTURE_DOWN, enc, 0);
 	}
 }

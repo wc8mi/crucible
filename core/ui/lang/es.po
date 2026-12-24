@@ -563,6 +563,16 @@ msgctxt "QUICK_TOAST_CANT_TX_THERE"
 msgid "Can't transmit there"
 msgstr "No se puede transmitir ahí"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "MIC_TEST_UNAVAILABLE"
+msgid "Not now: the radio is busy"
+msgstr "Ahora no: radio ocupada"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "TOAST_CANT_SAVE_NOW"
+msgid "Couldn't save now: try again"
+msgstr "No se pudo guardar: reintenta"
+
 #: core/ui/ui_app.c
 msgctxt "WHY_COLOR_CODE_NOT_IN_BUILD"
 msgid "Color code: not in this build"
@@ -937,11 +947,6 @@ msgstr "Modo directo"
 msgctxt "REPEATER_TOAST_NORMAL"
 msgid "Repeater frequencies restored"
 msgstr "Frecuencias del repetidor restauradas"
-
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "MIC_TEST_UNAVAILABLE"
-msgid "Not now: the radio is busy"
-msgstr "Ahora no: radio ocupada"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "P25_PARROT_UNAVAILABLE"
@@ -2322,11 +2327,6 @@ msgstr "Sin zonas"
 msgctxt "TRUNK_WHY_SYSTEM_NOT_SET_UP"
 msgid "System not set up"
 msgstr "Sistema sin configurar"
-
-#: core/ui/ui_menus.c
-msgctxt "TOAST_CANT_SAVE_NOW"
-msgid "Couldn't save now: try again"
-msgstr "No se pudo guardar: reintenta"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_ADD_CHANNEL"

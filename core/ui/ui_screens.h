@@ -123,9 +123,23 @@ typedef struct {
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
 	bool quick_edit;		// the focused tile's value editor is open
+	uint8_t quick_edit_kind;	// the tile kind it was opened on: it is dropped if that changes (the Tone editor also with its record, tone_on)
+	bool quick_gone;		// an editor was dropped because the radio moved under it
+	uint32_t quick_gone_id;		// the key presses begun up to this id (input_event_t.press) began on it: their OK is not acted on
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)
+	radio_bound_t tone_on;	// Tone editor: the record (slot, number, mode) it was opened on, which every request it sends is bound to
+	subtone_t tone_tx, tone_rx;	// Tone editor: the newest value of each side, kept while the radio's view catches up
+	uint8_t tone_dirty;		// Tone editor: the sides picked (RADIO_TONE_*), the ones a close sends
+	uint8_t tone_last;		// Tone editor: the side last sent (RADIO_TONE_*)
+	uint8_t tone_sent;		// Tone editor: the sides sent, with the value last sent for each
+	subtone_t tone_sent_tx, tone_sent_rx;
+	uint16_t tone_posted;		// every tone request sent bound to a channel, over the session: the radio counts them back
+	uint16_t tone_save_posted;	// the count a held OK save waits for the radio to reach
+	uint8_t tone_save;		// a held OK closed the Tone editor: the sides whose tone the radio has yet to show
+	uint32_t tone_save_ms;		// when that wait gives up
+	subtone_t tone_save_tx, tone_save_rx;	// what the radio has to show before the save
 	uint8_t cc_edit;		// Color code editor: the value picked
 #if CONFIG_YSF
 	uint8_t dgid_edit;		// DG-ID editor (YSF): the value picked

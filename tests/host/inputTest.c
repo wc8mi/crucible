@@ -78,6 +78,94 @@ static void test_press(void)
 	CHECK(nev == 1 && evs[0].action == ACT_SELECT && evs[0].gesture == GESTURE_PRESS);
 }
 
+// Every event of one key press carries that press's id, and a new key-down gets the next: the UI tells the press under
+// way when a screen moved from a fresh one by it, whatever the key is remapped to
+static void test_press_ids(void)
+{
+	static const keymap_entry_t km[] = {
+		{ K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 },
+		{ K_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
+		{ K_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
+	};
+	nev = 0;
+	now = 5000;
+	keys = 0;
+	input_engine_init(&e, km, 3, now);
+	run(INPUT_SCAN_MS, 0);
+	CHECK(e.press_id == 0);
+	keys = 1u << K_OK;
+	run(100, 0);
+	uint32_t ok = e.press_id;
+	CHECK(ok != 0);
+	keys |= 1u << K_UP;		// another key goes down meanwhile: its own press
+	run(100, 0);
+	CHECK(e.press_id == ok + 1);
+	run(INPUT_LONG_MS, 0);
+	int longs = 0, ups = 0;
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].action == ACT_SELECT && evs[i].gesture == GESTURE_LONG) {
+			longs++;
+			CHECK(evs[i].press == ok);	// the long press is the OK key's press, not the later one's
+		}
+		if (evs[i].action == ACT_NAV_UP && evs[i].gesture == GESTURE_LONG) {
+			CHECK(evs[i].press == ok + 1);
+		}
+		ups++;
+	}
+	CHECK(longs == 1 && ups > 0);
+	keys = 0;
+	run(100, 0);
+	nev = 0;
+	keys = 1u << K_OK;
+	run(100, 0);
+	keys = 0;
+	run(50, 0);
+	CHECK(nev == 1 && evs[0].action == ACT_SELECT && evs[0].gesture == GESTURE_PRESS && evs[0].press == ok + 2);
+	nev = 0;
+	run(10, 3);			// the encoder is not a key press
+	CHECK(nev == 1 && evs[0].action == ACT_ENC_STEP && evs[0].press == 0 && e.press_id == ok + 2);
+}
+
+// One allocator for every producer of press ids: the engine takes its id through the hook when it is set (the input task
+// sets one that holds a critical section), and a producer of another task takes the next of the same counter, so the ids
+// are one run of distinct numbers; 0 is never one, across the wrap
+static unsigned alloc_calls;
+static uint32_t alloc_hook(uint32_t *c)
+{
+	alloc_calls++;
+	return input_press_next(c);
+}
+
+static void test_press_alloc(void)
+{
+	static const keymap_entry_t km[] = { { K_OK, ACT_SELECT, ACT_SELECT, false, false, 0 } };
+	uint32_t c = 0xFFFFFFFEu;
+	CHECK(input_press_next(&c) == 0xFFFFFFFFu && input_press_next(&c) == 1u && c == 1u);	// 0 is skipped
+	nev = 0;
+	now = 5000;
+	keys = 0;
+	input_engine_init(&e, km, 1, now);
+	run(INPUT_SCAN_MS, 0);
+	input_engine_set_press_alloc(&e, alloc_hook);
+	alloc_calls = 0;
+	keys = 1u << K_OK;
+	run(100, 0);
+	CHECK(alloc_calls == 1 && e.press_id == 1);
+	uint32_t host = input_press_next(&e.press_id);	// the other task's id, from the same counter
+	keys = 0;
+	run(100, 0);
+	keys = 1u << K_OK;
+	run(100, 0);
+	CHECK(alloc_calls == 2 && host == 2 && e.press_id == 3);	// no id twice
+	keys = 0;
+	run(100, 0);
+	e.press_id = 0xFFFFFFFFu;
+	keys = 1u << K_OK;
+	run(100, 0);
+	CHECK(e.press_id == 1);
+	input_engine_set_press_alloc(&e, NULL);
+}
+
 static void test_bounce(void)
 {
 	reset(0);
@@ -393,6 +481,8 @@ static void test_inject_late_scans(void)
 int main(void)
 {
 	test_press();
+	test_press_ids();
+	test_press_alloc();
 	test_bounce();
 	test_long();
 	test_emergency_hold();

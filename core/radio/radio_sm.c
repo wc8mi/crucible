@@ -12879,6 +12879,54 @@ static void squelch_request(radio_sm_t *sm, const radio_req_t *req)
 	changed(sm);
 }
 
+// A save of stored channel on_ch's changes starts to write the codeplug: the reload that its serial change would
+// make is held until the write ends (a save that never ends is given up on in radio_sm_poll)
+static void save_begin(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	sm->save_claim = true;
+	sm->save_claim_ch = req->on_ch;
+	sm->save_claim_ms = now_ms;
+}
+
+// ... and it ended with the codeplug at `serial`. When nothing else wrote since the radio last read it, the write is
+// known: the radio takes it up without a reload, which would put every channel back as stored and drop the changes
+// the user made after the snapshot (on the channel saved or the selected one). The channel on now takes the saved
+// values as its own: a change it has beyond them stays temporary, one the save took is no longer. Any other write
+// reloads as before
+static void save_end(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	bool retune = false;
+	bool mine = sm->save_claim && sm->save_claim_ch == req->on_ch;
+	sm->save_claim = false;
+	if (!mine || (uint32_t)req->arg != codeplug_serial() || sm->reload_pending)
+		return;
+	sm->codeplug_serial = (uint32_t)req->arg;
+	channel_t st;
+	if (!sm->view.vfo && sm->view.channel_number == req->on_ch && channel_read(req->on_ch, &st)) {
+		sm->base_bw = st.bw;
+		sm->base_rx_tone = st.rx_tone;
+		sm->base_tx_tone = st.tx_tone;
+		sm->base_mode = st.mode;
+		sm->base_cc = st.color_code;
+		sm->base_ts = st.timeslot;
+		sm->view.ch.power = st.power;
+		sm->view.ch.squelch = st.squelch;
+		if (sm->temp_power && sm->view.power == channel_power(&st))
+			sm->temp_power = false;
+		// A channel without its own squelch takes the saved one as the radio-wide default (the settings apply it)
+		sm->temp_squelch = sm->temp_squelch && st.squelch != CODEPLUG_SQUELCH_DEFAULT && sm->view.squelch != channel_squelch(sm);
+		if (sm->temp_ts != 0 && sm->temp_ts == st.timeslot) {
+			sm->temp_ts = 0;
+			retune = true;	// the contact's slot wins again
+		}
+	}
+	set_temporary(sm);
+	if (retune && sm->view.state != RS_TX && !sm->ptt)
+		tune(sm, now_ms);
+	else
+		changed(sm);
+}
+
 static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 {
 #if CONFIG_REPEATER_OPERATION
@@ -14297,7 +14345,83 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
+// Whether the selected channel is the one a bound request names (radio_dual_arg): the selected one of the pair while
+// a dual watch runs, else the channel or VFO the radio is on. With no dual watch in the build the radio is always on
+// the one it is on, so a request bound to a channel the user has left is dropped there too
+static bool selected_is(const radio_sm_t *sm, uint32_t a)
+{
+	bool vfo = (a & RADIO_DUAL_VFO) != 0;
+	uint16_t zone = (uint16_t)((a >> 16) & 0x3FFFu), pos = vfo ? (uint16_t)(a & 1u) : (uint16_t)a;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (dual_running(sm)) {
+		const radio_dual_ref_t *s = &sm->dual[sm->dual_sel];
+		return s->vfo == vfo && s->pos == pos && (vfo || (s->zone & 0x3FFFu) == zone);
+	}
+#endif
+	return vfo ? sm->view.vfo && sm->vfo_idx == pos :
+		     !sm->view.vfo && (sm->view.zone_index & 0x3FFFu) == zone && sm->view.zone_pos == pos;
+}
+
+static void request_handled(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+
+// The request is bound (radio_bound_req) and its type acts on one channel only
+static bool bound_request(const radio_req_t *req)
+{
+	return (req->type == RREQ_TONE || req->type == RREQ_CLEAR_TEMP) && (req->arg2 & RADIO_DUAL_SEL) != 0;
+}
+
+// The selected channel is the record a bound request was made for: its slot, the number it is stored under and, when
+// the request has one, its mode. A slot alone is not enough (the codeplug may have put another record there), nor is
+// a number alone (a temporary mode change makes the same record another mode, for which the request meant nothing).
+// Tested before the request has any effect, a retune included
+static bool bound_here(const radio_sm_t *sm, const radio_req_t *req)
+{
+	if (!selected_is(sm, req->arg2))
+		return false;
+	bool vfo = (req->arg2 & RADIO_DUAL_VFO) != 0;
+	uint16_t number = sm->view.channel_number;
+	uint8_t mode = sm->view.ch.mode;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (dual_running(sm) && !dual_here(sm, sm->dual_sel)) {
+		// The receiver is on the other pane: the selected one's record, and the mode it will have once tuned (the
+		// changes it keeps for now, a VFO's own settings), are read here, before anything retunes
+		const radio_dual_ref_t *s = &sm->dual[sm->dual_sel];
+		if (vfo) {
+			number = 0;
+			mode = (s->pos == sm->vfo_idx ? sm->vfo_ch : sm->vfo_other.ch).mode;
+		} else {
+			zone_t buf;
+			channel_t ch;
+			const zone_t *z = dual_read(sm, s, &buf, &ch);	// buf, or the zone in use: the one it returned
+			if (z == NULL)
+				return false;
+			number = z->channels[s->pos];
+			mode = sm->dual_keep[sm->dual_sel].valid ? sm->dual_keep[sm->dual_sel].mode : ch.mode;
+		}
+	}
+#endif
+	if (!vfo && req->on_ch != 0 && req->on_ch != number)
+		return false;
+	return req->on_mode == 0 || req->on_mode == (uint8_t)(mode + 1u);
+}
+
+// A bound request for a channel that isn't the selected one any more (radio_req_tone_on, radio_req_clear_temporary_on):
+// the user changed the selection, or the record under it, before the UI knew, so it must not set the new one's tone,
+// clear its changes, nor end a watch for it. Applied or dropped, each bound tone is counted in the view once the core
+// is through with it, in the order they were posted
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	bool bound = bound_request(req);
+	if (!bound || bound_here(sm, req)) {
+		request_handled(sm, req, now_ms);
+	}
+	if (bound && req->type == RREQ_TONE) {
+		sm->view.tone_done++;
+		changed(sm);
+	}
+}
+
+static void request_handled(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
@@ -14503,6 +14627,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_VOLUME_HOLD: sm->vol_hold = req->arg != 0; break;
 	case RREQ_SQUELCH: squelch_request(sm, req); break;
 	case RREQ_CLEAR_TEMP: clear_temp_request(sm, busy, now_ms); break;
+	case RREQ_SAVE_BEGIN: save_begin(sm, req, now_ms); break;
+	case RREQ_SAVE_END: save_end(sm, req, now_ms); break;
 	case RREQ_SPLIT: split_request(sm, req, busy, now_ms); break;
 	case RREQ_RETUNE:	// a board that applies its reference trim when it tunes (hal_radio_t.ref_trim)
 		sm->retune_due = true;	// radio_sm_poll: once the trim stops changing
@@ -15361,7 +15487,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
-	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
+	if (sm->save_claim && now_ms - sm->save_claim_ms >= RADIO_SAVE_CLAIM_MS)
+		sm->save_claim = false;	// a save that never ended: reload for what it wrote
+	if ((sm->reload_pending || (codeplug_serial() != sm->codeplug_serial && !sm->save_claim) || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
 	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
 #if CONFIG_MODE_SEARCH
 		if (mode_searching(sm)) {

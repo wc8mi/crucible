@@ -1214,6 +1214,34 @@ bool radio_dtmf_ready(void)
 // the radio core drops it
 void radio_req_dtmf(char digit, bool down) { post(RREQ_DTMF, (uint8_t)digit | (down ? 0x100 : 0), pdMS_TO_TICKS(50)); }
 
+// RREQ_TONE bound to its channel (arg2, with RADIO_DUAL_SEL as the mark; radio_sm_request)
+bool radio_req_tone_on(uint8_t which, subtone_t tone, const radio_bound_t *on)
+{
+	if (requests == NULL)
+		return false;
+	radio_req_t req = radio_bound_req(RREQ_TONE, radio_tone_arg(which, tone), on);
+	return send(&req, 0);
+}
+
+static void post_save(uint8_t type, uint32_t serial, uint16_t number)
+{
+	if (requests == NULL)
+		return;
+	radio_req_t req = { .type = type, .arg = (int32_t)serial, .on_ch = number };
+	(void)send(&req, pdMS_TO_TICKS(50));
+}
+
+void radio_req_save_begin(uint16_t number) { post_save(RREQ_SAVE_BEGIN, 0, number); }
+void radio_req_save_end(uint16_t number, uint32_t serial) { post_save(RREQ_SAVE_END, serial, number); }
+
+void radio_req_clear_temporary_on(const radio_bound_t *on)
+{
+	if (requests == NULL)
+		return;
+	radio_req_t req = radio_bound_req(RREQ_CLEAR_TEMP, 0, on);
+	(void)send(&req, 0);
+}
+
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
 	if (ref == NULL) {

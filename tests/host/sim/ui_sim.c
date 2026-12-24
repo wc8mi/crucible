@@ -27,6 +27,7 @@
 //                                       AGC RX Off so the choice is in force
 //   audiolevels:0|1     Settings receive audio levels (Quick Watch still shows the AGC pair when the numbers exist)
 //   wait:<ms>           time passes
+//   tonelag:<ms>        the radio core takes a tone request that long to show in the view (0: at once)
 //   reboot              power off and on: the screens start over, the settings stay
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
 //                       rxaend / rxbend its end
@@ -72,6 +73,7 @@
 //   zoneexpire          the offer is gone (not opened in time)
 //   dlmode:fm|dmr|p25   the debug link sets the mode: the channel's for now, the VFO's own in the VFO
 //   dlvfo:<hz>          the debug link tunes the VFO to hz (it opens, as Find's Tune VFO)
+//   chtone:<n>,<tx>,<rx>  stored channel n holds these CTCSS tones (Hz x 10, 0 = none)
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
 //   hotspot:cool        ... enters it in the transmit guard's cool-down (mmdvm-protocol.md 2.15): the screen shows COOLING
@@ -2025,8 +2027,10 @@ static void t3_view(void)
 }
 #endif
 
+static void sim_tone_flush(void);
 static void load_channel(void)
 {
+	sim_tone_flush();
 	zone_t z;
 	codeplug_zone(view.zone_index, &z);
 	view.zone_size = codeplug_zone_len(&z);
@@ -2349,7 +2353,15 @@ static void retune(void)
 	}
 }
 void radio_req_bandwidth(radio_bw_t bw) { retune(); view.ch.bw = bw; if (!view.vfo) set_temp(RADIO_TEMP_BW); changed(); }
-void radio_req_tone(uint8_t which, subtone_t tone)
+// A tone request as the radio core takes it: posted, and in the view a moment later. `tonelag:<ms>` holds each one back
+// that long (the debug link's reads and the UI's checks see the old tone meanwhile); 0 applies it at once. A request
+// bound to a channel (radio_req_tone_on) is dropped when another one is selected as the radio core gets to it
+static uint32_t sim_tone_lag;
+#define SIM_TONE_Q 8
+static struct { uint32_t due; uint8_t which; subtone_t tone; bool bound; radio_bound_t on; } sim_tone_q[SIM_TONE_Q];
+static unsigned sim_tone_head, sim_tone_n;	// the requests in the order posted, as the radio core's queue takes them
+static unsigned sim_tone_dropped, sim_tone_reqs;	// bound requests dropped, and every tone request posted
+static void sim_apply_tone(uint8_t which, subtone_t tone)
 {
 	retune();
 	if (which & RADIO_TONE_TX) view.ch.tx_tone = tone;
@@ -2357,6 +2369,76 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 	if (!view.vfo)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
 	changed();
+}
+// The selected channel as the radio core has it: the selected one of the pair in dual watch, else the one it is on
+static bool sim_selected_is(const radio_dual_ref_t *r)
+{
+	if (view.scan == 3)
+		return sim_dual[sim_sel].vfo == r->vfo && sim_dual[sim_sel].pos == r->pos &&
+		       (r->vfo || sim_dual[sim_sel].zone == r->zone);
+	return r->vfo ? view.vfo && view.vfo_index == r->pos : !view.vfo && view.zone_index == r->zone && view.zone_pos == r->pos;
+}
+// The record a bound request names is the selected one (its slot, its number and its mode), as the radio core tests it
+static bool sim_bound_here(const radio_bound_t *on)
+{
+	if (!sim_selected_is(&on->ref))
+		return false;
+	// The view is the receiver's: the record is compared when it is on the selected slot (dual watch may have it on the other)
+	bool here = on->ref.vfo ? view.vfo : view.zone_index == on->ref.zone && view.zone_pos == on->ref.pos;
+	return !here || ((on->ref.vfo || on->number == view.channel_number) && (!on->with_mode || on->mode == view.ch.mode));
+}
+static void sim_tone_run(uint8_t which, subtone_t tone, bool bound, const radio_bound_t *on)
+{
+	if (bound && !sim_bound_here(on))
+		sim_tone_dropped++;
+	else
+		sim_apply_tone(which, tone);
+	if (bound) {
+		view.tone_done++;	// counted when handled, applied or dropped, as the radio core does
+		changed();
+	}
+}
+bool radio_req_tone_on(uint8_t which, subtone_t tone, const radio_bound_t *on)
+{
+	sim_tone_reqs++;
+	if (sim_tone_lag == 0 && sim_tone_n == 0) {
+		sim_tone_run(which, tone, on != NULL, on);
+		return true;
+	}
+	if (sim_tone_n == SIM_TONE_Q)
+		return false;
+	unsigned i = (sim_tone_head + sim_tone_n++) % SIM_TONE_Q;
+	sim_tone_q[i].due = now_ms + sim_tone_lag;
+	sim_tone_q[i].which = which;
+	sim_tone_q[i].tone = tone;
+	sim_tone_q[i].bound = on != NULL;
+	if (on != NULL)
+		sim_tone_q[i].on = *on;
+	return true;
+}
+void radio_req_tone(uint8_t which, subtone_t tone) { (void)radio_req_tone_on(which, tone, NULL); }
+void radio_req_clear_temporary_on(const radio_bound_t *on)
+{
+	if (on == NULL || sim_bound_here(on))
+		radio_req_clear_temporary();
+}
+static void sim_tone_flush(void)	// a channel change: the requests posted before it are the radio core's first
+{
+	while (sim_tone_n > 0) {
+		unsigned i = sim_tone_head;
+		sim_tone_head = (sim_tone_head + 1) % SIM_TONE_Q;
+		sim_tone_n--;
+		sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].on);
+	}
+}
+static void sim_tone_tick(void)
+{
+	while (sim_tone_n > 0 && (int32_t)(now_ms - sim_tone_q[sim_tone_head].due) >= 0) {
+		unsigned i = sim_tone_head;
+		sim_tone_head = (sim_tone_head + 1) % SIM_TONE_Q;
+		sim_tone_n--;
+		sim_tone_run(sim_tone_q[i].which, sim_tone_q[i].tone, sim_tone_q[i].bound, &sim_tone_q[i].on);
+	}
 }
 #if CONFIG_TONE_SEARCH
 // Tools > Tone search: a search waits for a signal until a flow says what it heard (the tsearch:<result> token)
@@ -3161,7 +3243,6 @@ bool ui_svc_save_channel(void)
 {
 	if (sim_hold())
 		return sim_held;
-	sim_rec.codeplug_writes++;
 #if CONFIG_REPEATER_OPERATION
 	channel_t previous = ch_saved;
 #endif
@@ -3175,10 +3256,19 @@ bool ui_svc_save_channel(void)
 		radio_req_clear_temporary();
 	}
 #endif
+	if (sim_write(view.channel_number, &ch_saved) < 0)	// the record, as the storage job writes it (one write): a reload reads it back
+		sim_rec.codeplug_writes++;
 	view.temp = 0;
 	view.temporary = false;
 	changed();
 	return true;
+}
+// As the storage job's snapshot check: only for the channel the radio is on
+bool ui_svc_save_channel_for(uint16_t channel, uint8_t mode)
+{
+	if (sim_hold())
+		return sim_held;
+	return view.channel_number == channel && view.ch.mode == mode && ui_svc_save_channel();
 }
 bool ui_svc_scan(bool on)
 {
@@ -3368,6 +3458,7 @@ static void to_selected(void)
 }
 static void sim_tune(int pane)
 {
+	sim_tone_flush();
 	const ui_dual_ref_t *r = &sim_dual[pane];
 	if (sim_at < 2 && view.scan == 3) {
 		sim_keep[sim_at] = view;
@@ -4048,8 +4139,35 @@ static void sim_backlight_step(void)
 	(void)ui_backlight_step(&sim_bl, &in);
 }
 
-static void sim_key_ev(const input_event_t *ev)
+// The real key engine behind the held OK (okdown / okup), so a hold meets the same timing as on the radio: a short OK on
+// release, a LONG at the threshold (longms), nothing on release after it. Its events carry the press id the engine gives
+// each key-down; a key the sim presses whole gets the next id when it is pressed. A second key gives A/B (selectab)
+#include "input/input_engine.h"
+static input_engine_t sim_eng;
+static const keymap_entry_t sim_ok_map[2] = { { .bit = 0, .short_action = ACT_SELECT, .long_action = ACT_SELECT },
+					      { .bit = 1, .short_action = ACT_SELECT_AB, .long_action = ACT_SELECT_AB } };
+static uint32_t sim_raw;
+static bool sim_from_engine, sim_no_tag;
+static input_event_t sim_inj_held;
+static bool sim_inj_has;
+uint32_t input_press_id(void) { return sim_eng.press_id; }
+// The engine's events wait in a queue for the UI as on the radio (the input task queues them, the UI task takes them a
+// pass later): by default they are taken at the start of the next step, after this one's UI tick. qlag:0 takes them
+// at once, before the tick. qcap:n makes the queue hold n events, the rest are dropped as a full one drops them
+static input_event_t sim_evq[16];
+static unsigned sim_evq_n, sim_evq_cap = 16;
+static bool sim_qlag = true;
+
+static void sim_evq_flush(void);
+static void sim_key_ev(const input_event_t *ev_in)
 {
+	input_event_t tagged = *ev_in;
+	const input_event_t *ev = &tagged;
+	if (!sim_from_engine) {
+		sim_evq_flush();	// queued ones first: a key pressed later is behind them
+		if (!sim_no_tag && tagged.action != ACT_ENC_STEP && tagged.gesture != GESTURE_UP && tagged.press == 0)
+			tagged.press = ++sim_eng.press_id;	// a key pressed whole: a press of its own
+	}
 	sim_act_ms = now_ms;
 	if (ev->gesture != GESTURE_UP)
 		sim_act_seq++;
@@ -4063,14 +4181,35 @@ static void sim_key_ev(const input_event_t *ev)
 	sim_backlight_step();
 }
 
+static void sim_engine_emit(const input_event_t *ev, void *ctx)
+{
+	(void)ctx;
+	if (sim_evq_n < sim_evq_cap)
+		sim_evq[sim_evq_n++] = *ev;
+}
+
+static void sim_evq_flush(void)
+{
+	for (unsigned i = 0; i < sim_evq_n; i++) {
+		sim_from_engine = true;
+		sim_key_ev(&sim_evq[i]);
+		sim_from_engine = false;
+	}
+	sim_evq_n = 0;
+}
+
 static void step(void)
 {
 	now_ms += TICK_MS;
+	sim_evq_flush();
+	input_engine_step(&sim_eng, sim_raw, 0, now_ms, sim_engine_emit, NULL);
+	if (!sim_qlag)
+		sim_evq_flush();
 	if (view.state == RS_TX)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
 		ptt_up_at = 0;
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, 0 };
 		sim_key_ev(&ev);
 		ptt(false);
 	}
@@ -4088,6 +4227,7 @@ static void step(void)
 			}
 		}
 	}
+	sim_tone_tick();
 	if (check_due && now_ms >= check_due) {
 		check_due = 0;
 		ui_event_t ev;
@@ -4253,6 +4393,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_layout_init();
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
+	sim_tone_lag = 0;
+	sim_tone_dropped = 0;
+	sim_tone_reqs = 0;
+	sim_tone_head = sim_tone_n = 0;
 #if CONFIG_TONE_SEARCH
 	sim_tsearch_cancels = 0;
 #endif
@@ -4504,6 +4648,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_wake_seen = false;
 	sim_act_ms = now_ms;
 	sim_act_seq = 0;
+	input_engine_init(&sim_eng, sim_ok_map, 2, now_ms);
+	sim_raw = 0;
+	sim_evq_n = 0;
+	sim_evq_cap = 16;
+	sim_qlag = true;
 	ui_backlight_init(&sim_bl, now_ms);
 #if CONFIG_QUICK_WATCH
 	quickwatch_clear(&sim_quickwatch);
@@ -4627,9 +4776,9 @@ static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size
 		if (m[k].raw_edges && lng && m[k].long_action != m[k].short_action) {
 			// Match input_engine_step for a raw-edge key with a distinct hold action (e.g. Monitor hold):
 			// DOWN on press, LONG (value 1) at the threshold, and UP (value 1) on release.
-			input_event_t down = { m[k].short_action, GESTURE_DOWN, 0 };
-			input_event_t hold = { m[k].long_action, GESTURE_LONG, 1 };
-			input_event_t up = { m[k].short_action, GESTURE_UP, 1 };
+			input_event_t down = { m[k].short_action, GESTURE_DOWN, 0, 0 };
+			input_event_t hold = { m[k].long_action, GESTURE_LONG, 1, 0 };
+			input_event_t up = { m[k].short_action, GESTURE_UP, 1, 0 };
 			presses++;
 			sim_key_ev(&down);
 			advance(LONG_MS);
@@ -4639,7 +4788,7 @@ static bool press_built(uint8_t bit, bool lng, const char *name, char *err, size
 			return true;
 		}
 		input_event_t ev = { lng ? m[k].long_action : m[k].short_action,
-				     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+				     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 		presses++;
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		sim_key_ev(&ev);
@@ -4670,7 +4819,7 @@ static bool press_home_key(uint8_t n, bool lng, char *err, size_t len)
 	for (uint8_t k = 0; k < board.keymap_len; k++) {
 		if (m[k].bit != board.home_keys[i])
 			continue;
-		input_event_t ev = { lng ? m[k].long_action : m[k].short_action, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		input_event_t ev = { lng ? m[k].long_action : m[k].short_action, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 		presses++;
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		sim_key_ev(&ev);
@@ -4713,7 +4862,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			snprintf(err, len, "no encoder on this key map");
 			return false;
 		}
-		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1) };
+		input_event_t ev = { ACT_ENC_STEP, GESTURE_DOWN, (int8_t)(name[3] == '+' ? 1 : -1), 0 };
 		presses++;
 		sim_key_ev(&ev);
 		advance(PRESS_MS);
@@ -4751,7 +4900,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			if (k->bit != K_SK2)
 				continue;
 			input_event_t ev = { lng ? k->long_action : k->short_action,
-					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 			presses++;
 			advance(lng ? LONG_MS : PRESS_MS / 2);
 			sim_key_ev(&ev);
@@ -4773,7 +4922,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		if (a == ACT_MONITOR) {
 			// The radio gets the edge first, as on the radio (input_forward runs before the UI's queue, and the
 			// radio task outranks the UI): the UI reads the view the edge already changed
-			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0 };
+			input_event_t ev = { ACT_MONITOR, GESTURE_DOWN, 0, 0 };
 			radio_req_monitor(true);
 			sim_key_ev(&ev);
 			advance(lng ? LONG_MS : PRESS_MS);
@@ -4782,7 +4931,7 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 			sim_key_ev(&ev);
 			return true;
 		}
-		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
+		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, 0 };
 		advance(lng ? LONG_MS : PRESS_MS / 2);
 		if (hop_next >= 0) {	// the radio moved while the UI task waited: the view it reads first (ui.c)
 			sim_tune(hop_next);
@@ -4869,6 +5018,24 @@ static bool check(const char *kv, char *err, size_t len)
 #if MENU_GRID_ICONS
 	else if (strcmp(key, "menugrid") == 0) snprintf(got, sizeof got, "%u", ui_grid_on());
 #endif
+	// The codeplug record of channel N (what a save wrote, read back): rectxtone<N>, recrxtone<N>
+	else if (strncmp(key, "rectxtone", 9) == 0 || strncmp(key, "recrxtone", 9) == 0) {
+		channel_t rec;
+		bool ok = codeplug_channel((uint16_t)atoi(key + 9), &rec);
+		const subtone_t *t = key[3] == 't' ? &rec.tx_tone : &rec.rx_tone;
+		snprintf(got, sizeof got, "%u:%u", ok ? t->type : 99u, ok ? t->value : 0u);
+	}
+	else if (strncmp(key, "recmode", 7) == 0) {	// a stored channel's mode, as the codeplug has it
+		channel_t rec;
+		snprintf(got, sizeof got, "%u", codeplug_channel((uint16_t)atoi(key + 7), &rec) ? rec.mode : 99u);
+	}
+	else if (strcmp(key, "tonedrop") == 0) snprintf(got, sizeof got, "%u", sim_tone_dropped);	// bound tones dropped
+	else if (strcmp(key, "tonereqs") == 0) snprintf(got, sizeof got, "%u", sim_tone_reqs);
+	// The stored channel's tones, what a save wrote
+	else if (strcmp(key, "savedtxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.tx_tone.type, ch_saved.tx_tone.value);
+	else if (strcmp(key, "savedrxtone") == 0) snprintf(got, sizeof got, "%u:%u", ch_saved.rx_tone.type, ch_saved.rx_tone.value);
+	else if (strcmp(key, "txtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.tx_tone.type, view.ch.tx_tone.value);
+	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
 	else if (strcmp(key, "numkeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_KEYS));
 	else if (strcmp(key, "vfokeys") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_HOME_VFO_KEYS));
 	else if (strncmp(key, "numhold", 7) == 0 && key[7] >= '1' && key[7] <= '9')
@@ -4880,7 +5047,6 @@ static bool check(const char *kv, char *err, size_t len)
 #if CONFIG_TONE_SEARCH
 	else if (strcmp(key, "tsearch") == 0) snprintf(got, sizeof got, "%u", view.tone_search);	// tone_search_phase_t
 	else if (strcmp(key, "tscancel") == 0) snprintf(got, sizeof got, "%u", sim_tsearch_cancels);
-	else if (strcmp(key, "rxtone") == 0) snprintf(got, sizeof got, "%u:%u", view.ch.rx_tone.type, view.ch.rx_tone.value);
 #endif
 #if CONFIG_MODE_SEARCH
 	else if (strcmp(key, "msearch") == 0) snprintf(got, sizeof got, "%u", view.mode_search);	// mode_search_phase_t
@@ -5141,7 +5307,7 @@ static bool run_token(char *t, char *err, size_t len)
 				snprintf(err, len, "no key for long %s on this key map", arg);
 				return false;
 			}
-			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0 };
+			input_event_t ev = { keys[i].action, GESTURE_REPEAT, 0, 0 };
 			advance(100);
 			sim_key_ev(&ev);
 			return true;
@@ -5156,7 +5322,7 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, 0 };
 		sim_key_ev(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -5166,7 +5332,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "pttdown") == 0) {	// PTT held until pttup (for a look at the TX screen)
 		presses++;
-		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_DOWN, 0, 0 };
 		sim_key_ev(&ev);
 		if (!ptt_blocked)
 			ptt(true);
@@ -5227,7 +5393,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 	if (strcmp(t, "pttup") == 0) {
-		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
+		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, 0 };
 		sim_key_ev(&ev);
 		ptt(false);
 		advance(200);
@@ -5424,7 +5590,7 @@ static bool run_token(char *t, char *err, size_t len)
 		bool down = t[7] == 'd';
 		if (down)
 			presses++;
-		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		input_event_t ev = { ACT_MONITOR_HOLD, down ? GESTURE_DOWN : GESTURE_UP, 0, 0 };
 		sim_key_ev(&ev);	// the UI sends the requests (ui_app.c monitor_hold_key)
 		advance(200);
 		return true;
@@ -5433,10 +5599,14 @@ static bool run_token(char *t, char *err, size_t len)
 		bool down = t[3] == 'd';
 		if (down)
 			presses++;
-		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0 };
+		input_event_t ev = { ACT_MONITOR, down ? GESTURE_DOWN : GESTURE_UP, 0, 0 };
 		radio_req_monitor(down);	// the radio first, as on the radio (see `mon`)
 		sim_key_ev(&ev);
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "tonelag") == 0 && arg != NULL) {
+		sim_tone_lag = (uint32_t)atoi(arg);
 		return true;
 	}
 	if (strcmp(t, "wait") == 0) {
@@ -5668,6 +5838,58 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();	// no UI tick here: a request right after it races the UI, as on the radio
 		return true;
 	}
+	if (strcmp(t, "okdown") == 0 || strcmp(t, "okup") == 0 || strcmp(t, "abdown") == 0 || strcmp(t, "abup") == 0) {
+		// OK (or the A/B key, which gives OK on Home only) held and released through the key engine
+		uint32_t bit = t[0] == 'o' ? 1u : 2u;
+		bool down = t[2] == 'd';
+		sim_raw = down ? (sim_raw | bit) : (sim_raw & ~bit);
+		if (down)
+			presses++;
+		advance(100);	// two scans for the debounce
+		return true;
+	}
+	// OK from the host (input_inject_action): numbered with the keys' presses when queued, as the input task does.
+	// injok / injlongok reach the UI at once; injqok / injqlongok are queued, and injdeliver brings the last one to the
+	// UI later, behind a UI that was busy (a tick or a drop in between)
+	if (strcmp(t, "injok") == 0 || strcmp(t, "injlongok") == 0 || strcmp(t, "injqok") == 0 ||
+	    strcmp(t, "injqlongok") == 0) {
+		bool queued = t[3] == 'q';
+		input_event_t ev = { ACT_SELECT, t[queued ? 4 : 3] == 'l' ? GESTURE_LONG : GESTURE_PRESS, 0, 0 };
+		ev.press = ++sim_eng.press_id;
+		if (queued) {
+			sim_inj_held = ev;
+			sim_inj_has = true;
+			return true;
+		}
+		presses++;
+		sim_no_tag = true;
+		sim_key_ev(&ev);
+		sim_no_tag = false;
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "injdeliver") == 0 && sim_inj_has) {
+		sim_inj_has = false;
+		presses++;
+		sim_no_tag = true;
+		sim_key_ev(&sim_inj_held);
+		sim_no_tag = false;
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "qcap") == 0 && arg != NULL) {	// the event queue holds this many (0 to 16): the rest are lost
+		unsigned n = (unsigned)atoi(arg);
+		sim_evq_cap = n > 16 ? 16 : n;
+		return true;
+	}
+	if (strcmp(t, "qlag") == 0 && arg != NULL) {	// 1: the engine's events reach the UI a step later (default), 0: at once
+		sim_qlag = arg[0] != '0';
+		return true;
+	}
+	if (strcmp(t, "longms") == 0 && arg != NULL) {	// the hold time the engine takes for a long press (200 to 3000)
+		input_engine_set_timing(&sim_eng, (uint16_t)atoi(arg), 0);
+		return true;
+	}
 	if (strcmp(t, "tune") == 0 && arg != NULL && (arg[0] == 'a' || arg[0] == 'b')) {	// dual watch: the receiver
 		sim_tune(arg[0] == 'b');							// on A or B
 		advance(100);
@@ -5746,6 +5968,21 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+	if (strcmp(t, "chtone") == 0 && arg != NULL) {	// stored channel n holds these CTCSS tones (Hz x 10, 0 = none), unwritten
+		unsigned n = 0, tx = 0, rx = 0;
+		channel_t c;
+		if (sscanf(arg, "%u,%u,%u", &n, &tx, &rx) != 3 || !codeplug_channel((uint16_t)n, &c)) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		c.tx_tone = (subtone_t){ tx ? TONE_CTCSS : TONE_NONE, (uint16_t)tx };
+		c.rx_tone = (subtone_t){ rx ? TONE_CTCSS : TONE_NONE, (uint16_t)rx };
+		uint32_t writes = sim_rec.codeplug_writes;
+		sim_write((uint16_t)n, &c);
+		sim_rec.codeplug_writes = writes;
+		load_channel();
 		return true;
 	}
 #if UI_AIR_CONV || CONFIG_DMR_AES
@@ -6792,7 +7029,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "satdoneok") == 0) {
 		sim_satellite_predicting = false;
-		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0 };
+		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0, 0 };
 		presses++;
 		sim_key_ev(&ev);
 		advance(200);

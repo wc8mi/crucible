@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The gesture engine behind core/input, without the RTOS: physical key masks and encoder counts in, logical
 // events out through a callback. input_task.c runs it every INPUT_SCAN_MS; the host tests drive it directly.
 #ifndef INPUT_ENGINE_H
@@ -25,6 +26,20 @@ typedef void (*input_emit_t)(const input_event_t *ev, void *ctx);
 // key: none of its gestures (PRESS, LONG, REPEAT) are sent for this hold, and its up comes here too
 typedef bool (*input_dtmf_t)(char digit, bool down, void *ctx);
 
+// The next press id of a counter: 0 is never one. The one place ids are made, for the key engine and for every other
+// producer of events that carry one (the host's injected actions)
+static inline uint32_t input_press_next(uint32_t *counter)
+{
+	uint32_t id = *counter + 1u;
+	if (id == 0)
+		id = 1u;
+	*counter = id;
+	return id;
+}
+// A producer on another task takes the id through this, so the two never read the same counter. The key engine takes
+// its ids through it when set (input_engine_set_press_alloc); the default is input_press_next
+typedef uint32_t (*input_press_alloc_t)(uint32_t *counter);
+
 // The DTMF digit a key map entry sends (docs/spec/radio-features.md 3.7): its own dtmf, else a digit key's digit,
 // else 0 (none)
 static inline char input_dtmf_digit(const keymap_entry_t *m)
@@ -40,6 +55,7 @@ static inline char input_dtmf_digit(const keymap_entry_t *m)
 
 typedef struct {
 	uint32_t t_down;	// when the key went down
+	uint32_t press;		// the id of this hold (input_engine_t.press_id)
 	uint32_t t_next;	// next REPEAT
 	bool down;
 	bool long_done;		// LONG already sent for this hold
@@ -54,9 +70,11 @@ typedef struct {
 	uint32_t held;		// debounced mask
 	uint32_t ignore;	// keys held at start-up, ignored until released (no TX from a PTT held at power-on)
 	uint32_t last_activity_ms;
+	uint32_t press_id;	// the last key press given an id (each key-down gets the next; 0 is never used)
 	uint32_t press_seq;	// incremented on each new physical key-down or encoder detent (not while held or on release)
 	uint16_t long_ms;	// long press threshold, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;	// repeat period, 0 = INPUT_REPEAT_MS
+	input_press_alloc_t press_alloc;	// takes the id of a press (NULL = input_press_next)
 	input_dtmf_t dtmf;	// DTMF keys' edges (NULL = none)
 	void *dtmf_ctx;
 	input_key_t keys[INPUT_KEYS_MAX];
@@ -118,6 +136,7 @@ void input_engine_init(input_engine_t *e, const keymap_entry_t *keymap, uint8_t 
 void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repeat_ms);
 // The DTMF keys' callback (NULL: none)
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
+void input_engine_set_press_alloc(input_engine_t *e, input_press_alloc_t alloc);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
 
 #endif

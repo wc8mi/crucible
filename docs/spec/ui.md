@@ -305,6 +305,75 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - Talk to in P25 the same way (`ui_svc_talk_to`'s P25 path, `radio_req_p25_settings`): a group 1-65535 ("P25
   talkgroups go up to 65535"), a unit 1-16777214 ("P25 unit IDs go up to 16777214") and always for now; DMR's all call
   is the all talk group; a stored P25 channel says "P25: set in the channel".
+- Quick settings tile 3 on an FM channel is the Tone editor (`QT_TONE`). # cycles the side it edits: both, TX only,
+  RX only; the editor starts on both when the two tones are the same, else on TX. The editor keeps the newest value of
+  each side (`tone_tx`, `tone_rx`, `tone_dirty`), not the radio's view, which shows a request a moment after it is
+  sent: a # right after a step still shows the stepped value, and Both is the TX value on both sides. Up / Down and the
+  knob step the tone and send it (`radio_req_tone`) to the side or sides picked at once. OK, `*`, a held OK, and a
+  digit that opens another tile or Settings close the editor (`tone_commit`): each picked side whose newest value is not the one
+  last sent for it (`tone_sent`) is sent (a # that moved to sides with another tone, as None on both with only an RX
+  tone set, takes effect). A Both that is untouched, or whose two values are the same, sends nothing, so closing
+  it never retunes, stops a scan or ends a Dual Watch. The editor opened again before the view shows an earlier step
+  of the same channel starts from the values sent (`tone_sent`), not from the view, so it cannot take that step back. It keeps the side the user was on (TX or RX), it is the side last sent (`tone_last`), not where the cursor was when BACK dropped a # to Both; it is Both only when the two values are the same. A step or close
+  the radio's queue refuses (`radio_req_tone_on` returns false) toasts "Not now: the radio is busy", keeps the value in
+  the editor unsent, and a close that cannot send it keeps the editor open, held OK saving nothing. The next step, or
+  the close once the queue has room, sends the newest value. The radio's view is never the test: it lags, and a view that matches may be the value from
+  before a step still queued. That is applying: the tone is in use until the channel changes. BACK closes quick settings and
+  drops what the close would have sent; steps already sent stay.
+- An open quick settings editor belongs to the tile kind and channel it was opened on (`quick_edit_kind`,
+  `tone_on` for the Tone editor: the VFO and which one, or the channel number, and the mode). When the radio moves under it (another channel for the Tone editor, or a mode
+  that gives the tile another meaning, such as a DMR channel's Color code), the editor is dropped on the next key or
+  tick with nothing sent, so a key never reaches the value editor of another record. Every key press that began before the drop began on the
+  editor, and its OK is not acted on. The key engine numbers the presses (`input_event_t.press`, the same for a key's
+  down, short, long, repeat and up) and `input_press_id()` is the last one begun; at the drop the UI keeps it
+  (`quick_gone_id`). An OK event of a press up to that id, as the key stands after its remapping (a home key, the
+  context key, A/B), is taken before any screen sees it (`ui_app_key`): its short OK on release or its long OK at the
+  hold time set (200 to 3000 ms) says "Couldn't save now: try again" at most and saves nothing, wherever the
+  screen is by then (BACK to Home included). So no record that was not edited is saved (a temporary mode on the same
+  record, or another record), and the Home hub does not open. A press that begins after the drop has a later id and
+  works at once, whatever else is pressed or lost: there is no count of events to drift, and one the full queue
+  dropped leaves nothing behind. A drop found at a key takes that key, and so does an OK injected without a press id
+  (id 0, from the host) when it is the one that finds the drop; the next injected OK is a fresh command.
+  Every way the editor ends (BACK, a digit, a home key, a lock, a pop of the screen, a move of the radio under it)
+  goes through one function, `quick_edit_end`, which keeps the press id, so no exit path leaves a press that can still
+  save. On a VFO the identity includes which VFO (`tone_on.ref.pos`): a move from VFO A to B, or B to A, drops
+  the editor and sends nothing.
+  A held OK that waits for the radio is also cancelled when the mode of its channel changes, and the write itself
+  (`ui_svc_save_channel_for(channel, mode)`) refuses a snapshot of another channel or mode.
+- A tone request (`RREQ_TONE`) retunes: in dual watch the radio core ends the watch on the selected channel and sets the
+  tone there, so it lands on the selected channel as the core has it when it gets to the request, not as the UI last
+  saw it. The editor therefore sends each request bound to the channel it was opened on (`radio_req_tone_on`, the
+  channel's zone and position, or the VFO, in `arg2` with `RADIO_DUAL_SEL` as the mark). The core drops a bound
+  request, whole and before it retunes, when another channel is selected by then (the user changed the selection and
+  the UI has not caught up): the watch goes on, and neither pane's tone changes. The same holds without
+  `CONFIG_DUAL_WATCH`, where the channel the radio is on is the selected one. The core counts each bound request it
+  has handled, applied or dropped, in `radio_view_t.tone_done`, and the requests are handled in the order sent.
+  A request names a record, not a slot: the same `radio_bound_t` also carries the number the channel is stored under
+  and its mode (`radio_req_t.on_ch`, `on_mode`), and the core drops the request, before it retunes, unless the
+  selected channel's slot, number and mode all still match. A slot another record has taken (the codeplug changed),
+  or a temporary mode change on the same record (FM and D-STAR share the Tone tile), is not the channel the tone was
+  for. The editor itself is dropped on a change of mode as on a change of record. For a dual watch pane the receiver is not on, the core reads the record from the zone `dual_read` returns and
+  the mode it will have when tuned (the changes it keeps for now, a VFO's own settings), before anything retunes.
+  A save does not reload and does not clear (`RREQ_SAVE_BEGIN`, `RREQ_SAVE_END`): the radio core holds the reload
+  that the write's serial change would make until the job ends (5 s at most), then takes the saved values as the
+  channel's own when nothing else wrote meanwhile (`codeplug_serial()` equals the job's). What the user changed since
+  the snapshot, on the channel saved or on the selected one, stays temporary. Any other write reloads as before.
+  Talkaround and reverse are not touched by a save. Opening any screen over the
+  Quick menu (`ui_push`) ends the editor and its press, so a key held in it is not an OK for that screen. An OK injected
+  by the host is numbered with the keys' presses when it is queued (`input_inject_action`; the key engine and the host take
+  ids through one allocator, `input_press_next`, under a critical section), so one queued before the
+  editor ended is taken whenever it reaches the UI and one queued after acts.
+- Storing the tone is a held OK, and only that. The close sends the tone and the radio's view shows it a moment later,
+  so a save made at once would write the old tone, or find nothing to save. The save is for the channel the editor
+  opened on (`tone_on`, kept at open), not the one the view shows at the key: it refuses with
+  "Couldn't save now: try again" when the radio is on another channel, even with the same tones. It waits until the
+  core has handled every tone request the editor sent (`tone_done` has reached `tone_save_posted`) and the view
+  shows each picked side's tone (`tone_save_tick`); the tone is never taken as in place from a view that matches
+  earlier. It is dropped, nothing written, when the radio is on another channel by then, when the editor
+  is opened again, or when the view does not show the tone within 1 s of the key (a view that matches only after the
+  1 s is too late): "Save busy: try again". BACK or another tile after the held OK leaves the save waiting. The write
+  itself is `ui_svc_save_channel_for(channel)`, which refuses when the snapshot the storage job takes is of another
+  channel, so a held OK in dual watch never writes the pane the receiver is on in place of the selected one.
 - On a YSF channel quick settings tile 3 opens WIRES-X (no tones) and tile 8 is the DG-ID (no width): Up/Down step
   0-99, digits type two, OK sets it both ways (`ui_svc_ysf_dgid`). In the VFO it stays; on a stored channel it lasts
   until another channel or the VFO is taken, a dual watch look excepted (`radio_ysf_settings_t.temp_chan`). Tile 6 is the voice mode (`QT_YSF_VOICE`): "DN", "VW" or "V/D 1", what runs now; OK flips VW to DN, anything else to VW (`ui_svc_ysf_voice`), stored in

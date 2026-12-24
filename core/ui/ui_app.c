@@ -182,12 +182,25 @@ static void entry_open(void)
 }
 #endif
 
+// An editor ends, by whatever path (a close, BACK, another tile, a lock, the radio moving under it): the key presses
+// that began up to now began on it, so their OK is not acted on when it comes (a long one would save a record, a short
+// one open the next screen's action). The key engine numbers the presses (input_event_t.press); a press that begins
+// later has a later id and works at once
+static void quick_edit_end(void)
+{
+	if (ui_st.quick_edit) {
+		ui_st.quick_gone = true;
+		ui_st.quick_gone_id = input_press_id();
+	}
+	ui_st.quick_edit = false;
+}
+
 // Lock or unlock the keys; PTT goes with them when Settings > Key lock > PTT when locked is off
 static void set_locked(bool locked)
 {
 	ui_st.locked = locked;
 	if (locked) {
-		ui_st.quick_edit = false;
+		quick_edit_end();
 		entry_cancel();
 	}
 	ui_svc_ptt_block(locked && !ui_st.ptt_locked);
@@ -228,6 +241,8 @@ static void left(uint8_t from)
 
 void ui_push(uint8_t scr, uint16_t arg)
 {
+	// A screen over the Quick menu ends its editor, so a key held in it is not its OK on the screen that now has the keys
+	quick_edit_end();
 	if (sp + 1 >= UI_STACK_MAX
 #if CONFIG_CHANNEL_EDIT
 	    && !(scr == SCR_DISCARD && sp == UI_STACK_MAX - 1)
@@ -293,7 +308,7 @@ void ui_pop(void)
 #if CONFIG_ZONE_EDIT
 	ui_menus_resume();
 #endif
-	ui_st.quick_edit = false;
+	quick_edit_end();
 	update_focus_target();
 	dirty = true;
 }
@@ -303,7 +318,7 @@ void ui_go_home(void)
 	cp_question_gone(1);
 	left(1);
 	sp = 0;
-	ui_st.quick_edit = false;
+	quick_edit_end();
 	entry_cancel();
 #if CONFIG_QUICK_WATCH
 	if (ui_quickwatch_session())
@@ -1254,7 +1269,8 @@ static int digit_of(const input_event_t *ev)
 	return ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 ? ev->action - ACT_DIGIT_0 : -1;
 }
 
-bool ui_try_save_channel(void)
+// expect: the channel the key means (0: whichever the radio is on); a different one is not written
+static bool try_save_channel(uint16_t expect, uint8_t mode)
 {
 	if (view->vfo) {
 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
@@ -1266,13 +1282,18 @@ bool ui_try_save_channel(void)
 		ui_toast(TR(CHAN_TOAST_PICK_SAVED_CHANNEL, "Pick a saved channel"));
 	} else if (!(ui_svc_features() & UI_FEAT_SAVE_CHANNEL)) {
 		ui_toast(TR(CHAN_TOAST_SAVING_UNAVAILABLE, "Channel saving unavailable"));
-	} else if (ui_svc_save_channel()) {
+	} else if (expect != 0 ? ui_svc_save_channel_for(expect, mode) : ui_svc_save_channel()) {
 		ui_toast(TR(CHAN_TOAST_SAVED_TO_CHANNEL, "Saved to channel"));
 		return true;
 	} else {
 		ui_toast(TR(CHAN_TOAST_SAVE_BUSY, "Save busy: try again"));
 	}
 	return false;
+}
+
+bool ui_try_save_channel(void)
+{
+	return try_save_channel(0, 0);
 }
 
 // --- Home (information-architecture.md 3) ---
@@ -1984,7 +2005,7 @@ void ui_home_draw(void)
 void ui_quick_enter(void)
 {
 	ui_st.quick_focus = 0;
-	ui_st.quick_edit = false;
+	quick_edit_end();
 	entry_cancel();
 }
 
@@ -2091,6 +2112,38 @@ static uint16_t nac_value(void)
 }
 #endif
 
+// The Tone editor keeps the newest value of each side (tone_tx, tone_rx): the radio's view shows a request a moment
+// after it is sent, and a side switch that read the view meanwhile would take back what was just stepped
+static void tone_pick(uint8_t sides, subtone_t tone)
+{
+	if (sides & RADIO_TONE_TX)
+		ui_st.tone_tx = tone;
+	if (sides & RADIO_TONE_RX)
+		ui_st.tone_rx = tone;
+	ui_st.tone_dirty |= sides;
+}
+
+// Sends the newest value of the sides, bound to the channel the editor opened on, and remembers what was sent. The
+// radio core handles requests in the order posted and counts each one (tone_done), which the held OK save waits for
+static bool tone_post(uint8_t sides)
+{
+	if (sides == RADIO_TONE_BOTH ? !radio_req_tone_on(RADIO_TONE_BOTH, ui_st.tone_tx, &ui_st.tone_on)
+	    : !radio_req_tone_on(sides, sides == RADIO_TONE_TX ? ui_st.tone_tx : ui_st.tone_rx, &ui_st.tone_on)) {
+		// The radio's queue is full: the value stays in the editor, unsent. The next step sends the newest value, and
+		// a close that cannot send it keeps the editor open
+		ui_toast(TR(MIC_TEST_UNAVAILABLE, "Not now: the radio is busy"));
+		return false;
+	}
+	ui_st.tone_posted++;
+	ui_st.tone_last = sides;	// the side last sent: it is the one an editor opened again goes on with
+	ui_st.tone_sent |= sides;
+	if (sides & RADIO_TONE_TX)
+		ui_st.tone_sent_tx = ui_st.tone_tx;
+	if (sides & RADIO_TONE_RX)
+		ui_st.tone_sent_rx = (sides & RADIO_TONE_TX) ? ui_st.tone_tx : ui_st.tone_rx;
+	return true;
+}
+
 static void quick_change(uint8_t kind, int8_t dir)
 {
 	switch (kind) {
@@ -2103,7 +2156,8 @@ static void quick_change(uint8_t kind, int8_t dir)
 		break;
 	case QT_TONE:
 		ui_st.tone_edit = tones_step(&ui_st.tone_edit, dir);
-		radio_req_tone(ui_st.tone_target, ui_st.tone_edit);
+		tone_pick(ui_st.tone_target, ui_st.tone_edit);
+		tone_post(ui_st.tone_target);	// as it steps; a close sends what a # changed
 		break;
 	case QT_SPLIT:
 		split_step(dir);
@@ -2135,9 +2189,90 @@ static void quick_change(uint8_t kind, int8_t dir)
 	dirty = true;
 }
 
+// The Tone editor applies what it picked to the side(s) it edits when it closes. Up / Down apply as they step; this
+// catches what they don't: # moved to sides that hold another tone ("None" on both, with an RX tone only, clears it).
+// A side is sent when its newest value is not the one last sent for it. The radio's view says nothing about that: it
+// lags the requests, so a view that matches may be the value from before an earlier step, with that step still queued
+static bool tone_commit(void)
+{
+	// Both is the TX value on both sides, as it shows. An editor opened on Both holds the same value on both, so two
+	// that differ were set apart and then brought to Both on purpose; an untouched Both has nothing to send
+	if (ui_st.tone_target == RADIO_TONE_BOTH && !tones_same(&ui_st.tone_tx, &ui_st.tone_rx))
+		tone_pick(RADIO_TONE_RX, ui_st.tone_tx);
+	bool tx = (ui_st.tone_dirty & RADIO_TONE_TX) &&
+		  (!(ui_st.tone_sent & RADIO_TONE_TX) || !tones_same(&ui_st.tone_sent_tx, &ui_st.tone_tx));
+	bool rx = (ui_st.tone_dirty & RADIO_TONE_RX) &&
+		  (!(ui_st.tone_sent & RADIO_TONE_RX) || !tones_same(&ui_st.tone_sent_rx, &ui_st.tone_rx));
+	if (tx && rx && tones_same(&ui_st.tone_tx, &ui_st.tone_rx))
+		return tone_post(RADIO_TONE_BOTH);
+	bool ok = true;
+	if (tx)
+		ok = tone_post(RADIO_TONE_TX);
+	if (rx && ok)
+		ok = tone_post(RADIO_TONE_RX);
+	return ok;	// false: not all of it is on its way, the editor stays open
+}
+
+// The radio is still on the record the Tone editor opened on: its VFO (which one) or its channel number, and the mode it
+// was opened in. The editor's drop and a held OK's save both ask this of the one record (tone_on), so neither compares
+// less than the other
+static bool tone_record_here(void)
+{
+	const radio_bound_t *b = &ui_st.tone_on;
+	return view->vfo == b->ref.vfo && (view->vfo ? view->vfo_index == b->ref.pos : view->channel_number == b->number) &&
+	       view->ch.mode == b->mode;
+}
+
+// A held OK closed the Tone editor. The tone it sent shows in the radio's view a moment later, and a save made before
+// that would write the old tone, or find nothing to save. So the save is bound to the channel it was asked on and waits
+// for the view to show what was picked: it is dropped, nothing written, when the radio is on another channel by then,
+// and a save busy toast ends it when the view has not caught up in 1 s
+static void tone_save_begin(void)
+{
+	// Bound to the record the editor opened on, not the one the view shows now (tone_save_tick, called with it, refuses
+	// when the radio is on another one): after a change that happens to have the same tones, a save would write them to
+	// the wrong record
+	ui_st.tone_save = ui_st.tone_dirty;
+	ui_st.tone_save_ms = now + 1000u;
+	ui_st.tone_save_posted = ui_st.tone_posted;
+	ui_st.tone_save_tx = ui_st.tone_tx;
+	ui_st.tone_save_rx = ui_st.tone_rx;
+}
+
+// Called from ui_app_tick, and once from the key
+static void tone_save_tick(uint32_t now_ms)
+{
+	uint8_t t = ui_st.tone_save;
+	if (t == 0 && !ui_st.tone_save_ms)
+		return;
+	if (!tone_record_here()) {
+		ui_st.tone_save_ms = 0;	// another channel, or its mode changed: this save was for the one before
+		ui_st.tone_save = 0;
+		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
+		return;
+	}
+	bool shown = !((t & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_save_tx)) &&
+		     !((t & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_save_rx));
+	// The deadline first: a view that matches only after it is too late as well
+	if ((int32_t)(now_ms - ui_st.tone_save_ms) >= 0) {
+		ui_st.tone_save_ms = 0;
+		ui_st.tone_save = 0;
+		ui_toast(TR(CHAN_TOAST_SAVE_BUSY, "Save busy: try again"));
+		return;
+	}
+	// Every tone request of the editor must also be handled by the radio core, in order, before the view is trusted
+	if (!shown || (int16_t)(view->tone_done - ui_st.tone_save_posted) < 0)
+		return;
+	ui_st.tone_save_ms = 0;
+	ui_st.tone_save = 0;
+	(void)try_save_channel(ui_st.tone_on.ref.vfo ? 0 : ui_st.tone_on.number, ui_st.tone_on.mode);
+}
+
 static void quick_close_editor(void)
 {
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
+	if (kind == QT_TONE && ui_st.quick_edit && !tone_commit())
+		return;		// the radio could not take it: the editor stays open on what was picked
 	if (kind == QT_SPLIT && ui_st.quick_edit && !split_commit())
 		return;		// the editor stays open on what was typed
 	if (kind == QT_CC && ui_st.quick_edit && !ui_svc_dmr_color_code(ui_st.cc_edit))
@@ -2158,7 +2293,7 @@ static void quick_close_editor(void)
 	if (kind == QT_M17_CAN && ui_st.quick_edit)
 		(void)ui_svc_setting_set(UI_SET_M17_CAN, ui_st.cc_edit);
 #endif
-	ui_st.quick_edit = false;
+	quick_edit_end();
 }
 
 static void quick_unavailable(uint8_t kind)
@@ -2271,7 +2406,7 @@ static void ysf_dgid_step(int dir)
 }
 #endif
 
-static void quick_activate(int tile)
+static void quick_activate_tile(int tile)
 {
 	char label[20], value[12];
 	ui_st.quick_focus = (uint8_t)tile;
@@ -2289,10 +2424,34 @@ static void quick_activate(int tile)
 		break;
 	}
 	case QT_TONE: {
-		bool same = view->ch.tx_tone.type == view->ch.rx_tone.type &&
-			(view->ch.tx_tone.type == TONE_NONE || view->ch.tx_tone.value == view->ch.rx_tone.value);
+		bool same = tones_same(&view->ch.tx_tone, &view->ch.rx_tone);
 		ui_st.tone_target = same ? RADIO_TONE_BOTH : RADIO_TONE_TX;
-		ui_st.tone_edit = view->ch.tx_tone;
+		ui_st.tone_edit = ui_st.tone_tx = view->ch.tx_tone;
+		ui_st.tone_rx = view->ch.rx_tone;
+		ui_st.tone_dirty = 0;
+		radio_bound_t was = ui_st.tone_on;
+		radio_dual_ref_t now_on = { view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos };
+		bool same_ch = was.ref.vfo == now_on.vfo && was.ref.zone == now_on.zone && was.ref.pos == now_on.pos &&
+			       was.number == (view->vfo ? 0u : view->channel_number) && was.mode == view->ch.mode;
+		if (!same_ch || (int16_t)(ui_st.tone_posted - view->tone_done) <= 0)
+			ui_st.tone_sent = 0;	// nothing of an earlier editor is still on its way to this channel
+		else {	// it is: the view does not show it yet, so the editor starts from what was sent
+			if (ui_st.tone_sent & RADIO_TONE_TX)
+				ui_st.tone_edit = ui_st.tone_tx = ui_st.tone_sent_tx;
+			if (ui_st.tone_sent & RADIO_TONE_RX)
+				ui_st.tone_rx = ui_st.tone_sent_rx;
+			// The side still on its way stays the side: a TX-only or RX-only edit is not a Both one when it comes
+			// back, wherever the cursor was when it was left (a # to Both dropped by BACK, for one)
+			ui_st.tone_target = tones_same(&ui_st.tone_tx, &ui_st.tone_rx) ? RADIO_TONE_BOTH :
+				ui_st.tone_last == RADIO_TONE_RX ? RADIO_TONE_RX : RADIO_TONE_TX;
+			ui_st.tone_edit = ui_st.tone_target == RADIO_TONE_RX ? ui_st.tone_rx : ui_st.tone_tx;
+		}
+		// The channel the editor shows, as the radio core names it. A tone sent after the user selected another one,
+		// before this view caught up, is dropped there instead of set on that one
+		ui_st.tone_on = (radio_bound_t){ { view->vfo, view->zone_index, view->vfo ? view->vfo_index : view->zone_pos },
+						 view->vfo ? 0u : view->channel_number, view->ch.mode, true };
+		ui_st.tone_save = 0;	// a save still waiting for an earlier edit is for that edit: it is dropped
+		ui_st.tone_save_ms = 0;
 		ui_st.quick_edit = true;
 		ui_toast(TR(QUICK_TOAST_TONE_KEYS, "Up/Dn tone  # TX/RX"));
 		break;
@@ -2476,8 +2635,53 @@ static void quick_activate(int tile)
 	dirty = true;
 }
 
+// An editor belongs to the tile kind and channel it was opened on. When the radio moves under it (another channel, or a
+// mode that gives that tile another meaning), what it holds is for the old one: it is dropped, nothing sent, so a key
+// never reaches the value editor of another record (a Color code editor never opened has no value)
+static void quick_activate(int tile)
+{
+	quick_activate_tile(tile);
+	if (ui_st.quick_edit) {
+		ui_st.quick_edit_kind = ui_quick_kind(ui_st.quick_focus, view);
+	}
+}
+
+static bool quick_edit_check(void)
+{
+	if (!ui_st.quick_edit)
+		return false;
+	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
+	// The Tone editor is for one channel, or for one of the two VFOs (the VFO has no channel number)
+	if (kind == ui_st.quick_edit_kind &&
+	    !(kind == QT_TONE && !tone_record_here()))
+		return false;
+	quick_edit_end();	// the OK of every press begun up to now is not acted on, as for any other end of the editor
+	dirty = true;
+	return true;
+}
+
+// An OK of a press that began before the editor was dropped, as the key stands after its remapping (a home key, a
+// context or A/B key). Taken before any screen sees it: a long one would save a channel nobody edited (a temporary
+// mode on the same record, or another record), a short one would open the next screen's action
+static bool press_is_gone(const input_event_t *ev, bool dropped_now)
+{
+	if (ev->action != ACT_SELECT || (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_LONG))
+		return false;
+	if (!dropped_now && (!ui_st.quick_gone || ev->press == 0 || (int32_t)(ev->press - ui_st.quick_gone_id) > 0))
+		return false;
+	if (ev->gesture == GESTURE_LONG)
+		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
+	return true;
+}
+
 bool ui_quick_key(const input_event_t *ev)
 {
+	// Found at this very key: the press is not told apart from the editor's own, so an OK is taken
+	if (quick_edit_check() && ev->action == ACT_SELECT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		if (ev->gesture == GESTURE_LONG)
+			ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
+		return true;
+	}
 	bool press = ev->gesture == GESTURE_PRESS;
 	int d = digit_of(ev);
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
@@ -2495,7 +2699,7 @@ bool ui_quick_key(const input_event_t *ev)
 		if (ui_st.quick_edit && kind == QT_SQUELCH) {
 			for (int n = d - view->squelch; n != 0; n += n > 0 ? -1 : 1)
 				radio_req_squelch(n > 0 ? 1 : -1);
-			ui_st.quick_edit = false;
+			quick_edit_end();
 		} else if (ui_st.quick_edit && kind == QT_SPLIT) {
 			if (ui_st.entry_len >= UI_ENTRY_MAX)
 				ui_toast(TR(QUICK_TOAST_ALL_DIGITS_TYPED, "All digits typed: OK sets TX"));
@@ -2515,10 +2719,18 @@ bool ui_quick_key(const input_event_t *ev)
 			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
 			quick_close_editor();
 		} else if (d == 0) {
-			ui_st.quick_edit = false;
+			if (ui_st.quick_edit && kind == QT_TONE && !tone_commit()) {
+				dirty = true;
+				return true;
+			}
+			quick_edit_end();
 			ui_push(SCR_SETTINGS, 0);
 		} else {
-			ui_st.quick_edit = false;
+			if (ui_st.quick_edit && kind == QT_TONE && !tone_commit()) {	// before the jump: the next tile reads the view
+				dirty = true;
+				return true;
+			}
+			quick_edit_end();
 			quick_activate(d - 1);
 		}
 		dirty = true;
@@ -2530,7 +2742,8 @@ bool ui_quick_key(const input_event_t *ev)
 			// Tone (both) -> TX -> RX -> both; the editor starts from that direction's tone
 			ui_st.tone_target = ui_st.tone_target == RADIO_TONE_BOTH ? RADIO_TONE_TX :
 				ui_st.tone_target == RADIO_TONE_TX ? RADIO_TONE_RX : RADIO_TONE_BOTH;
-			ui_st.tone_edit = ui_st.tone_target == RADIO_TONE_RX ? view->ch.rx_tone : view->ch.tx_tone;
+			// the editor's own newest values, not the view's: a step just sent may not be in it yet
+			ui_st.tone_edit = ui_st.tone_target == RADIO_TONE_RX ? ui_st.tone_rx : ui_st.tone_tx;
 			ui_toast(ui_st.tone_target == RADIO_TONE_BOTH ?
 				TR(QUICK_TOAST_TONE_RX_AND_TX, "Tone for RX and TX") :
 				ui_st.tone_target == RADIO_TONE_TX ? TR(QUICK_TOAST_TONE_TX_ONLY, "Tone for TX only") :
@@ -2541,10 +2754,20 @@ bool ui_quick_key(const input_event_t *ev)
 		return true;
 	case ACT_SELECT:
 		if (ev->gesture == GESTURE_LONG) {
+			bool tone_edit_open = ui_st.quick_edit && kind == QT_TONE;
 			if (ui_st.quick_edit)
 				quick_close_editor();
-			if (!ui_st.quick_edit)	// a value the editor refused (Split's TX) keeps it open, unsaved
-				ui_try_save_channel();
+			if (ui_st.quick_edit) {
+				// a value the editor refused (Split's TX) keeps it open, unsaved
+			} else {
+				// The save is for this channel. After a Tone close it also waits for the radio to show the tone
+				if (tone_edit_open) {
+					tone_save_begin();
+					tone_save_tick(now);	// at once when the view already shows it
+				} else {
+					(void)try_save_channel(view->vfo ? 0 : view->channel_number, view->ch.mode);
+				}
+			}
 		} else if (press && ui_st.quick_edit) {
 			quick_close_editor();
 		} else if (press) {
@@ -2552,13 +2775,15 @@ bool ui_quick_key(const input_event_t *ev)
 		}
 		return true;
 	case ACT_BACK:
-		// BACK closes quick settings, an open editor included (its value is already in effect); in Split it first
-		// takes back the TX digits typed
+		// BACK closes quick settings, an open editor included (its Up / Down steps are already in effect); in Split it
+		// first takes back the TX digits typed, and in Tone it drops a # not yet applied
 		if (press && ui_st.quick_edit && kind == QT_SPLIT && ui_st.entry_len > 0) {
 			ui_st.entry_digits[--ui_st.entry_len] = 0;
 			dirty = true;
 		} else if (press) {
-			if (ui_st.quick_edit)
+			if (ui_st.quick_edit && kind == QT_TONE)
+				quick_edit_end();
+			else if (ui_st.quick_edit)
 				quick_close_editor();
 			ui_pop();
 		}
@@ -3404,6 +3629,11 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 			return;
 		ev = &home_ev;
 	}
+	// The radio may have moved under the editor since the last tick. An OK that finds it out is the editor's press,
+	// whether or not it has an id (a host injection has none): taken, and the next one acts
+	bool dropped_now = quick_edit_check();
+	if (press_is_gone(ev, dropped_now))
+		return;
 	dirty = true;
 	last_key_ms = now;
 	last_use_ms = now;
@@ -4094,6 +4324,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+	(void)quick_edit_check();
+	tone_save_tick(now_ms);
 #if CONFIG_REPEATER_OPERATION
 	if (repeater_reply_seen != v->repeater_reply_seq) {
 		repeater_reply_seen = v->repeater_reply_seq;

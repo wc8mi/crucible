@@ -2099,9 +2099,8 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 // squelch preference), unless the FM channel has its own (codeplug byte 0x37), which it then replaces: else the clear
 // below would put the channel's back. The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
 // flags follow the new values
-static void save_channel_job(void *ctx)
+static void save_channel_write(void)
 {
-	(void)ctx;
 	if (!codeplug_channel(job.channel, &job_ch)) {
 		save_failed(TRN(STORE_ERR_CHANNEL_READ, "Couldn't read the channel: not saved"));
 		return;
@@ -2140,7 +2139,16 @@ static void save_channel_job(void *ctx)
 	if (job.temp & RADIO_TEMP_TS)
 		slot_note(&job_ch);	// a slot for now beats the override; stored, it doesn't
 #endif
-	radio_req_clear_temporary();
+}
+
+// The radio core is told before the write and after it: it does not reload for this write, and takes the saved values
+// as the channel's own, so the changes made since the snapshot, on this channel or another, stay
+static void save_channel_job(void *ctx)
+{
+	(void)ctx;
+	radio_req_save_begin(job.channel);
+	save_channel_write();
+	radio_req_save_end(job.channel, codeplug_serial());
 }
 
 // Whether the radio is on a stored channel (its view in ui_svc_view)
@@ -2164,6 +2172,14 @@ static bool take_channel(void)
 bool ui_svc_save_channel(void)
 {
 	return take_channel() && cp_post(save_channel_job);
+}
+
+// The snapshot take_channel read is the one checked, so no channel change slips in between the check and the job
+bool ui_svc_save_channel_for(uint16_t channel, uint8_t mode)
+{
+	// The record number and the mode the caller edited: a temporary mode change on the same record is not its edit
+	return take_channel() && ui_svc_view.channel_number == channel && ui_svc_view.ch.mode == mode &&
+	       cp_post(save_channel_job);
 }
 
 #if UI_AIR_CONV
