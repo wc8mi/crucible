@@ -51,9 +51,9 @@ The review of this record's first draft found the direction sound but asked for 
 | DMR ARS deregistration | Skipped at the restart, because the restart drops the registration | e6415 |
 | Clear and Undo | Both stay in calibration mode, with Save, except where a radio's cut removes Undo (the MD-UV380) | e6415, revision brief |
 | Compiler size flags | Accepted for every radio that needs them, of the DM-1701, MD-UV380 and MD-9600 that the size study measured | revision brief, 2026-12-24 |
-| MD-UV380 | Keeps calibration, with all six menu parts cut: 3,564 bytes spare. The entry stores the channel's transmit frequency across the restart ([Q8](#q8-the-frequency-on-the-md-uv380)) | revision brief, e6567 |
-| DM-1701 | No cuts: 1,976 bytes spare | revision brief |
-| MD-9600 | No change. It fits | revision brief |
+| MD-UV380 | Keeps calibration, with all six menu parts cut: 3,564 bytes spare in the menu prototype, before the boot mode. The entry stores the channel's transmit frequency across the restart ([Q8](#q8-the-frequency-on-the-md-uv380)) | revision brief, e6567 |
+| DM-1701 | No cuts: 1,976 bytes spare in the menu prototype, before the boot mode | revision brief |
+| MD-9600 | No change. The menu prototype fits, before the boot mode | revision brief |
 | Handoff | Reason `B`, and an OK on the first page ([Q1](#q1-the-handoff-what-may-start-calibration)) | e6567 |
 | Between the last check and the reset | A short restarting gate refuses transmit, host and flash entry ([Q2](#q2-the-gap-between-the-last-check-and-the-reset)) | e6567 |
 | A restart that returns | Carry on where it was, with a message ([Q3](#q3-a-restart-that-returns)) | e6567 |
@@ -97,7 +97,7 @@ The start already does most of the rest. `app_start` calls `crash_init` before i
 | Check | Why |
 |---|---|
 | The restart cause is `software` and the reason is `B` | The user asked for it. This does **not** exclude every watchdog or pin reset ([finding 2](#finding-2-a-watchdog-power-on-or-crash-never-enters)) |
-| The word reads 0 after it is cleared, by a volatile read | New check, as the DFU flag does. Memory that can't be cleared must not loop into calibration |
+| The word reads 0 after it is cleared, by a volatile read | New check, as the DFU flag does (`platform/stm32f4/sysboot.c:178-189`). Memory that can't be cleared must not loop into calibration |
 | The image has the menu, and the board has a level lookup, a drive setter and a valid number of power levels | The same test as the menu row (`core/ui/ui_svc_radio.c:333-335`) |
 | Storage, settings and codeplug pass the tests in [finding 12](#finding-12-a-failed-calibration-boot) | The slots and the limits come from them |
 | On the MD-UV380, the stored frequency is valid | There is no other way to give one ([Q8](#q8-the-frequency-on-the-md-uv380)) |
@@ -432,7 +432,7 @@ limits and its own bench check first (ADR 017).
 | Host, network and start-up tests, staging record | The erase after a finished copy fails once, fails every time, reports success but leaves the record, or fails but leaves no valid record. A header that can't be read. Each at the commit, with and without a link, and at the next start, for TFTP and CPS Fast. The entry is refused and calibration does not start exactly while finding 14 says the record remains. A new codeplug still ends "Use anyway" when only the erase failed |
 | Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. The first page's OK. Save, Clear, Undo, and the MD-UV380's menu without its six parts. "Keep the radio on" shows until the readback. Leaving waits for the write and its result, in the queued, running and result-ready states, and always restarts. **With the event queue full,** a write that succeeds and one that fails each show their result once, "Keep the radio on" goes away, and leaving works after it; the failed one keeps the page open. A failed settings save. A restart that returns. MD-UV380 entry with no transmit frequency, and with each row of Q8's table of slots |
 | Builds | Each radio in scope, default, maximal and hotspot image, menu on and off: zero warnings, stack check, and the exact sizes with commit and toolchain, recorded here |
-| Attended bench, no RF | The mark survives the restart on each radio, also through the DB25-D PRO's first stage. A power cycle returns to normal. Switch-off time |
+| Attended bench, no RF | The mark survives the restart on each radio, also through the DB25-D PRO's first stage. Once the start has consumed the mark, a power cycle returns to normal. Switch-off time |
 | Attended bench, cable, no RF | [Finding 15](#finding-15-cable-and-ptt) lists the cases |
 | Attended bench, RF | PTT test per level into a dummy load, by the owner. The transmitter goes off at once on a restart. Automated tests transmit only with `--allow-rf` |
 
@@ -835,9 +835,10 @@ purpose more than needed: it draws current.
 
 ### Finding 16: radios over the normal image budget
 
-**The image path is resolved by the owner's choices** (section 7). All three STM32F4 radios keep the menu in the normal
-image, so the first draft's hotspot image route is dropped. Each radio still needs exact on and off sizes and a stack
-check for its default, maximal and hotspot images.
+**The image path is resolved by the owner's choices** (section 7), as far as the menu prototype shows: the boot mode's
+size is not measured. All three STM32F4 radios keep the menu in the normal image, so the first draft's hotspot image
+route is dropped. Each radio still needs exact on and off sizes and a stack check for its default, maximal and hotspot
+images.
 
 **The slots are resolved by [Q6](#q6-the-fourth-slot),** both their number and what they cover. Two things differ
 between images today, not one:
@@ -1002,7 +1003,7 @@ The two notices to unplug the cable stand in for the rest.
 | Not taken | Why |
 |---|---|
 | Sessions only | Misses an open but silent program on three radios |
-| The state of the USB bus itself (`drivers/usb/usb_device.c:83-91`), which the second review named | Would also find a computer with no program on the port. It can't see a pulled plug, and a computer that sleeps looks the same as none. It can be added later if the signal proves too weak |
+| The state of the USB bus itself, which the second review named: configured and not suspended, as the USB network's link check has it (`drivers/usb/usb_ncm.c:69-74`) | Would also find a computer with no program on the port. The configured state alone can stay true after the plug is pulled. With the suspend check the radio sees that the bus is down, but can't tell a pulled plug from a computer that sleeps. It can be added later if the signal proves too weak |
 
 ### Q8. The frequency on the MD-UV380
 
@@ -1052,7 +1053,7 @@ It costs another kept word. The implementation has to check that both platforms 
 | Park the host task while the menu is open | Eight findings, each needing more handover code |
 | Key held at power-on | Hard to discover, needs a free key on each radio. The reason byte could support it later |
 | Separate calibration firmware | An extra install |
-| The menu only in the STM32F4 radios' hotspot image (first draft) | The menu now fits their normal images. Changing images would be one more step for the user |
+| The menu only in the STM32F4 radios' hotspot image (first draft) | The menu prototype fits their normal images; the boot mode is not measured. Changing images would be one more step for the user |
 
 ## Not checked
 
