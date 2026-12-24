@@ -435,6 +435,9 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
   ignored, INFO / STATUS flag 04. A CW ID still keying is cut. `hs.guard_duty_trips` counts it; `hs.cooling` and
   `hs.duty_fill` show it.
 - The TX half also unkeys when the host goes silent for 2 s while keyed (no frame of any kind).
+- **TX inhibit**: a key-up asked for under or before a block is dropped with the bursts that wait for it
+  ([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1). A repeated DMR_START 01 with no 00
+  between them counts from the first one; 2 s of host silence or a role change also ends it.
 
 ## 6. Time sync
 

@@ -391,8 +391,7 @@ threshold.
 
 TX inhibit, a critical battery and a hardware option still to be set or applied hold for every transmission, not only
 PTT: `key_tx`, which every keying goes through (the list below), refuses them too. What the radio sends by itself
-(DMR replies, trunking signaling, hotspot bursts, the CW ID, APRS beacons) is then not sent. The hotspot's keying,
-armed between bursts, is dropped when TX inhibit is set and armed again when it is cleared.
+(DMR replies, trunking signaling, hotspot bursts, the CW ID, APRS beacons) is then not sent.
 
 A change of TX inhibit doesn't only follow the order of the requests ([1](#1-settings)). While the change is worked out,
 a block (`radio_sm_tx_block`) refuses every keying, whatever the settings in force say:
@@ -405,19 +404,48 @@ a block (`radio_sm_tx_block`) refuses every keying, whatever the settings in for
 | Set again before that | The wait ends and the block stays on. |
 | Clear sent again before that | The count of the first clear stays. |
 
-A press (PTT from any source, a tone burst, a burst side key, the satellite timer arm, a WIRES-X command, the bench's
-keying) is marked by the task that makes it, before it waits for the queue. A press made under the block or the inhibit
-is refused when it is handled, also when transmitting is allowed by then. So is a press made before an inhibit that was
-set, and perhaps cleared, before the press was handled. A PTT held through this stays `tx_denied` and nothing keys when
-the block goes: the user lets go and presses again. That also holds for a PTT that waited to key (a start tone, a
-grant). A repeated press without a release between them doesn't count. A refused press doesn't take over or extend a
-transmission of the radio's own or one that is ending. Releases are never marked or refused. A transmission on the air
-as the inhibit is set goes on until its release, as before.
+Whoever asks for a transmission reads the press mark (`radio_press_mark()`) at the original event, before anything that
+can wait. The mark is 0 under the block or the inhibit and another number after each lift. The mark travels with the
+request, and is compared with the current one where the request is taken and again before the transmitter starts. A
+request made under a block, or before one, is never sent after it, however late the request arrives.
 
-The mark is an 8-bit number of the block, which doesn't wrap: after 254 blocks with some press always on its way, every
-press is refused until none is on its way. What the radio sends by itself is no press: whether it may key is decided at
-that moment. Host tests: `tests/host/radioTaskStoreTest.c`, `radioTaskTest.c`, `radioFeaturesTest.c`
-(`test_blocked_press`).
+| Request | The mark is read | Refused or dropped |
+|---|---|---|
+| PTT and burst side keys, the calibration key | at the key scan, from before the scan that first saw the key | `tx_denied` until the release |
+| Injected keys, a host's PTT command, a host audio session | as the call or the first frame comes in | the same; an audio session needs its end or time-out first |
+| Tone burst, satellite timer arm, WIRES-X command, the bench's keying | as the request is made | not started |
+| CW ID | as the host's command comes in | not sent, `cw_busy` ends |
+| A hotspot host's voice call, stream or data list | at its first frame; it goes on until its end frame, or 1 s without a frame (a data list: `HOTSPOT_DATA_GAP_MS`) | the rest of the call goes nowhere, not even as a late entry |
+| A split duplex key-up (`DMR_START` 01) | at the first one after a 00, a role change or 2 s of host silence | the key-up and its bursts are dropped |
+| DMR data the user or a host sends, APRS | as the message, packet or frame is handed in ([dmr-data.md](dmr-data.md) 12.6.5, [aprs.md](aprs.md) 6) | ends failed, its retries too |
+| VOX | the last time the microphone was quiet | the voice has to stop and start again (3.4) |
+
+- **Repeated DOWN.** A source's press counts from its first DOWN after an UP, even if the queue had no room for that
+  DOWN. Sending it again doesn't make a new press.
+- **Held.** A PTT held through a block stays `tx_denied`, and nothing keys at the lift: the user lets go and presses
+  again. That also holds for a PTT that waited to key (a start tone, a grant). A refused press doesn't take over or
+  extend a transmission of the radio's own or one that is ending.
+- **Releases** are never marked or refused.
+- **Hotspot keying.** On boards that key per burst, the armed keying is dropped in the first pass of the radio task after
+  a block began, even if the block is gone by then, and armed again once the mark is not 0 and nothing from before the
+  block is being sent.
+- **On the air.** The block alone doesn't cut a transmission that is on the air. A PTT transmission goes on until its
+  release; a hotspot one is cut when the inhibit itself is applied, as before.
+- **Answers** (DMR data responses, TMS ACKs, ARS), an automatic APRS beacon and the emergency alarm are asked for by
+  nobody at that moment. Whether they may key is decided when they are due.
+
+In the request queue a press carries an 8-bit number of the block. The number doesn't wrap: after 254 blocks with some
+press always on its way, every press is refused until none is on its way. The 32-bit mark doesn't wrap either: out of
+numbers, it stays 0.
+
+Limits: a menu action counts from when the UI runs it, not from the key press that waits in the UI's own queue. A host's
+command or frame counts from when the firmware handles it; the time it waits in a USB or TCP buffer can't be seen.
+Trunking's own short messages and zone sharing's requests outside the DMR data queue have no mark.
+
+Host tests: `radioTaskStoreTest` and `radioTaskTest` (the queue, repeated presses, CW ID, the armed hotspot),
+`inputTaskTest` and `keyassignTest` (keys), `usrpNetTest`, `netSvcTest`, `mmdvmTest`, `hotspotDataTest`, `hotspotSfrTest`,
+`splitDuplexTest`, `hotspotYsfTest`, `dmrDataServiceTest`, `airQueueTest`, `aprsRadioTest`, `radioCoreTest` and
+`radioFeaturesTest` (`test_blocked_press`, `test_vox_block`), all in `tests/host`.
 
 The test TX limit (`core/radio/tx_limit.h`, built with `CONFIG_DEBUGLINK`) is a limit a test harness sets over the
 debug link (RADIO op 35, [debuglink.md](debuglink.md) 3.8): block every transmission, or allow only a list of up to 10
@@ -506,7 +534,8 @@ The board maps the hook to its chip; the core owns the timing. The screen shows 
 On FM channels (all, or those with the codeplug VOX flag) the microphone level (`mic_level()`, 0-100 logarithmic) at
 or above `100 - 8 x vox_level` for 2 polls (50 ms) keys up; below it for `vox_tail_ms` unkeys (with the roger beep
 if on). Received audio, MONITOR, and 500 ms after a reception never key VOX (the speaker into the microphone). PTT
-works as usual and wins. The level comes from the board's `board.power->mic_level` hook; a board without it has no
+works as usual and wins. A voice that began before or during a TX inhibit block ([3.1](#31-busy-channel-lockout-and-tx-inhibit))
+has to go quiet before it can key. The level comes from the board's `board.power->mic_level` hook; a board without it has no
 VOX. Boards put their reading on the hal's scale with `miclevel_log()` in `drivers/audio/miclevel/miclevel.h` (100 / 12
 steps per bit, about 0.72 dB per step), so a threshold `100 - 8 x vox_level` sits `(8 x vox_level) x 0.72` dB below
 the top of the scale: about 6 dB at sensitivity 1, 29 dB at 5, 58 dB at 10.

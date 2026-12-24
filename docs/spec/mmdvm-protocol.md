@@ -400,7 +400,8 @@ lead, the Morse (`core/radio/morse.c`: PARIS timing, dot = 1200 / wpm ms, `setti
 tone `cw_tone_hz`, default 800 Hz; a radio task held up for more than a dot stretches the element it was in and the
 rest goes on at its own lengths, never rushed or skipped), 150 ms tail, then `set_mode(DMR)` (the modem set up again, 8.13), the receiver
 back on the hotspot's RX frequency and the DMR keying armed. The TX flag stays set meanwhile (`cw_busy`). Leaving
-hotspot mode or SET_FREQ cuts the ID. Boards without `tx_tone` ACK and count it (`hs.cwid_unsent`, nothing keyed).
+hotspot mode or SET_FREQ cuts the ID. An ID asked for under or before a TX inhibit block is not sent after it
+([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1). Boards without `tx_tone` ACK and count it (`hs.cwid_unsent`, nothing keyed).
 Debug link: `hs.cw_*` in the `dmr_ext` view section.
 
 A split duplex TX half takes SEND_CWID in its role (`split-duplex.md` 4.1): its slot clock stops for the ID and starts
@@ -449,6 +450,10 @@ A board gives its own limits from a test on a dummy load at repeater duty (`boar
 `hs.guard_duty_trips` and `hs.duty_fill` (the bucket, 0-100 %; debuglink.md, section 5). The guard runs only while the
 hotspot does: a cool-down and the bucket carry over to the next session, and a cool-down that ran out in between ends
 at its first poll. A host that keeps a repeater up for long hangs should drop the key between calls.
+
+TX inhibit is separate from the guard. A host's call counts from its first frame. Frames of a call that began under or
+before a block are taken and sent nowhere until the call ends or pauses for 1 s
+([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1).
 
 ## 3. Handshake and timing
 

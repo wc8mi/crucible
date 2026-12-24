@@ -17,7 +17,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   among the other requests. Host-tested; untested on a radio.
 - **TX inhibit: a PTT pressed while transmitting is inhibited never keys later.** This also holds when the radio is
   busy as TX inhibit is turned on or off. When TX inhibit goes off with PTT held, release PTT and press again to
-  transmit. Host-tested; untested on a radio.
+  transmit. The same rule covers VOX, hotspot calls and the CW ID, host PTT, and messages, data and APRS that waited to
+  be sent: what was asked for before or during TX inhibit is not sent afterward. Automatic APRS beacons and answers
+  still go. Host-tested; untested on a radio.
 
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan

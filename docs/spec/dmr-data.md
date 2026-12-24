@@ -745,6 +745,20 @@ Why 16: BrandMeister didn't answer data with 1 or 2 preambles (10 sends in a row
 radios send (5.1.1). The standard sets no count (TS 102 361-2 7.1.2.5). The cost is 0.84 s more on air per try; the
 waits for the link ACK and the TMS ACK start when the transmission ends, so they don't shrink.
 
+#### 12.6.5 TX inhibit
+
+A request counts from when it is handed in (the press mark,
+[radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1).
+
+| Transmission | Transmitting was blocked since the request |
+|---|---|
+| Text, call alert, radio check | ends failed, also between tries |
+| IP packet, short data, UDP datagram | dropped, its confirmed retries too |
+| Queue record (12.6.1) | dropped as `airq.gave_up` |
+| Answer (response, TMS ACK, CSBK answer, LRRP), ARS | waits for the end of the block, within its own time limits |
+
+A list on the air goes on to its end.
+
 ### 12.7 Open
 
 - A MOTOTRBO radio refuses our rate 1/2 confirmed packets (12.9), whatever their blocks hold. Whether other firmware
