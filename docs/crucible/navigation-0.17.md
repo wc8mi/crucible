@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-24, twenty-third revision, with Dave's approval and decisions 1 to 19. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. Since then stage 1 starts with an inventory made from the code (decision 19). Rounds 17 and 18 were about one subject: what the radio may transmit while the codeplug changes under it. The twenty-first replaced the cases with one rule of six points (section 5.2), and made it a pull request of its own in stage 1. The last two change only DMR data (section 5.6). The twenty-second follows PR #603, which keeps the radio on the channel where PTT talks while a message waits. This one sends a message where PTT would go, in every state, and adds that to the estimate of stage 1 |
+| Date | 2026-12-24, twenty-third revision, with Dave's approval and decisions 1 to 19. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. Since then stage 1 starts with an inventory made from the code (decision 19). Rounds 17 and 18 were about one subject: what the radio may transmit while the codeplug changes under it. The twenty-first replaced the cases with one rule of six points (section 5.2), and made it a pull request of its own in stage 1. The last three change only DMR data (section 5.6). The twenty-second follows PR #603, which keeps the radio on the channel where PTT talks while a message waits. The twenty-third sends a message where PTT would go, in every state. This one says what happens to a waiting message when the marker of Quick Watch is moved, and lets a scan go on after a message that was refused |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610). [PR #603](https://github.com/wc8mi/crucible/pull/603) (DMR data) at `aff8cdbc5`, still in review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -207,7 +207,7 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
 
 | Stage | What you get | Flash |
 |---|---|---|
-| 1 | The PTT rules, the PTT line on every screen where you talk, and one checked step for every change of place | 2,050 to 4,550 |
+| 1 | The PTT rules, the PTT line on every screen where you talk, and one checked step for every change of place | 2,075 to 4,600 |
 | 2 | The new names, the dots and the arrow, and saving with OK | 800 to 1,500 |
 | 3 | The Listen page | 900 to 1,800 |
 | 4 | Inverse timeslot and color code, in every mode | 450 to 900 |
@@ -215,7 +215,7 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
 | 6 | Talkgroup Lists: the list, typing, next and previous | 900 to 1,700 |
 | 7 | Shortcuts | 1,200 to 2,200 |
 | 8 | The menus | 500 to 900 |
-| All | | 8,350 to 16,750 |
+| All | | 8,375 to 16,800 |
 
 - **Stage 1 starts with a list, not with a change.** Every place in the firmware that saves, restores, waits, transmits
   or ends something is listed from the code first, and that list is reviewed on its own. If it shows more work than the
@@ -234,18 +234,18 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
   MD-UV380, each only in an image that a measured build shows to be too big: the GPS sky plot (`CONFIG_GPS_SKY`) first,
   then Signaling tones (`CONFIG_SIG_TONES`). The FM tones, CTCSS transmit and the Satellite tracking plot stay.
 - **These estimates count on space that Last heard is to free first**, about 4,600 bytes in each DM-1701 and MD-UV380
-  image. Without it, the maximal DM-1701 image can already be 5,170 bytes too big after stage 1 without the GPS sky
-  plot, and still 514 bytes too big with both drops.
+  image. Without it, the maximal DM-1701 image can already be 5,220 bytes too big after stage 1 without the GPS sky
+  plot, and still 564 bytes too big with both drops.
 - **At the worst estimate, seven images do not fit after all eight stages**, with that space and both drops: the two
-  MD-UV380 images, all four images of the DM-1701, and the normal MD-9600 image, by 4,798 bytes. These include images
+  MD-UV380 images, all four images of the DM-1701, and the normal MD-9600 image, by 4,848 bytes. These include images
   that users install.
-- **After stage 5, four of them are over at the worst estimate:** the maximal and the DMR IP image of the DM-1701, which
-  are for testing, and both MD-UV380 images, by 1,162 and 1,166 bytes. **The normal MD-UV380 image is one that users
-  install.** Before the last three reviews it still fitted, with 188 bytes left. The normal MD-9600 image then has only
-  2 bytes left.
+- **After stage 5, five of them are over at the worst estimate:** the maximal and the DMR IP image of the DM-1701, which
+  are for testing, both MD-UV380 images, by 1,212 and 1,216 bytes, and the normal MD-9600 image, by 48 bytes. **The
+  normal MD-UV380 and MD-9600 images are ones that users install.** Before the last three reviews the MD-UV380 image
+  still fitted, with 188 bytes left. For the MD-9600 no drop is left that you have allowed: both are already off there.
 - At the best estimate all of them fit. All but one need only the GPS sky plot off for that. The maximal DM-1701 image
-  is then 170 bytes over, so it needs the second drop too. After stage 1 alone, it needs the second drop only at the
-  worst estimate. The DMR IP image of the DM-1701 does too, because it is 10 bytes over without that drop.
+  is then 195 bytes over, so it needs the second drop too. After stage 1 alone, it needs the second drop only at the
+  worst estimate. The DMR IP image of the DM-1701 does too, because it is 60 bytes over without that drop.
 - **Memory (RAM) is measured too**, for every image, beside the flash. The estimate is 500 to 950 bytes for all stages.
 - The MD-UV380 10 W, the extra MD-9600 and the AnyTone images are not measured yet.
 - Every image is built and measured before stage 1 and before each later stage. If one does not fit, the work stops and
@@ -1972,26 +1972,31 @@ time.
   watch, the scan or Quick Watch goes on. Until then, calls on the other channels can be missed. A second receiver goes
   on listening.
 - **A message goes out on the side that is selected when it is sent**, not on the channel where writing it began. If you
-  select the other side of dual watch while a message waits, the radio goes there. The message then ends when the
-  effective values are different, by the rule above.
-- **What ends this early.** If the radio cannot tune to that channel, the message fails with `Channel not available`,
-  and the scan or the watch ends as one that cannot go on (section 5.2). So a scan and Quick Watch go back to where they
-  started, and dual watch ends on its selected side. If the channel refuses data for ten seconds without a break, for
-  example because transmitting is turned off, the scan or the watch goes on. The message then ends with the first change
-  to other effective values, so it never goes out with the values of another channel. Stopping the scan and changing the
-  channel work as usual. A scan that you start while a message waits begins after the message.
+  select the other side of dual watch while a message waits, or move the marker of Quick Watch to another slot, the
+  radio follows. When the effective values there are different, the message ends by the rule above, and is shown as
+  failed. When they are the same, it is sent there. It is never sent on the side or the slot that you left. If PTT would
+  be refused for the new slot, the message fails with that reason.
+- **A message that is refused changes nothing, exactly as a refused PTT** (sections 5.1 and 5.2). If the radio cannot
+  tune to that channel, the message fails with `Channel not available`, and is shown as failed. The receiver goes back
+  to where it was, and the scan, dual watch or Quick Watch goes on.
+- **The tuning can also fail later**, when the radio already stays on the channel for the message, for example when it
+  follows you to the other side. The message then fails in the same way, and the scan or the watch goes on as it does
+  after a message that was delivered. It returns to where it started only if it cannot go on, and dual watch then ends
+  on its selected side, by the rule that section 5.2 already has.
+- **Other ends.** If the channel refuses data for ten seconds without a break, for example because transmitting is
+  turned off, the scan or the watch goes on. The message then ends with the first change to other effective values, so
+  it never goes out with the values of another channel. Stopping the scan and changing the channel work as usual. A scan
+  that you start while a message waits begins after the message.
 - **The menu checks the channel in use**, and not the channel that the receiver is on. So you can send while the radio
   listens to an analog or receive-only channel. If the channel in use cannot send DMR data, the menu refuses and shows
   the reason. If that becomes true only after the menu has accepted the message, the message fails and is shown as
   failed.
 - **What comes from #603 and what from stage 1.** #603 keeps the radio on the channel, as read at `aff8cdbc5`. Pull
   request 1c of stage 1 adds what #603 does differently: the chosen channel, the refusal for an empty slot, the held
-  channel during a look at the priority channel, the way back after a failed tuning, and the check in the menu. #603 is
-  still in review: its independent review and its gate are to come, and it was not tried on a radio. If #603 changes,
-  this section follows it.
-- **Not settled:** what happens to a message that already waits when you move the marker of Quick Watch to another slot.
-  A new message uses the new slot. The [file of stage 1](navigation-0.17/stages/stage-1.md#starting-point-for-the-code)
-  has the case.
+  channel during a look at the priority channel, a waiting message that follows the marker of Quick Watch, the scan or
+  watch that goes on when the channel cannot be tuned, and the check in the menu. #603 is still in review: its
+  independent review and its gate are to come, and it was not tried on a radio. If #603 changes, this section follows
+  it.
 - **A message that has already been on the air when these values change** goes to its end, is not tried again, and still
   accepts its answer for one more waiting time.
 - **On a Tier III system** (off in Crucible releases) a change of channel by the system is exempt: the system moves the
@@ -2376,11 +2381,11 @@ Free flash is from #604's measured table. All sizes of this work are **estimates
 functions in a default MD-UV380 build of the baseline: `call_back_key` 288 bytes, `ui_talk_step` 412, `ui_quick_tile`
 1,260, `draw_dmr_call` 1,916, `save_channel_job` 280, the Talk & Listen table 864, the Keys table 1,224.
 
-- This work: 8,350 to 16,750 bytes of flash. Last heard: 3,300 to 7,500 bytes.
+- This work: 8,375 to 16,800 bytes of flash. Last heard: 3,300 to 7,500 bytes.
 - RAM: 500 to 950 bytes, of which 200 to 550 are in stage 1: the identities, the waiting save, the satellite check, the
   picture that each waiting key belongs to, and the state of a codeplug write. The least free today is 24,164. It is an
   estimate too, so it is measured with the flash, for every image.
-- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, about 22,500 bytes or more at the worst estimate.
+- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, about 22,400 bytes or more at the worst estimate.
 - **The DM-1701, MD-UV380 and MD-9600 images may not fit.** Appendix D has each image.
 
 **Drops on the DM-1701 and MD-UV380.** Decided (Dave, 2026-12-23). Only two switches may be turned off, in this order,
@@ -2414,7 +2419,7 @@ appears there. This is the only table of what must come first.
 
 | Stage | Contents | Flash (estimate) | Needs before it |
 |---|---|---|---|
-| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. **The one step for every change of place** (section 5.2), with its five sentences, its reasons for a refusal, the editors, saves and other work that belong to a place, what ends by itself, and all ways that exist today. **The rule for a codeplug write** (section 5.2). **It starts with the inventory from the code** (below). Of today's reply window, only the part after a group call stays | 2,050 to 4,550 (below) | #604 Stages 1 and 2, #602, #603 |
+| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. **The one step for every change of place** (section 5.2), with its five sentences, its reasons for a refusal, the editors, saves and other work that belong to a place, what ends by itself, and all ways that exist today. **The rule for a codeplug write** (section 5.2). **It starts with the inventory from the code** (below). Of today's reply window, only the part after a group call stays | 2,075 to 4,600 (below) | #604 Stages 1 and 2, #602, #603 |
 | 2. Names and marks | Talkgroup List rename, dots, the `→TS2` arrow, saving a talkgroup and squelch | 800 to 1,500 | Stage 1, #588, #591 |
 | 3. Listen | Three rows, defaults, migration, Monitor key restores | 900 to 1,800 | Stage 1, #590 |
 | 4. Mismatch | TS and CC inverse, and the rest of the call screen in section 4.4, the same for NXDN, P25, M17 and YSF | 450 to 900 | Stages 1 and 2 |
@@ -2454,8 +2459,8 @@ Stage 8 gives up nothing, because it changes the main menu and Settings only.
 | What ends by itself, a codeplug that is loaded, *Use* in Mode Search and the SFR role | 50 to 100 |
 | From review round 16: the SO-50 arm with its session, the comparison of what a channel sends, the picture that a key belongs to, and satellite channels written by a computer | 100 to 350 |
 | The codeplug write (review rounds 17 and 18): the mark before the first byte, the gate between write and carrier, the check against stored data for every source, the unfinished write with its way out, and two messages | 350 to 800 |
-| A text, a call alert or a radio check goes where PTT would go, or is refused as PTT is (section 5.6) | 50 to 200 |
-| All of stage 1 | 2,050 to 4,550 |
+| A text, a call alert or a radio check goes where PTT would go, or is refused as PTT is (section 5.6) | 75 to 250 |
+| All of stage 1 | 2,075 to 4,600 |
 
 It is in stage 1 and not in stage 5, because stage 1 gives each place its one plan with one number. Without this step,
 stage 1 would build the wrong way out of a scan, Quick Watch and Satellite, and stage 5 would have to replace it. The
@@ -2471,7 +2476,7 @@ then six pull requests with code. They are reviewed one by one, each with its ow
 | 1w | **The codeplug write:** what the radio may transmit from just before the first changed byte to the end of the reload, for every transmitter. With the comparison of what a channel sends | The reviewed inventory | 400 to 900 |
 | 1a | The one step and its contract, with every request of today, what ends by itself, and what the channel in use does after a reload | 1w | 325 to 625 |
 | 1b | Saves and editors | 1w, 1a | 200 to 425 |
-| 1c | Satellite with its arm, dual watch and Quick Watch follow the radio core. A message sent by hand goes where PTT would go (section 5.6) | 1w, 1a | 275 to 900 |
+| 1c | Satellite with its arm, dual watch and Quick Watch follow the radio core. A message sent by hand goes where PTT would go (section 5.6) | 1w, 1a | 300 to 950 |
 | 1d | PTT on the right channel or not at all, and canceled keys | 1w, 1a | With 1e |
 | 1e | The target on the screen: the send plan, the owners, the PTT row, the wait for the picture and the chosen channel. **It turns the switch on** | All | 850 to 1,700 with 1d |
 
@@ -2672,16 +2677,17 @@ The second revision had this wrong.
 
 Stage 1 turns on as a whole. After the inventory, its code is reviewed as six pull requests, and the last one turns the
 switch on (section 10.2). **No question for Dave is open** in this design. Section 5.6 builds on PR #603, which is still
-in review. Two points about DMR data are not settled there: a waiting message when the marker of Quick Watch is moved,
-and the other DMR data that can go out on a channel that is only listened to, which is open in #603.
+in review. One point about DMR data is open in #603 and not solved here: the DMR data that the radio sends by itself can
+go out on a channel that is only listened to.
 
 **The plan for the flash.** By the worst estimate, and with both approved drops, seven images do not fit after all eight
 stages. With VFO A and B, the Quick Menu's pages and the one step of section 5.2, they include the default and the bench
-diagnostics image of the DM-1701. After stage 5, four are over: the maximal and the DMR IP image of the DM-1701, and the
-two MD-UV380 images, by 1,162 and 1,166 bytes. The default MD-UV380 image is one that users install. Before review
-rounds 16 to 18 it still fitted after stage 5, with 188 bytes left. Appendix D has each number. A measured build decides
-before each stage, for flash and for RAM. Any further drop is Dave's decision, and none is proposed. No limit is raised
-without Dave. Dave is being told these numbers.
+diagnostics image of the DM-1701. After stage 5, five are over: the maximal and the DMR IP image of the DM-1701, the two
+MD-UV380 images, by 1,212 and 1,216 bytes, and the default MD-9600 image, by 48 bytes. The default MD-UV380 and MD-9600
+images are ones that users install. Before review rounds 16 to 18 the MD-UV380 one still fitted after stage 5, with 188
+bytes left. The MD-9600 already has both approved drops off. Appendix D has each number. A measured build decides before
+each stage, for flash and for RAM. Any further drop is Dave's decision, and none is proposed. No limit is raised without
+Dave. Dave is being told these numbers.
 
 ## Appendix A. Changes of owner
 
@@ -2758,73 +2764,74 @@ stage 1 and names that set:
 
 ## Appendix D. Flash for each image
 
-Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 8,350 to
-16,750 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
+Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 8,375 to
+16,800 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
 save less than the sum.
 
 | Image | Free today | #604's own drops (crash log screen, task stacks) | Left at the best, with no 0.17 drop | Left at the best, with `CONFIG_GPS_SKY` off | Left at the worst, with `CONFIG_GPS_SKY` and `CONFIG_SIG_TONES` off |
 |---|---|---|---|---|---|
-| DM-1701 default | 3,904 | 4,600 | **-3,146** | 3,630 | **-4,314** |
-| DM-1701 maximal | 104 | 4,600 | **-6,946** | **-170** | **-8,114** |
-| DM-1701 DMR IP extra | 664 | 4,600 | **-6,386** | 390 | **-7,554** |
-| DM-1701 bench diagnostics | 3,620 | 4,600 | **-3,430** | 3,346 | **-4,598** |
-| MD-UV380 default | 2,236 | 4,592 | **-4,822** | 1,970 | **-5,962** |
-| MD-UV380 maximal | 2,232 | 4,592 | **-4,826** | 1,966 | **-5,966** |
+| DM-1701 default | 3,904 | 4,600 | **-3,171** | 3,605 | **-4,364** |
+| DM-1701 maximal | 104 | 4,600 | **-6,971** | **-195** | **-8,164** |
+| DM-1701 DMR IP extra | 664 | 4,600 | **-6,411** | 365 | **-7,604** |
+| DM-1701 bench diagnostics | 3,620 | 4,600 | **-3,455** | 3,321 | **-4,648** |
+| MD-UV380 default | 2,236 | 4,592 | **-4,847** | 1,945 | **-6,012** |
+| MD-UV380 maximal | 2,232 | 4,592 | **-4,851** | 1,941 | **-6,016** |
 | MD-UV380 10 W | Not measured | | | | |
-| MD-9600 default | 19,452 | None needed | 7,802 | Off already | **-4,798** |
-| MD-9600 maximal | 25,336 | None needed | 13,686 | Off already | 1,086 |
+| MD-9600 default | 19,452 | None needed | 7,777 | Off already | **-4,848** |
+| MD-9600 maximal | 25,336 | None needed | 13,661 | Off already | 1,036 |
 | MD-9600 extras | Not measured | | | | |
-| DM-32UV default, maximal | 66,904, 46,784 | None | 55,254, 35,134 | None needed | 42,654, 22,534 |
-| DM-36 default, maximal | 78,480, 58,920 | None | 66,830, 47,270 | None needed | 54,230, 34,670 |
-| DB25-D PRO default, maximal | 105,356, 76,912 | None | 93,706, 65,262 | None needed | 81,106, 52,662 |
-| All hotspot images | 176,068 or more | None | 164,418 or more | None needed | 151,818 or more |
+| DM-32UV default, maximal | 66,904, 46,784 | None | 55,229, 35,109 | None needed | 42,604, 22,484 |
+| DM-36 default, maximal | 78,480, 58,920 | None | 66,805, 47,245 | None needed | 54,180, 34,620 |
+| DB25-D PRO default, maximal | 105,356, 76,912 | None | 93,681, 65,237 | None needed | 81,056, 52,612 |
+| All hotspot images | 176,068 or more | None | 164,393 or more | None needed | 151,768 or more |
 | AnyTone | Not measured | | Only the renamed text | | |
 
-**After stage 1 alone.** Stage 1 is now 2,050 to 4,550. The PTT line on the call screen moved there from stage 4, which
+**After stage 1 alone.** Stage 1 is now 2,075 to 4,600. The PTT line on the call screen moved there from stage 4, which
 is now 450 to 900. The one step for every change of place is new there, with the saves, the satellite check and
 everything else that follows it. What was added to stage 5 later does not change this table. Free after Last heard,
 #604's own drops and stage 1:
 
 | Image | At the best | At the worst | At the worst, with `CONFIG_GPS_SKY` off |
 |---|---|---|---|
-| DM-1701 default | 3,154 | **-3,546** | 3,230 |
-| DM-1701 maximal | **-646** | **-7,346** | **-570** |
-| DM-1701 DMR IP extra | **-86** | **-6,786** | **-10** |
-| DM-1701 bench diagnostics | 2,870 | **-3,830** | 2,946 |
-| MD-UV380 default | 1,478 | **-5,222** | 1,570 |
-| MD-UV380 maximal | 1,474 | **-5,226** | 1,566 |
-| MD-9600 default, maximal | 14,102, 19,986 | 7,402, 13,286 | Off already |
+| DM-1701 default | 3,129 | **-3,596** | 3,180 |
+| DM-1701 maximal | **-671** | **-7,396** | **-620** |
+| DM-1701 DMR IP extra | **-111** | **-6,836** | **-60** |
+| DM-1701 bench diagnostics | 2,845 | **-3,880** | 2,896 |
+| MD-UV380 default | 1,453 | **-5,272** | 1,520 |
+| MD-UV380 maximal | 1,449 | **-5,276** | 1,516 |
+| MD-9600 default, maximal | 14,077, 19,961 | 7,352, 13,236 | Off already |
 
 **This is an estimate, not a result.** By it, stage 1 fits in every image whose free space was measured, with the first
-drop at most, except two images of the DM-1701. The maximal one needs the first drop also at the best estimate, by 646
-bytes. At the worst it is 570 bytes over with the first drop, so it needs the second too, and then has 4,086 left. The
-DMR IP image needs the first drop also at the best estimate, by 86 bytes. **At the worst it is now 10 bytes over with
-the first drop**, so it needs the second too, and then has 4,646 left. Before the rule for a message sent by hand
+drop at most, except two images of the DM-1701. The maximal one needs the first drop also at the best estimate, by 671
+bytes. At the worst it is 620 bytes over with the first drop, so it needs the second too, and then has 4,036 left. The
+DMR IP image needs the first drop also at the best estimate, by 111 bytes. **At the worst it is now 60 bytes over with
+the first drop**, so it needs the second too, and then has 4,596 left. Before the rule for a message sent by hand
 (section 5.6) was in the estimate, it had 190 left with the first drop alone. All of this counts only if #604 really
 saves what the first table lists for its own drops, in each image. Without those 4,600 bytes the DM-1701 maximal would
-be 5,170 bytes over at the worst with `CONFIG_GPS_SKY` off, and 514 bytes over with both drops. The two checks of
+be 5,220 bytes over at the worst with `CONFIG_GPS_SKY` off, and 564 bytes over with both drops. The two checks of
 section 10.2 decide with measured builds, before stage 1 and before each stage is merged. This table allows no drop.
 
 **After stage 5**, at the worst estimate and with both approved drops:
 
 | Image | Left |
 |---|---|
-| DM-1701 default | 486 |
-| DM-1701 maximal | **-3,314** |
-| DM-1701 DMR IP extra | **-2,754** |
-| DM-1701 bench diagnostics | 202 |
-| MD-UV380 default, maximal | **-1,162**, **-1,166** |
-| MD-9600 default | 2 |
+| DM-1701 default | 436 |
+| DM-1701 maximal | **-3,364** |
+| DM-1701 DMR IP extra | **-2,804** |
+| DM-1701 bench diagnostics | 152 |
+| MD-UV380 default, maximal | **-1,212**, **-1,216** |
+| MD-9600 default | **-48** |
 
 - #604's drops were approved for #604, only in images where it needs them. If #604 fits without them, they are **not** a
   saving that this work can take. Using them here would be a new question for Dave.
 - `CONFIG_FM_TX_TONES`, CTCSS transmit and the Satellite tracking plot are in every image, and are not in these sums as
   a saving.
-- **Both MD-UV380 images are over after stage 5** at the worst estimate, by 1,162 and 1,166 bytes, the default one
+- **Both MD-UV380 images are over after stage 5** at the worst estimate, by 1,212 and 1,216 bytes, the default one
   included. Before review rounds 16 to 18 they had 188 and 184 bytes left. Stage 1's parts for these rounds, 450 to
-  1,150 bytes together, and the 50 to 200 bytes for a message sent by hand are the reason.
-- **The default MD-9600 image has 2 bytes left** after stage 5 at the worst estimate, so nothing more may be added to
-  stages 1 to 5 there without a measured build.
+  1,150 bytes together, and the 75 to 250 bytes for a message sent by hand are the reason.
+- **The default MD-9600 image is 48 bytes over after stage 5** at the worst estimate. Before the rule for a message sent
+  by hand it had 202 bytes left. Both approved drops are already off there, so a measured build that shows the same
+  needs a decision by Dave.
 - RAM is not in these tables. Its estimate is 500 to 950 bytes for all stages (section 10.1), and the first measured
   build writes the free RAM of each image beside the flash.
 - "Not measured" is measured before stage 1 (section 10.2). No drop is planned for these images until then.
@@ -2833,7 +2840,7 @@ section 10.2 decide with measured builds, before stage 1 and before each stage i
 - In the worst case, seven images do not fit: all four of the DM-1701, MD-UV380 default and maximal, and the MD-9600
   default. Before VFO A and B and the second Quick Menu page it was five, without the DM-1701 default and bench
   diagnostics. The three default images are for users. The others are for the bench and CI. In the best case, all fit
-  with `CONFIG_GPS_SKY` off, except the DM-1701 maximal: it is 170 bytes over, and with the second drop it has 4,486
+  with `CONFIG_GPS_SKY` off, except the DM-1701 maximal: it is 195 bytes over, and with the second drop it has 4,461
   left.
 
 ## Appendix E. Every way to start a transmission
