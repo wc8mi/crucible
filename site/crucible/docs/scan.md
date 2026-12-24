@@ -101,7 +101,7 @@ The view shows signal bars with a history fade. Only a real call stamps history 
 
 On a tall display, **Down** past the last slot opens **Last heard** under the slots. On a 128×64 display, **Down** past the last slot opens **Last heard** as a second page. **Back**, or **Up** from the top of that list, returns to the slots. **OK** on a slot opens its menu. **OK** on a Last heard entry opens **Talk here** or **Pin to slot**. **Talk here** stays in Quick Watch and tunes that channel.
 
-A 160×128 display shows one **Heard** line for the newest call. A 160×120 display keeps the bars and the PTT line.
+A 160×128 display shows one **Heard** line for the newest call, if there is room. A 160×120 display keeps the bars and the PTT line.
 
 When a slot holds a call, Quick Watch shows the receive screen with a five-position strip. The strip underlines the slot PTT uses when that slot differs from the one with the call.
 <!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--views-and-five-favorite-slots-adr-015 -->
