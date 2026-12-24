@@ -333,6 +333,24 @@ static void call_dmr(const char *theme, bool tg, bool ts, bool cc)
 	script(b);
 	call_rows(&c, tiny() ? text_y("Joe") : text_y("ID 9991234  TS1"));
 }
+// Stage 1: today's call screen, with the plain PTT line in place of "PTT replies" and no new color. 128x64: the name one
+// size smaller and today's timeslot beside it, to make room for the line
+static void a_call_stage1(void)
+{
+	const font_t *s = L->small;
+	if (tiny()) {
+		call_t c = { "ID 9991234", "TG 91 World", "TS1", "", true, false, false, "TG 3100 TS1 CC1" };
+		script("rx:9991234,91,g,N0CALL wait:1000");
+		call_rows(&c, text_y("Joe"));
+		return;
+	}
+	script(CALL_IN);
+	int y = tall() ? 244 : text_y("ID 9991234  TS1") + 2 * s->h;
+	if (tall())
+		clear_row(226, 2 * s->h);
+	clear_row(y, s->h + 3);
+	gfx_text(s, 0, y, "PTT TG 3100 TS1 CC1", ui_col.fg);
+}
 static void a_call_same(void) { call_dmr("", false, false, false); }
 static void a_call_tg(void) { call_dmr("", true, false, false); }
 static void a_call_ts(void) { call_dmr("", false, true, false); }
@@ -576,6 +594,7 @@ static const struct { const char *topic, *name, *label; void (*draw)(void); } sh
 	{ "listen", "after-listen", "PROPOSED: Listen", a_listen },
 	{ "listen", "after-nxdn-listen", "PROPOSED: NXDN Listen", a_nxdn_listen },
 	{ "call", "before-call", "TODAY: TG 91 on TG 3100", b_call },
+	{ "call", "after-call-stage1", "STAGE 1: the PTT line", a_call_stage1 },
 	{ "call", "after-call-same", "PROPOSED: all match", a_call_same },
 	{ "call", "after-call-tg", "PROPOSED: TG differs", a_call_tg },
 	{ "call", "after-call-ts", "PROPOSED: TS differs", a_call_ts },
