@@ -314,6 +314,10 @@ static void tx_service(mem_t *m, uint32_t now_ms)
 		}
 		return;
 	}
+	if (hotspot_press_mark() != mark) {
+		air_session_tx_abort(&m->s);	// TX inhibit came on while it was primed: the provider drops that too
+		return;
+	}
 	stats.tx_keyups++;
 	tx_mark = mark;
 	air_session_tx_go(&m->s);	// (false: AIR_TX_DONE already, cleared on the next poll)

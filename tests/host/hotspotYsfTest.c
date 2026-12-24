@@ -106,7 +106,10 @@ static bool r_set_freq(uint32_t rx, uint32_t tx) { return true; }
 static void r_set_power(uint8_t level) { }
 static void r_leave(void) { leaves++; }
 static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
-static uint32_t r_press_mark(void) { return press; }
+static unsigned press_off_at;	// TX inhibit comes on at this read of the mark from now (0: it doesn't)
+static uint32_t off_keyups;	// ... the key-ups made before it
+static bool off_in_queue;	// ... or as the first chunk before a key-up is queued
+static uint32_t r_press_mark(void);
 static const hotspot_radio_ops_t radio_ops = {
 	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
 	.press_mark = r_press_mark,
@@ -285,6 +288,11 @@ static bool p_queue(uint8_t i, const air_tx_chunk_t *c)
 		return false;
 	}
 	prov[i].q[prov[i].qn++] = *c;
+	if (off_in_queue && i == 0 && !prov[i].on) {
+		off_in_queue = false;
+		press = 0;	// between the check of the mark and tx_begin
+		off_keyups = prov[0].keyups;
+	}
 	return true;
 }
 static void p_end(uint8_t i) { if (prov[i].qn) prov[i].q[prov[i].qn - 1].flags |= AIR_TX_LAST; }
@@ -1224,6 +1232,15 @@ static void test_end(void)
 	CHECK(hotspot_ysf_on() && prov[0].open && hotspot_running());
 }
 
+static uint32_t r_press_mark(void)
+{
+	if (press_off_at != 0 && --press_off_at == 0) {
+		press = 0;
+		off_keyups = prov[0].keyups;
+	}
+	return press;
+}
+
 // A host call from before TX inhibit, or made under it, never keys, whatever of it comes later; the next call does. One
 // on the air goes on to its end
 static void test_inhibit(void)
@@ -1264,8 +1281,42 @@ static void test_inhibit(void)
 	press = 1;
 }
 
+// TX inhibit coming on at each read of the mark on the way to the key-up: no key-up from there on
+static void test_inhibit_reads(void)
+{
+	unsigned nf = make_call("N0CALL", "K7Q2Z", 7, 10);
+	unsigned refused = 0, made = 0;
+
+	for (unsigned at = 0; at <= 60; at++) {
+		press = 1;
+		start(MMDVM_MODE_BIT_YSF);
+		prov[0].keyups = 0;
+		for (unsigned k = 0; k < 4; k++) {
+			to_modem(frames[k]);
+		}
+		press_off_at = at;
+		off_in_queue = at == 0;
+		run(1500);
+		CHECK(press == 0 && prov[0].keyups == off_keyups);
+		refused += off_keyups == 0;
+		made += off_keyups != 0;
+		press = 2;
+		run(1500);
+		CHECK(prov[0].keyups == off_keyups);
+		for (unsigned k = 0; k < nf; k++) {
+			to_modem(frames[k]);
+			run(100);
+		}
+		run(1500);
+		CHECK(prov[0].keyups == off_keyups + 1);
+	}
+	CHECK(refused >= 2 && made >= 2);	// both sides of the key-up were met
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_reads();
 	test_inhibit();
 	test_setup();
 	test_net_call();
