@@ -499,7 +499,7 @@ add a Satellite "unavailable" state. Those stay open for a later change.
 | | |
 |---|---|
 | Status | Accepted: Dave, 2026-12-23, as decision 10 of the [navigation design for 0.17](../navigation-0.17.md#58-talk-here-in-quick-watch-the-chosen-channel). Dave approved the whole design on the same day. Building starts with its stage 1, when the first two stages of Last heard are in `releases/0.17`. |
-| Applies | When all of stage 1 of that design is on, in 0.17. Its code comes as five pull requests. The last one turns it on, and the first four change nothing here. Until then, and for 0.16, everything above stays as it is. |
+| Applies | When all of stage 1 of that design is on, in 0.17. Its code comes as six pull requests. The last one turns it on, and the first five change nothing here. Until then, and for 0.16, everything above stays as it is. |
 | Changes | D4, D5 (A1), A5 and A6, only as listed here. |
 
 Amendment 2 is kept for the plan of Last heard (PR #604), which writes it in its Stage 1.
