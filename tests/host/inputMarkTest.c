@@ -315,6 +315,30 @@ static void test_between_scans(void)
 	CHECK(downs == 2 && down_mark == mark && ups == 1);
 }
 
+// A hold from before TX inhibit that arrives late, after a press made since it is over: refused, and the next press
+// counts all the same
+static void test_late_hold(void)
+{
+	rest();
+	hold(BY_KEY, true);
+	scan(6);
+	hold(BY_KEY, false);
+	scan(6);
+	CHECK(downs == 1 && down_mark == mark && ups == 1);
+	uint32_t current = mark;
+	mark = current - 1u;
+	hold(BY_HOST_PTT, true);
+	mark = current;
+	scan(6);
+	CHECK(downs == 2 && down_mark == 0 && ups == 1);
+	hold(BY_KEY, true);
+	scan(6);
+	CHECK(downs == 3 && down_mark == mark && ups == 2);
+	hold(BY_KEY, false);
+	scan(6);
+	CHECK(downs == 3 && ups == 3);
+}
+
 #if CONFIG_PA_LEVEL_GUIDE
 // The calibration sees the radio's own key alone
 static void test_cal_key(void)
@@ -329,6 +353,16 @@ static void test_cal_key(void)
 	held = 0;
 	scan(6);
 	CHECK(cal_downs == 1 && cal_ups == 1 && ups == 0);
+	hold(BY_HOST_PTT, false);
+	scan(6);
+	hold(BY_HOST_KEY, true);	// the same with the host holding the key itself
+	scan(6);
+	CHECK(cal_downs == 1);
+	held = PTT;
+	scan(6);
+	held = 0;
+	scan(6);
+	CHECK(cal_downs == 2 && cal_ups == 2);
 }
 #endif
 
@@ -409,6 +443,7 @@ int main(void)
 	test_blocked();
 	test_burst();
 	test_between_scans();
+	test_late_hold();
 #if CONFIG_PA_LEVEL_GUIDE
 	test_cal_key();
 #endif

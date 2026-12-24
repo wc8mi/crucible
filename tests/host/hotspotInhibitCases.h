@@ -185,12 +185,43 @@ static void test_inhibit_abort(void)
 	}
 }
 
+// The same caller again, with no end or abort of the call made under TX inhibit: a new call 180 ms after its last frame,
+// more of the old one before that
+static void test_inhibit_gap(void)
+{
+	for (unsigned gap = HOTSPOT_HEADER_GAP_MS - 1u; gap <= HOTSPOT_HEADER_GAP_MS + 1u; gap++) {
+		inhibit_begin();
+		inhibit_on();
+		(void)inhibit_make(0);
+		for (unsigned k = 0; k < 3; k++) {
+			inhibit_send(k);
+		}
+		inhibit_off();
+		run(gap - gap % 5u);	// run() goes by 5 ms
+		now += gap % 5u;
+		if (gap >= HOTSPOT_HEADER_GAP_MS) {
+			inhibit_fresh(0);
+			continue;
+		}
+		uint32_t keyups = prov[0].keyups;
+		unsigned n = inhibit_make(0);
+		for (unsigned k = 0; k < n; k++) {
+			inhibit_send(k);
+			run(INHIBIT_PERIOD_MS);
+		}
+		run(1500);
+		CHECK(prov[0].keyups == keyups);
+		inhibit_fresh(0);
+	}
+}
+
 static void test_inhibit_mixed(void)
 {
 	test_inhibit_prefill();
 	test_inhibit_stale_first();
 	test_inhibit_fresh_first();
 	test_inhibit_abort();
+	test_inhibit_gap();
 	press = 1;
 }
 
