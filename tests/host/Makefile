@@ -2622,6 +2622,16 @@ nandSectorsTest: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/n
                  $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
 
+# Two cuts that leave weak pages, a kind of save each. Not in TESTS: the layer doesn't pass them yet
+# (docs/spec/nand-sectors.md 7). make nand-weak runs them all, about a minute on 8 cores
+NAND_WEAKS := nandWeak0Test nandWeak1Test nandWeak2Test nandWeak3Test
+$(NAND_WEAKS): nandWeak%Test: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
+                              $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
+	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -Wshadow -Wno-unused-function -DNAND_WEAK=$* -o $@ nandSectorsTest.c $(NSECT)
+.PHONY: nand-weak
+nand-weak: $(NAND_WEAKS)
+	@for t in $(NAND_WEAKS); do for p in 0 1 2 3 4 5; do echo $$t $$p; done; done | xargs -P 8 -L 1 sh -c './$$0 $$1'
+
 # The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
 # writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)
 NBLK    := $(ROOT)/drivers/flash/nand_blocks/nand_blocks.c
