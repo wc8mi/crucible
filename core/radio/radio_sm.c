@@ -3463,8 +3463,10 @@ static void set_hear_all_latch(radio_sm_t *sm, bool on)
 	dmr_reconfigure(sm);
 #if CONFIG_AIR
 	if (air_running()) {
-		air_apply(sm);	// NXDN or P25: the receive RAN or NAC and the group squelch (not while transmitting:
-				// the end of the transmission applies it)
+		sm->air_apply_due = true;	// NXDN or P25: the receive RAN or NAC and the group squelch
+		if (!target_locked(sm)) {
+			air_apply(sm);
+		}
 	}
 #endif
 }
@@ -10067,9 +10069,11 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	changed(sm);
 }
 
-// The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET, RREQ_YSF_SET): the engine takes them now
+// The engine takes the channel's settings as they are now: a stored channel's are read from the codeplug, so not while
+// PTT names the channel loaded (target_locked: air_apply_due waits for air_tick)
 static void air_apply(radio_sm_t *sm)
 {
+	sm->air_apply_due = false;
 	air_hear_all(sm);
 #if CONFIG_DSTAR
 	if (dstar_now(sm)) {
@@ -10223,7 +10227,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 			radio_p25_trunk_talk_end();	// back to the control channel
 		}
 #endif
-		air_apply(sm);
+		sm->air_apply_due = true;	// changed meanwhile; not while PTT is held again, on the channel loaded
 		if (sm->view.state == RS_TX) {
 			fm_tx_end(sm, true, now_ms);	// (the transmitter is off already)
 			if (failed) {
@@ -10247,6 +10251,9 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 			air_key(sm, now_ms, sm->view.ch.tx_hz);
 			changed(sm);
 		}
+	}
+	if (sm->air_apply_due && !target_locked(sm)) {
+		air_apply(sm);
 	}
 	if (sm->air_tx || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED) {
 		return;

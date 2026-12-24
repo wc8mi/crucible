@@ -18915,6 +18915,180 @@ static void test_dstar(void)
 }
 #endif	// CONFIG_DSTAR
 
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+// The stored channel's talk target or code is edited while a digital transmission ends, and PTT is held again by then:
+// what follows on the air is still the channel the screen shows, as it was loaded. The edit applies once off the air
+enum { HR_YSF, HR_NXDN, HR_P25, HR_M17, HR_MODES };
+
+static bool hr_setup(int mode)
+{
+	static const uint8_t kinds[HR_MODES] = { CODEPLUG_KIND_YSF, CODEPLUG_KIND_NXDN, CODEPLUG_KIND_P25, CODEPLUG_KIND_M17 };
+
+	setup_codeplug();
+	add(3, "Digital", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = kinds[mode];
+	chans[3].system = 0xFF;
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	switch (mode) {
+#if CONFIG_YSF
+	case HR_YSF:
+		stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 5, .rx_dgid = 5 };
+		start();
+		yfar_begin(0);
+		break;
+#endif
+#if CONFIG_NXDN
+	case HR_NXDN:
+		air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+		stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 5, .tx_ran = 5 },
+						    .unit_id = 4321, .target = 20 };
+		start();
+		nfar_begin(true, 5, 2001, false, 1);
+		break;
+#endif
+#if CONFIG_P25
+	case HR_P25:
+		stored_p25[3] = (p25_conv_cfg_t){ .conv = { 5, 5, P25_SQUELCH_NORMAL }, .unit_id = 1234567, .target = 20,
+						  .talkaround = true };
+		start();
+		far_begin(5, 1001, false, 1);
+		break;
+#endif
+#if CONFIG_M17
+	case HR_M17: {
+		const m17_engine_cfg_t fc = { .hear_any = true };
+		strcpy(m17_call_stub, "N0CALL");
+		stored_m17[3] = (m17_chan_t){ .can = 5, .dest = "W1AW" };
+		start();
+		CHECK(m17_engine_begin(&mrx, &fake_air1, &fc, &mrx_hooks, NULL));
+		break;
+	}
+#endif
+	default: return false;
+	}
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.mode != RADIO_MODE_DMR && sm.view.ch.mode != RADIO_MODE_FM);
+	return true;
+}
+
+static void hr_edit(int mode)
+{
+	(void)mode;
+#if CONFIG_YSF
+	if (mode == HR_YSF)
+		stored_ysf[3].tx_dgid = stored_ysf[3].rx_dgid = 7;
+#endif
+#if CONFIG_NXDN
+	if (mode == HR_NXDN) {
+		stored_nxdn[3].conv.rx_ran = stored_nxdn[3].conv.tx_ran = 7;
+		stored_nxdn[3].target = 21;
+	}
+#endif
+#if CONFIG_P25
+	if (mode == HR_P25) {
+		stored_p25[3].conv.rx_nac = stored_p25[3].conv.tx_nac = 7;
+		stored_p25[3].target = 21;
+	}
+#endif
+#if CONFIG_M17
+	if (mode == HR_M17) {
+		stored_m17[3].can = 7;
+		strcpy(stored_m17[3].dest, "N1ABC");
+	}
+#endif
+	cp_serial++;
+}
+
+// The far end's last call carried the channel as edited (else as it was)
+static bool hr_heard(int mode, bool edited)
+{
+	const uint8_t code = edited ? 7 : 5;
+
+	switch (mode) {
+#if CONFIG_YSF
+	case HR_YSF: return yfar.rx.call.dgid == code;
+#endif
+#if CONFIG_NXDN
+	case HR_NXDN: return nfar_heard.call.ran == code && nfar_heard.call.vcall.dst == (edited ? 21 : 20);
+#endif
+#if CONFIG_P25
+	case HR_P25: return far_heard.call.nac == code && far_heard.call.lc.tgid == (edited ? 21 : 20);
+#endif
+#if CONFIG_M17
+	case HR_M17: {
+		char dest[16];
+		m17_addr_decode(mrx_got.call.dst, dest);
+		return mrx_got.call.can == code && strcmp(dest, edited ? "N1ABC" : "W1AW") == 0;
+	}
+#endif
+	default: return code == 0;
+	}
+}
+
+static void test_air_held_codeplug(void)
+{
+	for (int mode = 0; mode < HR_MODES; mode++) {
+		if (!hr_setup(mode))
+			continue;
+		int tx = hw.tx_calls;
+		printf("# held PTT, edited codeplug: mode %d\n", mode);
+		req(RREQ_PTT, 1);
+		run(1000);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hr_heard(mode, false));
+		// Twice over: each end finds PTT held again
+		for (int over = 0; over < 2; over++) {
+			req(RREQ_PTT, 0);
+			run(10);
+			CHECK(sm.view.state == RS_TX && !sm.ptt);
+			if (over == 0)
+				hr_edit(mode);
+			req(RREQ_PTT, 1);
+			run(1500);
+			CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_calls == tx + 2 + over && hr_heard(mode, false));
+			CHECK(sm.view.ch.tx_hz == 446100000 && sm.codeplug_serial != cp_serial);
+		}
+#if CONFIG_DMR
+		// Digital monitor toggled in the transmission: the engine takes it, and the edit, only once off the air
+		req(RREQ_DMR_HEAR_ALL, 1);
+		run(500);
+		CHECK(sm.view.state == RS_TX && hr_heard(mode, false));
+		req(RREQ_DMR_HEAR_ALL, 0);
+		run(500);
+		CHECK(sm.view.state == RS_TX && hr_heard(mode, false));
+#endif
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(sm.view.state != RS_TX && !hw.keyed && sm.codeplug_serial == cp_serial);
+		req(RREQ_PTT, 1);
+		run(1000);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 4 && hr_heard(mode, true));
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(sm.view.state != RS_TX && !hw.keyed);
+#if CONFIG_YSF
+		yfar_stop();
+#endif
+#if CONFIG_NXDN
+		nfar_stop();
+#endif
+#if CONFIG_P25
+		far_stop();
+#endif
+#if CONFIG_M17
+		if (mode == HR_M17)
+			m17_engine_end(&mrx);
+#endif
+	}
+	aud.feed = false;
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
 #if CONFIG_AIR && CONFIG_BEEP
 // The talk permit and call end tones in the air modes (radio-features.md 4), each built mode the same way: the permit
 // when our voice goes on air, the call end tone when a call we played ends; neither with its switch off (Settings >
@@ -23303,6 +23477,9 @@ int main(void)
 #endif
 #if CONFIG_DSTAR
 	test_dstar();
+#endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+	test_air_held_codeplug();
 #endif
 #if CONFIG_AIR && CONFIG_BEEP
 	test_air_tones();
