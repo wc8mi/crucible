@@ -6,13 +6,12 @@
 | | |
 |---|---|
 | Status | Proposed; targets 0.18. No code written, nothing built or tested for this record |
-| Date | 2026-12-24, revision 3: the owner's answers to Q1 to Q8, and the corrections of the second review. One question is open: [Q9](#q9-what-a-saved-slot-applies-to) |
+| Date | 2026-12-24, revision 3: the owner's answers to Q1 to Q8, and the corrections of the second review. |
 | Decides | How the radio enters, runs and leaves power calibration. Item 134 |
-| Amends | ADR 017 (power calibration on the radio): how its menu opens, its radio phases, and D8's rule that only the DM-32UV has four slots ([Q6](#q6-the-fourth-slot)). Whether it also amends D8's block matching is open ([Q9](#q9-what-a-saved-slot-applies-to)). Its steps, bounds and JSON file backup stay, except the parts cut on the MD-UV380 |
+| Amends | ADR 017 (power calibration on the radio): how its menu opens, its radio phases, and D8's rule that only the DM-32UV has four slots and block matching ([Q6](#q6-the-fourth-slot)). Its steps, bounds and JSON file backup stay, except the parts cut on the MD-UV380 |
 
 "Owner" marks a decision by the owner. Everything else is this record's proposal. The owner has answered questions Q1
-to Q8 ([The owner's answers](#the-owners-answers)). **One question is open for the owner:**
-[Q9, what a saved slot applies to](#q9-what-a-saved-slot-applies-to).
+to Q8 ([The owner's answers](#the-owners-answers)). No question is open.
 
 Code references are to PR 599's head, `e4ce11bcd`, which this branch contains. Line numbers will move.
 [Not checked](#not-checked) lists what this record takes from a report or has not verified.
@@ -61,6 +60,7 @@ The review of this record's first draft found the direction sound but asked for 
 | Power lost during Save, Clear or Undo | The screen says to keep the radio on. The result shows only after the readback ([Q4](#q4-power-lost-during-save-clear-or-undo)) | e6572 |
 | UART readiness | Read the UART setup back. If it is wrong, start normally ([Q5](#q5-the-cable-and-uart-readiness)) | e6567 |
 | Slots | Every 0.18 image stores and uses four slots ([Q6](#q6-the-fourth-slot)) | e6572 |
+| What a saved slot covers | Its whole 10 MHz block, on every 0.18 radio, as on the DM-32UV ([Q6](#q6-the-fourth-slot)) | e6580 |
 | Idle USB | The check uses sessions, plus the USB connected signal where there is one ([Q7](#q7-an-idle-usb-connection)) | e6572 |
 
 **One conflict, settled by the exception above.** The study's six parts include Undo. Cutting all six means the
@@ -408,7 +408,7 @@ limits and its own bench check first (ADR 017).
 | Host, `radioCoreTest.c` | Every limit in section 3 refuses the test, also with AM receive and broadcast FM not built. Lockout on and off, with and without `CONFIG_SYNTH_LOCK`, also on a frequency the radio can't receive. PTT held at the start does nothing until released |
 | Host, `sharedPttTest.c` | With only the port started and nothing reading it, good bytes and bursts of malformed or late bytes never read as PTT, also after the buffer is full. A break followed by a quiet low line does read as PTT, which records the limit. A UART whose setup reads back wrong gives a normal start |
 | Host, `settingsTest.c` | A supply cut at each flash write of Save, Clear and Undo, and of a Clear of the last slot, loads either the whole old set or the whole new set. The verified save writes a record on a new radio with no change to save |
-| Host, `settingsTest.c`, slots | Four slots and Undo, then an image without the menu, a settings save there, and back: all four slots and Undo are still there. In both images each slot gives the same drive at its own frequency, elsewhere in its block and outside the block, as Q9 decides. Old three-slot records load. The MD-UV380's layout, four slots and no Undo page, has its own run |
+| Host, `settingsTest.c`, slots | Four slots and Undo, then an image without the menu, a settings save there, and back: all four slots and Undo are still there. In both images each slot gives the same drive at its own frequency, elsewhere in its block and outside the block. Old three-slot records load. The MD-UV380's layout, four slots and no Undo page, has its own run |
 | Host, gate test | For transmit, host and flash entry: work queued before the gate, work that arrives as it closes, and work after it. Nothing is running at the reset, and the gate is open again after each refusal and after a restart that returns |
 | Host, network tests | For both TFTP files, over PPP and USB network: the link ends before, during and after the commit, with the results of finding 14. The entry is refused while a write is open, being committed or left to resume |
 | Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. The first page's OK. Save, Clear, Undo, and the MD-UV380's menu without its six parts. "Keep the radio on" shows until the readback. Leaving waits for the write and its result, in the queued, running and result-on-its-way states, and always restarts. A failed settings save. A restart that returns. MD-UV380 entry with no transmit frequency |
@@ -479,7 +479,7 @@ it. "Not re-verified" means taken from a review or the size study.
 | 13 | Power loss in a write | Gap | Resolved; Q4 answered |
 | 14 | TFTP, restart admission | Gap | Resolved in the design; Q2 and Q3 answered |
 | 15 | Cable and PTT | Gap | Resolved, with the quiet-low limit; Q5 and Q7 answered |
-| 16 | Radios over budget | Gap | Resolved by the owner's choices; Q6 answered, Q9 open |
+| 16 | Radios over budget | Gap | Resolved by the owner's choices; Q6 answered |
 
 ### Finding 1: the restart reason
 
@@ -779,8 +779,8 @@ purpose more than needed: it draws current.
 image, so the first draft's hotspot image route is dropped. Each radio still needs exact on and off sizes and a stack
 check for its default, maximal and hotspot images.
 
-**The number of slots is resolved by [Q6](#q6-the-fourth-slot). What a slot applies to is open:**
-[Q9](#q9-what-a-saved-slot-applies-to). Two things differ between images today, not one:
+**The slots are resolved by [Q6](#q6-the-fourth-slot),** both their number and what they cover. Two things differ
+between images today, not one:
 
 | Image | Slots kept | A slot applies to | Undo |
 |---|---|---|---|
@@ -802,7 +802,8 @@ exact match in `releases/0.16`, and the switches. Not re-verified: each board's 
 ## The owner's answers
 
 The owner answered Q1 to Q8 on 2026-12-24 (item 134, e6567 for Q1, Q2, Q3, Q5 and Q8, e6572 for Q4, Q6 and
-Q7). Each entry gives the answer, what it does not cover, and the options not taken.
+Q7, and e6580 for what a slot covers in Q6). Each entry gives the answer, what it does not cover,
+and the options not taken.
 
 ### Q1. The handoff: what may start calibration?
 
@@ -876,19 +877,19 @@ It proves the setup. It does not prove that a byte would arrive, and it does not
 
 ### Q6. The fourth slot
 
-**Answer: every 0.18 image stores and uses four slots.** This covers images with and without the menu, the hotspot image
-among them, on each radio that has calibration slots. The AnyTone radios have slots but do not get the menu.
+**Answer: every 0.18 image stores and uses four slots, and a saved slot covers its whole 10 MHz block on every radio.**
+This applies to images with and without the menu, the hotspot image among them, on each radio that has calibration slots. The AnyTone radios have slots but do not get the menu.
 
 | Rule | Detail |
 |---|---|
 | Kept | Four slots, in the same page layout in every image of a radio |
-| Used | A slot gives the same power in every image of a radio. **What it applies to is open ([Q9](#q9-what-a-saved-slot-applies-to)).** The proposal, not confirmed by the owner, is ADR 017's block rule everywhere: the slot on the exact frequency first, else the slot whose 10 MHz block holds it. Exact matching in the images without the menu would not be "using" the slot as the user set it |
+| Used | A slot gives the same power in every image of a radio. It covers its whole 10 MHz block on every radio (Owner, e6580), by ADR 017's block rule: the slot on the exact frequency first, else the slot whose 10 MHz block holds it. Exact matching in the images without the menu would not be "using" the slot as the user set it |
 | Undo | An image without the menu writes the Undo page back unchanged. If something in that image changes a slot, that slot's Undo is dropped, so an Undo never brings back values from before a later edit |
 | MD-UV380 | Four slots and no Undo page in every image |
 
 **This amends ADR 017 D8,** which gives four slots and block matching to the DM-32UV only and leaves the other radios on
-three slots and exact frequencies. The four slots are decided. The block matching is not: it depends on
-[Q9](#q9-what-a-saved-slot-applies-to). If the owner chooses it, the effect on slots users already have is:
+three slots and exact frequencies. The DM-32UV keeps its rule, and the other radios now get the same one. The effect on
+slots users already have:
 
 - **A slot saved for one frequency starts to apply to its whole 10 MHz block.** A slot on 146.000 MHz then also sets the
   power at 144.300 MHz. The release notes and the usage guide have to say so.
@@ -903,6 +904,7 @@ The cost in images without the menu, in flash and RAM, is not measured.
 | Not taken | Why |
 |---|---|
 | Keep four, use three in images without the menu | The fourth slot would have no effect there, and the user would have to be told |
+| Slots that cover only the exact saved frequency | Four slots would serve four frequencies. The owner chose the block rule (e6580) |
 | Three slots everywhere | Matches the 0.16 line's page, but 0.16 would still apply them to exact frequencies only. One slot fewer, and slot 4 of the 0.15.10 menu build would need a rule |
 
 ### Q7. An idle USB connection
@@ -935,7 +937,7 @@ The two notices to unplug the cable stand in for the rest.
 | No frequency, or one the radio can't transmit on | The entry is refused: "The radio can't transmit there" |
 | Where it is kept | Next to the reason, in the same memory. It belongs to that one restart: armed with `B`, read back with it, and cleared with it on every path |
 | Checked again at the start | With the same band and limit checks. If it fails, the radio starts normally. There is no default frequency |
-| Use | It opens the slot whose block holds it (or, with option B of [Q9](#q9-what-a-saved-slot-applies-to), the slot on that exact frequency), or gives a new slot its frequency. For another frequency, the user leaves, picks another channel and enters again |
+| Use | It opens the slot whose block holds it, or gives a new slot its frequency. For another frequency, the user leaves, picks another channel and enters again |
 
 It costs another kept word. The implementation has to check that both platforms have room for it next to the reason.
 
@@ -943,26 +945,6 @@ It costs another kept word. The implementation has to check that both platforms 
 |---|---|
 | Keep the typed frequency | Would reopen the choice of six cuts, and would need a measurement of the chosen build |
 | A list of channels in calibration mode | New code that checks channels, likely more than the cut saves |
-
-## Open question for the owner
-
-### Q9. What a saved slot applies to
-
-The answer to Q6 says that every 0.18 image stores and uses four slots. It does not say which transmit frequencies a
-slot applies to. Today a slot applies to its whole 10 MHz block only on the DM-32UV with the menu. In every other image
-it applies to its exact frequency only.
-
-| Option | For | Against |
-|---|---|---|
-| A. The whole 10 MHz block, on every radio | The same rule as the DM-32UV's menu. One slot serves all channels in its block | Changes slots users already have: one saved for a single frequency then sets the power in its whole block. The release notes must say so. One drive across a block is less exact away from its frequency |
-| B. Only the exact saved frequency | On the radios other than the DM-32UV, saved slots keep the effect they have now | Four slots cover four frequencies. A channel on another frequency uses factory power. The menu's block texts and its one-slot-per-block rule do not fit the radios that use this rule |
-
-For option B the owner also has to say whether the DM-32UV keeps the block rule that ADR 017 D8 gives it. This record
-assumes that it does, because that is an earlier decision of the owner.
-
-With either option, all images of one radio have to use the same rule, or a change of image changes the power. The
-answer is needed before the slot code of any radio other than the DM-32UV. The rest of this record does not depend on
-it.
 
 ### Smaller points
 
@@ -996,5 +978,5 @@ it.
 | A transmission stops at once on a restart | Both platforms' code switches the transmitter off first. The time is a bench check |
 | `core/app/watchdog.c`, `dmrDataService.c`, the codeplug migration, and the STM32F4 boards' PTT inputs | From the second review, not read again here |
 | Audio path or GPS module that needs its own gate | Not checked |
-| How far the power drifts across a 10 MHz block with one drive, on the radios other than the DM-32UV | Not measured. It bears on Q9 |
+| How far the power drifts across a 10 MHz block with one drive, on the radios other than the DM-32UV | Not measured |
 | Drive limits and calibration on the DM-36, DB25-D PRO and STM32F4 radios | Not checked |
