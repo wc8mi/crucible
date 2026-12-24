@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
+
 # DMR data services
 
 Text messages, packet data answers, CSBK call alert and radio check, ARS registration and LRRP location answers on
@@ -758,6 +761,11 @@ A request counts from when it is handed in (the press mark,
 | Answer (response, TMS ACK, CSBK answer, LRRP), ARS | waits for the end of the block, within its own time limits |
 
 A list on the air goes on to its end.
+
+A new text, call alert or radio check is taken at once when the one before it can't go out any more: it is still in the
+queue, its list waits for a clear channel, or its last try was refused. One that did go out holds the next back until
+its answer or time-out, as without a block. A UDP datagram of the stack's own (`dmr_data_send_udp`) is refused until the
+next tick has ended the old one.
 
 ### 12.7 Open
 

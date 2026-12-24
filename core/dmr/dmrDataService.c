@@ -168,6 +168,7 @@ static struct
 	uint8_t state;						// dmr_req_state_t
 	uint8_t tries;
 	bool waiting;						// sent, waiting for the answer until due
+	bool refused;						// the last try didn't go out
 	uint32_t due;
 	uint32_t startedAt;
 	uint32_t mark;						// pressMark when it was asked for
@@ -184,6 +185,7 @@ static struct
 	uint8_t tries;
 	uint8_t seq;
 	bool waiting;
+	bool refused;						// the last try didn't go out
 	uint32_t due;
 	uint32_t mark;						// pressMark when it was asked for
 	char text[sizeof(((dmrDataTMS_t *)0)->text)];
@@ -477,6 +479,7 @@ static struct
 	const uint8_t *l4;
 	int length;
 	uint64_t blocks;					// a selective retry's blocks (0: all of them)
+	bool refused;						// the last try didn't go out
 	uint32_t since;						// taken / due
 	uint32_t due;
 	uint32_t mark;						// pressMark when it was asked for (our TMS ACK: not looked at)
@@ -1004,11 +1007,12 @@ static void ipTxDone(bool ok)
 	{
 		return;
 	}
-	if (!ipx.confirmed)
+	if (!ipx.confirmed || (!ok && ipStale()))// from before a block and not out: no other try will come
 	{
 		ipFinish(ok ? DMR_REQ_OK : DMR_REQ_FAILED);
 		return;
 	}
+	ipx.refused = !ok;
 	ipx.state = IPX_WAITING;// a list that didn't go out counts as a try: waited out like one without a response
 	ipx.due = now + (ok ? DMR_IPC_RESPONSE_MS : 500);
 }
@@ -1137,6 +1141,7 @@ static bool smsTransmit(void)
 		return false;
 	}
 
+	sms.refused = false;
 	if (sms.format == DMR_SMS_FORMAT_T3_UDT)
 	{
 		if (!channel.trunked || channel.privacy.mode != DMR_DATA_PRIVACY_CLEAR || env.txSmsUdt == NULL ||
@@ -1330,11 +1335,17 @@ static void smsTxDone(bool ok)
 	{
 		return;
 	}
+	if (!ok && stale(sms.mark))
+	{
+		smsFinish(DMR_REQ_FAILED);// no other try will come: the next request doesn't wait for one
+		return;
+	}
 	if (sms.format == DMR_SMS_FORMAT_T3_UDT || !sms.ack)
 	{
 		smsFinish(ok ? DMR_REQ_OK : DMR_REQ_FAILED);
 		return;
 	}
+	sms.refused = !ok;
 	sms.waiting = true;// a list that didn't go out counts as a try: waited out like one without an ACK
 	sms.due = now + (ok ? ((sms.format == DMR_SMS_FORMAT_ETSI) ? SMS_ETSI_ACK_MS : SMS_ACK_MS) : 1000);
 }
@@ -1370,6 +1381,7 @@ static bool signalTransmit(void)
 	}
 	queueTx(dmrDataBuildCSBK(buf, txBursts), TXK_SIGNAL);
 	sig.tries++;
+	sig.refused = false;
 	sig.state = DMR_REQ_SENDING;
 	return true;
 }
@@ -1464,8 +1476,13 @@ static void signalTick(void)
 
 static void signalTxDone(bool ok)
 {
-	if (sig.state == DMR_REQ_SENDING)
+	if ((sig.state == DMR_REQ_SENDING) && !ok && stale(sig.mark))
 	{
+		signalFinish(false);// as smsTxDone
+	}
+	else if (sig.state == DMR_REQ_SENDING)
+	{
+		sig.refused = !ok;
 		sig.waiting = true;
 		sig.due = now + (ok ? SIGNAL_ANSWER_MS : 500);
 	}
@@ -2083,6 +2100,30 @@ void dmrDataServicePowerOffCanceled(void)
 
 // --- Tick ---
 
+static bool listWaits(uint8_t kind)
+{
+	return txPending && !txRunning && (txKind == kind);
+}
+
+// A request from before a block with nothing on the air and no answer to wait for (its list waits, or its last try was
+// refused): it never goes out, so it doesn't stand in the way of the next one
+static bool smsOver(void)
+{
+	bool ipOver = ipx.sms && ((ipx.state == IPX_QUEUED) || ((ipx.state == IPX_WAITING) && ipx.refused) ||
+			((ipx.state == IPX_SENDING) && listWaits(TXK_IP)));
+
+	return stale(sms.mark) && ((sms.state == DMR_REQ_QUEUED) ||
+			((sms.state == DMR_REQ_SENDING) && ((sms.waiting && sms.refused) || listWaits(TXK_SMS) || ipOver)));
+}
+
+static bool sigOver(void)
+{
+	return stale(sig.mark) && ((sig.state == DMR_REQ_QUEUED) ||
+			((sig.state == DMR_REQ_SENDING) && ((sig.waiting && sig.refused) || listWaits(TXK_SIGNAL))));
+}
+
+static void dropOldList(void);
+
 static void takeMailbox(void)
 {
 	bool smsReq = false, sigReq = false, setReq = false;
@@ -2124,6 +2165,23 @@ static void takeMailbox(void)
 	if (setReq)
 	{
 		dmrDataServiceSetSettings(&newSettings);
+	}
+	// One from before TX inhibit ends first: it never goes out, and doesn't take the place of the one made now
+	dropOldList();
+	if (smsReq && smsOver())
+	{
+		if (ipx.sms)
+		{
+			ipFinish(DMR_REQ_FAILED);
+		}
+		else
+		{
+			smsFinish(DMR_REQ_FAILED);
+		}
+	}
+	if (sigReq && sigOver())
+	{
+		signalFinish(false);
 	}
 	if (smsReq)
 	{
@@ -2193,6 +2251,15 @@ static bool listStale(void)
 			return stale(txMark);
 		default:
 			return false;
+	}
+}
+
+static void dropOldList(void)
+{
+	if (txPending && !txRunning && listStale())
+	{
+		txPending = false;
+		txGiveUp();
 	}
 }
 
@@ -2294,11 +2361,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 		rxResult(dmrDataRxConfirmedEnd(), false);
 	}
 
-	if (txPending && !txRunning && listStale())
-	{
-		txPending = false;
-		txGiveUp();
-	}
+	dropOldList();
 	if (txPending && !txRunning)
 	{
 		// Replies go at once: the sender waits for them, and they follow its packet, not ours
@@ -3163,7 +3226,8 @@ bool sms_send(uint32_t dst, bool group, const char *text, bool ack_requested, dm
 		return false;
 	}
 	lock();
-	if (!mailbox.smsPending && (sms.state != DMR_REQ_QUEUED) && (sms.state != DMR_REQ_SENDING))
+	if (!(mailbox.smsPending && !stale(mailbox.smsMark)) && (smsOver() ||
+			((sms.state != DMR_REQ_QUEUED) && (sms.state != DMR_REQ_SENDING))))
 	{
 		mailbox.smsDst = dst;
 		mailbox.smsGroup = group;
@@ -3236,7 +3300,8 @@ static bool signalRequest(uint8_t kind, uint32_t dst)
 		return false;
 	}
 	lock();
-	if (!mailbox.sigPending && (sig.state != DMR_REQ_QUEUED) && (sig.state != DMR_REQ_SENDING))
+	if (!(mailbox.sigPending && !stale(mailbox.sigMark)) && (sigOver() ||
+			((sig.state != DMR_REQ_QUEUED) && (sig.state != DMR_REQ_SENDING))))
 	{
 		mailbox.sigKind = kind;
 		mailbox.sigDst = dst;
