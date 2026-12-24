@@ -508,7 +508,7 @@ class Radio:
         test that writes joins the run)"""
         self._writer = not observe
         self._observing = False
-        self._watch_s = None            # the link watch the first hold settled on (0: this build has none)
+        self._watch_s = None            # the watch the holding link was set to, for its replacements (None: no hold yet)
         self._txlim = None              # the firmware has the test TX limit (_discover_limit, tx_gate); None: not asked yet
         self._seen = None               # (link, evidence) of the last limit readback: what the grant's proof is made of
         self.claims = {}                # id(link) -> (link, port, "block"/"list"): what this run may have set there and no read has settled
@@ -637,7 +637,7 @@ class Radio:
         ro = self._read_only()
         old = self.__dict__.get("_link")
         if old is not None and "hold_watch_s" in getattr(old, "__dict__", {}) and old.hold_watch_s == 0:
-            self._watch_s = 0           # a renewal found a build without the watch: no new link asks for it again
+            self._watch_s = 0           # the owner set the old link's watch off: its replacement keeps it off
         opts = {}                       # only what differs from a writer's plain open (a test's stand-in link takes none)
         if ro:
             opts.update(hold=False, read_only=True, air_ok=self._allow_rf())
@@ -777,7 +777,7 @@ class Radio:
                 if until is not None:
                     link.hold_until = link.hold_retry_until = None
                     link._hold_asked = False
-            self._watch_s = link.hold_watch_s       # a build without the watch is not asked for it again
+            self._watch_s = link.hold_watch_s       # as set, not as answered: a refused watch is asked for again
 
     def observing(self, on):
         """An observer's test is reading: the link is read-only for it, so no hold is asked for (not even the

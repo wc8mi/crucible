@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""The send cutoff of an exchange (DebugLink._frame, _final_check), checked at the last point before a frame is sent.
+"""The send cutoff of an exchange (DebugLink.bounded), checked at the send itself.
 
 Every case moves the fake clock across a cutoff (or 1 ms short of it) while a frame is being framed, admitted or prepared by
 the transport, then checks the time of each frame the fake wire got: none at or past the cutoff when it is crossed, and

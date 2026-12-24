@@ -342,16 +342,20 @@ BUSY, the plain take after a refused watch, the identity read before each of tho
 the first. **Completing** a candidate whose ping or UID reply was in flight (its first UID ask, its one look, its first take,
 the install) may run up to `deadline`, and no later. A take that went out and was not settled is handed back by the close
 whatever the time; a refused watch left nothing to hand back. `DebugLink.request` retransmits after BUSY on its own, so
-each retransmission, and its 30 ms pause, is a new exchange. Every exchange has one absolute **send cutoff** (a
-`time.monotonic()` value), carried through framing, admission and every child exchange to the last point before the
-frame is sent (`DebugLink._final_check`, called by the port after admission and by a transport that prepares or resends,
-such as DMRIP's HELLO and resends). The cutoff of a first frame is the earlier of `exchange_until` and `until=`; that of a
-retransmission the earlier of `retry_until`, `until=` and the end of the BUSY window. A hold renewed for an exchange (the
-identity read, the take, the plain take after a refused watch) and the proof's reads are children of it, and a child can
-only tighten the cutoff. A take is judged by the bound of its own ask (`hold_until` for the first, `hold_retry_until` for
-a later one). No command is exempt, and a frame refused at the cutoff raises `SendCutoff` with nothing sent: the proof,
-the hold on record and the endpoint are left as they were. A handback is cleanup and carries none. A request with no bound
-has no cutoff. A request already sent runs to its reply. The mic gain test's `wait_link` returns as soon as a
+each retransmission is a new exchange. Every exchange has an absolute **send cutoff** (a `time.monotonic()` value),
+checked at the send itself (the serial write, the UDP send or each DMRIP datagram), after admission and any preparation
+([debug link spec](../../docs/spec/debuglink.md#8-host-send-cutoffs-and-hold-tracking)). The cutoff of a first frame is
+the earlier of `exchange_until` and `until=`. A retransmission also ends at `retry_until` and, on a bounded request, at
+the end of the BUSY window. The pause before it ends at the cutoff at the latest, and `SendCutoff` is raised there if no
+retransmission can follow. Without a bound, the pause is not shortened. The identity read and the take of a renewal and
+the proof's reads are children of the exchange, and a child can only tighten the cutoff. A take is also judged by the
+bound of its own ask (`hold_until` for the first, `hold_retry_until` for a later one). No command is exempt.
+
+A request none of whose frames went raises `SendCutoff`, and the proof, the hold on record and the endpoint are left as
+they were. If a DMRIP datagram of the request already went, a resend or recovery refused at the cutoff is a lost answer:
+the request raises `DebugLinkError` without a status, and may have taken effect. `hold()` returns a Boolean, `False` for
+a take refused at its cutoff; `acquire()` raises `SendCutoff` there. A handback is cleanup and carries no cutoff. A
+request with no bound has none. A request already sent runs to its reply. The mic gain test's `wait_link` returns as soon as a
 reconnect is confirmed, with each look at the ports at most 3 s and inside what is left of its 3 minutes. An install
 already running is not cut short. A `LINK_HOLD` sequence number is not reused while a
 late duplicate answer may carry it (the last 64 holds' numbers are held back), and a PTT answer must echo the request's

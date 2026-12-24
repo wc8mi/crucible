@@ -1593,7 +1593,9 @@ check and the send. Without a cutoff, nothing changes.
 - On a bounded request, the pause after a busy answer ends at the cutoff at the latest. If no retransmission can go
   after the pause, `SendCutoff` is raised then. Without a bound, the pause is not shortened.
 - A cutoff stops sends only. An answer to a frame that already went is still taken.
-- A hold renewal inside a request keeps the request's cutoff. A refused renewal does not stop the request by itself.
+- A hold renewal inside a request keeps the request's cutoff. On a plain link, a renewal that is refused or unanswered
+  stays due, and the request goes on. On a writer's link of a HIL run, or a link that was asked to hold, the request
+  goes only after the radio confirms the hold again (or reports that it does not have the command).
 - Giving back a hold (`hold(False)`, `close()`) is cleanup: no cutoff applies. `with link.cleanup():` does the same
   for other cleanup, such as releasing PTT.
 

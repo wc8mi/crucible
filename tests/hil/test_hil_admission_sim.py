@@ -7,8 +7,8 @@ serial port that holds each frame to the rule at the moment it is written:
     build without LINK_HOLD), at the start, a promotion, a reopening, a recovery and after the idle expiry;
   - a read-only (observer's) link sends only reads and the handback of a hold, never RADIO, KEY, PTT, a register or
     memory write, an RX2 forward, a new hold or a raw byte, and opens the air only with --allow-rf;
-  - a candidate link is installed only after it answered a ping, and a link that found the radio without a watch
-    asks for none again.
+  - a candidate link is installed only after it answered a ping, and a radio that refused a watch is
+    asked for it again on the next link.
 
 No radio: these run anywhere. Mixed orders of observer, writer, promotion, observing, reopening and recovery run
 against the same checker."""
@@ -241,7 +241,7 @@ def test_release_is_the_one_frame_a_read_only_link_may_send_beyond_reads(strict)
     end(g)
 
 
-# ── recovery: only a pinged candidate is installed, and a watchless build is not asked for a watch again ─────────
+# ── recovery: only a pinged candidate is installed, and a refused watch is asked for again ──────────────────
 
 def test_released_installs_a_link_only_after_it_answered_a_ping(strict, quick_time):    # noqa: F811
     g, r = radio()
@@ -288,7 +288,7 @@ def test_released_never_installs_a_link_that_does_not_answer(strict, quick_time)
 
 
 @pytest.mark.parametrize("how", ["reacquire", "released", "reconnect"])
-def test_a_watchless_build_is_not_asked_for_a_watch_on_any_reopening(strict, how, clock, quick_time):  # noqa: F811
+def test_a_watchless_build_is_asked_for_the_watch_again_on_every_reopening(strict, how, clock, quick_time):  # noqa: F811
     real = D.serial.serial_for_url
 
     def no_watch(url, baud, timeout=None):
@@ -562,7 +562,7 @@ def test_the_observer_reads_the_run_option_again_when_it_starts_observing(strict
 
 
 @pytest.mark.parametrize("how", ["reacquire", "released", "reconnect"])
-def test_a_watch_refused_at_a_renewal_is_not_asked_for_on_the_next_link(strict, how, clock):
+def test_a_watch_refused_at_a_renewal_is_asked_for_again_on_the_next_link(strict, how, clock):
     g, r = radio()
     first = strict[0]
     assert holds_of(first) == [WATCH]                   # the open took the watch
@@ -580,6 +580,25 @@ def test_a_watch_refused_at_a_renewal_is_not_asked_for_on_the_next_link(strict, 
         r.reconnect(timeout=5)
     for p in strict[1:]:
         assert holds_of(p)[:1] == [WATCH], p.sent            # the new link asks the watch again
+    end(g)
+
+
+@pytest.mark.parametrize("how", ["reacquire", "released", "reconnect"])
+def test_a_watch_the_owner_set_off_stays_off_on_the_next_link(strict, how, clock):
+    g, r = radio()
+    r.link.hold_watch_s = 0
+    if how == "reacquire":
+        r.link.close()
+        r.reacquire(2, 0, "a test")
+    elif how == "released":
+        with r.released():
+            pass
+    else:
+        r.reconnect(timeout=5)
+    later = [p for p in strict[1:] if holds_of(p)]
+    assert later, how
+    for p in later:
+        assert holds_of(p)[0] == PLAIN_HOLD, p.sent
     end(g)
 
 
