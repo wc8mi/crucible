@@ -81,8 +81,8 @@ __attribute__((hot)) static void on_event(const air_event_t *ev, void *ctx)
 			fill(s);
 		break;
 	case AIR_EV_TX_DONE:
-		if (s->tx == AIR_TX_IDLE)
-			break;
+		if (s->tx != AIR_TX_ON && s->tx != AIR_TX_ENDING)
+			break;	// not of a transmission that began: one being primed goes on
 		s->failed = ev->arg != 0;	// before the state: the owner's task reads failed once it sees DONE
 		if (s->failed)
 			s->stats.tx_failed++;
@@ -126,8 +126,8 @@ void air_session_close(air_session_t *s)
 
 	if (!air)
 		return;
-	if (s->tx == AIR_TX_ON || s->tx == AIR_TX_ENDING)
-		air->tx_abort();
+	if (s->tx != AIR_TX_IDLE && s->tx != AIR_TX_DONE)
+		air->tx_abort();	// (a prime too: its chunks are the provider's until dropped)
 	air->close();
 	s->air = NULL;
 	s->tx = AIR_TX_IDLE;
@@ -185,8 +185,11 @@ void air_session_tx_abort(air_session_t *s)
 	if (!s->air || s->tx == AIR_TX_IDLE || s->tx == AIR_TX_DONE)
 		return;
 	if (s->tx == AIR_TX_PRIMING) {
-		// Never keyed, but chunks sit in the provider's queue: it drops them, and says done
-		s->tx = AIR_TX_ON;
+		// Never keyed: the provider drops the chunks in its queue and has no end to report, so it is over here
+		s->air->tx_abort();
+		s->failed = false;
+		s->tx = AIR_TX_DONE;
+		return;
 	}
 	s->air->tx_abort();
 }

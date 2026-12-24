@@ -381,7 +381,16 @@ static bool p_queue(uint8_t i, const air_tx_chunk_t *c)
 	return true;
 }
 static void p_end(uint8_t i) { if (prov[i].qn) prov[i].q[prov[i].qn - 1].flags |= AIR_TX_LAST; }
-static void p_abort(uint8_t i) { prov[i].qn = 0; prov[i].on = false; ev(&prov[i], AIR_EV_TX_DONE, NULL); }
+// As the drivers: nothing is reported for a transmission that never began
+static void p_abort(uint8_t i)
+{
+	bool was = prov[i].on;
+
+	prov[i].qn = 0;
+	prov[i].on = false;
+	if (was)
+		ev(&prov[i], AIR_EV_TX_DONE, NULL);
+}
 
 #define PROVIDER(i) \
 	static bool open##i(const air_profile_t *pr, air_event_cb_t cb, void *ctx) { return p_open(i, pr, cb, ctx); } \

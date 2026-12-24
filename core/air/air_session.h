@@ -22,7 +22,7 @@ typedef enum {
 	AIR_TX_PRIMING,		// symbols are being queued, nothing is keyed
 	AIR_TX_ON,		// the provider modulates; tx_fill keeps it fed
 	AIR_TX_ENDING,		// the last symbol is queued
-	AIR_TX_DONE,		// AIR_EV_TX_DONE came: the owner switches the transmitter off, then air_session_tx_clear
+	AIR_TX_DONE,		// over (AIR_EV_TX_DONE, or a prime dropped): the owner switches the transmitter off, then air_session_tx_clear
 } air_tx_state_t;
 
 typedef struct {
@@ -81,7 +81,7 @@ void air_session_tx_lead_in(air_session_t *s, uint8_t byte, uint16_t ms);
 // Part of the lead-in is still to queue (any task: one read)
 static inline bool air_session_tx_leading(const air_session_t *s) { return s->lead_left != 0; }
 bool air_session_tx_go(air_session_t *s);
-// Stop at once, whatever is queued (owner's task). AIR_TX_DONE follows
+// Stop at once, whatever is queued (owner's task). AIR_TX_DONE follows; for one primed and not begun it is the state on return
 void air_session_tx_abort(air_session_t *s);
 air_tx_state_t air_session_tx_state(const air_session_t *s);
 // At AIR_TX_DONE: the provider's path failed and ended the transmission early

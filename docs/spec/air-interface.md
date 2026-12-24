@@ -66,7 +66,7 @@ after `close`; the board's RF side is already tuned and in its digital mode.
 | `tx_queue(chunk)`, `tx_space()` | queue `tx_chunk_syms` symbols; how many chunks the queue takes now |
 | `tx_begin()` | start modulating the oldest queued chunk. At least one chunk is queued and `hal_radio_t.tx()` was called first. A refusal drops what was queued for this start, with any pending end; a start refused while another one prepares or transmits, or one from a session since closed, leaves that queue alone |
 | `tx_end()` | no more chunks will come: the newest queued one is the last |
-| `tx_abort()` | stop at once and drop the queue |
+| `tx_abort()` | stop at once and drop the queue. `AIR_EV_TX_DONE` follows only for a transmission that `tx_begin` had started: chunks only queued are dropped without an event |
 | `now_us()` | the clock of every time stamp here: free running microseconds |
 | `slot_clock()`, `slot_slew()` | TDMA providers: the latest slot boundary, and stretching the next slot |
 | `rx_load(work_us, span_us)` | optional: what receive costs the MCU since `open`: the time the provider spent turning samples into symbols, and the time of signal they covered. NULL when a chip does that work; false when a chip does it for the profile that is open |
@@ -82,7 +82,7 @@ Events:
 | `AIR_EV_TX_STARTED` | the first queued symbol is on air, with its time |
 | `AIR_EV_TX_SPACE` | a chunk left the queue |
 | `AIR_EV_TX_UNDERRUN` | the queue ran dry before the last chunk: idle symbols went out |
-| `AIR_EV_TX_DONE` | the last chunk has left the air, or the abort is through; receiving again. Argument 1: the provider's path failed and ended the transmission early |
+| `AIR_EV_TX_DONE` | the last chunk has left the air, or the abort of a started transmission is through; receiving again. Argument 1: the provider's path failed and ended the transmission early |
 | `AIR_EV_SLOT` | TDMA: a slot boundary, with its counter and time |
 
 A chunk starts wherever the provider's record does, never at a frame boundary. The framer finds the frames.
@@ -404,6 +404,8 @@ A transmission ends the reception in hand, as the receiver hears nothing meanwhi
 end still sending after it is a new reception, joined late.
 
 Transmit states: idle, priming, on, ending (the last symbol is queued), done.
+`air_session_tx_abort` before `air_session_tx_go` drops what was primed and sets done itself, because the provider reports
+no end for a transmission that never began. An `AIR_EV_TX_DONE` outside on and ending is ignored.
 
 A lead-in: before the prime, `air_session_tx_lead_in(s, byte, ms)` opens the next transmission with `ms` of a
 four-dibit pattern (rounded down to whole patterns), ahead of anything `tx_fill` queues, so a repeater's receiver

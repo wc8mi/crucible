@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The provider on a board's sample taps (core/air/air_tap.c). Receive, over a slope tap: a tap whose samples are the
 // derivative of the deviation (hal_baseband_t.rx_slope_hz), as an FM chip's demodulator output for a DMR baseband
 // gives it. P25 (C4FM, 4800 symbols/s) and NXDN 4800 bit/s (2400 symbols/s) are modulated, band-limited,
@@ -1115,13 +1116,14 @@ static void testTransmit(void)
 	tclock += 2000;
 	air_tap_poll();
 	CHECK(count_ev(AIR_EV_TX_DONE) == 1, "abort: TX_DONE");
-	// Aborted before begin (queued, never keyed): TX_DONE too, nothing started
+	// Aborted before begin (queued, never keyed): the queue is empty, nothing started, no end reported
 	while (air_tap.tx_space() && queue_next())
 		;
 	air_tap.tx_abort();
 	tclock += 2000;
 	air_tap_poll();
-	CHECK(count_ev(AIR_EV_TX_DONE) == 2 && tx_starts == 1, "abort while queued: TX_DONE, never started");
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && tx_starts == 1 && air_tap.tx_space() == air_tap.tx_queue_depth,
+	      "abort while queued: dropped, no TX_DONE");
 	// The board refuses to start: begin fails, the receive tap runs again
 	tx_refuse = true;
 	tx_next = 0;
