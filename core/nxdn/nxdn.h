@@ -134,6 +134,9 @@ int nxdn_sacch_get(const uint8_t *hard, const int8_t *soft, nxdn_fec_work_t *w, 
 void nxdn_facch1_put(uint8_t *frame, uint8_t half, const uint8_t in[NXDN_FACCH1_BYTES]);
 int nxdn_facch1_get(const uint8_t *hard, const int8_t *soft, uint8_t half, nxdn_fec_work_t *w,
 		    uint8_t out[NXDN_FACCH1_BYTES]);
+// A VCALL is there, from its first coded bits, without FEC or a work area: for a frame known clean (one an MMDVM host
+// coded)
+bool nxdn_facch1_vcall_peek(const uint8_t *hard, uint8_t half);
 // n = 0..3. The 72 bits as on air, descrambled: their FEC is the voice path's (docs/spec/nxdn.md 5)
 void nxdn_vch_put(uint8_t *frame, uint8_t n, const uint8_t in[NXDN_EHR_BYTES]);
 void nxdn_vch_get(const uint8_t *hard, uint8_t n, uint8_t out[NXDN_EHR_BYTES]);

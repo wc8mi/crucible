@@ -309,6 +309,7 @@ const hotspot_air_mode_t hotspot_m17 = {
 	.needs_fill = needs_fill,
 	.is_fill = is_preamble,
 	.is_end = is_end,
+	.is_header = needs_fill,	// an LSF
 	.rx_call = rx_call,
 	.net_frame = net_frame,
 	.up_frame = up_frame,

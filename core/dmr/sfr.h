@@ -165,7 +165,8 @@ typedef enum
 	SFR_RX_IGNORED,				// not for the repeater: other color code, the outbound / a repeater's sync, idle
 	SFR_RX_DUPLICATE,			// a voice burst already queued
 	SFR_RX_TOT,					// the inbound call is longer than the TOT: not repeated until it's over
-	SFR_RX_FULL
+	SFR_RX_FULL,
+	SFR_RX_HEARD				// part of the inbound call, not for the outbound slot (sfrEngineRfHeard)
 } sfrRxResult_t;
 
 typedef enum
@@ -201,12 +202,15 @@ typedef struct
 	bool        rfVoice;		// the call is a voice call (a voice header, PI header or voice burst taken in it)
 	bool        rfHold;			// a data call (CSBK, data header, blocks) being heard: not sent until it's over, so it's
 								// heard with the repeater not keyed (its receiver reports bit errors while it sends)
+	bool        rfOut;			// the last inbound call took the outbound slot (one only heard, sfrEngineRfHeard, hasn't)
+	uint32_t    rfMark;			// mark of its last burst that came with one
 	bool        noDataHold;		// set by the glue: data calls repeated as they're heard, 90 ms later (no rfHold)
 
 	// The network stream (hotspot)
 	bool        netStream;		// a stream is coming in
 	bool        netDropping;	// an RF call cut into it: the rest of it is refused
 	uint32_t    netLastMs;
+	uint32_t    netMark;		// mark of its last burst
 	uint8_t     netLc[SFR_LC_LENGTH];
 
 	// The outbound slot
@@ -218,12 +222,18 @@ typedef struct
 
 void          sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg);
 sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, uint32_t nowMs);
+// The same for a burst that may not go out (heard before TX inhibit was last on, or under it): the inbound call is
+// followed for the uplink (SFR_RX_HEARD), what is queued and the network's stream are left as they are
+sfrRxResult_t sfrEngineRfHeard(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, uint32_t nowMs);
 void          sfrEngineRfLc(sfrEngine_t *e, const uint8_t *lc);
 uint8_t       sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc, uint32_t nowMs);
 void          sfrEngineNetAbort(sfrEngine_t *e);
 void          sfrEngineFlush(sfrEngine_t *e);// drop everything queued, the call state kept
-// Not transmitting: what is queued goes unless it came at `mark`
+// Not transmitting: what is queued goes unless it came at `mark`, and an inbound call or network stream without a burst
+// from then no longer has a claim on the outbound slot
 void          sfrEngineDropOld(sfrEngine_t *e, uint32_t mark);
+// Transmitting: the network's bursts go unless they came at one of these
+void          sfrEngineDropNetOld(sfrEngine_t *e, uint32_t mark, uint32_t txMark);
 // Keyed only for the hang time (nothing queued, no call, no network stream): unkeyed now, true if it was. A data call
 // starting on the inbound slot is heard better with the repeater not sending
 bool          sfrEngineEndHang(sfrEngine_t *e);
@@ -238,6 +248,12 @@ static inline bool sfrEngineRfBusy(const sfrEngine_t *e)
 static inline bool sfrEngineKeyed(const sfrEngine_t *e)
 {
 	return e->keyed;
+}
+
+// The inbound call being heard has the outbound slot
+static inline bool sfrEngineRfOut(const sfrEngine_t *e)
+{
+	return e->rfCall && e->rfOut;
 }
 
 // An inbound voice call is on: voice heard outside one (after a data or CSBK call, the HR-C6000's reports in the

@@ -22,13 +22,31 @@
 #define HOTSPOT_DATA_GAP_MS			180U	// 3 slots without a frame
 #define HOTSPOT_DATA_GIVE_UP_MS		2000U	// the channel never became free
 
+// Where a list of data frames begins and ends, from the frames alone
+typedef struct
+{
+	uint16_t seen;					// frames of this list
+	uint16_t expected;				// ... and how many it should have, from what came so far
+	bool hasHeader;					// a data header has set expected, the preambles no longer count
+	bool preambles;					// nothing but preamble CSBKs so far
+	uint8_t follow;					// the last preamble's blocks to follow
+	uint8_t addr[6];				// ... and its target and source
+	uint32_t lastMs;
+} hotspotDataTrack_t;
+
+// The burst begins another list: the last one is complete or has paused HOTSPOT_DATA_GAP_MS, or the burst is a header or
+// CSBK that can't be part of it. A block never does. When in doubt the burst is taken as part of the last list
+bool hotspotDataTrackStarts(const hotspotDataTrack_t *t, uint8_t dataType, const uint8_t *payload, uint32_t nowMs);
+// Counts the burst; a list's first one after *t was zeroed
+void hotspotDataTrackAdd(hotspotDataTrack_t *t, uint8_t dataType, const uint8_t *payload, uint32_t nowMs);
+
 // No hardware dependencies, so it can be unit tested on a host (see tests/host).
 // storage: DMR_DATA_MAX_BURSTS bursts
 void hotspotDataReset(dmrBurst_t *storage);
 
 // A 33 byte frame with data sync from the host. 0 if it was taken, else the MMDVM NAK reason
 // mark: hotspot_press_mark as the frame came. A list whose frames came under different ones, or under 0, is dropped, and
-// so is the rest of it, until HOTSPOT_DATA_GAP_MS without a frame
+// so is the rest of it, until another list begins (hotspotDataTrackStarts) or HOTSPOT_DATA_GAP_MS pass without a frame
 uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t mark, uint32_t nowMs);
 
 // Starts a list that is ready, when canStart (the radio is idle on receive), and frees the one that has gone out

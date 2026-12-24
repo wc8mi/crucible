@@ -2619,8 +2619,94 @@ static void test_inhibit_reads(void)
 	press = 1;
 }
 
+// A call from before TX inhibit, or made under it, with no end, then another one at once: that one alone goes out, whole.
+// In a scheduled stream it may ask for the very slots the old one holds. The same again with no reset between
+static void test_inhibit_mixed(void)
+{
+	uint8_t old[33], oldv[33], head[33], term[33], vf[33];
+	int32_t ph;
+	uint8_t fl, ts;
+	uint32_t c = 0, t;
+
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, old);
+	voice_frame(0, 3, LC1, oldv);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC2, head);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC2, term);
+	for (int k = 0; k < 8; k++) {
+		bool sched = (k & 1) != 0, under = (k & 2) != 0, start0 = (k & 4) != 0;
+
+		press = 1;
+		if (sched) {
+			start_sched(0);
+			CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+		} else {
+			session(&ssim_modem);
+			CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+		}
+		run_ms(100);
+		for (uint32_t round = 1; round < 4; round++) {
+			unsigned keyups = ssim.keyups, from = ssim.air_n;
+
+			(void)status();		// keeps the role's lease
+			press = under ? 0 : press;
+			if (sched) {
+				epoch(&c, &t, &ts);
+				c = (c + 13u) & ~1u;
+				(void)sched_cmd(c, 1, 0x41, old);
+				(void)sched_cmd(c + 2u, 1, 0x20, oldv);
+			} else {
+				net(MMDVM_DMR_DATA1, 0x41, old);
+				net(MMDVM_DMR_DATA1, 0x20, oldv);
+			}
+			if (start0) {
+				host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+			}
+			press = 0;
+			press = 2 * round;
+			press = 0;
+			press = 2 * round + 1;
+			if (sched) {
+				CHECK(sched_cmd(c, 1, 0x41, head) < 0xE0);
+			} else {
+				net(MMDVM_DMR_DATA1, 0x41, head);
+			}
+			for (uint8_t i = 0; i < 6; i++) {
+				voice_frame(i, (uint8_t)(0x30 + i), LC2, vf);
+				if (sched) {
+					CHECK(sched_cmd(c + 2u + 2u * i, 1, i == 0 ? 0x20 : i, vf) == SPLIT_SCHED_QUEUED);
+				} else {
+					net(MMDVM_DMR_DATA1, i == 0 ? 0x20 : i, vf);
+				}
+			}
+			if (sched) {
+				CHECK(sched_cmd(c + 14u, 1, 0x42, term) == SPLIT_SCHED_QUEUED);
+			} else {
+				net(MMDVM_DMR_DATA1, 0x42, term);
+			}
+			run_ms(900);
+			CHECK(ssim.keyups == keyups + 1);
+			unsigned voice = 0, heads = 0, others = 0;
+			for (unsigned i = from; i < ssim.air_n; i++) {
+				const dmr_tx_burst_t *b = &ssim.air[i].b;
+
+				voice += b->kind == DMR_BURST_VOICE;
+				if (b->kind == DMR_BURST_VOICE_LC_HEADER) {
+					heads++;
+					others += memcmp(b->payload, LC2, 9) != 0;
+				}
+			}
+			CHECK(voice == 6 && heads >= 1 && others == 0);
+			host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+			run_ms(3000);
+			CHECK(!ssim.keyed);
+		}
+	}
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_mixed();
 	test_inhibit_reads();
 	test_inhibit();
 	test_tact();

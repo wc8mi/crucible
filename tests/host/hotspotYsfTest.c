@@ -304,8 +304,8 @@ static void p_abort(uint8_t i)
 	prov[i].on = false;
 	if (was) {
 		prov[i].unkeys++;
+		ev(&prov[i], AIR_EV_TX_DONE, NULL);	// as the drivers: nothing is reported for a transmission that never began
 	}
-	ev(&prov[i], AIR_EV_TX_DONE, NULL);
 }
 
 #define PROVIDER(i) \
@@ -1314,8 +1314,19 @@ static void test_inhibit_reads(void)
 	press = 1;
 }
 
+// ---- Calls before, under and after TX inhibit (hotspotInhibitCases.h) ----
+
+#define INHIBIT_PERIOD_MS 100
+#define INHIBIT_RING HOTSPOT_YSF_RING
+static void inhibit_start(void) { start(MMDVM_MODE_BIT_YSF); }
+static unsigned inhibit_make(int caller) { return make_call(caller ? "N0CALL" : "N1CALL", "K7Q2Z", 7, 10); }
+static void inhibit_send(unsigned k) { to_modem(frames[k]); }
+static bool inhibit_refused(void) { bool r = answered(MMDVM_YSF_DATA); out_count = 0; return r; }
+#include "hotspotInhibitCases.h"
+
 int main(void)
 {
+	test_inhibit_mixed();
 	test_inhibit_reads();
 	test_inhibit();
 	test_setup();

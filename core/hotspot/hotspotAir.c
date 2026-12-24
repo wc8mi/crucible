@@ -263,6 +263,16 @@ static bool sending(const mem_t *m)
 	return open && st != AIR_TX_IDLE && st != AIR_TX_DONE;
 }
 
+// Frames of a call from before TX inhibit was last on, or made under it, don't key up. Only while nothing feeds
+static void drop_old(mem_t *m, uint32_t mark)
+{
+	if (mark == 0 || q_mark != mark) {
+		m->ring_out = m->ring_in;
+	} else if ((uint8_t)(m->ring_in - q_from) < ring_count(m)) {
+		m->ring_out = q_from;
+	}
+}
+
 static void tx_service(mem_t *m, uint32_t now_ms)
 {
 	air_tx_state_t st = air_session_tx_state(&m->s);
@@ -282,13 +292,8 @@ static void tx_service(mem_t *m, uint32_t now_ms)
 	if (hotspot_guard_cooling()) {
 		return;			// the transmit guard's cool-down (hotspot.h): no key-up until it ends
 	}
-	// Frames of a call from before TX inhibit was last on, or made under it, don't key up (nothing feeds now)
 	uint32_t mark = hotspot_press_mark();
-	if (mark == 0 || q_mark != mark) {
-		m->ring_out = m->ring_in;
-	} else if ((uint8_t)(m->ring_in - q_from) < ring_count(m)) {
-		m->ring_out = q_from;
-	}
+	drop_old(m, mark);
 	uint8_t n = ring_count(m);
 
 	if (n == 0 || ((n < cur->prebuffer) && !ring_has_end(m) && ((now_ms - first_ms) < cur->prebuffer_ms))) {
@@ -523,6 +528,7 @@ void hotspot_air_init(const hal_air_t *a, hotspot_send_fn send)
 	uplink_on = true;
 	rx_overflow = false;
 	tx_overflow = false;
+	memset(&net_call, 0, sizeof(net_call));
 	memset(&stats, 0, sizeof(stats));
 	hotspot_set_alt_air(&alt);
 }
@@ -610,6 +616,9 @@ static uint8_t net_entry(const hotspot_air_mode_t *md, uint8_t cmd, const uint8_
 	if (k == 0 || ((md->net_put != NULL) && ((size_t)k * md->frame_bytes > sizeof(e)))) {
 		return MMDVM_NAK_INVALID;
 	}
+	if (!sending(m)) {
+		drop_old(m, mark);	// they don't take the room of a call that may go out
+	}
 	if (ring_count(m) + k > md->ring) {
 		tx_overflow = true;
 		stats.net_refused++;
@@ -625,7 +634,9 @@ static uint8_t net_entry(const hotspot_air_mode_t *md, uint8_t cmd, const uint8_
 	if (entry_slots(src) != k) {
 		return MMDVM_NAK_INVALID;	// the mode's two counts disagree: the ring's indexes would part
 	}
-	uint32_t of = hotspot_call_frame(&net_call, mark, md->is_end != NULL && md->is_end(src), now_ms);
+	uint32_t header = (md->is_header != NULL && md->is_header(src)) ?
+				  hotspot_header_id(src, (uint8_t)(k * md->frame_bytes)) : 0;
+	uint32_t of = hotspot_call_frame(&net_call, mark, header, md->is_end != NULL && md->is_end(src), now_ms);
 	if (of == 0 || (of != mark && !(sending(m) && of == tx_mark))) {
 		return 0;	// a call from before TX inhibit, or made under it, that is not on the air
 	}

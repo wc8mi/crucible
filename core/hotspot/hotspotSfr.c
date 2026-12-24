@@ -136,8 +136,7 @@ static void turn_off(void)
 
 // ---- hotspot_alt_t ----
 
-static hotspot_call_t net_call;		// the host's stream
-static uint32_t net_mark;		// ... the mark of what it has queued
+static hotspot_dmr_call_t net_call;	// the host's stream
 
 static bool keyed(void)
 {
@@ -160,12 +159,6 @@ static void alt_poll(uint32_t now_ms)
 		turn_on();
 	}
 	if (on) {
-		uint32_t mark = hotspot_press_mark();
-
-		if (net_mark != 0 && net_mark != mark && !(keyed() && net_mark == run.tx_mark)) {
-			sfrRunnerNetAbort(&run);	// queued before TX inhibit was last on: not on the air
-			net_mark = 0;
-		}
 		sfrRunnerPoll(&run, now_ms);
 	}
 }
@@ -227,13 +220,13 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 	}
 
 	bool end = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
-	uint32_t of = hotspot_call_frame(&net_call, mark, end, now_ms);
+	uint32_t of = hotspot_dmr_call_frame(&net_call, mark, (b.kind == SFR_BURST_VOICE) ? DMR_BURST_VOICE : b.type,
+					     b.payload, now_ms);
 
 	if (of == 0 || (of != mark && !(keyed() && of == run.tx_mark))) {
 		net_last_term = end;
 		return 0;	// a call from before TX inhibit, or made under it, that is not on the air
 	}
-	net_mark = of;
 	b.mark = of;
 	uint8_t r = sfrRunnerNetBurst(&run, &b, now_ms);
 
@@ -303,7 +296,7 @@ static uint8_t ext_status_extra(uint8_t *buf, uint8_t max)
 	memset(buf, 0, HOTSPOT_SFR_STATUS_EXTRA);
 	if ((run.state == SFR_RUN_KEYED) || (run.state == SFR_RUN_ENDING)) {
 		state |= STATE_KEYED;
-		if (!run.eng.rfCall) {
+		if (!sfrEngineRfOut(&run.eng)) {
 			state |= STATE_OWN_TIMING;
 		}
 	}
@@ -395,6 +388,7 @@ void hotspot_sfr_init(void)
 	dbg.reg12 = 0xFF;
 	net_index = 5;
 	net_last_term = false;
+	memset(&net_call, 0, sizeof(net_call));
 	hotspot_set_alt(&alt);
 	mmdvm_set_ext(&ext);
 }

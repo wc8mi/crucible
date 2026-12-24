@@ -452,7 +452,8 @@ hotspot does: a cool-down and the bucket carry over to the next session, and a c
 at its first poll. A host that keeps a repeater up for long hangs should drop the key between calls.
 
 TX inhibit is separate from the guard. A host's call counts from its first frame. Frames of a call that began under or
-before a block are taken and sent nowhere until the call ends or pauses for 1 s
+before a block are taken and sent nowhere until the call ends, another call's header comes, or it pauses for 1 s. They
+don't take buffer space from the next call
 ([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1).
 
 ## 3. Handshake and timing

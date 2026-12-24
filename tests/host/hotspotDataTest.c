@@ -349,8 +349,105 @@ static void testInhibit(void)
 	CHECK(tx.starts == 1 && !hotspotDataIsBusy());
 }
 
+// A list from before TX inhibit cut short: the next one goes out whole, right behind it, whatever is left of the old one
+static void testInhibitMixed(void)
+{
+	dmrBurst_t p[DMR_DATA_MAX_BURSTS], q[DMR_DATA_MAX_BURSTS];
+	int n = packet(p);
+
+	for (int cut = 1; cut <= n; cut++)
+	{
+		for (int c = 0; c < 8; c++)
+		{
+			uint32_t t = 10000;
+			int m = 0;
+
+			reset();
+			press_mark = (c & 1) ? 0 : 1;// made under it, or before it
+			for (int round = 0; round < 3; round++, t += 60)
+			{
+				int starts = tx.starts;
+
+				if (c & 4)
+				{
+					dmrBurst_t b = preamble(n);
+					CHECK(queue(&b, t) == 0);
+				}
+				for (int i = 0; i < cut; i++)
+				{
+					CHECK(queue(&p[i], t) == 0);
+				}
+				press_mark = 0;
+				if (c & 2)
+				{
+					hotspotDataTick(t, true);
+				}
+				press_mark = 100 + 10 * round;
+				if (c & 2)
+				{
+					press_mark++;
+					hotspotDataTick(t, true);
+				}
+				CHECK(tx.starts == starts);
+				// The next: preambles, then a packet
+				m = 0;
+				if ((c & 4) || cut < n)
+				{
+					q[m++] = preamble(n + 1);
+					q[m++] = preamble(n);
+				}
+				for (int i = 0; i < n; i++)
+				{
+					q[m++] = p[i];
+				}
+				for (int i = 0; i < m; i++)
+				{
+					CHECK(queue(&q[i], t + 10) == 0);
+					hotspotDataTick(t + 10, true);
+				}
+				CHECK(tx.starts == starts + 1 && tx.count == m);
+				CHECK(tx.first.dataType == q[0].dataType && memcmp(tx.first.payload, q[0].payload, 12) == 0);
+				tx.done = true;
+				hotspotDataTick(t + 20, true);
+				CHECK(!hotspotDataIsBusy());
+			}
+		}
+	}
+
+	// The other order: the fresh one is waiting to start or on the air as the frames of an old one still come
+	reset();
+	press_mark = 0;
+	CHECK(queue(&p[0], 30000) == 0);
+	press_mark = 7;
+	for (int i = 1; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30000) == 0);// the rest of the old one
+	}
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30000) == 0);
+	}
+	hotspotDataTick(30000, true);
+	CHECK(tx.starts == 1 && tx.count == n);
+	press_mark = 0;
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30010) == 0);
+	}
+	press_mark = 8;
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30020) == 0);
+	}
+	tx.done = true;
+	hotspotDataTick(30030, true);
+	CHECK(tx.starts == 2 && tx.count == n);
+	press_mark = 1;
+}
+
 int main(void)
 {
+	testInhibitMixed();
 	testNetFrameControl();
 	testHeaderAfterShortPreambles(false);
 	testHeaderAfterShortPreambles(true);

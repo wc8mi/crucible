@@ -59,7 +59,7 @@ static struct {
 	uint32_t want_mark, key_mark;	// hotspot_press_mark when the host asked for the key-up, and as it keyed
 	uint32_t start_mark;		// ... at the DMR_START 01 that has had no 00 yet
 	bool start_held;
-	hotspot_call_t call[2];		// the host's calls per slot
+	hotspot_dmr_call_t call[2];		// the host's calls per slot
 	bool unkey_req;			// DMR_START 00: unkey once drained
 	bool cw;			// a CW ID in the role: the slot clock stopped until the radio has it back in DMR
 	bool cw_cut_req;		// the ID is to be cut (cw_cut): asked of the radio until it takes the request
@@ -701,6 +701,7 @@ static void want_key(uint32_t mark)
 	}
 	if (sp.want_key && sp.want_mark != mark) {
 		bsOutboundReset(&sp.out);	// what waited there is from before TX inhibit
+		sp.sched_key = false;
 	}
 	sp.want_key = true;
 	sp.want_mark = mark;
@@ -939,7 +940,7 @@ static uint32_t call_mark(int8_t ts, uint8_t r, const dmr_tx_burst_t *b, uint32_
 	if (r != 0) {
 		return mark;
 	}
-	return hotspot_call_frame(&sp.call[ts - 1], mark, b->kind == DMR_BURST_TERMINATOR_LC, now_ms);
+	return hotspot_dmr_call_frame(&sp.call[ts - 1], mark, b->kind, b->payload, now_ms);
 }
 
 static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *frame, uint32_t now_ms)
@@ -1601,6 +1602,10 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
 		bool same = e->used && (e->counter == g);
 
 		mark = call_mark(ts_of_counter(g), r, &b, mark, now_ms);
+		if (e->used && !mark_live(e->mark)) {
+			e->used = same = false;		// from before TX inhibit: the slot is free
+			sp.sch_refused++;
+		}
 		if ((e->used && !same) || !mark_live(mark)) {	// taken, or a call from before TX inhibit or under it
 			outcome = SPLIT_SCHED_FULL;
 			sp.sch_refused++;

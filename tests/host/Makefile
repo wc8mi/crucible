@@ -1822,7 +1822,7 @@ TESTS   += hotspotM17Test hotspotM17TestSplit mmdvmTestM17
 hotspotM17Test: $(HSM17T) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(HSM17T) -lm
 
-hotspotM17Test hotspotM17TestSplit hotspotM17TestAir3: fuzz.h
+hotspotM17Test hotspotM17TestSplit hotspotM17TestAir3: fuzz.h hotspotInhibitCases.h
 
 mmdvmTestM17: $(MMDVM) $(HSM17) $(M17) $(FEC) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(MMDVM) $(HSM17) $(M17) $(FEC)
@@ -1845,6 +1845,8 @@ HSNXT   := hotspotNxdnTest.c $(HSNX) $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_
            $(CORE)/hotspot/hotspot.c $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(FRAME) \
            $(CORE)/dmr/call/dmr_lc.c
 TESTS   += hotspotNxdnTest mmdvmTestNxdn hotspotNxdnTestSfr
+
+hotspotNxdnTest hotspotNxdnTestSfr hotspotNxdnTestAir3: hotspotInhibitCases.h
 
 hotspotNxdnTest: $(HSNXT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSNXF) -o $@ $(HSNXT) -lm
@@ -1875,6 +1877,8 @@ HSYST   := hotspotYsfTest.c $(HSYS) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voi
            $(CORE)/dmr/call/dmr_lc.c
 TESTS   += hotspotYsfTest mmdvmTestYsf hotspotYsfTestSfr
 
+hotspotYsfTest hotspotYsfTestSfr: hotspotInhibitCases.h
+
 hotspotYsfTest: $(HSYST) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/ysf/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSYSF) -o $@ $(HSYST) -lm
 
@@ -1903,6 +1907,8 @@ HSDST   := hotspotDstarTest.c $(HSDS) $(CORE)/dstar/dstar_stream.c $(CORE)/dstar
            $(CORE)/air/air_voice.c $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c $(CORE)/hotspot/hotspotUplink.c \
            $(CORE)/hotspot/hotspotData.c $(FRAME) $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/ambe/ambeFec.c
 TESTS   += hotspotDstarTest mmdvmTestDstar hotspotDstarTestSfr
+
+hotspotDstarTest hotspotDstarTestSfr hotspotDstarTestAir3: hotspotInhibitCases.h
 
 hotspotDstarTest: $(HSDST) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/dstar/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSDSF) -o $@ $(HSDST) -lm

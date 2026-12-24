@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Single frequency repeater (SFR)
 
@@ -70,6 +71,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
   out a beacon that comes due in it. What is on the air goes on. A call still heard after the block is repeated from
   its next burst. A heard burst counts from the driver's report, not from when the task takes it. DMR_ABORT also
   drops a host burst whose key-up the modem refused.
+  An old burst has no priority either. A heard burst from before or during the block, taken after it, still goes up to
+  the host, but doesn't hold back, preempt or end a host's call. The next heard call starts as a new one. Of two host
+  calls in the queue, only the frames of the old one are dropped.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The

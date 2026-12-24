@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The NXDN frame's channels (nxdn.h): scrambling, the LICH, SACCH and FACCH1 with their CRC, convolutional code,
 // puncturing and interleaving, the VCH, and the VCALL and TX_REL messages. Section numbers are NXDN TS 1-A's.
 #include "nxdn.h"
@@ -185,6 +186,24 @@ int nxdn_facch1_get(const uint8_t *hard, const int8_t *soft, uint8_t half, nxdn_
 		    uint8_t out[NXDN_FACCH1_BYTES])
 {
 	return chan_get(&facch1, hard, soft, NXDN_VCH_SYM(half ? 2 : 0), w, out);
+}
+
+bool nxdn_facch1_vcall_peek(const uint8_t *hard, uint8_t half)
+{
+	// The code starts in state 0: the message's first byte alone makes the first 12 bits on air
+	static const uint8_t in = NXDN_MSG_VCALL;
+	uint16_t sym0 = NXDN_VCH_SYM(half ? 2 : 0), y = 0;
+	uint8_t enc[2];
+
+	fec_conv_encode(&code, &in, 8, enc);
+	for (uint16_t i = 0; i < 8; i++) {
+		if (fbit_get(hard, (uint16_t)(2 * sym0 + ileave(&facch1, y++))) != bit_get(enc, (uint16_t)(2 * i)))
+			return false;
+		if (g2_kept(&facch1, i) &&
+		    fbit_get(hard, (uint16_t)(2 * sym0 + ileave(&facch1, y++))) != bit_get(enc, (uint16_t)(2 * i + 1)))
+			return false;
+	}
+	return true;
 }
 
 // ── VCH (4.4, 7.2.1): 72 bits in order, scrambled like the rest ──

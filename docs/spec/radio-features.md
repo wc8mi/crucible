@@ -415,7 +415,7 @@ request made under a block, or before one, is never sent after it, however late 
 | Injected keys, a host's PTT command, a host audio session | as the call or the first frame comes in | the same; an audio session needs its end or time-out first |
 | Tone burst, satellite timer arm, WIRES-X command, the bench's keying | as the request is made | not started |
 | CW ID | as the host's command comes in | not sent, `cw_busy` ends |
-| A hotspot host's voice call, stream or data list | at its first frame; it goes on until its end frame, or 1 s without a frame (a data list: `HOTSPOT_DATA_GAP_MS`) | the rest of the call goes nowhere, not even as a late entry |
+| A hotspot host's voice call, stream or data list | at its first frame; it goes on until its end frame, another call's header, or 1 s without a frame (a data list: `HOTSPOT_DATA_GAP_MS`) | the rest of the call goes nowhere, not even as a late entry |
 | A split duplex key-up (`DMR_START` 01) | at the first one after a 00, a role change or 2 s of host silence | the key-up and its bursts are dropped |
 | A scheduled split duplex burst | as the host's command comes in; the key-up made for it has its mark | the key-up and the burst are dropped |
 | A repeater's key-up ([sfr.md](sfr.md) 2) | as each burst is heard or comes from the host; an idle beacon's when it is due | the bursts, and a key-up the modem refused and the runner would try again |
@@ -424,6 +424,12 @@ request made under a block, or before one, is never sent after it, however late 
 
 - **Repeated DOWN.** A source's press counts from its first DOWN after an UP, even if the queue had no room for that
   DOWN. Sending it again doesn't make a new press.
+- **Old and new together.** An old request never takes the place of a new one. When a new call, list or message comes
+  while old ones wait, the old ones are dropped first and the new one is kept whole. A header with other contents than
+  the call's starts a new call, and so does the same header 180 ms or more after the call's last frame
+  (`HOTSPOT_HEADER_GAP_MS`). Within that time it is a repeated header of the same call.
+- **Prefill.** A transmission that was queued but not started ends without a TX done event
+  ([air-interface.md](air-interface.md)), so the next one can start.
 - **Held.** A PTT held through a block stays `tx_denied`, and nothing keys at the lift: the user lets go and presses
   again. That also holds for a PTT that waited to key (a start tone, a grant). A refused press doesn't take over or
   extend a transmission of the radio's own or one that is ending.

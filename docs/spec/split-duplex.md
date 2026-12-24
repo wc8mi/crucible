@@ -439,6 +439,8 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
   ([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1). A repeated DMR_START 01 with no 00
   between them counts from the first one; 2 s of host silence or a role change also ends it. A key-up for a scheduled
   burst has that burst's mark. Bursts already in the modem's queues for a key-up that isn't made are cleared.
+  A scheduled burst takes the slot that a dropped one held, and a DMR_START 00 that ended a dropped key-up doesn't unkey
+  the next.
 
 ## 6. Time sync
 

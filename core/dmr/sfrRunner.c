@@ -185,7 +185,7 @@ static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst
 
 	memset(&t, 0, sizeof(t));
 	t.sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
-	if (idle && r->eng.rfCall) {
+	if (idle && sfrEngineRfOut(&r->eng)) {
 		t.kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
 		r->stats.tx_gaps++;
 	} else if (idle) {
@@ -289,7 +289,7 @@ static void next_slot(sfrRunner_t *r, uint32_t now_ms)
 		r->state = SFR_RUN_ENDING;
 		break;
 	}
-	if (r->beaconing && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0 || r->eng.rfCall || r->eng.netStream)) {
+	if (r->beaconing && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0 || sfrEngineRfOut(&r->eng) || r->eng.netStream)) {
 		r->beaconing = false;	// traffic: the repeater's own rules from here (hang, end)
 	}
 }
@@ -325,6 +325,17 @@ static bool drop_old(sfrRunner_t *r, uint32_t now_ms)
 	return false;
 }
 
+// Before a new burst or slot is looked at: work from before the permission to transmit was last away has no claim on the
+// outbound slot. On the air, only what the host queued goes: the repeated call is the transmission, and ends with it
+static void release_old(sfrRunner_t *r, uint32_t now_ms)
+{
+	if (r->state == SFR_RUN_IDLE) {
+		(void)drop_old(r, now_ms);
+	} else if (r->mark != NULL) {
+		sfrEngineDropNetOld(&r->eng, r->mark(), r->tx_mark);
+	}
+}
+
 // Not keyed: start with what the engine has for the outbound slot. Aligned to the inbound call when one is being heard,
 // else on our own slot clock (a stream from the host, nothing heard)
 static void try_key(sfrRunner_t *r, uint32_t now_ms)
@@ -355,7 +366,7 @@ static void try_key(sfrRunner_t *r, uint32_t now_ms)
 		r->pending = true;
 	}
 	int8_t out_ts = (int8_t)(2 - r->eng.cfg.inboundSlot);
-	dmr_timing_t timing = r->eng.rfCall ? DMR_TIMING_ALIGNED : DMR_TIMING_OWN;
+	dmr_timing_t timing = sfrEngineRfOut(&r->eng) ? DMR_TIMING_ALIGNED : DMR_TIMING_OWN;
 
 	if ((r->mark != NULL) && (r->mark() != r->tx_mark)) {
 		drop_pending(r);	// the permission went while the burst was chosen
@@ -386,6 +397,8 @@ void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 	}
 	if (r->state == SFR_RUN_IDLE) {
 		try_key(r, now_ms);
+	} else {
+		release_old(r, now_ms);
 	}
 	fill_gaps(r, now_ms);
 	while ((r->state == SFR_RUN_KEYED) && (r->in_modem < SFR_RUNNER_IN_MODEM) && (r->modem->tx_queue_space() > 0)) {
@@ -510,12 +523,27 @@ static bool split_now(sfrRunner_t *r)
 	return r->stats.tx_split && sp.remote;
 }
 
+// A burst heard with this mark may go out: heard under the permission there is now or, on the air, the one that
+// transmission has; else only as the rest of the call it is repeating
+static bool may_go_out(const sfrRunner_t *r, uint32_t mark, uint32_t now_ms)
+{
+	bool keyed = r->state != SFR_RUN_IDLE;
+
+	if ((r->mark == NULL) || ((mark != 0) && ((mark == r->mark()) || (keyed && (mark == r->tx_mark))))) {
+		return true;
+	}
+	return keyed && sfrEngineRfOut(&r->eng) && ((now_ms - r->eng.rfLastMs) <= SFR_RF_LOSS_MS);
+}
+
 static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t mark, uint32_t now_ms)
 {
 	sfrBurst_t s;
 	bool keyed = (r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING);
 	uint8_t cc = b->cc & 0x0F;
 	uint32_t rf_age_ms = now_ms - r->eng.rfLastMs;
+
+	release_old(r, now_ms);
+	bool live = may_go_out(r, mark, now_ms);
 
 	r->stats.rx_bursts++;
 	r->stats.last_rx = (uint8_t)((to_sfr_sync(b->sync) << 6) |
@@ -532,8 +560,9 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t mark, uint32
 		return;
 	}
 	// A call's header run and its terminators are identical copies: in an open inbound call they are the caller's,
-	// not our echo (HIL 2026-10-12: 2 of the bench's 8 headers repeated; the SFR glue never echo-checked them)
-	bool lc_copy = r->eng.rfCall && (s.kind == SFR_BURST_DATA) &&
+	// not our echo (HIL 2026-10-12: 2 of the bench's 8 headers repeated; the SFR glue never echo-checked them). Not so
+	// in a call that is only heard: what we send then is another's, and its echo would take the slot from it
+	bool lc_copy = sfrEngineRfOut(&r->eng) && (s.kind == SFR_BURST_DATA) &&
 		       ((s.type == DMR_TYPE_VOICE_LC_HEADER) || (s.type == DMR_TYPE_TERMINATOR_LC));
 	// The echo is the sending chip's (gotchas 14.2): with a second transmitter (tx_split) the receiving one sends nothing,
 	// and its repeat runs late enough that a call of silence matched its own copy from the superframe before
@@ -542,7 +571,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t mark, uint32
 		return;
 	}
 	// The modem's voice EMB status is unreliable while sending; a known RF LC bounds recovery after a RAM stall.
-	if ((s.kind == SFR_BURST_VOICE) && keyed &&
+	if ((s.kind == SFR_BURST_VOICE) && keyed && r->eng.rfOut &&
 	    ((sfrEngineRfVoiceCall(&r->eng) && (rf_age_ms <= SFR_RF_LOSS_MS)) ||
 	     (sfrLcKnown(r->eng.rfLc) && (rf_age_ms <= SFR_RF_REJOIN_MS)))) {
 		cc = r->eng.cfg.inboundCC;
@@ -554,10 +583,13 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t mark, uint32
 			r->stats.rx_late_held++;
 			return;
 		}
+	} else if ((s.kind == SFR_BURST_VOICE) && live && !r->eng.rfOut) {
+		live = sfrLateEntryVoice(&r->late, s.type, now_ms);	// the same before a call only heard takes the slot
 	}
 
 	s.mark = mark;
-	sfrRxResult_t res = sfrEngineRfBurst(&r->eng, &s, cc, to_sfr_sync(b->sync), now_ms);
+	sfrRxResult_t res = live ? sfrEngineRfBurst(&r->eng, &s, cc, to_sfr_sync(b->sync), now_ms) :
+				   sfrEngineRfHeard(&r->eng, &s, cc, to_sfr_sync(b->sync), now_ms);
 
 	switch (res) {
 	case SFR_RX_REPEATED:
@@ -582,6 +614,8 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t mark, uint32
 		break;
 	case SFR_RX_FULL:
 		r->stats.rx_full++;
+		break;
+	case SFR_RX_HEARD:
 		break;
 	}
 	if (s.kind == SFR_BURST_VOICE) {
@@ -651,6 +685,7 @@ uint8_t sfrRunnerNetBurst(sfrRunner_t *r, const sfrBurst_t *b, uint32_t now_ms)
 	if (r->state == SFR_RUN_OFF) {
 		return 2;	// MMDVM wrong mode
 	}
+	release_old(r, now_ms);
 	return sfrEngineNetBurst(&r->eng, b, NULL, now_ms);
 }
 

@@ -1731,8 +1731,124 @@ static void test_inhibit(void)
 	press = 1;
 }
 
+// Bursts of this kind that went to the modem since `from`, and how many of the headers and terminators had this LC
+static int logged(uint8_t kind, const uint8_t *lc, int from)
+{
+	int n = 0;
+
+	for (int i = from; i < m.log_count; i++) {
+		n += m.log[i].kind == kind && (lc == NULL || memcmp(m.log[i].payload, lc, 9) == 0);
+	}
+	return n;
+}
+
+static void whole_call(const uint8_t *lc, uint8_t voice)
+{
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, lc);
+	for (uint8_t i = 0; i < voice; i++) {
+		net_voice((uint8_t)(i % 6), i);
+	}
+	net_lc(DMR_TYPE_TERMINATOR_LC, lc);
+}
+
+static void air_out(void)
+{
+	for (int i = 0; i < 40; i++) {
+		int ends = m.ends;
+
+		poll_for(20);
+		air();
+		if (m.ends != ends) {
+			tx_done();
+		}
+	}
+}
+
+// Calls from before TX inhibit left in the ring, one or a ring full of them, ended or not: the call made after it is
+// taken at once and goes out alone. The same again with no reset between
+static void test_inhibit_ring(void)
+{
+	for (int c = 0; c < 8; c++) {
+		reset_world();
+		press = 1;
+		configure(2);
+		set_freq(438800000, 438800000, 255);
+		for (uint32_t round = 1; round < 4; round++) {
+			int from = m.log_count, begins = m.begins;
+
+			out_count = 0;
+			net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+			for (int i = 0; i < ((c & 1) ? 22 : 2); i++) {
+				net_voice((uint8_t)(i % 6), (uint8_t)i);
+			}
+			if (c & 2) {
+				net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+			}
+			press = 0;
+			whole_call((c & 4) ? LC2 : LC1, 0);	// made under it
+			CHECK(no_dmr_nak());
+			press = 10 * round;
+			if (c & 4) {
+				press = 0;
+				press = 10 * round + 1;
+			}
+			whole_call(LC2, 6);
+			CHECK(no_dmr_nak());
+			air_out();
+			CHECK(m.begins == begins + 1 && m.ends == m.begins);
+			CHECK(logged(DMR_BURST_VOICE_LC_HEADER, LC1, from) == 0 && logged(DMR_BURST_VOICE_LC_HEADER, LC2, from) >= 1);
+			CHECK(logged(DMR_BURST_VOICE, NULL, from) == 6);
+		}
+	}
+	press = 1;
+}
+
+// The other order: a call on the air goes on to its end, one made under TX inhibit behind it goes nowhere, and the one
+// after that is sent, with the ring taking all three
+static void test_inhibit_ring_on_air(void)
+{
+	for (int c = 0; c < 4; c++) {
+		reset_world();
+		press = 1;
+		configure(2);
+		set_freq(438800000, 438800000, 255);
+		net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+		for (int i = 0; i < 12; i++) {
+			net_voice((uint8_t)(i % 6), (uint8_t)i);
+		}
+		poll_for(20);
+		CHECK(m.begins == 1 && m.log_count < 13);	// on the air, some of it still in the ring
+		press = 0;
+		if (c != 1 && c != 3) {
+			net_lc(DMR_TYPE_TERMINATOR_LC, LC1);	// c 1, 3: its end is lost
+		}
+		if (c != 3) {
+			whole_call(LC2, 3);
+		}
+		press = 2;
+		if (c == 3) {
+			poll_for(200);	// still on the air: another call with the same LC
+			CHECK(m.ends == 0);
+		}
+		if (c >= 2) {
+			whole_call(LC1, 6);
+		} else {
+			poll_for(300);
+			whole_call(LC2, 6);
+		}
+		CHECK(no_dmr_nak());
+		air_out();
+		CHECK(m.begins == 2 && m.ends == 2);
+		CHECK(logged(DMR_BURST_VOICE, NULL, 0) == 18);
+		CHECK(logged(DMR_BURST_TERMINATOR_LC, NULL, 0) == 2);
+	}
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_ring();
+	test_inhibit_ring_on_air();
 	test_inhibit();
 	test_framer();
 	test_version_status();
