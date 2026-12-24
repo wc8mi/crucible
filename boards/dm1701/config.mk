@@ -45,9 +45,10 @@ ifneq ($(CONFIG_QUICK_WATCH),n)
 CONFIG_VOICE_PROMPTS ?= n
 endif
 # The Last heard list (4.3 KB) overflowed the 720 KB app region by 364 B (737,644 B, Mac ARM GCC 15.2). The debug link's
-# task stacks section (956 B) leaves the default image; the maximal and debuglink-dmrip images need the crash log screen
-# (3,448 B) out too, and the bench-diag image that one alone (board.toml). The crash log itself stays (Dave, 2026-12-22).
+# task stacks section (956 B) leaves the default image; the maximal image needs the crash log screen (3,448 B) out too.
+# The crash log itself stays (Dave, 2026-12-22)
 # Answering and tuning a call from the list need that screen out of the default image too (Dave, 2026-12-23)
+# The bench-diag and debuglink-dmrip images leave the list out instead (board.toml; Dave, 2026-12-24)
 # The hotspot image has the room, and a CONFIG_LAST_HEARD=n build keeps both
 ifeq ($(filter hotspot,$(VARIANT))$(filter n,$(CONFIG_LAST_HEARD)),)
 CONFIG_TASK_STACKS ?= n
