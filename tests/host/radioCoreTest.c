@@ -23574,12 +23574,226 @@ static void test_data_hold_quickwatch(void)
 }
 #endif
 
+// The selected PTT channel or its settings change under a request that hasn't been on air: it fails once and nothing is
+// keyed, whether the change comes on the tick it was written or while it waits. A request written after the change goes
+// out on the new channel only
+enum {
+	INTENT_QW_IDLE, INTENT_QW_ZONE, INTENT_QW_DUAL, INTENT_QW_RESTART,	// Quick Watch marks C
+	INTENT_DUAL_SEL, INTENT_DUAL_PAIR, INTENT_DUAL_START,			// Dual Watch selects B or C
+	INTENT_STEP, INTENT_VFO_COPY,
+	INTENT_RELOAD_IDLE, INTENT_RELOAD_ZONE, INTENT_RELOAD_DUAL,		// A's TX frequency edited
+	INTENT_CASES
+};
+
+#define INTENT_C_TX	447000000u
+#define INTENT_EDIT_TX	(HOLD_A_TX + 500000u)
+
+static void intent_setup(bool same)
+{
+	hold_setup(same ? HOLD_A_TX : 446000000u);
+	if (same) {
+		chans[3].color_code = 2;
+		chans[3].timeslot = 1;
+	}
+	add(5, "C side", 447000000u, RADIO_MODE_DMR, false, 2);
+	chans[5].tx_hz = same ? HOLD_A_TX : INTENT_C_TX;
+	chans[5].color_code = same ? 2 : 9;
+	chans[5].timeslot = same ? 1 : 2;
+	chans[5].contact = 1;
+	chans[5].listen_list = 1;
+	zones[0].count = 3;
+	zones[0].channels[2] = 5;
+	start();
+	req(RREQ_ZONE_POS, 1);		// A
+	hold_run(100);
+	dmrDataServiceResetStats();
+	hold_keys = hold_keys_off_a = hold_keys_elsewhere = 0;
+}
+
+#if CONFIG_QUICK_WATCH
+static void intent_pin(uint16_t pos, uint16_t number)
+{
+	radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = RQW_PIN_CH | pos << 8, .arg2 = number };
+	radio_sm_request(&sm, &r, now);
+}
+#endif
+
+static bool intent_context(unsigned c)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, ab[2] = { a, b };
+	(void)ab;
+	switch (c) {
+#if CONFIG_QUICK_WATCH
+	case INTENT_QW_IDLE:
+	case INTENT_QW_ZONE:
+	case INTENT_QW_DUAL:
+	case INTENT_QW_RESTART:
+		intent_pin(2, 5);	// slot 0, the one a start marks: C
+		intent_pin(1, 4);
+		if (c == INTENT_QW_RESTART) {
+			req(RREQ_SCAN, RSCAN_QUICK);
+			radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = RQW_MARKER | 1 << 9, .arg2 = 1 };
+			radio_sm_request(&sm, &r, now);
+			CHECK(sm.quickwatch.ptt_at == 1);
+			return hold_on(5);
+		}
+		break;
+#endif
+	case INTENT_DUAL_SEL:
+	case INTENT_DUAL_PAIR:
+		// fall through
+	case INTENT_RELOAD_DUAL:
+		hold_dual(false);
+		return board.rx2 != NULL || hold_on(3);	// a second receiver looks at B, the main one stays
+	default:
+		break;
+	}
+	if (c == INTENT_QW_ZONE || c == INTENT_RELOAD_ZONE) {
+		req(RREQ_SCAN, RSCAN_ZONE);
+		return hold_on(3);
+	}
+	if (c == INTENT_QW_DUAL) {
+		hold_dual(false);
+		return hold_on(3);
+	}
+	return true;
+}
+
+// The channel number PTT talks on afterwards (0: a VFO)
+static uint16_t intent_change(unsigned c)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, cc = { false, 0, 2 };
+	const ui_dual_ref_t ab[2] = { a, b }, ca[2] = { cc, a };
+	switch (c) {
+#if CONFIG_QUICK_WATCH
+	case INTENT_QW_IDLE:
+	case INTENT_QW_ZONE:
+	case INTENT_QW_DUAL:
+	case INTENT_QW_RESTART:
+		req(RREQ_SCAN, RSCAN_QUICK);
+		return 5;
+#endif
+	case INTENT_DUAL_SEL:
+	case INTENT_DUAL_START:
+		CHECK(ui_svc_dual(ab, 1));
+		return 3;
+	case INTENT_DUAL_PAIR:
+		CHECK(ui_svc_dual(ca, 0));
+		return 5;
+	case INTENT_STEP:
+		req(RREQ_CH_STEP, -1);
+		return 3;
+	case INTENT_VFO_COPY:
+		req(RREQ_VFO_COPY, 0);	// the same settings in the VFO: another selection, equal TX
+		return 0;
+	default:
+		chans[4].tx_hz = INTENT_EDIT_TX;
+		cp_serial++;
+		req(RREQ_RELOAD, 0);
+		return 4;
+	}
+}
+
+static void intent_case(unsigned c, unsigned kind, unsigned order, bool same)
+{
+	intent_setup(same);
+	CHECK(intent_context(c));
+	uint16_t number;
+	if (order == 1) {
+		number = intent_change(c);
+		CHECK(hold_start(kind));
+	} else {
+		uint8_t lc[9];
+		if (order == 2) {
+			hear_call(true, 201, 9991234, 2, 1, false);	// A is busy: taken and waiting, nothing on air
+			mk_lc(lc, true, 201, 9991234);
+		}
+		CHECK(hold_start(kind));
+		if (order == 2) {
+			hold_run(10);
+			for (unsigned i = 0; i < 3; i++) {
+				burst_lc(lc, 2, true);
+			}
+			CHECK(sm.view.channel_number == 4 && hold_live(kind) && hold_keys == 0);
+		}
+		number = intent_change(c);
+	}
+	uint32_t tx = c >= INTENT_RELOAD_IDLE ? INTENT_EDIT_TX : same ? HOLD_A_TX :
+		      number == 5 ? INTENT_C_TX : number == 3 ? 446000000u : sm.view.ch.tx_hz;
+	hold_want_hz = tx;
+	if (order != 1) {
+		hold_run(20);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED);
+		hold_run(60000);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED && hold_keys == 0);
+		CHECK(kind != 0 || hold_failed(0) == 1);
+		dmrDataServiceResetStats();
+		CHECK(hold_start(kind));
+	}
+	hold_run(60000);
+	CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+	CHECK((number == 0 ? sm.view.vfo : sm.view.channel_number == number) || sm.view.scan != SCAN_OFF);
+}
+
+// A codeplug write that leaves the selected channel's transmit settings alone cancels nothing
+static void intent_unrelated_edit(unsigned kind)
+{
+	intent_setup(false);
+	CHECK(intent_context(INTENT_RELOAD_ZONE));
+	CHECK(hold_start(kind));
+	chans[5].tx_hz = INTENT_EDIT_TX;
+	cp_serial++;
+	req(RREQ_RELOAD, 0);
+	CHECK(hold_state(kind) != DMR_REQ_FAILED);
+	hold_want_hz = HOLD_A_TX;
+	hold_run(60000);
+	CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+}
+
+static void test_data_hold_intent(void)
+{
+	for (unsigned rx2 = 0; rx2 < 2; rx2++) {
+		board.rx2 = rx2 ? &hold_rx2 : NULL;
+		hold_rx2_up = rx2 != 0;
+		hold_rx2_sense = 0;
+		for (unsigned c = 0; c < INTENT_CASES; c++) {
+#if !CONFIG_QUICK_WATCH
+			if (c <= INTENT_QW_RESTART) {
+				continue;
+			}
+#endif
+			if (rx2 && c != INTENT_DUAL_SEL && c != INTENT_DUAL_PAIR && c != INTENT_DUAL_START &&
+			    c != INTENT_RELOAD_DUAL) {
+				continue;
+			}
+			for (unsigned k = 0; k < 18; k++) {
+				unsigned kind = k % 3u, order = k / 3u % 3u;
+				bool same = k >= 9u && c < INTENT_RELOAD_IDLE && c != INTENT_VFO_COPY;
+				if ((c == INTENT_QW_ZONE || c == INTENT_QW_RESTART) && same && order == 2) {
+					continue;	// the call that keeps A busy also stops on the look, same TX and color code
+				}
+				int was = failures;
+				intent_case(c, kind, order, same);
+				if (failures != was) {
+					printf("  intent case %u kind %u order %u same %d rx2 %u\n", c, kind, order,
+					       same, rx2);
+				}
+			}
+		}
+	}
+	board.rx2 = NULL;
+	for (unsigned kind = 0; kind < 3; kind++) {
+		intent_unrelated_edit(kind);
+	}
+}
+
 static void test_data_hold(void)
 {
 	test_data_hold_dual();
 	test_data_hold_failed_tune();
 	test_data_hold_deliberate();
 	test_data_hold_selection();
+	test_data_hold_intent();
 	test_data_hold_cancel_tick();
 	test_data_hold_stop_tick();
 	test_data_hold_give_up();

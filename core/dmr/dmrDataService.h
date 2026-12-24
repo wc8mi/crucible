@@ -281,6 +281,9 @@ bool dmrDataServiceUserRequest(void);
 // The host gave up on a channel that refuses data: the text, call alert and radio check taken from the mailbox end as on
 // a target change (never on air: failed; sent: no more tries, the answer window stays). Everything else stays
 void dmrDataServiceUserGiveUp(void);
+// The user changed the selected channel or its transmit settings: a text, call alert or radio check that never went on
+// air, or is still in its mailbox, ends failed. One that went on air is left to the target rule
+void dmrDataServiceUserCancelUnsent(void);
 bool dmrDataServiceUserMail(void);	// one waits in the mailbox, not taken yet
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)

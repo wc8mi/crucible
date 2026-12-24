@@ -8245,6 +8245,87 @@ static bool data_to_selected(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+// The channel PTT talks on, whatever the receiver is looking at: a channel record's number, or a VFO. A scan or watch
+// hop never changes it while a request is live (the radio does not move then), so a change is the user's
+#define SEL_VFO	0x10000u
+
+static uint32_t data_current(const radio_sm_t *sm)
+{
+	return sm->view.vfo ? SEL_VFO | sm->vfo_idx : sm->zone_ch;
+}
+
+static uint32_t data_selected(const radio_sm_t *sm)
+{
+#if CONFIG_SCAN
+	const scan_t *sc = &sm->scan;
+	if (!scan_on(sc) || sm->hotspot) {
+		return data_current(sm);
+	}
+#if CONFIG_DUAL_WATCH
+	if (sc->kind == SCAN_DUAL) {
+		const radio_dual_ref_t *r = &sm->dual[sm->dual_sel];
+		if (r->vfo) {
+			return SEL_VFO | r->pos;
+		}
+		if (sm->have_channels && r->zone == sm->view.zone_index) {
+			return r->pos < sm->zone.count ? sm->zone.channels[r->pos] : 0;
+		}
+		zone_t z;
+		return read_zone(r->zone, &z) && r->pos < z.count ? z.channels[r->pos] : 0;
+	}
+#endif
+#if CONFIG_QUICK_WATCH
+	if (sc->kind == SCAN_QUICK && sm->quickwatch.ptt_at < QUICKWATCH_MAX) {
+		const quickwatch_pin_t *p = &sm->quickwatch.pin[sm->quickwatch.ptt_at];
+		if (p->kind != QUICKWATCH_EMPTY) {
+			return p->kind == QUICKWATCH_CHANNEL ? p->number : SEL_VFO | p->pos;
+		}
+	}
+#endif
+	if (sc->phase != SCAN_PH_HOLD && sc->phase != SCAN_PH_RESUME && sc->kind == SCAN_ZONE &&
+	    sc->origin_pos < sm->zone.count) {
+		return sm->zone.channels[sc->origin_pos];	// searching: PTT talks where the scan began
+	}
+#endif
+	return data_current(sm);
+}
+
+// Around everything that can change the selection (a request; a poll, with its deferred reload): a request that never
+// went on air ends when the selected channel is another one afterwards, or a codeplug write changed its transmit
+// settings. Those are remembered from the channel record, so an edit counts while a scan or watch looks elsewhere
+static bool data_selected_begin(const radio_sm_t *sm, uint32_t *was)
+{
+	if (!dmrDataServiceUserRequest()) {
+		return false;
+	}
+	*was = data_selected(sm);
+	return true;
+}
+
+static void data_selected_end(radio_sm_t *sm, bool live, uint32_t was)
+{
+	uint32_t key = data_selected(sm);
+	bool changed_sel = live && key != was;
+	if (key != sm->sel_key || sm->codeplug_serial != sm->sel_serial) {
+		channel_t ch;
+		if (!(key & SEL_VFO) && channel_read((uint16_t)key, &ch)) {
+			changed_sel = changed_sel || (key == sm->sel_key &&
+				      (ch.tx_hz != sm->sel_hz || ch.mode != sm->sel_mode ||
+				       (ch.mode == RADIO_MODE_DMR &&
+					(ch.timeslot != sm->sel_ts || ch.color_code != sm->sel_cc))));
+			sm->sel_hz = ch.tx_hz;
+			sm->sel_mode = ch.mode;
+			sm->sel_ts = ch.timeslot;
+			sm->sel_cc = ch.color_code;
+		}
+		sm->sel_key = key;
+		sm->sel_serial = sm->codeplug_serial;
+	}
+	if (changed_sel) {
+		dmrDataServiceUserCancelUnsent();
+	}
+}
+
 // Ahead of the data tick: a new text, call alert or radio check is bound to the selected channel before the service
 // takes it, and stays there. True: one written from here on is not bound yet, so it waits a tick in its mailbox
 static bool data_bind(radio_sm_t *sm, uint32_t now_ms)
@@ -14517,7 +14598,7 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
-void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+static void request_apply(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
@@ -14965,6 +15046,18 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 #endif
 	persist(sm, now_ms);
+}
+
+void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+#if CONFIG_DMR_DATA_CORE
+	uint32_t was = 0;
+	bool live = data_selected_begin(sm, &was);
+	request_apply(sm, req, now_ms);
+	data_selected_end(sm, live, was);
+#else
+	request_apply(sm, req, now_ms);
+#endif
 }
 
 bool radio_volume_soft(void)
@@ -15542,7 +15635,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
-void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+static void poll_apply(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st = { 0 };	// pending, carrier and unlocked stay false unless the board sets them
 	sm->led_now = now_ms;
@@ -16033,6 +16126,18 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	satellite_apply_pending(sm, now_ms);
 #endif
 	outputs(sm);
+}
+
+void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+#if CONFIG_DMR_DATA_CORE
+	uint32_t was = 0;
+	bool live = data_selected_begin(sm, &was);
+	poll_apply(sm, now_ms);
+	data_selected_end(sm, live, was);
+#else
+	poll_apply(sm, now_ms);
+#endif
 }
 
 #if CONFIG_SFR

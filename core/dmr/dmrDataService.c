@@ -2445,6 +2445,79 @@ void dmrDataServiceUserGiveUp(void)
 	postHeld();
 }
 
+// Mailbox entries just taken out, never sent. Beside one, a request made on the radio task may still run (it went on
+// air): the entry is reported failed and that request's state is left alone. Under lock() with the events held
+static void mailFailed(bool smsMail, bool sigMail)
+{
+	if (smsMail)
+	{
+		if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
+		{
+			stats.smsFailed++;
+			post(DMR_DATA_EV_SMS_FAILED, mailbox.smsDst);
+		}
+		else
+		{
+			sms.dst = mailbox.smsDst;
+			smsFinish(DMR_REQ_FAILED);
+		}
+	}
+	if (sigMail)
+	{
+		if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
+		{
+			post((mailbox.sigKind == DMR_DATA_EV_CALL_ALERT_ACKED) ? DMR_DATA_EV_CALL_ALERT_FAILED :
+					DMR_DATA_EV_RADIO_CHECK_FAILED, mailbox.sigDst);
+		}
+		else
+		{
+			sig.kind = mailbox.sigKind;
+			sig.dst = mailbox.sigDst;
+			signalFinish(false);
+		}
+	}
+}
+
+void dmrDataServiceUserCancelUnsent(void)
+{
+	lock();
+	holdEvents = true;
+	bool smsMail = mailbox.smsPending, sigMail = mailbox.sigPending;
+	mailbox.smsPending = mailbox.sigPending = false;
+	bool textUnsent = !sms.sent && !(ipx.sms && ipx.sent) &&
+			((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING));
+	bool sigUnsent = !sig.sent && ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING));
+	// Their waiting list is dropped, and one accepted and not started is void
+	if ((textUnsent && ((txKind == TXK_SMS) || ((txKind == TXK_IP) && ipx.sms))) || (sigUnsent && (txKind == TXK_SIGNAL)))
+	{
+		if (!txStarted)
+		{
+			txVoid = true;
+		}
+		if (!txRunning)
+		{
+			txPending = false;
+		}
+	}
+	if (textUnsent)
+	{
+		if (ipx.sms)
+		{
+			ipxCut();// ends the text too
+		}
+		else
+		{
+			smsFinish(DMR_REQ_FAILED);
+		}
+	}
+	if (sigUnsent)
+	{
+		signalFinish(false);
+	}
+	mailFailed(smsMail, sigMail);
+	postHeld();
+}
+
 // The transmit target (frequency, mode, slot, color code) changed: every request made before it is for the old one.
 // The request is what counts, not its attempt:
 //   - no list of it went on air (in a mailbox, queued, waiting for the channel, accepted but not yet started): it ends
@@ -2491,35 +2564,7 @@ static void targetMoved(bool keepMailbox)
 	userCut();
 	emergencyFinish(emg.sent);// a repeat of it went: sent, and no more repeats on the new target
 
-	// The mailbox entries, never sent. Beside one, a request made on the radio task may still run (it went on air): the
-	// entry is reported failed and that request's state is left alone
-	if (smsMail)
-	{
-		if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
-		{
-			stats.smsFailed++;
-			post(DMR_DATA_EV_SMS_FAILED, mailbox.smsDst);
-		}
-		else
-		{
-			sms.dst = mailbox.smsDst;
-			smsFinish(DMR_REQ_FAILED);
-		}
-	}
-	if (sigMail)
-	{
-		if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
-		{
-			post((mailbox.sigKind == DMR_DATA_EV_CALL_ALERT_ACKED) ? DMR_DATA_EV_CALL_ALERT_FAILED :
-					DMR_DATA_EV_RADIO_CHECK_FAILED, mailbox.sigDst);
-		}
-		else
-		{
-			sig.kind = mailbox.sigKind;
-			sig.dst = mailbox.sigDst;
-			signalFinish(false);
-		}
-	}
+	mailFailed(smsMail, sigMail);
 	postHeld();
 }
 

@@ -539,6 +539,8 @@ typedef struct {
 	// The hold on the selected channel while a text, call alert or radio check is live (dmr-data.md 12.11)
 	bool tgt_hop;			// the radio is moving by itself (a scan or watch hop), not at anyone's request
 	bool data_bound;		// tuned where the live request goes: not to be tuned there again
+	uint32_t sel_key, sel_hz, sel_serial;	// the selected PTT channel, its record's transmit settings and the
+	uint8_t sel_mode, sel_ts, sel_cc;	// codeplug_serial they were read at (data_selected_end)
 	uint32_t data_ok_ms;		// since when a scan or watch has not been waiting on a refusal
 #endif
 #if CONFIG_AIR
