@@ -328,6 +328,9 @@ and empty after power-off. No channel, zone, mode or scan change clears it, and 
 
 A repeated call refreshes its entry (channel, code, time) and moves it to the top with the same serial number. The
 21st entry drops the oldest. The color code, NAC, RAN and CAN are not part of the key. An encrypted call carries `ENC`.
+A DMR call joined late can give its caller before the receiver has found the timeslot and the color code. The entry
+leaves them out until they are decoded and never takes them from the channel. If the timeslot then shows that an older
+entry is the same call, the two become one entry with the older serial number, and a highlight on either stays on it.
 Not recorded: AM and broadcast reception, YSF data and WIRES-X status, M17 streams the radio refuses, DMR data, APRS,
 the radio's own ID come back through a repeater, satellite sessions, and hotspot or repeater operation.
 
@@ -349,6 +352,17 @@ highlighted. It never changes the channel. It ends when the list is left, 30 s (
 transmission, or call from that caller or to that group, when its entry is dropped, or when a call takes the scan's
 screen. After a highlight that ended by itself, PTT is refused for 1 s (`RADIO_LH_GONE_MS`).
 
+The radio core owns the highlight, because PTT acts on the core's. Each request carries a number, and the core returns
+the number of the last one it handled (`lh_ack`) with the highlight it has (`lh_row`), whether it took the request or
+not. Once its last request is answered, the UI shows `lh_row`, so what is highlighted on the screen is what PTT acts on.
+While the radio transmits, and until the end of the transmission's tail, a move is ignored and the highlight stays; Back
+still ends it. Under dual watch, "this channel" is the selected channel of the pair, not the one the receiver is on at
+that moment.
+
+A PA level calibration has the PTT key to itself. Starting one, or storing its values, ends the highlight and drops a
+press that waits for keys. The rules below don't apply to its presses, and no highlight can be set until it is over. While
+it transmits or stores, the list is not updated.
+
 **PTT with an entry highlighted is always refused**, whatever the entry. (Stage 2 adds OK to go to the entry's channel
 and PTT to its talkgroup.) The reason is in the bottom line before PTT is pressed, and in the message after:
 
@@ -368,12 +382,15 @@ press changes nothing. It covers the PTT key, host PTT, the 1750 Hz keys and WIR
 highlighted entry. An emergency is never refused; it ends the highlight.
 
 **Key order.** PTT goes straight to the radio task, and the keys before it wait for the UI task. The input task
-numbers each key event it queues (`core/radio/key_order.c`), a PTT press carries the number of the last one, and the UI reports a
-number as done after the requests it caused (`RREQ_KEYS_DONE`). The radio core holds a press until its number is done.
-With no key waiting there is no delay. Released while held: nothing is transmitted. After 500 ms (`RADIO_KEY_WAIT_MS`),
-or when the queue lost a key, the press is refused with `KEYS`. The rule covers every key on every screen, so Up and
-then a quick PTT also talks on the new channel. An emergency does not wait. The debug link's `scan` view section shows
-the highlight, the refusals, the longest wait and the newest entries ([debuglink.md](debuglink.md)).
+numbers each key event it queues (`core/radio/key_order.c`). It queues and numbers an event in one step for the other
+tasks, and the counts are one 32-bit word, so a press from any task (the PTT key, host PTT, VOX) sees either both or
+neither. PTT is the last event of its scan of the keys, after the knob and the other keys. A PTT press carries the
+number of the last event, and the UI reports a number as done after the requests it caused (`RREQ_KEYS_DONE`). The radio
+core holds a press until its number is done. With no key waiting there is no delay. Released while held: nothing is
+transmitted. After 500 ms (`RADIO_KEY_WAIT_MS`), or when the queue lost a key or a knob step has not reached it yet, the
+press is refused with `KEYS`. The rule covers every key on every screen, so Up and then a quick PTT also talks on the new
+channel. An emergency does not wait. The debug link's `scan` view section shows the highlight, the refusals, the longest
+wait and the newest entries ([debuglink.md](debuglink.md)).
 
 ### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
 
