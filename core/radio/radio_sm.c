@@ -14841,14 +14841,15 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	pa_trial_guard(sm, now_ms);
 #if CONFIG_PA_LEVEL_MENU
 	// The key's own edge counts before the screen's state can close the menu under it (pa_menu_drop). The flag
-	// stays on the request: every reader of a PTT edge's arg asks only zero or not (a host's 2 is never this key's)
+	// stays on the request: every reader of a PTT edge's arg asks only zero or not (a host's 2 never has it)
 	bool under_menu = false;
-	if (req->type == RREQ_PTT && req->arg2 == RADIO_PTT_CAL_KEY) {
-		under_menu = (req->arg & RADIO_PTT_CAL_MENU) != 0;
-		sm->pa_menu_key = req->arg != 0;
+	if (req->type == RREQ_PTT) {
+		under_menu = (req->arg & RADIO_PTT_MENU) != 0;
+		if (req->arg2 == RADIO_PTT_CAL_KEY)
+			sm->pa_menu_key = req->arg != 0;
 	}
 	pa_menu_sync(sm, now_ms);	// the screen's latest state first: a lost request can't leave an old one
-	// A press made under the screen that the radio reads after it let the menu go (Back read first)
+	// A press made under the screen that the radio reads after it let the menu go (Back read first), by either edge
 	if (under_menu && req->arg != 0 && !sm->pa_menu)
 		sm->pa_wait_release = true;
 	if (pa_menu_request(sm, req, now_ms))

@@ -55,6 +55,14 @@ export async function connPatune(conn, query, failed = () => {}) {
 	return conn.patune;
 }
 
+// The Power tuning page's own read (app.js openPowerTuning): asked again at every opening, and again after a store or
+// clear, since the radio's answer changes with them (a band whose own values it ignores, patune.N.ignored), and kept as
+// conn.patune for the Radio tab. A failed read is the caller's error
+export async function connPatuneRead(conn, query) {
+	conn.patune = undefined;
+	return connPatune(conn, query, (e) => { throw e; });
+}
+
 // The lowest value a row may hold: the band's min, and for the first row the radio's first_min where it tells one
 // (PATUNE INFO: the first row drives the lowest tuned level, which must drive over a fixed one under it)
 export const rowMin = (band, r) => (r === 0 ? Math.max(band.min, band.first_min || 0) : band.min);

@@ -187,11 +187,13 @@ bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t
 	return radio_pa_drive_bounds_for(hz, level, NULL, drive, min, max);
 }
 
+static bool level_free;	// the board leaves every level to the user (hal_radio_t.tx_drive_range)
+
 bool radio_pa_drive_free(uint32_t hz, uint16_t *warn)
 {
 	(void)hz;
 	(void)warn;
-	return false;
+	return level_free;
 }
 
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level)
@@ -339,6 +341,10 @@ static void test_doc_flags(void)
 		failures++;
 	}
 	CHECK(strstr(from, "`timed`") == NULL && strstr(from, "timed u8") == NULL);
+	// LEVEL_INFO's free=1 (level_info): named among its keys, and the floor, ceiling and order apply only without it
+	CHECK(strstr(from, "`free=1` where the board leaves every level to the user") != NULL);
+	CHECK(strstr(from, "The levels need not rise,\nand a level may be above the factory top level's drive") != NULL);
+	CHECK(strstr(from, "Without `free=1`, the lowest level's minimum bound") != NULL);
 }
 
 static void test_levels(void)
@@ -348,6 +354,11 @@ static void test_levels(void)
 	channel = (channel_t){ .rx_hz = hz, .tx_hz = hz, .mode = RADIO_MODE_FM };
 	CHECK(cmd(info, 1) > 1 && out[0] == DL_ST_OK && keepalive == 0);
 	CHECK(has("level.0=600|500|799|0|Low\n") && has("alias.1=0\n"));
+	CHECK(!has("free=1\n"));
+	level_free = true;	// LEVEL_INFO says so where the board leaves the levels to the user (debuglink.md 3.31)
+	CHECK(cmd(info, 1) > 1 && has("free=1\n"));
+	level_free = false;
+	CHECK(cmd(info, 1) > 1 && !has("free=1\n"));
 	CHECK(cmd(info, 2) > 1 && out[0] == DL_ST_OK && keepalive == 11);
 	uint8_t invalid[] = { DL_PATUNE_OP_LEVEL_INFO, 0 };
 	CHECK(cmd(invalid, 2) == 1 && out[0] == DL_ST_BAD_ARG);

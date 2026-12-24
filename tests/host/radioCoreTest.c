@@ -1836,7 +1836,7 @@ static void menu_level(uint8_t level, uint16_t drive)
 }
 static void menu_close(void) { test_pa_write(&sm, false, false, 0, 0, 0); test_pa_wake(&sm, now); }
 // The key's own edge as radio_task.c sends it: a press says whether the screen's state was open then
-static void menu_key(bool down) { pa_ptt(radio_ptt_cal_edge(down, test_pa_want.session != 0u), RADIO_PTT_CAL_KEY); }
+static void menu_key(bool down) { pa_ptt(radio_ptt_menu_edge(down, test_pa_want.session != 0u), RADIO_PTT_CAL_KEY); }
 
 // The calibration menu's hold on the radio (docs/spec/ui.md 2.8): only the physical PTT keys, on the held frequency at the chosen
 // level and drive, and every end of a test leaves the transmitter off
@@ -2264,14 +2264,22 @@ static void test_pa_menu_lost_requests(void)
 }
 
 // The input task's scans of the PTT key (input_task.c): radio_task.c's mark for the press at each scan, then the
-// debounced edge input_ptt_key_step sends, tagged as radio_req_ptt_cal_key tags it
+// debounced edge input_ptt_key_step sends, tagged as radio_req_ptt_cal_key tags it. scan_full: the queue refuses it
 static input_ptt_key_t scan_key;
-static bool scan_mark;
+static bool scan_mark, scan_full;
 
 static bool scan_send(bool down)
 {
-	pa_ptt(radio_ptt_cal_edge(down, scan_mark || test_pa_want.session != 0u), RADIO_PTT_CAL_KEY);
+	if (scan_full)
+		return false;
+	pa_ptt(radio_ptt_menu_edge(down, scan_mark || test_pa_want.session != 0u), RADIO_PTT_CAL_KEY);
 	return true;
+}
+
+// The input's merged edge, tagged as radio_req_ptt_remote tags it (the key down as the menu's press)
+static void scan_merged(bool down)
+{
+	pa_ptt(radio_ptt_menu_edge(down, scan_mark), RADIO_PTT_REMOTE);
 }
 
 static void scan_ptt(bool down)
@@ -2337,6 +2345,54 @@ static void test_pa_menu_close_debounced_press(void)
 	fake_radio.tx_drive_level = NULL;
 }
 
+// A full queue loses one edge of a press made on the unarmed intro: whichever reaches the radio after Back's close
+// keys nothing until the key is released, and the next press keys the channel
+static void test_pa_menu_close_full_queue(void)
+{
+	setup_codeplug();
+	const uint32_t uhf = 446000000u;
+	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	start();
+	fake_radio.tx_drive = pa_override;
+	fake_radio.tx_drive_level = pa_base;
+
+	// lost 0: the key's own down refused, the merged one queued; 1: neither lost; 2: both lost
+	for (int lost = 0; lost < 3; lost++) {
+		scan_key = (input_ptt_key_t){ 0 };
+		scan_mark = scan_full = false;
+		menu_hold(0);
+		scan_ptt(true);		// scan 1, the menu open
+		scan_full = lost != 1;
+		scan_ptt(true);		// scan 2: the debounced down, which the full queue refuses
+		scan_full = false;
+		menu_close();		// Back
+		CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF);
+		if (lost != 2)
+			scan_merged(true);	// the merged down, read after the close
+		CHECK(!hw.keyed && sm.view.state != RS_TX);
+		for (int i = 0; i < 5; i++) {
+			scan_ptt(true);
+			radio_sm_tick(&sm, ++now);
+		}
+		CHECK(!hw.keyed);
+		scan_ptt(false);
+		scan_ptt(false);	// the key's own release, retried until queued
+		scan_merged(false);
+		CHECK(!hw.keyed);
+		scan_ptt(true);
+		scan_ptt(true);
+		scan_merged(true);
+		CHECK(hw.keyed && hw.tx_hz == uhf);
+		scan_ptt(false);
+		scan_ptt(false);
+		scan_merged(false);
+		CHECK(!hw.keyed);
+	}
+
+	fake_radio.tx_drive = NULL;
+	fake_radio.tx_drive_level = NULL;
+}
+
 // A press on the unarmed intro keys nothing, and its ordinary edge (input_task.c sends the key's own edge first, then
 // the merged one) must not key the channel once Back closed the menu, whichever the radio task reads first
 static void test_pa_menu_close_held_key(void)
@@ -2351,7 +2407,7 @@ static void test_pa_menu_close_held_key(void)
 	// Back read first: the press's two edges were queued under the intro, then Back, and a tick reads the close
 	// before the radio task gets to the edges
 	menu_hold(0);
-	int32_t pressed = radio_ptt_cal_edge(true, test_pa_want.session != 0u);
+	int32_t pressed = radio_ptt_menu_edge(true, test_pa_want.session != 0u);
 	test_pa_write(&sm, false, false, 0, 0, 0);
 	radio_sm_tick(&sm, ++now);
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
@@ -24034,6 +24090,7 @@ int main(void)
 	test_pa_menu_lost_requests();
 	test_pa_menu_close_held_key();
 	test_pa_menu_close_debounced_press();
+	test_pa_menu_close_full_queue();
 	test_pa_menu_busy_refused();
 	test_pa_ext_lock();
 #if CONFIG_PA_TUNE

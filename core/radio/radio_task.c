@@ -996,11 +996,17 @@ static bool post_ptt(int32_t edge, radio_ptt_source_t source)
 }
 
 void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
-void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
-#if CONFIG_PA_LEVEL_GUIDE
 #if CONFIG_PA_LEVEL_MENU
 static volatile bool pa_press_menu;	// radio_ptt_menu_scan's mark, kept by the input task's scans
 
+// The merged edge of a press of the menu's carries the mark too (radio_sm.h RADIO_PTT_MENU). Only while the key
+// itself is down as the menu's: a network PTT alone (rigctld) has no physical release to end the wait
+void radio_req_ptt_remote(bool down) { post_ptt(radio_ptt_menu_edge(down, pa_press_menu), RADIO_PTT_REMOTE); }
+#else
+void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
+#endif
+#if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_MENU
 void radio_pa_menu_ptt_scan(bool down)
 {
 	pa_press_menu = radio_ptt_menu_scan(pa_press_menu, down, pa_want_session != 0u);
@@ -1008,7 +1014,7 @@ void radio_pa_menu_ptt_scan(bool down)
 
 bool radio_req_ptt_cal_key(bool down)
 {
-	return post_ptt(radio_ptt_cal_edge(down, pa_press_menu || pa_want_session != 0u), RADIO_PTT_CAL_KEY);
+	return post_ptt(radio_ptt_menu_edge(down, pa_press_menu || pa_want_session != 0u), RADIO_PTT_CAL_KEY);
 }
 #else
 bool radio_req_ptt_cal_key(bool down) { return post_ptt(down, RADIO_PTT_CAL_KEY); }

@@ -1254,7 +1254,7 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 5 | GUIDED_GET | slot u8, frequency u32 (Hz, 0 selects the saved or default frequency) | frequency u32, max step u16, flags u8 (bit 0: trial used, bit 1: profile saved at this frequency), one u16 drive step per power level |
 | 6 | GUIDED_TEST | slot u8, frequency u32, drive step u16 (0 cancels), mode u8 (0 FM, 1 DMR) | none. Stages the drive for one matching key-up |
 | 7 | GUIDED_SET | slot u8, frequency u32, one u16 drive step per power level (all 0 clears the slot) | none. Stores all levels together |
-| 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
+| 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, `free=1` where the board leaves every level to the user at `hz` (absent otherwise, see below), and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
 | 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual; 1 refused; any other value a bad argument) | none. Drive 0 cancels the matching token |
 | 10 | LEVEL_STORE | frequency u32, replacement drives u16 per logical level, then expected drives u16 per logical level | none. Drive 0 at a level uses its original drive. All zeroes remove the preset |
 | 11 | SLOT_LIST | none | Three records in storage order (four in a build with `CONFIG_PA_LEVEL_MENU`: the reply is 20 bytes per slot). Each holds a frequency u32 and eight drives u16. An empty slot is all zeroes |
@@ -1269,7 +1269,15 @@ slots, but a new frequency with the first three slots in use answers bad argumen
 the factory values and any legacy band tables in place.
 On transmit, a preset applies at its saved frequency and physical power level. A level with an alias uses the
 same adjustment as its canonical level. Send zero in the aliased slots; both LEVEL_STORE and SLOT_STORE refuse
-nonzero values on aliased levels. The lowest level's minimum bound respects the board's hardware turn-on or ramp
+nonzero values on aliased levels.
+
+`free=1` in LEVEL_INFO: the board leaves every level to the user at that frequency (`hal_radio_t.tx_drive_range`, as
+for the calibration menu, [ui.md](ui.md) 2.8). Each level's `min` and `max` are then the board's whole drive range
+there, and LEVEL_TRIAL, LEVEL_STORE and SLOT_STORE check a drive against that range only. The levels need not rise,
+and a level may be above the factory top level's drive. A drive of 0 still means the factory drive, and the menu
+build's 10 MHz block rule still applies. The menu warns above the board's own threshold; the debug link does not.
+
+Without `free=1`, the lowest level's minimum bound respects the board's hardware turn-on or ramp
 floor (`hal_radio_t.tx_drive_floor`), no non-zero override may exceed the board's nominal top power level's drive,
 and trials and stores enforce non-decreasing (`<=`) ordering against all effective neighbors so no non-zero override
 can introduce or worsen a dip even on a dipping factory table. Valid tied neighboring presets are accepted; an

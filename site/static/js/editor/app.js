@@ -26,7 +26,7 @@ import { sourceOf, cleanSource, project, apply as applyNxdn, against, idList } f
 import { reductionDialog } from "./nxdnpart.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
-import { patuneDialog, offersPowerTuning, connPatune } from "./patune.js";
+import { patuneDialog, offersPowerTuning, connPatune, connPatuneRead } from "./patune.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
@@ -847,11 +847,12 @@ function openPowerTuning() {
 			// VERSION and PATUNE INFO) before the page says anything about it or saves its values with its identity
 			await onLine(c);
 			const link = c.transport.link;
-			// asked again where onLine's ask failed (a timeout): the answer is kept for the Radio tab, and its error, unlike
-			// onLine's, is the page's. The tab is drawn again by this radio's answer either way
+			// read again at each opening (patune.js connPatuneRead): the answer is kept for the Radio tab, and its error,
+			// unlike onLine's, is the page's. The tab is drawn again by this radio's answer either way
+			const query = () => link.patuneInfo();
 			let info;
 			try {
-				info = await connPatune(c, () => link.patuneInfo(), (e) => { throw e; });
+				info = await connPatuneRead(c, query);
 			} finally {
 				refresh();
 			}
@@ -866,7 +867,18 @@ function openPowerTuning() {
 			const data = await read();
 			diag.note("power tuning read", { bands: info.bands.map((b) => b.name) });
 			const probe = c.probe || S.conn?.probe;
-			patuneDialog({ info, data, t, reload: read,
+			// after a store or clear: the bands again, and which of them the radio ignores its own values for now. A failed
+			// INFO keeps the flags as they were (the store itself went through)
+			const reload = async () => {
+				try {
+					const fresh = await connPatuneRead(c, query);
+					for (const [i, b] of (fresh?.bands || []).entries()) if (info.bands[i]) info.bands[i].ignored = b.ignored;
+				} catch (e) {
+					diag.note("power tuning info failed", { error: e?.message || String(e) });
+				}
+				return read();
+			};
+			patuneDialog({ info, data, t, reload,
 				levelGuide: info.levelGuide ? {
 					read: (token) => link.patuneLevelInfo(token),
 					trial: (...args) => link.patuneLevelTrial(...args),

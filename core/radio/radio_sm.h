@@ -235,13 +235,14 @@ void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bo
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
-// A RADIO_PTT_CAL_KEY press made while the calibration menu's screen was open (radio_task.c reads its mailbox as it
-// sends the edge). The radio may read Back's close before the press: the press still keys nothing until released, so
-// its merged edge, queued behind it, can't key the channel the menu gave back
-#define RADIO_PTT_CAL_MENU	(1 << 8)
-static inline int32_t radio_ptt_cal_edge(bool down, bool menu_open)
+// A PTT press of the calibration menu's: the key pressed while the menu's screen was open (radio_task.c reads its
+// mailbox as it sends). Both down edges of the press carry it, the key's own (RADIO_PTT_CAL_KEY) and the input's merged
+// one (RADIO_PTT_REMOTE), so whichever reaches the radio after Back's close, the other lost to a full queue or not,
+// keys nothing until the key is released
+#define RADIO_PTT_MENU	(1 << 8)
+static inline int32_t radio_ptt_menu_edge(bool down, bool menu)
 {
-	return down ? (menu_open ? 1 | RADIO_PTT_CAL_MENU : 1) : 0;
+	return down ? (menu ? 1 | RADIO_PTT_MENU : 1) : 0;
 }
 // The mark for the press the input is debouncing, kept at every scan (radio_pa_menu_ptt_scan): the screen was open at
 // some scan since the key went down. A press that began under the screen and is debounced after Back's close is

@@ -1618,7 +1618,7 @@ test("editor clears previously saved non-zero overrides on empty-bounds levels v
 // ---- Power tuning where the radio calibrates itself (item 134) ----
 
 
-const { offersPowerTuning, connPatune } = await import("../static/js/editor/patune.js");
+const { offersPowerTuning, connPatune, connPatuneRead } = await import("../static/js/editor/patune.js");
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // What a build's PATUNE INFO says, as a fake radio: the guide, the menu and whether the menu is its only calibration
@@ -1726,7 +1726,7 @@ async function openAfterSwap(from, to, { timeouts = 0 } = {}) {
 				late--;
 				throw new Error("no answer");
 			}
-			return online.info;
+			return online.info && structuredClone(online.info);	// a new answer at each read, as the link's
 		},
 		patuneGet: async () => ({ rows: [] }),
 	};
@@ -1740,14 +1740,15 @@ async function openAfterSwap(from, to, { timeouts = 0 } = {}) {
 	online = to;	// the swap: nothing has asked the new radio yet
 	late = timeouts;
 	const ctx = {
-		S, usableUid, connPatune, offersPowerTuning, LinkError, console,
+		S, usableUid, connPatune, connPatuneRead, offersPowerTuning, LinkError, console,
 		exclusive: (go) => go(), connect: async () => S.conn, sizedRadio: (x) => x.radio, loadRadioImage: async () => null,
 		diag: { note() {} }, refresh: () => { seen.refreshed++; seen.buttons.push(offersPowerTuning(S.conn.patune)); }, fail: async (stage, e) => { throw e; },
 		t: (key, args) => `${key}${args?.radio ? ` ${args.radio}` : ""}`, say: (text) => { seen.said.push(text); },
 		patuneDialog: (opts) => { seen.dialog = opts; }, radioError: () => null,
 	};
-	await runInNewContext(`${code}\nopenPowerTuning()`, ctx);
-	return { c, seen };
+	const open = () => runInNewContext(`${code}\nopenPowerTuning()`, ctx);
+	await open();
+	return { c, seen, open, radio: to };
 }
 
 test("Power tuning: opened right after a swap on the same cable, it is the new radio's", async () => {
@@ -1769,7 +1770,7 @@ test("Power tuning: opened right after a swap on the same cable, it is the new r
 	assert.deepEqual({ ...seen.dialog?.radio }, { board: "TUNE", name: "Tuning radio", firmware: "v2.0.0" });
 	assert.equal(offersPowerTuning(c.patune), true);
 	assert.ok(seen.refreshed > 0);
-	assert.deepEqual(seen.asked.slice(1), ["uid-B"]);	// its own INFO, once, for the tab's button and the page
+	assert.deepEqual(seen.asked.slice(1), ["uid-B", "uid-B"]);	// its own INFO for the tab's button, then the page's own
 });
 
 test("Power tuning: an INFO read that timed out after a swap, then answered, keeps the answer for the Radio tab", async () => {
@@ -1786,6 +1787,36 @@ test("Power tuning: an INFO read that timed out after a swap, then answered, kee
 	// both reads time out: the page's error, no dialog, and the tab without the button until an answer
 	const both = await openAfterSwap(menuOnly, tuning, { timeouts: 2 }).catch((e) => e);
 	assert.equal(both?.message, "no answer");
+});
+
+test("Power tuning: a band the radio ignored is read again after a store or clear, and at each opening", async () => {
+	const ignoredInfo = await radio({ ignored: [0] }).link.patuneInfo(), plainInfo = await radio({}).link.patuneInfo();
+	assert.equal(ignoredInfo.bands[0].ignored, true);
+	assert.equal(plainInfo.bands[0].ignored, false);
+	const tuning = { uid: "uid-B", radio: { id: "tune", name: "Tuning radio" }, probe: { board: "TUNE", git: "bbb",
+		features: "FM,PA_TUNE", version: { release: "v2.0.0" } }, info: ignoredInfo };
+	// the same radio on the line: the page opens with the band ignored
+	const { c, seen, open, radio: on } = await openAfterSwap(tuning, tuning);
+	assert.equal(seen.dialog.info.bands[0].ignored, true);
+	// the dialog's store or clear, then its read of every band: the radio no longer ignores the band
+	on.info = plainInfo;
+	await seen.dialog.reload();
+	assert.equal(seen.dialog.info.bands[0].ignored, false);
+	// opening the page again on the same connection asks the radio, not the answer kept from before
+	on.info = ignoredInfo;
+	await open();
+	assert.equal(seen.dialog.info.bands[0].ignored, true);
+	on.info = plainInfo;
+	await open();
+	assert.equal(seen.dialog.info.bands[0].ignored, false);
+	assert.equal(c.patune.bands[0].ignored, false);	// kept for the Radio tab
+	// an INFO that fails after the store keeps the flags, and the bands are still read
+	on.info = null;
+	const failing = c.transport.link.patuneInfo;
+	c.transport.link.patuneInfo = async () => { throw new Error("no answer"); };
+	assert.ok(await seen.dialog.reload());
+	assert.equal(seen.dialog.info.bands[0].ignored, false);
+	c.transport.link.patuneInfo = failing;
 });
 
 test("Power tuning: the Radio tab's button and the page decide from the same PATUNE INFO", () => {
