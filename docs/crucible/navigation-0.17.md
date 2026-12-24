@@ -7,7 +7,7 @@
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
 | Date | 2026-12-24, twenty-fifth revision, with Dave's approval and decisions 1 to 20. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. Since then stage 1 starts with an inventory made from the code (decision 19). Rounds 17 to 19 were about one subject: what the radio may transmit while the codeplug changes under it. That is now separate work in 0.17 (decision 20), and this revision takes it out. The twenty-second to the twenty-fourth changed only DMR data (section 5.6), after PR #603. This one also corrects two points of PTT that round 19 found and that count for every change of channel or target: when the last check before the carrier is made, and what a new press does while a transmission ends |
-| Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610). [PR #603](https://github.com/wc8mi/crucible/pull/603) (DMR data) at `aff8cdbc5`, still in review |
+| Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610). [PR #603](https://github.com/wc8mi/crucible/pull/603) (DMR data) at `13b3ab770`, still in review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
 **How to read the claims.** *Verified* means read in the code, in the guide, or seen in the UI simulator. *Inferred*
@@ -34,7 +34,7 @@ them good places and make one set of rules for all modes.
   why.
 - **There is one limit.** Between a write to the codeplug and the moment when the radio has loaded it, and after a write
   that was cut off, the radio does what it does today, neither better nor worse. Separate work in 0.17 covers that.
-  One place where navigation could make it worse is still open. Section 5.2 names it.
+  One point where navigation could make it worse is still open. Section 5.2 names it.
 - If the target changes by itself, for example because the scan moved on, PTT is refused for one full second. So you
   cannot talk to a target that you had no time to read.
 - This is stage 1, and it turns on as a whole. The reviews found cases in today's firmware where PTT can send on another
@@ -1329,14 +1329,26 @@ rule 3 counts with its full second:
 
 **The one limit: a codeplug write that is not loaded yet.** A computer or a save on the radio changes stored data, and
 the radio core takes the change over later with a reload. The rows above count from that reload on. Navigation leaves
-the time between a write and its reload as it is today, neither better nor worse, except for the one open place below.
+the time between a write and its reload as it is today, neither better nor worse, except for the one open point below.
 The same counts for a write that was cut off. In that time the radio goes on with what it loaded before, and what it
 reads from storage can already be new or incomplete. Separate work in 0.17 covers this (decision 20).
 
-**One place is open there.** When a scan or Quick Watch cannot go on, the radio now goes back to the stored place by
-itself, and reads that channel from storage. Today it stays on the channel that it read last. If this happens between a
-write and its reload, that read can bring in values that are new or incomplete, where today there is no such read. The
-PTT row shows them, and the full second counts. No rule is made for it here. The inventory lists it.
+**One point is open there: five moves that the radio makes by itself.** In each of them navigation would read a channel
+from storage, and today's radio does not:
+
+| Move | Today |
+|---|---|
+| A scan or Quick Watch cannot go on, and the radio goes back to the stored place (A33a, A39) | It stays on the channel that it read last |
+| A zone scan moves on from a held call, by itself or after Scan skip, and the PTT row shows the start channel again (A33a, A36) | The start channel is read only when it is needed, for example for PTT |
+| PTT or a DMR message is refused in a zone scan, and the receiver goes back to where it was (section 5.1) | The scan has ended, and the receiver stays |
+| Tracking ends without a dual watch that waits, and the radio goes back to the stored place (A51a) | The channel's own values come back from memory. After a scan or Quick Watch, that is the channel where it stopped |
+| Hotspot mode or the bench mode ends, and it was started from a scan or Quick Watch (A54) | The radio stays on the channel where the scan or Quick Watch stopped, which it has in memory |
+
+A VFO needs no such read, because its values are in memory. If one of these moves happens between a write and its
+reload, or after a write that was cut off, the read can bring in values that are new or incomplete. The move cannot
+simply wait for the reload: while a computer writes, nothing tells the radio core that a write is running. The core sees
+only that a write has ended. The PTT row shows the values that were read, and the full second counts. No rule is made
+here. This point must be decided before 1a starts.
 
 **Refused means that everything goes on.** The checks read only the codeplug and the radio's state in memory. They never
 tune, and they stop no timer. A scan that goes on therefore keeps the channel that it holds and its hold timer, which
@@ -1922,11 +1934,16 @@ time.
   its tries go out there, and the radio waits there for the answer. When the message is delivered or has failed, dual
   watch, the scan or Quick Watch goes on. Until then, calls on the other channels can be missed. A second receiver goes
   on listening.
-- **A message goes out on the side that is selected when it is sent**, not on the channel where writing it began. If you
-  select the other side of dual watch while a message waits, or move the marker of Quick Watch to another slot, the
-  radio follows. When the effective values there are different, the message ends by the rule above, and is shown as
-  failed. When they are the same, it is sent there. It is never sent on the side or the slot that you left. If PTT would
-  be refused for the new slot, the message fails with that reason.
+- **A message goes out on the side that is selected when it is sent**, not on the channel where writing it began. The
+  radio follows at once when, while a message waits, you select the other side of dual watch, put another channel on the
+  selected side, turn dual watch on with another channel selected, or move the marker of Quick Watch. When the
+  effective values there are different, the message ends by the rule above, and is shown as failed. When they are the
+  same, it is sent there. It is never sent on the side or the slot that you left. If PTT would be refused for the new
+  slot, the message fails with that reason.
+- **If you stop a scan or a watch just after sending**, before the radio has tuned to the channel, the message still
+  belongs to the channel that was in use when you sent it. The stop then counts as any other change of place. In dual
+  watch the selected side stays in use, so the message goes on. If the stop leads to other effective values, the message
+  ends.
 - **A message that is refused changes nothing, exactly as a refused PTT** (sections 5.1 and 5.2). If the radio cannot
   tune to that channel, the message fails with `Channel not available`, and is shown as failed. The receiver goes back
   to where it was, and the scan, dual watch or Quick Watch goes on.
@@ -1942,12 +1959,12 @@ time.
   listens to an analog or receive-only channel. If the channel in use cannot send DMR data, the menu refuses and shows
   the reason. If that becomes true only after the menu has accepted the message, the message fails and is shown as
   failed.
-- **What comes from #603 and what from stage 1.** #603 keeps the radio on the channel, as read at `aff8cdbc5`. Pull
+- **What comes from #603 and what from stage 1.** #603 keeps the radio on the channel, as read at `13b3ab770`. Pull
   request 1c of stage 1 adds what #603 does differently: the chosen channel, the refusal for an empty slot, the held
-  channel during a look at the priority channel, a waiting message that follows the marker of Quick Watch, the scan or
-  watch that goes on when the channel cannot be tuned, and the check in the menu. #603 is still in review: its
-  independent review and its gate are to come, and it was not tried on a radio. If #603 changes, this section follows
-  it.
+  channel during a look at the priority channel, a waiting message that follows the marker of Quick Watch, a scan
+  that is stopped just after sending, the scan or watch that goes on when the channel cannot be tuned, and the check in
+  the menu. #603 is still in review: its independent review and its gate are to come, and it was not tried on a radio.
+  If #603 changes, this section follows it.
 - **A message that has already been on the air when these values change** goes to its end, is not tried again, and still
   accepts its answer for one more waiting time.
 - **On a Tier III system** (off in Crucible releases) a change of channel by the system is exempt: the system moves the
@@ -2587,7 +2604,7 @@ limit.
 | RadioFoundry's quick-win features | Found by name in its code, not read line by line |
 | OpenGD77 itself | Only the guide was read. No radio with it was used |
 | Presses "after" | Counted on the design, not in a build |
-| DMR messages with dual watch, a scan and Quick Watch, and the table of the other DMR data (section 5.6) | Read in the code of #603 at `aff8cdbc5`. Not tried on a radio, and #603 is still in review |
+| DMR messages with dual watch, a scan and Quick Watch, and the table of the other DMR data (section 5.6) | Read in the code of #603 at `13b3ab770`. Not tried on a radio, and #603 is still in review |
 | Texts at the longest translation | Not checked. English is the only language in Crucible's releases |
 
 Open pull requests that touch the same places: #604, #591 (dual watch saves), #590 (FM Quick Monitor), #588 (Quick Menu
