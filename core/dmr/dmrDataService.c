@@ -274,6 +274,12 @@ static bool canTransmit(void)
 	return channel.canTransmit && (channel.ownId != 0);
 }
 
+// The power-off deregistration, on a channel that may send nothing else (dmrDataChannel_t.powerOffOnly)
+static bool canDeregister(void)
+{
+	return channel.powerOffOnly && (channel.ownId != 0);
+}
+
 bool dmrDataServiceIsBusy(void)
 {
 	return txPending || txRunning;
@@ -1991,6 +1997,8 @@ uint32_t dmrDataServiceLocationNeededInMs(void)
 
 // --- Power off ---
 
+static void txGiveUp(void);
+
 // The radio is being switched off: deregister from the ARS server if registered, or tried to. True while the
 // deregistration still has to go out; the caller gives up on it after a while (3 s, gotcha 7.4)
 bool dmrDataServicePowerOff(void)
@@ -2001,10 +2009,17 @@ bool dmrDataServicePowerOff(void)
 	}
 	if (ars.powerOff == ARS_POWER_OFF_NONE)
 	{
-		if (!(ars.deregister || ((ars.context != 0) && (ars.registered || (ars.attempts > 0)))) || !canTransmit())
+		if (!(ars.deregister || ((ars.context != 0) && (ars.registered || (ars.attempts > 0)))) ||
+			!(canTransmit() || canDeregister()))
 		{
 			ars.powerOff = ARS_POWER_OFF_DONE;
 			return false;
+		}
+
+		if (txPending && !canTransmit())
+		{
+			txPending = false;// may not go out any more, so the deregistration doesn't wait for it
+			txGiveUp();
 		}
 
 		if (dmrDataServiceIsBusy())
@@ -2210,7 +2225,8 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	{
 		// Replies go at once: the sender waits for them, and they follow its packet, not ours
 		bool guarded = !txIsReply && txEnded && ((now - txEndedAt) < txGuardMs);
-		bool clear = !guarded && canTransmit() && (env.channelClear == NULL || env.channelClear(now, env.ctx));
+		bool allowed = canTransmit() || ((txKind == TXK_ARS) && (ars.powerOff == ARS_POWER_OFF_SENDING) && canDeregister());
+		bool clear = !guarded && allowed && (env.channelClear == NULL || env.channelClear(now, env.ctx));
 
 		if (guarded && !txGuardCounted)
 		{

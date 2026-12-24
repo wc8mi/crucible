@@ -11594,8 +11594,9 @@ static void test_side_keys(void)
 }
 
 // Switching off with ARS on (gotcha 7.4): the radio core holds the power off until the deregistration is on air, as
-// app.c's power_off() waits on radio_power_off_busy() before it drops the latch (the DM-1701 and MD-380 knob)
-static void test_power_off_ars(void)
+// app.c's power_off() waits on radio_power_off_busy() before it drops the latch (the DM-1701 and MD-380 knob). The same
+// from the calibration menu, whose inhibit everything else still meets
+static void power_off_ars(bool from_menu)
 {
 	dmrDataSettings_t ds;
 
@@ -11607,12 +11608,26 @@ static void test_power_off_ars(void)
 	run(20000);			// the power-on registration, 5-15 s on (no server here to acknowledge it)
 	CHECK(air_count(n0, DMR_BURST_DATA_HEADER, 0xFF) == 1);
 	CHECK(dmrDataServiceArsState() == DMR_ARS_STATE_REGISTERING);
+#if CONFIG_PA_LEVEL_MENU
+	if (from_menu) {
+		menu_hold(446500000u);
+		run(500);
+		CHECK(sm.pa_menu && !sm.dmr_running && hw_mode == RADIO_MODE_FM);
+	}
+#endif
 
 	// Power off: busy until the preambles, the header and the blocks have all gone out, and nothing after
 	n0 = sim.air_count;
 	req(RREQ_POWER_OFF, 0);
 	run(50);
 	CHECK(sm.power_off_req && sm.power_off_busy);
+#if CONFIG_PA_LEVEL_MENU
+	CHECK(!sm.pa_menu && sm.pa_menu_off == from_menu);
+	if (from_menu) {
+		CHECK(hw_mode == RADIO_MODE_DMR && sm.view.data_deny == TXDENY_INHIBIT);
+		CHECK(!sms_send(9991234, false, "x", false, DMR_SMS_FORMAT_ETSI) || sms_send_state() != DMR_REQ_OK);
+	}
+#endif
 	unsigned ms = 50;
 	while (sm.power_off_busy && ms < 3000) {
 		run(50);
@@ -11622,22 +11637,62 @@ static void test_power_off_ars(void)
 	unsigned aired = sim.air_count - n0;
 	CHECK(air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_PREAMBLE) >= 1 && air_count(n0, DMR_BURST_DATA_HEADER, 0xFF) == 1);
 	CHECK(air_count(n0, DMR_BURST_RATE_12_DATA, 0xFF) >= 1 && !sm.dmr_keyed);
+	CHECK(hw.tx_hz == sm.view.ch.tx_hz);
 	run(5000);
 	CHECK(sim.air_count - n0 == aired);	// no registration while switching off
+#if CONFIG_PA_LEVEL_MENU
+	if (from_menu) {
+		int calls = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(500);
+		CHECK(!hw.keyed && sm.view.tx_deny == TXDENY_INHIBIT);
+		req(RREQ_PTT, 0);
+		req(RREQ_TONE_BURST, 1);
+		run(500);
+		req(RREQ_TONE_BURST, 0);
+		CHECK(!hw.keyed && hw.tx_calls == calls && sim.air_count - n0 == aired);
+		menu_close();
+	}
+#endif
 
 	// Still on after all (auto power off with the knob on): canceled, and registered again
 	req(RREQ_POWER_OFF, 1);
 	run(50);
 	CHECK(!sm.power_off_req && !sm.power_off_busy);
 	n0 = sim.air_count;
-	run(2000);
+	run(from_menu ? 8000 : 2000);	// back from the menu's channel, it settles again first
 	CHECK(air_count(n0, DMR_BURST_DATA_HEADER, 0xFF) == 1);
+
+#if CONFIG_PA_LEVEL_MENU
+	// From the menu the channel's own checks still hold: with the TX inhibit setting on, nothing goes out
+	if (from_menu) {
+		menu_hold(446500000u);
+		sm.set.tx_inhibit = true;
+		n0 = sim.air_count;
+		int calls = hw.tx_calls;
+		req(RREQ_POWER_OFF, 0);
+		run(3000);
+		CHECK(!sm.power_off_busy && hw.tx_calls == calls && sim.air_count == n0);
+		sm.set.tx_inhibit = false;
+		menu_close();
+		req(RREQ_POWER_OFF, 1);
+		run(2000);
+	}
+#endif
 
 	// ARS off for what follows: the data service keeps its state from test to test
 	ds.arsServer = 0;
 	dmr_data_set_settings(&ds);
 	run(10000);
 	CHECK(!dmrDataServiceIsBusy() && dmrDataServiceArsState() == DMR_ARS_STATE_OFF);
+}
+
+static void test_power_off_ars(void)
+{
+	power_off_ars(false);
+#if CONFIG_PA_LEVEL_MENU
+	power_off_ars(true);
+#endif
 }
 
 #if CONFIG_VFO && CONFIG_DMR

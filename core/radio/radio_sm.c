@@ -2646,11 +2646,11 @@ static bool sfr_repeats_now(void)
 }
 #endif
 
-// The setting, or the calibration menu closed for a power-off
+// The setting, or the calibration menu closed for a power-off (all but its ARS deregistration, data_tick)
 static bool tx_inhibited(const radio_sm_t *sm)
 {
 #if CONFIG_PA_LEVEL_MENU
-	if (sm->pa_menu_off)
+	if (sm->pa_menu_off && !sm->pa_menu_dereg)
 		return true;
 #endif
 	return sm->set.tx_inhibit;
@@ -4854,7 +4854,16 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 	// Control station passthrough while the PC can take the packets (docs/spec/usb-network.md 5.2)
 	dmrDataServiceSetPassthrough(hostlink_net_passthrough_active());
 #endif
+#if CONFIG_PA_LEVEL_MENU
+	// Switching off from the calibration menu: the ARS deregistration alone goes out, on the channel tuned again, when
+	// that channel could send without the menu's inhibit. The service starts nothing else then (powerOffOnly)
+	sm->pa_menu_dereg = sm->pa_menu_off && !sm->pa_menu && sm->power_off_req && sm->power_off_busy;
+	c.powerOffOnly = sm->pa_menu_dereg && data_can_send(sm);
+#endif
 	dmrDataServiceTick(now_ms, &c);
+#if CONFIG_PA_LEVEL_MENU
+	sm->pa_menu_dereg = false;
+#endif
 #if CONFIG_DMR_IP_GATEWAY
 	hostlink_net_air_tick(sm->view.dmr.own_id, now_ms);
 #endif
@@ -12599,7 +12608,7 @@ static void pa_menu_close(radio_sm_t *sm, uint32_t now_ms)
 }
 
 // The radio is switching off: the transmitter stays inhibited before the menu lets go of it, and until the power goes, a
-// restart or a canceled shutdown (power_off_request)
+// restart or a canceled shutdown (power_off_request). Only the ARS deregistration still goes out (data_tick)
 static void pa_menu_power_off(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->pa_menu_off = true;

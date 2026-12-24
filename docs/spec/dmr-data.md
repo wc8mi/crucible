@@ -390,6 +390,8 @@ that form, and it confirms delivery. TMS ("TMS" in the list) is the format for c
 - Power-off deregistration: `dmrDataServicePowerOff()` sends it and returns true until it has gone (gotcha 7.4).
   The power-off path calls it through the radio core: `radio_req_power_off()` (`RREQ_POWER_OFF`), then
   `core/app/app.c` waits while `radio_power_off_busy()`, at most 3 s, before the settings flush and the latch.
+  From the power calibration menu it is the only thing the radio still sends (`dmrDataChannel_t.powerOffOnly`,
+  [ui.md](ui.md) 2.8): what the service had pending is dropped.
 
 ## 7. LRRP
 

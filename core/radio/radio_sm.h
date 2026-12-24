@@ -449,6 +449,7 @@ typedef struct {
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio: nothing but its own test keys (key_tx_on)
 	bool pa_menu_off;	// the menu closed for a power-off: TX inhibited until it is canceled or the radio is off
+	bool pa_menu_dereg;	// data_tick: the ARS deregistration's own key-up passes pa_menu_off
 	bool pa_menu_start;	// the menu's own key-up is running (pa_menu_test_start): nothing else keys
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended

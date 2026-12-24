@@ -513,6 +513,28 @@ static void testArsPowerOff(void)
 	ch.canTransmit = true;
 	dmrDataServicePowerOffCanceled();
 
+	// The channel may send the deregistration and nothing else (powerOffOnly): what is pending is dropped, not sent and
+	// not waited for, and nothing follows
+	reset();
+	registerArs();
+	ch.canTransmit = false;
+	txAutoDone = false;
+	CHECK(dmrDataServiceCallAlert(RADIO_A));
+	runMainTask(100);
+	CHECK(sentCount == 0);
+	ch.powerOffOnly = true;
+	runMainTask(10);
+	CHECK(sentCount == 0);			// not before the power off asks for it
+	txAutoDone = true;
+	CHECK(powerOffMs(3000) < 3000);
+	CHECK((sentCount == 1) && (countSent('A', DMR_ARS_DEVICE_DEREGISTRATION) == 1));
+	dmrDataServiceCallAlert(RADIO_A);
+	runMainTask(12000);
+	CHECK(sentCount == 1);
+	ch.canTransmit = true;
+	ch.powerOffOnly = false;
+	dmrDataServicePowerOffCanceled();
+
 	// Leave ARS off for what follows
 	reset();
 	settings.arsServer = 0;
