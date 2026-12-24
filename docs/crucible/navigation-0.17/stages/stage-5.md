@@ -58,6 +58,16 @@ private one after OK. After a restart the VFO has the channel's own values.
 |---|---|
 | From stage 5: the call screen on 240×320 | No `SK2 replies to this call` |
 
+**Work for a place that is gone.** The set of [stage 1](stage-1.md#work-for-a-place-that-is-gone-the-set-of-cases),
+with the lines that need the question of a private reply, in both orders where two things race:
+
+| | Start, and the two things | The change takes effect first | The work takes effect first | Next valid action |
+|---|---|---|---|---|
+| T4 | A to B to A, with the question of a private reply opened on the first A | No reply | The reply for that call. Then the change ends it | Reply again, where a call allows it |
+| T12 | As in stage 1, with Quick Watch and the scan started from page 2 of the Quick Menu | Neither target is ever in a plan. The pair that waits ends | | End it: the stored place |
+| T17 | The question of a private reply is open. A computer changes the place, and OK is already in the queue. In a second run PTT is held | The question closes. OK does nothing, and no reply starts. PTT follows rules 3 and 5 | The reply for that call. Then the change ends it | Reply again on the new place, where a call allows it |
+| T18 | The same, and the request of the computer is refused | The question stays open | | OK answers it, Back closes it |
+
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | 5 | The rows of appendices A and B that start with 5. One call from Contacts with automatic reply Off: 10 s, then the channel's own. Section 5.5's table in every shipped digital mode, asserts the plan. Section 5.6's table: each edge value (0, 1, 65519, 65520, 65535, DG-ID 0, 99 and 127, reserved M17 addresses, a P25 unit above 65535) and each separate-code row. The same caller and talkgroup played on A, then decoded silently on B or on another code: Reply on A is unchanged. More calls than #604's store holds. A code that becomes known late. A call decoded with the speaker closed is not kept. The newest call cannot be answered and an older one can: refused while it is on the screen, then the older one with its age. SFR user and extended range: both copies, all three settings of *SFR receive*, equal and different color codes. YSF: every row of the DG-ID table, with 12 and 34. A private call while the scan is held: a new call, the end of the hold time, a skip key, an edited channel, 10 s and Back, and PTT held all the time. All call as the newest, with an older group call. Every way to a private reply asks: the key, Quick Menu 5, the list. PTT held while OK is pressed. The setting's old values: group and private hang time, and 0, 10 and 30 s set by the user. No codeplug write |
@@ -75,17 +85,21 @@ Draft for decisions 15 and 16. The behavior is in sections 2.2 and 3.5 of the de
 
 **What is built**
 
-- One switch (`CONFIG_`) for all of it, on in every normal image, and off on the AT-D578UV until Dave answers the
-  question in section 12. It needs the switch of stage 1. The zone stop goes and the new ways to the VFO come together.
-  A build with the switch off is as today: the VFO is a stop among the zones.
+- One switch (`CONFIG_`) for all of it, on in every normal image, and off on the AT-D578UV, which stays as today
+  (decision 17). It needs the switch of stage 1: a build with this switch on and that one off stops with a message. The
+  zone stop goes and the new ways to the VFO come together. A build with the switch off is as today: the VFO is a stop
+  among the zones.
 - The names VFO A and VFO B wherever the screen says `VFO` today. The sides of dual watch are 1 and 2.
 - Holding Back on Home, and the A/B function, now VFO A/B: channel, VFO A, VFO B, channel. A board with an A/B key on
   its front keeps holding Back as today. Core code asks what the board's keys do, and names no radio.
 - The VFO/Channel function is named VFO/MEM. The stored numbers 16 and 17 do not change.
 - *VFO/MEM* as the last entry of Tools: number 9 of its second page, the only free place there. Tools has 16 places and
-  16 entries today, and the check at `core/ui/ui_menus.c:8127` stops the build at one more, so it has to allow the ninth
-  tile of that page. The number is 9 in every build, also without Quick Watch. No other number changes. The entry shows
-  where it goes, and then Home shows. This is the way to the VFO that no key assignment can take away.
+  16 entries today, and the check at `core/ui/ui_menus.c:8127` stops the build at one more. The new entry has the fixed
+  place 16, counted from 0. Quick Watch has place 15 and number 8, and that place stays empty in a build without it. The
+  number function (`menu_num()`, `core/ui/ui_menus.c:149`) gives place 16 the number 1 today. So the number function,
+  the check and the drawing of the page have to know the ninth tile. The number is 9 in every build, and no other number
+  changes. The entry shows where it goes, and then Home shows. This is the way to the VFO that no key assignment can
+  take away.
 - The Quick Menu has two pages. Each tile runs the action that its key function or Tools entry runs. One is different:
   7 on page 2 does not close Quick Watch when it is open. The key still does.
 - Every new way calls the one function of stage 1 that changes the place (section 5.2). This stage adds no other way out
@@ -127,7 +141,8 @@ the next step in the last column must work.
 | Zones list, main menu, Find *VFO* | Open them in the VFO | No VFO row. The zone of before. Find goes to the VFO used last | |
 | Each VFO, and each side of dual watch | Restart | The same VFO, frequency, mode and side | |
 | Settings saved by the firmware of today, in each VFO | Start this build, change nothing, save, read with the reader of today | The same bytes for the VFOs and the key functions | |
-| Every build, also without Quick Watch, Satellite or scan | Each number on both pages of Tools | Each entry has its number of today. 9 on the second page is *VFO/MEM* | |
+| Every build, also without Quick Watch, Satellite or scan | Each number on both pages of Tools | Each entry has its number of today, on its tile and by its key. On the second page 9 is *VFO/MEM*, and 1 opens what it opens today. Without Quick Watch, 8 is empty | |
+| A build without `CONFIG_MENU_GRID` | Tools as a list, down to its last row | *VFO/MEM* is there, without a digit, and OK opens it | |
 | A key that is set to 16 or 17 today | Press it | VFO A/B, or VFO/MEM | |
 | Every normal image's board, with every assignable key set to *Nothing* | Tools, *More*, *VFO/MEM*, and the same again | To the VFO, and back to the channel | |
 | DB25-D PRO, microphone absent, the knob on Channel, on Volume and on Zone. TONE and P1 have other jobs, and P4 has its default | The same, with the knob alone | The same | |
