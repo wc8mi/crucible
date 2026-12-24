@@ -1093,13 +1093,12 @@ stays), the task stacks view (`CONFIG_TASK_STACKS`), or both. Measured 2026-12-2
 
 | Image | Left out | Flash | Free |
 |---|---|---|---|
-| Default | Task stacks view | 736,832 B | 448 B |
-| Maximal | Both | 737,212 B | 68 B |
-| Hotspot | Nothing | 565,748 B | 171,532 B |
-| CI `debuglink-dmrip` | Both | 736,464 B | 816 B |
-| CI `bench-diag` | Crash log screen | 734,684 B | 2,596 B |
+| Default | Both | 735,828 B | 1,452 B |
+| Maximal | Both, and the microphone test | 735,828 B | 1,452 B |
+| Hotspot | Nothing | 569,004 B | 168,276 B |
+| CI `debuglink-dmrip` | Both | 739,220 B | **Does not fit: 1,940 B over** |
+| CI `bench-diag` | Crash log screen | 736,888 B | 392 B |
 
-Host-tested; untested on a radio.
 Host-tested; untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
 
 ### 9.2 Controller type and orientation

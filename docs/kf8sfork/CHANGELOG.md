@@ -11,13 +11,15 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-- **Last heard: one list for the whole radio (Stage 1).** The last 20 calls the radio decoded, whatever channel, zone
+- **Last heard: one list for the whole radio, and PTT answers the call you highlight.** The last 20 calls the radio decoded, whatever channel, zone
   or mode they came on, one entry for each caller and talkgroup. The list has its own page (at the end of the main
   menu, on a key set to **Last heard**, or on **Hold Up/Down**), and Home, the scan and Quick Watch show its newest
-  entries. Changing the channel or zone never clears it. PTT on a highlighted call does not transmit and shows why; a
-  later stage adds talking to that call. PTT pressed right after another key now waits up to half a second for that key's
-  action. The MD-UV380 images leave out the Crash log screen, and the DM-1701 image leaves out the debug link's task
-  stacks view, so that the list fits. Not on the AnyTone radios. Host-tested; untested on a radio
+  entries. Changing the channel or zone never clears it. Highlight a call of the
+  channel you are on and press PTT to talk to its talkgroup, with the codes heard. OK goes to the channel of a call from
+  elsewhere, and PTT then answers it there; the temporary target ends with Back on Home or a channel change. **Reply
+  privately** calls the caller (DMR, P25, NXDN, M17). The bottom line shows whom PTT calls, or why it does not transmit. PTT pressed right after another key now waits up to half a second for that key's
+  action. The MD-UV380 and DM-1701 images leave out the Crash log screen, and the DM-1701 image also leaves out the debug
+  link's task stacks view, so that the list fits. Not on the AnyTone radios. Host-tested; untested on a radio
   ([radio-features.md](../spec/radio-features.md) 2.2b).
 
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of

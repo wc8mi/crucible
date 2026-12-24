@@ -511,10 +511,11 @@ Last heard rules of A5 and the "Last heard page" row of A6.
    slots. Up from the top no longer does.
 3. **Opening changes nothing.** The page opens with nothing highlighted, and PTT works as on the view it was opened from.
    The first Up or Down highlights an entry.
-4. **PTT on a highlighted entry never transmits on a channel the operator is not on.** In Stage 1, PTT on any highlighted entry is
-   refused, with the reason on the screen. In Stage 2, OK goes to the entry's channel without keying, and PTT then
-   talks to its talkgroup. PTT on an entry of another channel stays refused; it never jumps. A6's "Does not key" becomes
-   these rules.
+4. **PTT on a highlighted entry never transmits on a channel the operator is not on.** PTT on a group
+   call or FM entry of the channel PTT talks on, the marked slot in Quick Watch, answers that call. PTT on an entry of
+   another channel is refused, with the reason on the screen; it never jumps. OK leaves Quick Watch and tunes the entry's
+   channel without keying, and PTT then talks to the call's talkgroup. A private call is answered with **Reply
+   privately** in the entry's menu. A6's "Does not key" becomes these rules.
 5. **Keys before PTT come first.** PTT waits up to 500 ms for keys already pressed, so it acts on the highlight the
    operator chose. After that it is refused.
 6. **Talk here** (A5) stays inside a Quick Watch session, on the highlighted entry's menu. It does not key.

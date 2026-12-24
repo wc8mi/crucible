@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted by independent review on 2026-12-23. Stage 1 is built; its measured sizes are in [section 10](#stage-1-measured). |
+| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). **Stage 2 does not fit the MD-UV380** and needs a decision from Dave ([Stage 2, measured](#stage-2-measured)). |
 | Date | 2026-12-23 |
 | Baseline | `releases/0.16` at `f0346ba1a` |
 | Decides | One Last heard list for the whole radio, where PTT goes from it, the screens, the stages and their tests |
@@ -164,6 +164,7 @@ The line for the target (section 7) shows the text before PTT is pressed, and th
 | All call (DMR 16777215, P25 and NXDN 65535) | **Refused** | `All call: no reply` | Jumps, stored target, no override |
 | No target to answer (NXDN 65520 to 65534, P25 group 0) | **Refused** | `No target to reply to` | Jumps, stored target, no override |
 | Code that this channel cannot answer (section 6, split codes) | **Refused** | `Code differs` | Jumps, stored target, no override |
+| DMR call with no color code heard, or through a repeater with no timeslot heard (section 6) | **Refused** | `Code not heard` | Jumps, stored target, no override |
 | Channel deleted, moved or edited, or the VFO changed | **Refused** | `Channel changed` | Does nothing but show the text |
 
 - The check is the first step of `ptt_down()` in the radio core, before APRS, roaming, scan, dual watch or Quick Watch
@@ -294,6 +295,15 @@ In order: an emergency, the override, a reply window, a target that the operator
 
 ### DMR color code and timeslot
 
+Corrected in Stage 2. The timeslot and color code heard are the ones to transmit on only through a repeater. PTT and OK
+use one function for this (`lh_resolve` in `core/radio/radio_sm.c`), and the PTT line on the screen comes from it too.
+
+| Channel | Target | Timeslot | Color code |
+|---|---|---|---|
+| Through a repeater | Heard | Heard. Unknown: refused | Heard. Unknown: refused |
+| Direct | Heard | The channel's | Heard. Unknown: refused |
+| Single frequency repeater user, extended range | Heard | The channel's inbound timeslot | The channel's |
+
 A change of CC or TS resets the DMR stack: it clears "repeater heard", ends data in progress and sets up the modem
 again. So a highlight changes them only at PTT, and a jump changes them once, when it tunes. The first press after that
 starts as on a channel just selected: the repeater wake-up and the polite-access check run again before any voice is
@@ -369,7 +379,7 @@ The aim of every case is that the radio transmits to what the screen shows, or d
 | S13 | Power-off or restart with an override active | A highlight leaves the saved channel as it was. After a jump, the new channel is saved without the values | Yes |
 | S14 | PTT with a highlighted entry during a scan, Quick Watch or dual watch | On the current channel, PTT acts as it does today, with the override's values: Quick Watch stays in Quick Watch (ADR 015 A1), a scan stops. On another channel, PTT is refused before anything stops or tunes | Yes, each one with a current and another channel, and with the scan moving on while the entry is highlighted |
 | S15 | PTT from VOX, Bluetooth, USB, a host, the 1750 Hz key or DTMF | The same check, the same order rule and the same target as the PTT key | Yes, each source, accepted and refused |
-| S16 | A DMR data request is waiting when the target changes | PR #603 defines this: the request ends or is cut. The override uses that path | Yes, after #603 merges |
+| S16 | A DMR data request is waiting when the target changes | PR #603 defines this: the request ends or is cut. The override uses that path. Stage 2 was built before #603 merged: a request is refused as busy while an override changes the timeslot or color code | Yes, after #603 merges |
 | S17 | No write to the codeplug or the settings | The test compares the codeplug image, the VFO memory and the settings record before and after every flow, including a copy to the VFO | Yes |
 | S18 | PTT on any row that section 3 refuses | Nothing is transmitted, no channel is tuned, no scan stops, and the text shows. PTT held while OK is pressed does not transmit after the jump: PTT must be released and pressed again | Yes, each kind of row. The test asserts no transmission and no retune |
 | S19 | The clock wraps, or the list is a day old | Ages and deadlines use the wrap-safe difference, and the age stops counting at a fixed maximum | Yes |
@@ -614,6 +624,72 @@ are after the review of the first build, from a clean tree.
 
 Stage 1 differs from this plan in these points: a satellite session records no calls, and an FM call with the squelch held
 open counts only when its tone matches.
+
+### Stage 2, measured
+
+2026-12-23, the same compilers, no warnings. "Change" is against Stage 1 and includes the new drops.
+
+| Board | Image | Stage 1 | Stage 2 | Change | Free | Drop |
+|---|---|---|---|---|---|---|
+| DM-1701 | default | 736,832 | 735,828 | -1,004 | 1,452 | Crash log screen, added |
+|  | hotspot | 565,748 | 569,004 | +3,256 | 168,276 | None |
+|  | maximal | 737,212 | 735,828 | -1,384 | 1,452 | Microphone test, added |
+|  | extra: DMR IP debug link | 736,464 | 739,220 | +2,756 | **1,940 over** | None added |
+|  | extra: bench diagnostics | 734,684 | 736,888 | +2,204 | 392 | None added |
+| MD-UV380 | default | 735,916 | 738,400 | +2,484 | **1,120 over** | None added |
+|  | 10 W | 735,956 | 738,440 | +2,484 | **1,160 over** | None added |
+|  | hotspot | 567,072 | 570,356 | +3,284 | 166,924 | None |
+|  | maximal | 735,916 | 738,400 | +2,484 | **1,120 over** | None added |
+| MD-9600 | default | 721,136 | 723,812 | +2,676 | 13,468 | None |
+|  | hotspot | 541,900 | 544,880 | +2,980 | 192,400 | None |
+|  | maximal | 714,812 | 717,732 | +2,920 | 19,548 | None |
+| DM-32UV | default | 838,084 | 840,876 | +2,792 | 60,244 | None |
+|  | hotspot | 603,488 | 606,520 | +3,032 | 294,600 | None |
+|  | maximal | 858,300 | 861,408 | +3,108 | 39,712 | None |
+| DM-36 | default | 826,800 | 829,280 | +2,480 | 71,840 | None |
+|  | hotspot | 593,724 | 597,316 | +3,592 | 303,804 | None |
+|  | maximal | 846,068 | 848,892 | +2,824 | 52,228 | None |
+| DB25-D PRO | default | 797,236 | 800,176 | +2,940 | 96,848 | None |
+|  | hotspot | 549,368 | 552,760 | +3,392 | 344,264 | None |
+|  | maximal | 826,296 | 828,968 | +2,672 | 68,056 | None |
+
+Drops, approved by Dave on 2026-12-23: the crash log screen in the DM-1701 default image (the crash log stays) and the
+microphone test in its maximal image. The default image has no microphone test already. With these drops both images
+have the same size.
+
+**Four images do not fit**, and nothing else was dropped: the MD-UV380 default, 10 W and maximal images, and the
+DM-1701 DMR IP debug link extra, which users do not get. The table shows what was measured for a decision. None of it is in
+the build.
+
+| Image | Left out as well | Flash | Free |
+|---|---|---|---|
+| MD-UV380 default and maximal | Task stacks view | 737,436 | **156 over** |
+| MD-UV380 10 W | Task stacks view | 737,464 | **184 over** |
+|  | Tone search | 737,172 | 108 |
+|  | RSSI graph | 736,876 | 404 |
+|  | Task stacks view and zone priority | 736,528 | 752 |
+| DM-1701 DMR IP extra | Tone search | 737,800 | **520 over** |
+|  | Tone search and zone priority | 736,844 | 436 |
+
+A size moves by up to about 230 bytes with the version name and the build machine, so an image with less than that to
+spare is not certain to fit everywhere.
+
+On the MD-9600 default image the whole feature is 5,732 bytes, measured with the switch on and off.
+
+Stage 2 differs from this plan in these points:
+
+- **Timeslot and color code**: the table in [section 6](#dmr-color-code-and-timeslot). The plan used the values heard on every
+  channel, which is wrong on a direct channel and for a single frequency repeater.
+- **One target for each press.** The target is fixed when PTT is pressed. In the modes that set up again after the permit
+  tone, a press whose channel or target changed in between is refused. DMR sends to the target shown at the press.
+- PTT pressed again while an ended target is still on the air is refused for that moment.
+- A PTT on a highlighted row replaces the target of an earlier jump, because there is one record. When the highlight
+  ends, the channel's own target is used.
+- A request of the operator during a transmission ends the override after the transmission.
+- A WIRES-X request ends a jump, and is refused on every highlighted row.
+- A row heard on a trunked channel only tunes.
+- An emergency that starts during a transmission to a temporary target begins when that transmission ends.
+- Talk here on a Quick Watch slot is as in Stage 1: the talkgroup only, with the channel's own timeslot and color code.
 
 ## 11. Stages
 

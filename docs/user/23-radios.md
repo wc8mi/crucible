@@ -299,10 +299,13 @@ layout.
 
 ### DM-1701 default image
 
-To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default image leaves out the task
-stacks view, so the debug link has no `tasks` stack section. The radio's menus are unchanged, and the Crash log screen
-stays. The maximal configuration also leaves out the Crash log screen: the crash log still records a fault, and the
-debug link still shows it.
+To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default and maximal images
+leave two things out:
+
+| Left out | What you notice |
+|---|---|
+| Crash log screen | Settings > Advanced has no Crash log row, and the radio does not send a crash report. The crash log still records a fault; the debug link still shows it. |
+| Task stacks view | The debug link has no `tasks` stack section. The radio's menus are unchanged. |
 
 ### DM-1701 SNMP, split duplex and rig control
 
