@@ -536,6 +536,12 @@ typedef struct {
 	uint32_t tgt_hz;		// the effective transmit target last decided on (tx_target_edit): frequency,
 	uint8_t tgt_mode, tgt_ts, tgt_cc;	// mode, DMR slot and color code
 	uint8_t tgt_tune;		// TGT_TUNE_*: a tune running, and whether it has cut the requests already
+	// The hold on the selected channel while a text, call alert or radio check is live (dmr-data.md 12.11)
+	bool tgt_hop;			// the radio is moving by itself (a scan or watch hop), not at anyone's request
+	bool data_bound;		// tuned where the live request goes: not to be tuned there again
+	bool data_stuck;		// the channel refused data for too long: no more hold for this request
+	uint8_t data_sel;		// dual watch: the selected side when bound (0xFF: no watch ran)
+	uint32_t data_ok_ms;		// when the bound channel last let data go
 #endif
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)

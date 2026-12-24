@@ -60,6 +60,7 @@ typedef struct
 	bool     trunked;						// default SMS uses the trunked short data service
 	uint32_t channelKey;					// changes with the frequency, slot or color code (ARS registers again)
 	dmrDataPrivacy_t privacy;				// the channel's data privacy (dmrData.h): data encrypted or held back
+	bool     deferRequests;					// leave a new text, call alert or radio check in its mailbox this tick
 } dmrDataChannel_t;
 
 // The service's user settings. Only committed settings, never an edit in progress (gotcha 3.7)
@@ -272,6 +273,12 @@ void dmrDataServicePayloadStarted(void);
 // list of which went on air gets no more tries and listens for its answer for one more window with the identifiers it
 // was sent with. Nothing is retried on the new target; a request made after this call is for it
 void dmrDataServiceTargetMoved(void);
+// The same for a move the radio made by itself (a scan or watch hop): a text, call alert or radio check still in its
+// mailbox stays there, for the host to tune back before the next tick takes it
+void dmrDataServiceTargetHopped(void);
+// A text, call alert or radio check is waiting, being sent or awaiting its answer (dmr-data.md 12.11)
+bool dmrDataServiceUserRequest(void);
+bool dmrDataServiceUserMail(void);	// one waits in the mailbox, not taken yet
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)
 bool dmrDataServicePowerOff(void);

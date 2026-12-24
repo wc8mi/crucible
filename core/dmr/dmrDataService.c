@@ -2107,7 +2107,7 @@ static void takeMailbox(void)
 	dmrDataSettings_t newSettings;
 
 	lock();
-	if (mailbox.smsPending)
+	if (mailbox.smsPending && !channel.deferRequests)
 	{
 		smsReq = true;
 		smsDst = mailbox.smsDst;
@@ -2117,7 +2117,7 @@ static void takeMailbox(void)
 		memcpy(text, mailbox.smsText, sizeof(text));
 		mailbox.smsPending = false;
 	}
-	if (mailbox.sigPending)
+	if (mailbox.sigPending && !channel.deferRequests)
 	{
 		sigReq = true;
 		sigKind = mailbox.sigKind;
@@ -2356,14 +2356,17 @@ void dmrDataServicePayloadStarted(void)
 // target. The list on air goes on to its end; one accepted and not yet started is void, with nothing attributed to it
 // All of it in one critical section, so no other task sees one request ended and another still running, or an earlier
 // success where its cancelled request should show; only the events are posted after
-void dmrDataServiceTargetMoved(void)
+static void targetMoved(bool keepMailbox)
 {
 	// One cutoff for every mailbox, the datagram's too: what a task submits after this critical section is for the
 	// new target
 	lock();
 	holdEvents = true;
-	bool smsMail = mailbox.smsPending, sigMail = mailbox.sigPending;
-	mailbox.smsPending = mailbox.sigPending = false;
+	bool smsMail = !keepMailbox && mailbox.smsPending, sigMail = !keepMailbox && mailbox.sigPending;
+	if (!keepMailbox)
+	{
+		mailbox.smsPending = mailbox.sigPending = false;
+	}
 #if DMR_DATA_UDP_API
 	if ((udpReq.state == DMR_REQ_QUEUED) || ((udpReq.state == DMR_REQ_SENDING) && !LIST_ON_AIR(TXK_UDP)))
 	{
@@ -2476,6 +2479,33 @@ void dmrDataServiceTargetMoved(void)
 		post(heldEvents[i].kind, heldEvents[i].id);
 	}
 	heldCount = 0;
+}
+
+void dmrDataServiceTargetMoved(void)
+{
+	targetMoved(false);
+}
+
+void dmrDataServiceTargetHopped(void)
+{
+	targetMoved(true);
+}
+
+bool dmrDataServiceUserMail(void)
+{
+	lock();
+	bool waiting = mailbox.smsPending || mailbox.sigPending;
+	unlock();
+	return waiting;
+}
+
+bool dmrDataServiceUserRequest(void)
+{
+	lock();
+	bool live = mailbox.smsPending || mailbox.sigPending || (sms.state == DMR_REQ_QUEUED) ||
+			(sms.state == DMR_REQ_SENDING) || (sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING);
+	unlock();
+	return live;
 }
 
 void dmrDataServiceTxDone(uint8_t err)

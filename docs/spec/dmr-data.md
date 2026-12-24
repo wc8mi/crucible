@@ -913,6 +913,31 @@ result of an older request.
 Remaining limits: a task that reads the target and submits after a tune cannot be told from one that submits for the new
 target (a request is bound at the cutoff, not at the call); a peer's N(S) table is kept by radio ID, not by network.
 
+### 12.11 The radio stays on the selected channel while a request is live
+
+A text, call alert or radio check is **live** from the time it is written to its mailbox until it is delivered or
+failed: the mailbox, the wait for the channel, every try and the wait for the answer. While one is live, scan, dual watch
+and Quick Watch do not move the radio. They continue as soon as the request ends.
+
+| Point | Rule |
+|---|---|
+| Selected channel | The one PTT would use: dual watch's selected side, Quick Watch's marked slot, else a zone or VFO scan's held stop, else the channel where the scan started |
+| Binding | Once per request, at the next radio tick. The radio tunes the selected channel first, and only then does the service take the request from its mailbox. A move by the radio itself does not cut a request still in its mailbox (`dmrDataServiceTargetHopped`) |
+| Automatic moves | No scan step, temporary look, priority check or second receiver sense moves the radio. A second receiver that decodes on its own keeps listening |
+| Retries | All tries and the answer window are on the selected channel |
+| Failed tune | The selected channel can't be read or tuned: the request fails and is counted as failed, and the scan or watch stops where it is |
+| User | A scan stop, a channel change and a new dual watch selection work as usual. A change of the transmit target cuts the request (12.10) |
+| Scan start | A scan started while a request is live is armed, and takes its first step after the request ends |
+| Refused channel | A channel that refuses data for 10 s without a break (`DATA_HOLD_DENY_MS`, for example transmit inhibit) ends the hold. The scan or watch continues, and the first move cuts the request as in 12.10, so it is not sent on another channel |
+| Request after that | One written while that request is still live is bound to the selected channel like any new one |
+
+The service reports a live request with `dmrDataServiceUserRequest()`.
+
+Not covered: traffic the radio sends on its own (registration, position reports, replies, IP gateway packets, the
+emergency alarm) does not hold the radio. A move that is not a scan or watch (DMR roaming, APRS on RF, a satellite
+Doppler step) follows 12.10. The check that refuses a send from the menus reads the channel the receiver is on at that
+moment, so a text started while dual watch is on an analog or receive-only channel is still refused there.
+
 ## 13. Privacy
 
 The channel's privacy key (`CONFIG_DMR_PRIVACY`, [dmr-voice.md](dmr-voice.md) 5) covers packet data too. Each scheme

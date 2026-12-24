@@ -22863,6 +22863,356 @@ static void test_mic_test(void)
 }
 #endif
 
+// A live text, call alert or radio check keeps the radio on the selected channel (dmr-data.md 12.11). Channel 4 is A,
+// the channel the request is for (DMR, CC 2, TS 1). Channel 3 is B, on another frequency
+#define HOLD_A_TX	430900000u
+
+static bool hold_rx2_up, hold_rx2_on;
+static uint8_t hold_rx2_sense;		// the second receiver only senses, and it hears a carrier
+static bool hold_rx2_tune(const rx2_tune_t *t) { (void)t; hold_rx2_on = hold_rx2_up; return hold_rx2_up; }
+static void hold_rx2_stop(void) { hold_rx2_on = false; }
+static void hold_rx2_status(rx2_status_t *st)
+{
+	memset(st, 0, sizeof(*st));
+	st->up = hold_rx2_up;
+	st->tuned = hold_rx2_on;
+	st->sense = hold_rx2_sense != 0;
+	st->active = hold_rx2_sense != 0;
+}
+static void hold_rx2_audio(bool on) { (void)on; }
+static const hal_rx2_t hold_rx2 = { .tune = hold_rx2_tune, .stop = hold_rx2_stop, .status = hold_rx2_status,
+				    .audio = hold_rx2_audio };
+
+static unsigned hold_keys, hold_keys_off_a;	// data transmissions, and those not on A's target
+
+static void hold_run(uint32_t ms)
+{
+	static unsigned seen;
+	for (uint32_t t = 0; t < ms; t += 5) {
+		// A is a repeater channel; so is B when it has an uplink of its own
+		sim.repeater = hw.rx_hz == 438500000u || (hw.rx_hz == 446000000u && chans[3].tx_hz != 446000000u);
+		run(5);
+		if (sim.tx_begins != seen) {
+			if (sim.tx_begins > seen) {
+				hold_keys++;
+				hold_keys_off_a += hw.tx_hz != HOLD_A_TX || sim.cfg.cc != 2 || sim.last_ts != 1;
+			}
+			seen = sim.tx_begins;
+		}
+	}
+}
+
+static bool hold_on(uint16_t number)
+{
+	for (int i = 0; i < 2000 && sm.view.channel_number != number; i++) {
+		hold_run(5);
+	}
+	return sm.view.channel_number == number;
+}
+
+// Run while the request is live: false if the radio left A at any time
+static bool hold_stays(uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms && (sms_send_state() == DMR_REQ_QUEUED || sms_send_state() == DMR_REQ_SENDING);
+	     t += 5) {
+		hold_run(5);
+		if (sm.view.channel_number != 4 && (sms_send_state() == DMR_REQ_QUEUED ||
+						     sms_send_state() == DMR_REQ_SENDING)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static void hold_setup(uint32_t b_tx)
+{
+	setup_codeplug();
+	chans[4].tx_hz = HOLD_A_TX;
+	add(3, "B side", 446000000u, RADIO_MODE_DMR, false, 2);
+	chans[3].tx_hz = b_tx;
+	chans[3].color_code = 7;
+	chans[3].timeslot = 2;
+	chans[3].contact = 1;
+	chans[3].listen_list = 1;
+	zones[0].count = 2;
+	zones[0].channels[0] = 3;
+	zones[0].channels[1] = 4;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 1);		// A
+	hold_run(100);
+	dmrDataServiceResetStats();
+	hold_keys = hold_keys_off_a = 0;
+}
+
+static void hold_dual(bool looks)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	radio_settings_t set = sm.set;
+	set.dual_delay_ms = looks ? 1000 : 0;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	CHECK(hold_on(4));
+}
+
+static bool hold_send(void)
+{
+	return sms_send(2001, false, "hold", true, DMR_SMS_FORMAT_ETSI);	// keyed, waits, retries, then fails
+}
+
+// The ETSI response to the text just sent, from the peer
+static void hold_answer(void)
+{
+	static const uint8_t sap[] = { DMR_SAP_UDPIP_COMPRESSION, DMR_SAP_IP };
+	for (unsigned k = 0; k < 2 && sms_send_state() != DMR_REQ_OK; k++) {
+		for (unsigned ns = 0; ns < 8 && sms_send_state() != DMR_REQ_OK; ns++) {
+			dmrBurst_t out[4];
+			int n = dmrDataBuildResponse(sap[k], 9996543u, 2001, (uint8_t)DMR_RESPONSE_ACK(ns), NULL, out);
+			for (int i = 0; i < n; i++) {
+				dmr_burst_t b;
+				memset(&b, 0, sizeof(b));
+				b.kind = out[i].dataType;
+				b.sync = DMR_SYNC_MS;
+				b.cc = 2;
+				b.ts = 1;
+				b.crc_ok = true;
+				b.in_step = true;
+				b.rssi_dbm = -90;
+				b.len = out[i].length;
+				memcpy(b.payload, out[i].payload, b.len);
+				sim_rx(&b);
+			}
+			hold_run(5);
+		}
+	}
+}
+
+// From a request written while on B to its end with no answer: keyed on A only, retries included, one failure counted,
+// and the watch or scan goes on at once
+static void hold_to_timeout(void)
+{
+	CHECK(hold_send());
+	hold_run(10);
+	CHECK(sm.view.channel_number == 4);
+	CHECK(hold_stays(60000));
+	CHECK(sms_send_state() == DMR_REQ_FAILED && hold_keys > 1 && hold_keys_off_a == 0);
+	dmrDataStats_t d;
+	dmrDataServiceGetStats(&d);
+	CHECK(d.smsSent == 2 && d.smsFailed == 1);	// both tries, one failure
+	CHECK(hold_on(3));
+}
+
+static void test_data_hold_dual(void)
+{
+	static const uint32_t b_tx[] = { 446000000u, HOLD_A_TX };	// another uplink, and A's with another downlink
+	for (unsigned k = 0; k < 2; k++) {
+		hold_setup(b_tx[k]);
+		chans[3].color_code = k ? 2 : 7;
+		chans[3].timeslot = k ? 1 : 2;
+		hold_dual(false);
+		CHECK(hold_on(3));
+		hold_to_timeout();
+		CHECK(hold_on(4) && hold_on(3));	// the watch alternates as before
+		// A fresh request, again from B, and answered
+		CHECK(hold_send());
+		hold_run(10);
+		CHECK(sm.view.channel_number == 4);
+		for (unsigned quiet = 0, i = 0; i < 4000 && quiet < 8; i++) {	// sent, and waiting for the answer
+			hold_run(5);
+			quiet = hold_keys > 0 && !sim.tx_active ? quiet + 1 : 0;
+		}
+		CHECK(sms_send_state() == DMR_REQ_SENDING && sm.view.channel_number == 4);
+		hold_answer();
+		CHECK(sms_send_state() == DMR_REQ_OK && hold_keys_off_a == 0);
+		CHECK(hold_on(3));
+	}
+	// B analog: nothing to send data on where the receiver is, and the text still goes out on A
+	hold_setup(446000000u);
+	chans[3].mode = RADIO_MODE_FM;
+	hold_dual(false);
+	CHECK(hold_on(3));
+	hold_run(10);
+	CHECK(sm.view.data_deny == TXDENY_NOT_DMR && sm.view.channel_number == 3);	// the UI reads this one
+	hold_to_timeout();
+	// The temporary looks of the wait after a call: none while the request is live
+	hold_setup(446000000u);
+	hold_dual(true);
+	hear_call(true, 201, 9991234, 2, 1, false);
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991234);
+	burst_lc(lc, 2, true);
+	CHECK(hold_send());
+	CHECK(hold_stays(60000));
+	CHECK(sms_send_state() == DMR_REQ_FAILED && hold_keys > 0 && hold_keys_off_a == 0 && !sm.dual_peek);
+	CHECK(hold_on(3));
+}
+
+// The selected side's channel can't be read any more: the text fails as one not sent, never on B
+static void test_data_hold_failed_tune(void)
+{
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_on(3));
+	used[4] = false;
+	CHECK(hold_send());
+	hold_run(2000);
+	dmrDataStats_t d;
+	dmrDataServiceGetStats(&d);
+	CHECK(sms_send_state() == DMR_REQ_FAILED && hold_keys == 0 && d.smsFailed == 1);
+	CHECK(sm.view.scan == SCAN_OFF);
+	used[4] = true;
+}
+
+static void test_data_hold_deliberate(void)
+{
+	// The other side selected while the text is live: the user's change, so the text ends by the target rule
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_run(10);
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 1));
+	hold_run(100);
+	CHECK(sm.dual_sel == 1 && sms_send_state() == DMR_REQ_FAILED);
+	hold_run(20000);
+	CHECK(hold_keys_off_a == 0);
+	// The user's stop: the radio stays on A and the text runs to its end
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_on(3));
+	CHECK(hold_send());
+	hold_run(10);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.channel_number == 4 && sm.view.scan == SCAN_OFF && sms_send_state() != DMR_REQ_FAILED);
+	CHECK(hold_stays(60000) && hold_keys > 1 && hold_keys_off_a == 0);
+}
+
+// A channel that refuses data for good must not stall the watch
+static void test_data_hold_refused(void)
+{
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_run(10);
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(hold_stays(9000));
+	CHECK(sms_send_state() == DMR_REQ_QUEUED || sms_send_state() == DMR_REQ_SENDING);
+	CHECK(hold_on(3));		// given up: the watch goes on
+	unsigned on_b = 0;
+	for (unsigned i = 0; i < 600; i++) {	// and it goes on for good, not pulled back to A at every tick
+		hold_run(5);
+		on_b += sm.view.channel_number == 3;
+	}
+	CHECK(on_b > 150 && on_b < 450);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED || sms_send_state() == DMR_REQ_SENDING);
+	// Another request while that one is still live, written on B: it is bound to A like any new one
+	CHECK(hold_on(3));
+	set.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &set, now);
+	unsigned before = hold_keys;
+	CHECK(dmr_signal_call_alert(2001));
+	hold_run(10);
+	CHECK(sm.view.channel_number == 4);
+	hold_run(60000);
+	CHECK(hold_keys > before && hold_keys_off_a == 0);
+	CHECK(sms_send_state() != DMR_REQ_QUEUED && sms_send_state() != DMR_REQ_SENDING);
+}
+
+static void test_data_hold_scan(void)
+{
+	hold_setup(446000000u);
+	req(RREQ_SCAN, RSCAN_ZONE);	// started on A
+	CHECK(hold_on(3));
+	hold_to_timeout();
+	// Call alert and radio check, from B
+	for (unsigned k = 0; k < 2; k++) {
+		CHECK(hold_on(3));
+		CHECK(k ? dmr_signal_radio_check(2001) : dmr_signal_call_alert(2001));
+		hold_run(10);
+		unsigned before = hold_keys;
+		while (dmr_signal_state(NULL, NULL) != DMR_REQ_FAILED && hold_keys < 100) {
+			CHECK(sm.view.channel_number == 4);
+			if (sm.view.channel_number != 4) {
+				break;
+			}
+			hold_run(100);
+		}
+		CHECK(hold_keys > before && hold_keys_off_a == 0);
+	}
+	req(RREQ_SCAN, RSCAN_STOP);
+	// A scan started while a text is live: it arms, and moves only once the text is done
+	hold_setup(446000000u);
+	CHECK(hold_send());
+	hold_run(10);
+	while (sim.tx_active) {		// the scan key does nothing while the radio transmits
+		hold_run(5);
+	}
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && sm.view.scan != SCAN_ZONE; i++) {	// published when the radio is not transmitting
+		hold_run(5);
+	}
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 4);
+	CHECK(hold_stays(60000) && sms_send_state() == DMR_REQ_FAILED && hold_keys > 1 && hold_keys_off_a == 0);
+	CHECK(hold_on(3));
+}
+
+static void test_data_hold_rx2(void)
+{
+	board.rx2 = &hold_rx2;
+	hold_rx2_up = true;
+	hold_rx2_sense = 0;
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(sm.rx2_on);
+	CHECK(hold_send());
+	hold_run(1000);
+	CHECK(sm.rx2_on && hold_rx2_on && sm.view.channel_number == 4);	// the second receiver keeps listening to B
+	hold_rx2_up = false;						// and goes: no alternating while live
+	CHECK(hold_stays(60000) && sms_send_state() == DMR_REQ_FAILED && hold_keys_off_a == 0);
+	CHECK(!sm.rx2_on && hold_on(3));
+	// A second receiver that only senses: the main one makes no look while the text is live
+	hold_rx2_up = true;
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_rx2_sense = 1;
+	CHECK(hold_stays(60000) && sms_send_state() == DMR_REQ_FAILED && hold_keys > 1 && hold_keys_off_a == 0);
+	CHECK(hold_on(3));
+	hold_rx2_sense = 0;
+	board.rx2 = NULL;
+}
+
+#if CONFIG_QUICK_WATCH
+static void test_data_hold_quickwatch(void)
+{
+	hold_setup(446000000u);
+	radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = RQW_PIN_CH | 1 << 8, .arg2 = 4 };
+	radio_sm_request(&sm, &r, now);		// slot 0, the marked one: A
+	r.arg = RQW_PIN_CH;
+	r.arg2 = 3;
+	radio_sm_request(&sm, &r, now);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.quickwatch.ptt_at == 0);
+	CHECK(hold_on(3));
+	hold_to_timeout();
+}
+#endif
+
+static void test_data_hold(void)
+{
+	test_data_hold_dual();
+	test_data_hold_failed_tune();
+	test_data_hold_deliberate();
+	test_data_hold_refused();
+	test_data_hold_scan();
+	test_data_hold_rx2();
+#if CONFIG_QUICK_WATCH
+	test_data_hold_quickwatch();
+#endif
+}
+
 int main(void)
 {
 #if FAKE_MODEM_VOICE
@@ -22897,6 +23247,7 @@ int main(void)
 #if RCT_AIR_HOLD_ONLY
 	// The board's beeps can't sound on air (RCT_EXTRA_CAPS): only the air modes' tones, which keep apart for it
 	test_air_tones();
+	test_data_hold();
 	CHECK(rekeys == 0);
 	printf("# radioCoreTestAirHold: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
@@ -23170,6 +23521,7 @@ int main(void)
 #if CONFIG_YSF
 	test_ysf_wx_shapes();
 #endif
+	test_data_hold();
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next
 	printf("# radioCoreTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
