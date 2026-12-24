@@ -11,6 +11,9 @@
 // built with CONFIG_TX_LIMIT_TEST=1 it is a dedicated test image's, with 0 an ordinary one's. The view's tail (the
 // stubs below give an idle FM channel with every optional section of a large build) outgrows the reply, as on a
 // radio, so the reply ends with truncated=1.
+//
+// DUMP_MODE (radio_mode_t: 0 FM, 1 DMR, 2 P25) and DUMP_HOTSPOT (1: the hotspot has the radio) set what the view shows;
+// unset, an FM channel with no hotspot.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,6 +63,9 @@ int main(int argc, char **argv)
 	view.channel_number = 503;
 	view.rssi_dbm = -115;
 	view.state = (uint8_t)atoi(argv[1]);
+	const char *mode = getenv("DUMP_MODE"), *hotspot = getenv("DUMP_HOTSPOT");
+	view.ch.mode = (radio_mode_t)(mode != NULL ? atoi(mode) : 0);
+	view.hotspot = hotspot != NULL && atoi(hotspot) != 0;
 
 	// The reply as cmd_get_view builds it: DL_REPLY_MAX bytes of payload, status, uptime and next section first
 	uint8_t out[DL_REPLY_MAX];

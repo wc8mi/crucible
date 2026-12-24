@@ -40,48 +40,86 @@ IDENTITY = ("zone_index", "channel_number", "channel_name", "rx_hz", "tx_hz", "v
 # The P25 engine's transmit counters (view p25 section). Only a P25 session can leave 0x3048 on a P25 channel by a
 # transmission that began and ended between two views, and each of these moves with one.
 TX_COUNTERS = ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx")
-# What else can take the receiver off the selected channel (absent keys: a build without the feature). Mode Search tries
-# modes on the VFO, and has put the VFO back once it says found or none. A roaming search or survey visits other sites,
-# and during a survey the rest of the view keeps showing the site it left. An APRS RF transmission listens on the APRS
-# frequency with the channel still shown.
+# What else can take the receiver off the selected channel. Mode Search tries modes on the VFO, and has put the VFO back
+# once it says found or none. A roaming search or survey visits other sites, and during a survey the rest of the view
+# keeps showing the site it left. An APRS RF transmission listens on the APRS frequency with the channel still shown.
+# The hotspot tunes the receiver to the host's frequency, also with the channel still shown (_hotspot_is_off).
 AT_HOME = {"msearch": ("idle", "found", "none"), "roam.state": ("off", "watch", "locked"), "aprs.rf_active": ("0",)}
+# The keys a section that says it is built (<section>.built=1) must carry: without one, nothing is ruled out
+OWNER_KEYS = {"roam": ("roam.state", "roam.searches", "roam.surveys", "roam.visits"),
+              "aprs": ("aprs.rf_active", "aprs.rf_sent", "aprs.rf_failed", "aprs.rf_busy")}
 # These move when one of them came and went between two views
 AWAY_MARKS = ("msearch", "msearch.mode", "roam.state", "roam.searches", "roam.surveys", "roam.visits", "aprs.rf_sent",
-              "aprs.rf_failed", "aprs.rf_busy")
+              "aprs.rf_failed", "aprs.rf_busy", "hostlink", "hs.starts", "hs.stops", "hs.enter_attempts")
+HOTSPOT_OFF = ("idle", "cps", "tnc")    # the host link's modes that are not the hotspot
+
+
+def _section(radio, name, why):
+    """One view section, or None where the radio has no such section. A build without it says "bad argument"; a
+    refused, busy, unavailable or unanswered read is no word at all"""
+    try:
+        return radio.view([name])
+    except DebugLinkError as e:
+        if e.status != ST_BAD_ARG:
+            skip("state", f"the {name} status could not be read ({e}): {why}")
+        return None
+
+
+def _hotspot_is_off(core, hs):
+    """Skip unless this sample says the hotspot does not have the receiver. The flag is near the end of the core
+    section, which a large build's reply cuts off; the hotspot section carries the same answer in a reply of its own"""
+    flag = core.get("hotspot")
+    if flag == "1":
+        skip("state", "the radio is in hotspot mode")
+    if flag not in (None, "0") or (flag is None and core.get("truncated") != "1"):
+        skip("state", "the view does not say whether the radio is in hotspot mode")
+    if hs is None:
+        if flag is None:
+            skip("state", "the core view was cut before its hotspot flag and there is no hotspot status: hotspot mode "
+                 "cannot be ruled out")
+        return
+    if hs.get("hostlink") not in HOTSPOT_OFF:
+        skip("state", f"hotspot mode cannot be ruled out (hostlink={hs.get('hostlink')})")
+    if hs.get("hs.built") != "0" and (hs.get("hs.running") != "0" or None in (hs.get("hs.starts"), hs.get("hs.stops"))):
+        skip("state", f"hotspot mode cannot be ruled out (hs.running={hs.get('hs.running')})")
 
 
 def _sample(radio):
     """One view, checked: (what channel and receive state it shows, the transmit counters), or a skip when the radio
     is not in a steady receive on a channel the test knows"""
-    v = radio.view(["core", "features", "board"])
-    try:
-        # the scan view as well: the scan state, Quick Watch and Dual Watch are judged by what the firmware emits there and
-        # in the features view, never by their absence from one reply
-        v.update(radio.view(["scan"]))
-    except DebugLinkError as e:
-        if e.status != ST_BAD_ARG:      # a build without the section says "bad argument"; any other failure is no word at all
-            skip("state", f"the scan status could not be read ({e}): a scan or Quick Watch cannot be ruled out")
-    for section in ("roam", "aprs"):
-        try:
-            v.update(radio.view([section]))
-        except DebugLinkError as e:
-            if e.status != ST_BAD_ARG:
-                skip("state", f"the {section} status could not be read ({e}): a receiver that is elsewhere cannot be "
-                     "ruled out")
+    core = radio.view(["core"])         # read alone: its truncated=1 is about this section
+    v = {**core, **radio.view(["features", "board"])}
+    # the scan view as well: the scan state, Quick Watch and Dual Watch are judged by what the firmware emits there and
+    # in the features view, never by their absence from one reply
+    v.update(_section(radio, "scan", "a scan or Quick Watch cannot be ruled out") or {})
+    for name, keys in OWNER_KEYS.items():
+        part = _section(radio, name, "a receiver that is elsewhere cannot be ruled out")
+        if part is None:
+            continue
+        built = part.get(f"{name}.built")
+        if built != "0" and (built != "1" or any(k not in part for k in keys)):
+            skip("state", f"the {name} status is incomplete: a receiver that is elsewhere cannot be ruled out")
+        v.update(part)
+    hs = _section(radio, "hotspot", "hotspot mode cannot be ruled out")
+    _hotspot_is_off(core, hs)
+    v.update(hs or {})
+    missing = [k for k in ("state", "mode") + IDENTITY if k not in core]
+    if missing:
+        skip("state", f"the view has no {', '.join(missing)}: the channel and receive state are not known")
+    # Mode Search's keys are in the core section only, just before rssi_dbm, which every build emits
+    if "msearch" not in core and "rssi_dbm" not in core:
+        skip("state", "the core view was cut before the Mode Search status: a search cannot be ruled out")
     if v.get("mode") == "p25":
         # P25's sections are read only on a P25 channel, so a DMR channel is checked on a build without CONFIG_P25
         if "P25" not in radio.features():
             skip("not_built", "built without CONFIG_P25")
         v.update(radio.view(["p25"]))
-        try:
-            v.update(radio.view(["p25_trunk"]))
-        except DebugLinkError as e:
-            # Only the radio's "bad argument" for a section it does not have means no trunked channel exists. A
-            # refused, busy, unavailable or unanswered read says nothing about it, so no word is judged
-            if e.status != ST_BAD_ARG:
-                skip("state", f"the P25 trunk status could not be read ({e}): a trunked channel cannot be ruled out")
-    if v.get("hotspot") == "1":
-        skip("state", "the radio is in hotspot mode")
+        # Only the radio's "bad argument" for a section it does not have means no trunked channel exists
+        trunk = _section(radio, "p25_trunk", "a trunked channel cannot be ruled out")
+        if trunk is not None:
+            if trunk.get("p25t.on") not in ("0", "1") and trunk.get("p25t.built") != "0":
+                skip("state", "the P25 trunk status is incomplete: a trunked channel cannot be ruled out")
+            v.update(trunk)
     # Scan, Quick Watch and Dual Watch move the receiver between channels (a held scan can resume): 0x43 would not
     # belong to the mode read
     # An absent key is no evidence: the features view emits scan, scan_phase and dual.a on every build, so a reply without
@@ -90,7 +128,7 @@ def _sample(radio):
     missing = [k for k in ("scan", "scan_phase", "dual.a") if v.get(k) is None]
     if missing:
         skip("state", f"the view has no {', '.join(missing)}: a scan, Quick Watch or Dual Watch cannot be ruled out")
-    if v["scan"] != "off" or v["scan_phase"] in ("hold", "paused"):
+    if v["scan"] != "off" or v["scan_phase"] not in ("listen", "probe", "resume"):
         skip("state", "a scan or Quick Watch is active or held: stop it first")
     if v["dual.a"] != "-":
         skip("state", "Dual Watch is on: turn it off first")
@@ -98,7 +136,7 @@ def _sample(radio):
     if away:
         skip("state", f"the receiver may not be on the selected channel ({', '.join(away)}): wait for the search, survey "
              "or transmission to end")
-    if v.get("state", "idle") not in RX_STATES:
+    if v["state"] not in RX_STATES:
         skip("state", f"the radio is not receiving (state {v.get('state')}): the filter is set for receive")
     mode = v.get("mode")
     if mode == "p25":
@@ -114,7 +152,7 @@ def _sample(radio):
     if mode == "p25" and v.get("board.p25_rx_word") is None:
         skip("not_built", "this firmware has no P25 receive filter (no board.p25_rx_word): the filter expectation "
              "does not apply to it")
-    who = (mode, v.get("p25.on"), v.get("state", "idle")) + tuple(v.get(k) for k in IDENTITY + AWAY_MARKS) + \
+    who = (mode, v.get("p25.on"), v["state"]) + tuple(v.get(k) for k in IDENTITY + AWAY_MARKS) + \
         (v.get("board.p25_rx_word"),)
     return who, tuple(v.get(k) for k in TX_COUNTERS)
 

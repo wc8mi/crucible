@@ -7,12 +7,15 @@ radio: these run anywhere, and the board's own file needs one (its autouse board
 import glob
 import importlib.util
 import os
+import shutil
+import subprocess
 import sys
 
 import pytest
 from _pytest.outcomes import Skipped
 
 import rfoundry_debug as D
+from rfoundry_hil import skip
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FILES = glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py"))
@@ -32,7 +35,13 @@ class Spy:
                   "zone_index": "0", "channel_number": "1", "channel_name": "ch", "rx_hz": "446000000",
                   "tx_hz": "446000000", "vfo": "0", "vfo_index": "0", "p25.tx_calls": "0", "p25.tx_syms": "0",
                   "p25.tx_failed": "0", "p25.tx": "0", "board.p25_rx_word": "0x3028",
-                  "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1"}
+                  "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1",
+                  # what else could have the receiver, all at rest, as a build with every feature says it
+                  "msearch": "idle", "rssi_dbm": "-115",
+                  "roam.built": "1", "roam.state": "off", "roam.searches": "0", "roam.surveys": "0", "roam.visits": "0",
+                  "aprs.built": "1", "aprs.rf_active": "0", "aprs.rf_sent": "0", "aprs.rf_failed": "0",
+                  "aprs.rf_busy": "0", "hostlink": "idle", "hs.running": "0", "hs.starts": "0", "hs.stops": "0",
+                  "hs.enter_attempts": "0", "p25t.built": "1", "p25t.on": "0"}
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
         self.built = {"P25"}
@@ -404,10 +413,10 @@ def test_a_receiver_that_leaves_during_the_measurement_never_passes(mode, before
 
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("settled", [
-    {},                                 # a build without these keys
+    {},                                 # everything at rest
     {"msearch": "idle"}, {"msearch": "found"}, {"msearch": "none"},     # a finished search has the VFO back
     {"roam.state": "off"}, {"roam.state": "watch"}, {"roam.state": "locked"}, {"aprs.rf_active": "0"},
-], ids=lambda d: "-".join(x for kv in d.items() for x in kv) or "absent")
+], ids=lambda d: "-".join(x for kv in d.items() for x in kv) or "rest")
 def test_a_steady_receiver_on_the_selected_channel_is_judged(mode, settled):
     state, word = MODES[mode]
     assert observe(Spy(**state, **settled)) == (mode, word)
@@ -424,3 +433,189 @@ def test_an_owner_section_is_judged_only_when_read_or_not_built(section):
         r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
         with pytest.raises(Skipped):
             observe(r)
+
+
+# ── the hotspot and every other owner: judged only on affirmative evidence ──────────────────────────────────────────
+# The core view outgrows a reply, and the firmware cuts its tail, the hotspot flag included. These take the core section
+# from the firmware's own formatter (tests/host/txLimitGetViewDump.c), cut as a radio cuts it.
+
+HOST = os.path.join(ROOT, "tests", "host")
+
+
+@pytest.fixture(scope="module")
+def core_reply():
+    """core_reply(mode, hotspot): the parsed core section of the firmware's bounded GET_VIEW reply"""
+    if shutil.which("make") is None or shutil.which("cc") is None:
+        skip("bench", "needs make and a C compiler (the host tests' own)")
+    done = subprocess.run(["make", "-C", HOST, "txLimitGetViewDump"], capture_output=True, text=True)
+    if done.returncode != 0:
+        pytest.fail(f"the host harness did not build:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
+
+    def run(mode, hotspot):
+        env = dict(os.environ, DUMP_MODE={"dmr": "1", "p25": "2"}[mode], DUMP_HOTSPOT=str(int(hotspot)))
+        out = subprocess.run([os.path.join(HOST, "txLimitGetViewDump"), "0", "1"], env=env, capture_output=True,
+                             text=True, check=True).stdout.strip()
+        return D.parse_view(bytes.fromhex(out)[6:].decode())
+    return run
+
+
+class CutCore(Spy):
+    """The core section as the firmware sends it, the other sections from the simulated state"""
+
+    def __init__(self, core, mode, **state):
+        super().__init__(mode=mode, **({"p25.on": "1"} if mode == "p25" else {}), **state)
+        self.core = core
+
+    def view(self, sections=None):
+        out = super().view(sections)
+        if "core" not in (sections or ()):
+            return out
+        return {**out, **self.core} if len(sections) > 1 else dict(self.core)
+
+
+def unread(chip, reg):
+    pytest.fail("the register was read")
+
+
+ACTIVE = {"hostlink": "hotspot", "hs.running": "1", "hs.starts": "1"}
+INACTIVE = {"hostlink": "idle", "hs.running": "0", "hs.starts": "1", "hs.stops": "1"}
+
+
+@pytest.mark.parametrize("hotspot", [False, True])
+@pytest.mark.parametrize("mode", MODES)
+def test_the_real_core_reply_is_cut_before_the_hotspot_flag(core_reply, mode, hotspot):
+    core = core_reply(mode, hotspot)
+    assert core["mode"] == mode and core["state"] == "idle" and core["truncated"] == "1"
+    assert "hotspot" not in core and "rssi_dbm" in core
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_active_hotspot_behind_a_cut_core_reply_is_inconclusive_then_judged_once_it_left(core_reply, mode):
+    r = CutCore(core_reply(mode, True), mode, **ACTIVE)
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match="hotspot"):
+        observe(r)
+    del r.chip_reg
+    r.core = core_reply(mode, False)
+    r.s.update(INACTIVE)
+    assert observe(r) == (mode, MODES[mode][1])         # a fresh observation recovers
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("change, gone", [
+    ({"hostlink": "?"}, ()), ({}, ("hostlink",)), ({}, ("hs.running",)), ({"hs.running": "?"}, ()),
+    ({"hs.running": "1"}, ()), ({"hostlink": "hotspot"}, ()), ({}, ("hs.starts",)), ({}, ("hs.stops",)),
+    ({}, ("hostlink", "hs.running", "hs.starts", "hs.stops")),
+], ids=["mode-unknown", "no-mode", "no-running", "running-unknown", "running-while-idle", "hotspot-not-running",
+        "no-starts", "no-stops", "empty"])
+def test_an_unknown_hotspot_owner_behind_a_cut_core_reply_is_inconclusive(core_reply, mode, change, gone):
+    r = CutCore(core_reply(mode, False), mode, **change)
+    drop(r, *gone)
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match="hotspot"):
+        observe(r)
+
+
+@pytest.mark.parametrize("status", [D.ST_BAD_ARG, D.ST_BUSY, None], ids=["absent", "busy", "no-answer"])
+def test_without_the_hotspot_section_a_cut_core_reply_says_nothing(core_reply, status):
+    r = CutCore(core_reply("dmr", False), "dmr")
+    r.section_errors = {"hotspot": status}
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match="hotspot"):
+        observe(r)
+
+
+def test_a_whole_core_flag_stands_without_the_section_but_not_against_it():
+    r = Spy()
+    r.section_errors = {"hotspot": D.ST_BAD_ARG}
+    assert observe(r) == ("dmr", 0x3048)
+    for state in ({"hotspot": "0", "hostlink": "hotspot"}, {"hotspot": "0", "hs.running": "1"},
+                  {"hotspot": "1", **INACTIVE}, {"hotspot": "?"}):
+        r = Spy(**state)
+        r.chip_reg = unread
+        with pytest.raises(Skipped, match="hotspot"):
+            observe(r)
+
+
+def test_a_build_without_the_hotspot_is_judged(core_reply):
+    r = CutCore(core_reply("dmr", False), "dmr", **{"hs.built": "0"})
+    drop(r, "hs.running", "hs.starts", "hs.stops", "hs.enter_attempts")
+    assert observe(r) == ("dmr", 0x3048)
+
+
+def test_a_missing_flag_in_a_core_reply_that_was_not_cut_is_inconclusive():
+    r = Spy()
+    drop(r, "hotspot")
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match="hotspot"):
+        observe(r)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("during", [
+    {"hostlink": "hotspot", "hs.running": "1", "hs.starts": "1"},
+    {"hs.starts": "1", "hs.stops": "1"},                # a whole session between two views
+    {"hs.enter_attempts": "1"},                         # the host asked for the radio
+    {"hostlink": "cps"},
+], ids=["entered", "came-and-went", "asked", "host-link-changed"])
+def test_a_hotspot_that_comes_during_the_measurement_never_passes(core_reply, mode, during):
+    r = CutCore(core_reply(mode, False), mode)
+    r.flip_after_reg = during
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_core_reply_cut_before_mode_search_cannot_rule_it_out(mode):
+    r = Spy(mode=mode, truncated="1", **({"p25.on": "1"} if mode == "p25" else {}))
+    drop(r, "msearch", "rssi_dbm")
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match="Mode Search"):
+        observe(r)
+    r.s["rssi_dbm"] = "-115"        # the line after Mode Search's arrived: the build has no Mode Search
+    del r.chip_reg
+    assert observe(r) == (mode, MODES[mode][1])
+
+
+@pytest.mark.parametrize("gone", ["roam.built", "roam.state", "roam.searches", "roam.surveys", "roam.visits",
+                                  "aprs.built", "aprs.rf_active", "aprs.rf_sent", "aprs.rf_failed", "aprs.rf_busy",
+                                  "state", "zone_index", "channel_number", "channel_name", "rx_hz", "tx_hz", "vfo",
+                                  "vfo_index"])
+def test_an_owner_or_identity_key_missing_from_its_view_is_inconclusive(gone):
+    r = Spy()
+    drop(r, gone)
+    r.chip_reg = unread
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+@pytest.mark.parametrize("state", [{"roam.built": "?"}, {"aprs.built": "?"}, {"scan_phase": "?"}, {"scan": "?"},
+                                   {"dual.a": "?"}, {"state": "?"}], ids=lambda d: "-".join(*d.items()))
+def test_a_malformed_owner_value_is_inconclusive(state):
+    r = Spy(**state)
+    r.chip_reg = unread
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+def test_a_build_without_mode_search_roaming_or_aprs_is_judged():
+    r = Spy(**{"roam.built": "0", "aprs.built": "0"})
+    drop(r, "msearch", "roam.state", "roam.searches", "roam.surveys", "roam.visits", "aprs.rf_active", "aprs.rf_sent",
+         "aprs.rf_failed", "aprs.rf_busy")
+    assert observe(r) == ("dmr", 0x3048)
+
+
+@pytest.mark.parametrize("trunk, gone", [({}, ("p25t.built", "p25t.on")), ({}, ("p25t.on",)),
+                                         ({"p25t.on": "?"}, ())], ids=["empty", "no-on", "on-unknown"])
+def test_a_trunk_section_that_does_not_say_it_is_off_is_inconclusive(trunk, gone):
+    r = Spy(mode="p25", **{"p25.on": "1"}, **trunk)
+    drop(r, *gone)
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match="trunk"):
+        observe(r)
+
+
+def test_a_build_without_p25_trunking_is_judged():
+    r = Spy(mode="p25", **{"p25.on": "1", "p25t.built": "0"})
+    drop(r, "p25t.on")
+    assert observe(r) == ("p25", 0x3028)

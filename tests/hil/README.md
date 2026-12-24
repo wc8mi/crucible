@@ -384,10 +384,12 @@ port, and `test_hil_cleanup_authority_sim.py` every order of the fixtures agains
 A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25
 receive filter test reads `board.p25_rx_word` and judges conventional P25 Phase 1 only, a DMR channel on every build
 including one without `CONFIG_P25`): without the key the expectation does not apply and the test skips (`not_built`)
-for that channel. The test judges only a receiver that stays on the selected channel. A running Mode Search, a roaming
-search or survey and an APRS RF transmission make the run inconclusive (skip, `state`), and so does a change of their
-state or counts between two views. Run the test again after they end. Run it from the repository root (the command fails
-from `tests/hil`), once on each channel, with the operator's channel chosen on the radio:
+for that channel. The test judges only a receiver that stays on the selected channel. A hotspot session, a running Mode
+Search, a roaming search or survey and an APRS RF transmission make the run inconclusive (skip, `state`), and so does a
+change of their state or counts between two views. A view that does not say who has the receiver also skips: a status
+key that is missing, unreadable or cut off is no evidence. Large builds cut the core view before its `hotspot` key, so
+the test also reads the hotspot view. Run the test again after the other activity ends. Run it from the repository root
+(the command fails from `tests/hil`), once on each channel, with the operator's channel chosen on the radio:
 
     python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>
 
