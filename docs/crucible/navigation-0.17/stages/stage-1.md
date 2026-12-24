@@ -11,19 +11,19 @@ Two rows here end with stage 6: A8b for today's picker, and the row of today's t
 that they count for the other lists only, and [stage 6](stage-6.md) has the rows of the new list. Where the last column
 of a row says "dot", this stage checks the PTT row, and [stage 2](stage-2.md) checks the dot.
 
-## Two pull requests, if Dave agrees
+## If the code comes as two pull requests
 
-Stage 1 can be built as 1a and then 1b. No build in between has a half-finished PTT state: after 1a the
-targets and the screens are the same as today, and PTT no longer moves to a channel that was not checked. What today's
-screens do not show stays that way until 1b. This is the question in section 12 of the design. If the answer is no,
-everything in this file is one pull request.
+**Stage 1 turns on as a whole** (section 10.2 of the design). Its code may be reviewed in two parts, 1a and then 1b.
+1a stays inactive: its switch is off in every image, the radio behaves as today, and only host tests turn it on. 1b
+turns all of stage 1 on. The new PTT rules and Amendment 3 of ADR 015 take effect only then. The tests of 1a check with
+the switch on, and also that a build with the switch off behaves as today.
 
 | | 1a. The right channel, or nothing | 1b. The shown target |
 |---|---|---|
 | Contents | Rule 2: the checks run on the channel that will transmit, and another channel is never used in its place. A refused PTT leaves the scan or the watch running, and the press is used up. A digital start sends the values that were copied when PTT was pressed. VOX and a computer go through the same checks. Rule 5: canceled keys | All the rest: the send plan, the owners, the function of section 5.6, the PTT row on every screen, the wait for the picture and the full second (rule 3), the chosen channel, and the reply window only after a group call |
-| What PTT sends | Today's target, on the channel that was checked, or nothing | What the screen shows, or nothing |
+| What PTT sends in an image | As today, because 1a is off | What the screen shows, or nothing |
 | Rows of appendix A | A38a | All others in this file |
-| Rows of appendix B | *Any other key held*. *Quick Watch, marked slot empty, deleted or not tunable*. *Quick Watch, no slot filled*. *Scan, and PTT is refused*. *The refused key is still held*, without the second of rule 3. *Receive-only, transmit inhibited*. *A digital start waits*. *VOX, a computer*. *PTT released, transmission ending*. The rows marked Today. In all of these, "the target in use" is today's target | All others in this file, and these again |
+| Rows of appendix B | *Any other key held*. *Quick Watch, marked slot empty, deleted or not tunable*. *Quick Watch, no slot filled*. *Scan, and PTT is refused*. *The refused key is still held*, without the second of rule 3. *Receive-only, transmit inhibited*. *A digital start waits*. *VOX, a computer*. *PTT released, transmission ending*. The rows marked Today. With the switch on in a host test, "the target in use" is today's target in all of these | All others in this file, and these again |
 | Tests, row 1 | Receive-only channel A with transmit channel B. The marked slot empty, deleted or not tunable. The dual side not tunable. The PA level guide. PTT refused while the scan searches and while it is stopped. A digital start whose permit tone is delayed | All others |
 | Tests, *1, not the operator* | Hotspot, the arm burst, a listen-only pass, the repeater role | All others |
 | Tests, *1, keys* | All that need no picture | A frame drawn with the plan before, no frame drawn, PTT released while it waits, and the late screens |
@@ -338,3 +338,17 @@ TG 91 is in use. Settings is open when its time ends. The times count from that 
 | 1, not the operator | **Every row of appendix E that is not the operator's PTT, asserts the plan**, with a target picked by the operator that must not appear in it. Hotspot: a host burst for each timeslot and mode, before, during and after a refused PTT key. Satellite: PTT on an uplink with CTCSS during a Doppler step, 1 ms before and after it, refused in no case. Satellite A tracked and B highlighted, on every satellite screen and size: the screen that was drawn names A with its uplink and tone, and PTT sends those, or PTT is refused. The arm burst sends 74.4 Hz, and the tone of the channel is back afterwards. A listen-only pass refuses PTT and the arm burst. SFR user and extended range: the values of section 5.6. Repeater role: PTT is refused, and the repeat goes on. A private call never opens the reply window |
 | 1, keys | `inputTest`, on FM and on each digital mode: a key and PTT in the same sample, in both orders of the key map. A key whose action still waits in the queue, and a full queue. A frame drawn with the plan before: PTT waits. The key accepted but no frame drawn: PTT waits. PTT released while it waits: nothing is sent. A DTMF key held past the end of the transmission: nothing. PTT just before and just after the hold time. PTT released before the number. A key down before DTMF is ready. A lost microphone link while a key is held, then PTT. Keys locked. Press and hold assigned to different jobs, and Reverse or Talkaround on either. The screen 100, 499 and 600 ms late. VOX, a computer, Bluetooth and the 1750 Hz key in each |
 | 1, owners | Every row of appendix A that starts with 1, and leaving channel A and coming back. A waiting DMR data message at each change. WIRES-X |
+
+## Notes from review
+
+- What turns stage 1 on, and what Satellite gives back, are in the design (sections 10.2 and 5.1). This file only tests
+  them.
+- Satellite: test the end by the operator and by a timeout, a refused start, and a new channel and a VFO scan while dual
+  watch waits. Press PTT just before and just after the first picture of the new plan, also with a key that is held
+  already. After the VFO scan has stopped, the records of the dual watch that waited must not come back.
+- A start that is refused without dual watch keeps the owner. If it stopped a scan, A37 counts.
+- A33b: during the look at the priority channel, the plan of the held channel is on the screen. PTT tunes back to
+  exactly that channel before the busy check. If that fails, PTT is refused and uses no other channel.
+- *Talk here*: a computer that empties one slot of several is not *Clear slot*, and the chosen channel stays. *Clear
+  slot* ends it, and so does the end of the last filled slot.
+- Test both orders of merging with #604's Stage 3.

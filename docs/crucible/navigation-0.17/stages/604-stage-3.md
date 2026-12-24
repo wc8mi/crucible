@@ -47,3 +47,10 @@ later stage.
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | #604 Stage 3 | The rows of appendices A and B in this file. Quick Watch with no chosen channel, TG 3100 TS1 stored and TG 91 TS2 heard: moved by hand, by Auto, after 30 s, and after *Release hold* |
+
+## Notes from review
+
+- Keep the cases of Slot, Reply and the chosen channel apart.
+- A46a is in this file. Its part for Reply is in [the file for both](stage-5-and-604-stage-3.md).
+- Check H11 and S14 of #604 with and without a chosen channel that is in no slot.
+- Test both orders of merging with stage 1.

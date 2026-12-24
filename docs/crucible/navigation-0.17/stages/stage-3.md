@@ -14,3 +14,8 @@ No row of appendix A or B starts here: the *Listen* rows change no target and no
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | 3 | `dmrCallTest`: the 8 combinations of the three rows against calls that differ in each value, to your own ID and all call. `radioMonitorScenarioTest`: the Monitor key restores a mixed set. `settingsTest`: the old byte, and up, down and up again for all 8 combinations, with the settings code of v0.16 in between. Each column of the table in section 10.5 is one case with its own expected result: nothing saved there, another setting saved, *Monitor by default* turned On, and turned Off. The byte of an older save that is still in flash is not used. P25, NXDN, M17 and YSF: each row alone. P25 with receive NAC 123 and transmit NAC 456: the repeater is heard. **In each case the plan is unchanged** |
+
+## Notes from review
+
+- Test all eight combinations of the three rows with the old firmware's settings code writing in between.
+- The release notes say what a downgrade with a save does to a mix (section 10.5).

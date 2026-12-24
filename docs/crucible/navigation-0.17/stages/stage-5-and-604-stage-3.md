@@ -57,3 +57,10 @@ frequency, and that nothing of A is in the plan:**
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | 5 and #604 Stage 3 | The rows of appendices A and B in this file. The table above for Reply with a chosen channel. Quick Watch with no chosen channel, TG 3100 TS1 stored and TG 91 TS2 heard: after Reply, and after *Release hold*. The marked slot shows a newer all call: Reply gives that reason, and after it has gone from the screen the older group call with its age |
+
+## Notes from review
+
+- Keep the cases of Slot, Reply and the chosen channel apart.
+- The part of A46a for Reply is in this file. The rest is in [#604's Stage 3](604-stage-3.md).
+- *Release hold* is tested here and in that file on purpose, with and without a reply.
+- Check H11 and S14 of #604 with and without a chosen channel that is in no slot, in both orders of merging.

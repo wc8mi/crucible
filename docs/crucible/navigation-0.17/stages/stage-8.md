@@ -14,3 +14,8 @@ No row of appendix A or B starts here: this stage only moves menu entries.
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | 8 | Each number on each screen opens the entry the table says. Every row of today's Talk & Listen is found once in the new pages. Settings search still finds each |
+
+## Notes from review
+
+- When entries move, PTT in a menu works as before. Run *PTT in a menu* of [stage 1](stage-1.md) again.
+- The Settings search still finds every entry.

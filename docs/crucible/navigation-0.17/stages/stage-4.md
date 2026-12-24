@@ -20,3 +20,9 @@ No row of appendix A or B starts here: this stage changes only how a call is dra
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | 4 | For each mode: match, each item alone, all of them. Unknown timeslot and code, direct mode, separate codes. The pixels of each theme and of mono: the item's colors are exchanged, and only badges, selected rows and notices are also filled |
+
+## Notes from review
+
+- Keep the shared case of *the channel in use*.
+- The plain PTT line comes from the send plan of stage 1, also while details of the heard call are inverted. Test it
+  with a receive code that is not the transmit code.

@@ -23,3 +23,11 @@ There the first press also closes the list.
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | 7 | The row of appendix B that starts with 7. A short and a long number, two numbers, a number before the list opens, the key again closes it with no reply, the 5 s limit, PTT closes it, a microphone that reports one key, no keypad. `keyassignTest`: a user's own key is unchanged. **A test runs every assignable entry and asserts that nothing was transmitted or armed.** A missing record, an unknown code, and a write by an old editor. The editor keeps an unknown record byte for byte through read, edit and write, creates none from CSV or qdmr, and refuses a save when there is no room. *Talkgroups* and *Listen* in a build without stage 6 or 3 |
+
+## Notes from review
+
+- Use the cases of *PTT in a menu* from [stage 1](stage-1.md) for the shortcut list too, also with a number pressed
+  early.
+- When the list closes because of a press that is used up, the page under it only shows a plan that changed by itself.
+  That press sends nothing.
+- Holding P4 opened the Quick Menu since stage 5. Test that it now opens the shortcut list.

@@ -499,7 +499,7 @@ add a Satellite "unavailable" state. Those stay open for a later change.
 | | |
 |---|---|
 | Status | Accepted: Dave, 2026-12-23, as decision 10 of the [navigation design for 0.17](../navigation-0.17.md#58-talk-here-in-quick-watch-the-chosen-channel). |
-| Applies | When stage 1 of that design lands in 0.17. Until then, and for 0.16, everything above stays as it is. |
+| Applies | When all of stage 1 of that design is on, in 0.17. If its code comes as two pull requests, that is with the second one, and the first changes nothing here. Until then, and for 0.16, everything above stays as it is. |
 | Changes | D4, D5 (A1), A5 and A6, only as listed here. |
 
 Amendment 2 is kept for the plan of Last heard (PR #604), which writes it in its Stage 1.
@@ -515,6 +515,7 @@ marked slot, also when it is in none of the five slots. Section 5.8 of the desig
 | A5, *Talk here* | It stays in the view and tunes that channel | It also makes that channel the one PTT uses, and puts Quick Watch on Hold. The marker moves to its slot if it has one. It ends when the marker is moved by hand, with *Release hold*, *Clear slot* or another *Talk here*, when no slot is filled any more, and when Quick Watch ends |
 | A6, Empty | No scan, and PTT does not key | Clearing the last slot ends a chosen channel. PTT stays refused, with `No slot: add a channel` |
 | A6, each state with "tune the marked slot, key" | PTT uses the marked slot | The same exception: a chosen channel comes first |
+| A6, Talking | The radio transmits on the marked slot | With a chosen channel, it transmits on that one. The scan stays `SCAN_QUICK` |
 | A6, Missing | PTT does not key | With a chosen channel, PTT uses that one |
 | A6, Last heard page | *Talk here* stays in the view | It sets the chosen channel, as in A5 |
 

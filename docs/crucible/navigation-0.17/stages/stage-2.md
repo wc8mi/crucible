@@ -21,3 +21,9 @@ rows of [stage 1](stage-1.md) too.
 | Stage | Tests (in `tests/host`) |
 |---|---|
 | 2 | The dots in appendix A, in the rows tested since stage 1. The codeplug image is the same before and after, until OK is held. Each row of the save table in section 5.2, then a restart, asserts the plan. Two contacts with one number and different timeslots. A save, then a channel change or PTT before it is written. The channel edited by a computer between the check and the write: nothing is written. A save that would give another timeslot than the one shown: nothing is written. Squelch is saved in the channel, and the radio's default does not change. Section 5.3's table. Editor tests: old codeplug, CSV with old and new headers in both tables, qdmr file, each byte for byte |
+
+## Notes from review
+
+- Keep the test with two contacts that have the same number, and the check just before the write.
+- After a save and a restart, read back exactly the target and timeslot that were on the screen.
+- While a question about saving is open, PTT does what rule 6 says. Test that here too.
