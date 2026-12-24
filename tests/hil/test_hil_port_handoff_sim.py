@@ -74,7 +74,7 @@ def rig(ports, monkeypatch, fail=None):
     monkeypatch.setattr(Peer, "fail", fail)
     monkeypatch.setattr(ppp, "PppClient", Peer)
     monkeypatch.setattr(radio, "features", lambda: {"NET_PPP"})
-    monkeypatch.setattr(radio, "version", lambda *a, **k: {"board": "DM-36"})
+    monkeypatch.setattr(radio, "version", lambda *a, **k: {"board": "Radio"})
     monkeypatch.setattr(radio, "view", lambda sections: {"dmr.own_id": "1234", "ppp.running": "0"})
     return radio, port, line, held_at_open
 

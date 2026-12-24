@@ -43,7 +43,7 @@ class Spy:
                   "aprs.built": "1", "aprs.rf_active": "0", "aprs.rf_sent": "0", "aprs.rf_failed": "0",
                   "aprs.rf_busy": "0", "hostlink": "idle", "hs.running": "0", "hs.starts": "0", "hs.stops": "0",
                   "hs.enter_attempts": "0", "p25t.built": "1", "p25t.on": "0", "p25t.state": "0"}
-        self.s.update({"board.name": "DM-36", "board.variant_mismatch": "0", "scan.built": "1", "scan.led": "0"})
+        self.s.update({"board.name": "Radio", "board.variant_mismatch": "0", "scan.built": "1", "scan.led": "0"})
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
         self.built = {"P25"}
