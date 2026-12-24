@@ -85,8 +85,12 @@ uint16_t pa_presets_step_grid(uint16_t ref, uint16_t unit, uint16_t lo, uint16_t
 	n = n < low ? low : n > high ? high : n;
 	if (low > high || (steps > 0 ? n <= at : n >= at))
 		return cur;
-	// The value that shows the reference is the reference itself, so the steps lead back to it
-	return n == (ref + u / 2) / u ? 0u : (uint16_t)(n * u);
+	// The value that shows the reference is the reference itself, so the steps lead back to it, but only where the
+	// reference lies the way the key goes: Down from 3025 goes to 3024, never up to a reference of 3027
+	int32_t d = cur != 0u ? cur : ref;
+	if (n == (ref + u / 2) / u && (steps > 0 ? ref > d : ref < d))
+		return 0u;
+	return (uint16_t)(n * u);
 }
 
 // The whole steps from ref to d, rounded down (up = false) or up

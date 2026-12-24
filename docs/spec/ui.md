@@ -662,6 +662,8 @@ frequency in no slot's block uses the factory drive, in any band.
   highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
   parentheses is the stored drive / unit; the number that shows the reference stores 0. A stored value between whole
   units (from a file) goes to the next whole unit in the direction pressed: 1017 goes up to 1024 and down to 1008.
+  A step lands on the reference only where the reference lies that way: with a reference of 3027, Down from 3025 goes
+  to 3024.
   Over the board's factory top the value is shown in the warning color and the page says "Above factory High".
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.

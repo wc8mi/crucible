@@ -2788,6 +2788,9 @@ static void test_pa_level_free(void)
 	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 1017, 10) == 1168 && pa_presets_step_grid(800, 16, 16, 4080, 1017, -10) == 864);
 	CHECK(pa_presets_step(800, 16, 16, 4080, 1017, 1) == 1024 && pa_presets_step(800, 16, 16, 4080, 1017, -1) == 1008);
 	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3030, -1) == 0);	// 189 shows the reference
+	// Just under the reference: Down goes below it, never up to the reference; Up passes it
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3025, -1) == 3024);
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3025, 1) == 3040);
 	// Both ends
 	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, -1000) == 16 && pa_presets_step_grid(800, 16, 16, 4080, 16, -1) == 16);
 	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, 1000) == 4080 &&
