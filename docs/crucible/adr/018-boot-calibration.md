@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | Proposed; targets 0.18. No code written, nothing built or tested for this record |
-| Date | 2026-12-24, revision 3: the owner's answers to Q1 to Q8, and the corrections of the second review. |
+| Date | 2026-12-24, revision 4: the corrections of the third review. Revision 3 added the owner's answers to Q1 to Q8 |
 | Decides | How the radio enters, runs and leaves power calibration. Item 134 |
 | Amends | ADR 017 (power calibration on the radio): how its menu opens, its radio phases, and D8's rule that only the DM-32UV has four slots and block matching ([Q6](#q6-the-fourth-slot)). Its steps, bounds and JSON file backup stay, except the parts cut on the MD-UV380 |
 
@@ -135,8 +135,9 @@ the host link.
 | Host UART receiver | Runs on the shared-line radios | [Section 4](#4-the-cable) |
 
 **Save, Clear and Undo** use PR 599's storage job (`core/ui/ui_svc_storage.c:2508-2583`): one write at a time on the
-housekeeping task, and the screen waits for the result. File backup and restore need a computer, so they stay in normal
-mode (ADR 017).
+housekeeping task, and the screen waits for the result. How the screen gets that result changes
+([section 6](#6-checks-before-the-restart)). File backup and restore need a computer, so they stay in normal mode
+(ADR 017).
 
 **What does not start:**
 
@@ -171,7 +172,7 @@ channel and tunes it, all before the task is created. So:
 | Initialized | Skipped |
 |---|---|
 | State defaults, settings preferences the test uses (busy channel lockout, TX time-out, limits) | VFO restore, channel, zone and scan selection |
-| The FM receiver and transmitter, off and muted. **The receiver stays untuned until a validated frequency exists:** the slot the user opened, the frequency typed for a new slot, or on the MD-UV380 the stored one. There is no default frequency | DMR calls and data, NXDN, YSF, M17, D-STAR, P25, hotspot |
+| The FM receiver and transmitter, off and muted. **The receiver stays untuned until a validated frequency exists:** the slot the user opened, the frequency typed for a new slot, or on the MD-UV380 the stored one where [Q8](#q8-the-frequency-on-the-md-uv380) uses it for a new slot. There is no default frequency | DMR calls and data, NXDN, YSF, M17, D-STAR, P25, hotspot |
 | Locks, the request queue, battery reading, PTT state, the menu hold | Position, APRS, satellite, trunking, roaming, voice prompts |
 
 An interrupted zone edit is not settled in calibration mode, because no zone is used. It stays pending, and the normal
@@ -320,7 +321,22 @@ busy channel the user could never enter.
 **The exit waits for the result of a write, not only for its end.** The storage worker clears its busy bit before it
 sends the result to the screen (`core/ui/ui_svc_storage.c:2514-2526`). An exit that waits for that bit alone can restart
 before the user sees a failed Save. So the exit waits until the screen has taken the result, in all three states:
-queued, running, and result on its way. A failed write keeps the screen open.
+queued, running, and result ready. A failed write keeps the screen open.
+
+**The result can't be lost.** Today the worker sends it only as a screen event and ignores a refusal. The event queue
+refuses when it is full (`core/ui/ui_app.c:770-781`). The exit would then wait forever, with "Keep the radio on" still
+on the screen. So the job itself keeps the result:
+
+| Rule | Detail |
+|---|---|
+| One state | Idle, queued, running or result ready. The result is stored with the state, under one short lock |
+| The worker's last step | It stores success or failure and sets "result ready". It never sets "idle" |
+| The event | Only a wake-up. If the queue refuses it, nothing is lost |
+| The screen | Asks for the result on every pass of its tick (`ui_pacal_tick`), whether or not an event came. It takes the result once, shows it, and only then sets "idle" |
+| Until "idle" | No other Save, Clear or Undo starts, and no exit |
+| A job that the storage queue refuses | Back to "idle" at once, with "Couldn't save: try again" |
+
+The restart jobs for entering and leaving report a failed save or a returned restart in the same way.
 
 The settings are saved first, and a failed save is shown, not ignored. The radio never returns to the channel in the
 same run.
@@ -362,7 +378,7 @@ The first draft's single estimate of 13,276 bytes for every radio was wrong.
 | Cut | What the MD-UV380 user loses |
 |---|---|
 | Save review page | OK saves at once. The page that names the block is gone |
-| Undo and settings page 4 | No way back to the previous values except Clear |
+| Undo and settings page 4 | No way back to the previous values. Clear is not one: it removes the slot, and the radio returns to its normal drive |
 | Labels beside each level | "Changed", "Saved" and "Factory" |
 | Adjust bar and second line | The position between the lower and upper limit |
 | Debug link `pacal.*` keys | Nothing in this mode, because the debug link does not run |
@@ -403,15 +419,18 @@ limits and its own bench check first (ADR 017).
 |---|---|
 | Host, `crashTest.c` | Reason `B` is read once and cleared. Crash (`C` and `N`), reasons `A`, `F` and `S`, a wrong tag, an arm that does not read back and a word that will not clear all lead to a normal start or no restart. So does power-on, except with a kept `B` and a software cause, which gives the first page |
 | Host, `crashTest.c` | A restart that returns, and an arm that fails, with a word that then clears and with one that does not. Each is followed by the next reset, with and without a chip reset cause. The result is a normal start, or the first page and nothing more |
-| Host, new start-up test | With the flag: the host link is never started, and the UART is started before input. Each row of finding 12 gives its stated result, with "nothing to do", "recovered" and "failed" told apart. A failure after the radio core's start restarts with `F`, and a restart that returns there never arms the transmitter. The unread crash record and the safe start survive. Needs the choice of mode split out of `app.c` so it can be tested |
+| Host, new start-up test | With the flag: the host link is never started, and the UART is started before input. Each row of finding 12 gives its stated result, with "nothing to do", "recovered" and "failed" told apart. A failed read of a channel bank, a channel record, the zone tables or a zone record gives a normal start, both when other channels were found and when none were. A failure of the board radio's initializer, the radio core, or the input or UI task restarts with `F`. A restart that returns there never arms the transmitter, and the power switch still works. The unread crash record and the safe start survive. Needs the choice of mode split out of `app.c` so it can be tested |
 | Host, `radioCoreTest.c` | The calibration path never tunes the saved channel, not even once, and does not tune at all before a frequency is validated. The position service, the zone settle, the voice pack and the hotspot are not started. From the first pass, no key-up except the test. DMR data, ARS, APRS, position, satellite, scan and roaming never run over a long simulated time. Power off does not wait, and a canceled one leaves the radio unkeyed |
 | Host, `radioCoreTest.c` | Every limit in section 3 refuses the test, also with AM receive and broadcast FM not built. Lockout on and off, with and without `CONFIG_SYNTH_LOCK`, also on a frequency the radio can't receive. PTT held at the start does nothing until released |
 | Host, `sharedPttTest.c` | With only the port started and nothing reading it, good bytes and bursts of malformed or late bytes never read as PTT, also after the buffer is full. A break followed by a quiet low line does read as PTT, which records the limit. A UART whose setup reads back wrong gives a normal start |
 | Host, `settingsTest.c` | A supply cut at each flash write of Save, Clear and Undo, and of a Clear of the last slot, loads either the whole old set or the whole new set. The verified save writes a record on a new radio with no change to save |
-| Host, `settingsTest.c`, slots | Four slots and Undo, then an image without the menu, a settings save there, and back: all four slots and Undo are still there. In both images each slot gives the same drive at its own frequency, elsewhere in its block and outside the block. Old three-slot records load. The MD-UV380's layout, four slots and no Undo page, has its own run |
+| Host, `settingsTest.c`, slots | Four slots and Undo, then an image without the menu, a settings save there, and back: all four slots and Undo are still there, peer references included. In both images each slot gives the same drive at its own frequency, elsewhere in its block and outside the block. Old three-slot records load. The MD-UV380's layout, four slots and no Undo page, has its own run |
+| Host, `settingsTest.c`, Undo references | Two old slots in one block, with an Undo of one that refers to the other. The image without the menu then changes the drive of the slot referred to, moves it, or clears it. After each, the next start loads the whole set, the changed slot's Undo and every reference to it are gone, and the other Undo entries keep their values. A failed save leaves all of it as it was |
+| Host, `settingsTest.c`, shared blocks | One slot in the block: it serves the whole block. Two and three old slots in one block: each serves its exact frequency, and any other frequency there gets the normal drive. After one Clear of three, the two left still serve exact frequencies only. After the next, the last one serves the block |
 | Host, gate test | For transmit, host and flash entry: work queued before the gate, work that arrives as it closes, and work after it. Nothing is running at the reset, and the gate is open again after each refusal and after a restart that returns |
 | Host, network tests | For both TFTP files, over PPP and USB network: the link ends before, during and after the commit, with the results of finding 14. The entry is refused while a write is open, being committed or left to resume |
-| Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. The first page's OK. Save, Clear, Undo, and the MD-UV380's menu without its six parts. "Keep the radio on" shows until the readback. Leaving waits for the write and its result, in the queued, running and result-on-its-way states, and always restarts. A failed settings save. A restart that returns. MD-UV380 entry with no transmit frequency |
+| Host, network and start-up tests, staging record | The erase after a finished copy fails once, fails every time, reports success but leaves the record, or fails but leaves no valid record. A header that can't be read. Each at the commit, with and without a link, and at the next start, for TFTP and CPS Fast. The entry is refused and calibration does not start exactly while finding 14 says the record remains. A new codeplug still ends "Use anyway" when only the erase failed |
+| Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. The first page's OK. Save, Clear, Undo, and the MD-UV380's menu without its six parts. "Keep the radio on" shows until the readback. Leaving waits for the write and its result, in the queued, running and result-ready states, and always restarts. **With the event queue full,** a write that succeeds and one that fails each show their result once, "Keep the radio on" goes away, and leaving works after it; the failed one keeps the page open. A failed settings save. A restart that returns. MD-UV380 entry with no transmit frequency, and with each row of Q8's table of slots |
 | Builds | Each radio in scope, default, maximal and hotspot image, menu on and off: zero warnings, stack check, and the exact sizes with commit and toolchain, recorded here |
 | Attended bench, no RF | The mark survives the restart on each radio, also through the DB25-D PRO's first stage. A power cycle returns to normal. Switch-off time |
 | Attended bench, cable, no RF | [Finding 15](#finding-15-cable-and-ptt) lists the cases |
@@ -645,10 +664,19 @@ ignores most of these results today, and several functions can't tell the cases 
 |---|---|---|
 | `storage_ready()` (`core/storage/storage.c:437-440`) | The flash is configured and the area is ours | Also the journal replay's result. `replay()` returns nothing and can leave its work for the next start (`storage.c:253-285`) |
 | `cps_fast_resume()`, `tftp_codeplug_resume()` (`core/cps/cps_fast.c:874-905`, `core/net/tftp_codeplug.c:508-540`) | False for "nothing to resume" and for "failed" | Three results: **nothing to do, recovered, unresolved** |
-| `codeplug_init()` (`core/codeplug/codeplug.c:564-608`) | The built-in codeplug for a blank area and for another firmware's codeplug | Blank, foreign, loaded or read error |
+| `codeplug_init()` (`core/codeplug/codeplug.c:564-608`) | The built-in codeplug for a blank area and for another firmware's codeplug | Blank, foreign, loaded or read error, as below |
 | The codeplug migration (`codeplug.c:1253-1315`) | "None" also when there was a codeplug it could not use | None needed, done or failed, and the result of the settings write after it |
 | `settings_flush()` (`core/settings/settings.c:962-992`) | Success without a write when nothing has changed | A save that always writes a record and reads it back |
-| The start of the board radio, radio core, input and UI | Nothing, or a result nobody checks | Started or not |
+| The board radio's initializer (`hal/hal_radio.h:60`) | Nothing | Started or failed |
+| The start of the radio core, input and UI | Nothing, or a result nobody checks | Started or not |
+
+**"Read error" covers a partial index.** Today a failed read of a channel bank or record only leaves those channels out,
+and a failed read of the zone tables or a zone record only leaves zones out (`codeplug.c:455-509`). `codeplug_init()`
+can then return a codeplug that looks usable, or the built-in one as if the area were blank. So:
+
+- If any flash read fails while the codeplug is indexed, the result is "read error". This includes the reads that look
+  for another firmware's codeplug (`codeplug.c:515-546`).
+- "Read error" comes before the other three results, whatever was found.
 
 The normal start keeps its behavior. It may ignore the new results as it does now.
 
@@ -657,19 +685,27 @@ The normal start keeps its behavior. It may ignore the new results as it does no
 | Storage | Ours and writable, with the journal's result "nothing to do" or "recovered" | Normal start |
 | Settings (`core/settings/settings.h:831-836`) | `SETTINGS_LOADED`, `SETTINGS_UPGRADED` | Normal start for defaults, RAM only and foreign data. A new radio may have no saved record yet, so check 6 of the entry writes one even when no setting has changed |
 | Interrupted codeplug write | Nothing to do, or recovered | Normal start for "unresolved". The write stays pending, as today |
-| Codeplug | One that loads, the built-in one over a blank area, or an empty one. Slots and limits do not come from channels | Normal start for a foreign codeplug, because the user has to deal with it first, and for a read error |
+| Codeplug | One that loads, the built-in one over a blank area, or an empty one. Slots and limits do not come from channels | Normal start for a foreign codeplug, because the user has to deal with it first, and for any read error, a partial index included |
 | Codeplug migration | None needed, or done and its settings written | Normal start if either fails |
 | UART setup, shared-line radios | Reads back right (Q5) | Normal start |
 | Stored frequency, MD-UV380 | Valid (Q8) | Normal start |
-| Radio core start | Initialized, and its task created | **Restart with reason `F`** |
+| Board radio's initializer | Reports "started" | **Restart with reason `F`**, before the radio core starts |
+| Radio core start | Initialized, and its task created | Restart with reason `F` |
 | Input or UI task | Created | Restart with reason `F` |
 
-The line between the two results is the radio core's start. Before it, nothing of calibration has begun, so the start
-continues as a normal one. After it, the radio is partly in calibration mode, and only a clean restart is safe. Reason
-`F` can't lead back to calibration, so this can't loop.
+The line between the two results is the board radio's initializer. Every check above it in the table runs first. Until
+then nothing of calibration has begun, so the start continues as a normal one. From the initializer on, the radio's
+chips may be partly set up, or the radio may be partly in calibration mode, and only a clean restart is safe. Reason `F`
+can't lead back to calibration, so this can't loop. The normal start that follows runs the initializer again, and treats
+its result as today.
 
-**If that restart returns,** the radio stays where it is, unkeyed and with the test never armed. If the screen works, it
-says "Turn the radio off and on". The mark was cleared at the start, so the next start is normal.
+A board whose chips give no sign of a failed setup reports "started". The implementation has to say for each radio what
+its initializer can detect.
+
+**If that restart returns,** the radio stays where it is, unkeyed and with the test never armed. The radio core, input
+and UI that have not started stay off. If the screen works, it says "Turn the radio off and on", drawn without the UI
+task if that task is not running. The housekeeping loop still runs, so the power switch works, and switching off does
+not wait for a radio core that never started. The mark was cleared at the start, so the next start is normal.
 
 **The user sees** "Calibration could not start" on the normal screen. Reason `F` is separate from the ordinary exit's
 `A`, so a normal exit never shows this message, and a report shows which one happened. If the start continued as a
@@ -701,9 +737,10 @@ MD-UV380 there is no Undo page, and the rule is the same.
 jobs before it checks the switch.
 
 What the user is told is [Q4](#q4-power-lost-during-save-clear-or-undo) (Owner): "Keep the radio on" during the write,
-and the result only after the readback. A restart waits until the write is done *and* the screen has taken its result
+and the result only after the readback. A restart waits until the write is done *and* the screen has taken its result.
+The job keeps that result until then, so a full event queue can't lose it
 ([section 6](#6-checks-before-the-restart)). Re-checked: the save order, the readback, the last-slot case, the loop
-order and the busy bit that clears first. Not re-verified: a real supply cut on a radio.
+order, the busy bit that clears first, and the event queue's refusal. Not re-verified: a real supply cut on a radio.
 
 ### Finding 14: TFTP and restart admission
 
@@ -724,23 +761,46 @@ Requirements:
 | The last check asks "is another job waiting", not `storage_job_busy()` | The restart runs as a storage job, so that function is always true there (`core/storage/storage.c:705-714`) |
 
 **What the end of a link does.** Today's abort callback is not enough: once the codeplug's staging record is written, it
-leaves the write open and nothing carries it on (`core/net/tftp_codeplug.c:481-485`).
+leaves the write open and nothing carries it on (`core/net/tftp_codeplug.c:476-481`).
 
 | Transfer, when its link ends | Result | The calibration entry |
 |---|---|---|
 | Codeplug, before the staging record | The transfer ends. What was staged is not used, and the old codeplug stays | Free again |
-| Codeplug, after the staging record | **The commit goes on without the link,** one sector at a time, until it is done | Refused until it is done |
+| Codeplug, after the staging record | **The commit goes on without the link,** one sector at a time, until every sector is copied and the staging record is cleared | Refused until the record is cleared |
 | Codeplug, and a sector of that commit fails | The commit ends. The record stays, and the next start resumes it | Refused, because the record is there. The message says to turn the radio off and on |
+| Codeplug, every sector copied, but the record can't be cleared | The new codeplug is complete and in use. The record stays, and the next start copies it again and tries to clear it again | Refused, with the same message |
 | Contact database, not complete | The transfer ends. The database is marked as not valid and has to be sent again, because the write has already erased the old one | Free again |
 | Contact database, committed, final acknowledgment not sent | The data is complete and stays valid. Only the reply is lost | Free again |
+
+**When the staging record counts as cleared.** Today the commit and the resume both ignore a failed erase
+(`tftp_codeplug.c:470`, `535`), and so does CPS Fast (`core/cps/cps_fast.c:854`, `902`). A record can then outlive a
+finished copy. The rule is the same for a commit with a link, a commit without one, and the resume at the start:
+
+| Point | Rule |
+|---|---|
+| The test | Read the record's header back after the erase. The erase's own result does not decide |
+| Cleared | The header reads, and it is blank or not a valid record. Nothing is left to resume, and the entry is free |
+| Not cleared | The header is still a valid record, or it can't be read |
+| Retries | The commit tries the erase up to three times, one try in each pass, and counts as running until it ends. The resume tries up to three times too |
+| All tries fail | The commit ends, and check 2 reports a codeplug write left to resume. The entry is refused until a later start clears the record |
+| At the next start | The resume copies the staged data again, which changes nothing in a sector that already matches, and clears the record. If it still can't, the result is "unresolved", and that start is normal |
+| A valid header over staged data that fails its check | Nothing is copied, as today. The record is erased by the same rule, and is "unresolved" if it stays |
+
+A copy that finished and a record that was cleared are two separate facts. Once the last sector is copied, the radio
+uses the new codeplug, and a host that is still connected is told that the write succeeded, as today. The resume also
+reports both, because the start ends "Use anyway" when a new codeplug was written (`app.c:123-125`), even if the
+record stays.
+
+One limit exists today and stays: when a record outlives its copy, the next start's copy also overwrites codeplug
+changes made on the radio in between.
 
 A write that is really still running always refuses the entry. The tests cover both files over both links, and the step
 from queued work to the last check to the gate.
 
 **The admission race is resolved by the gate of [Q2](#q2-the-gap-between-the-last-check-and-the-reset),** and
-[Q3](#q3-a-restart-that-returns) says what is released. Re-checked: the codeplug commit and its abort, and the contact
-database's last step. Not re-verified: every caller that can start a flash write outside the storage job. The
-implementation has to list them, because each one needs the gate.
+[Q3](#q3-a-restart-that-returns) says what is released. Re-checked: the codeplug commit, its abort and its resume, CPS
+Fast's resume, and the contact database's last step. Not re-verified: every caller that can start a flash write
+outside the storage job. The implementation has to list them, because each one needs the gate.
 
 ### Finding 15: cable and PTT
 
@@ -884,8 +944,22 @@ This applies to images with and without the menu, the hotspot image among them, 
 |---|---|
 | Kept | Four slots, in the same page layout in every image of a radio |
 | Used | A slot gives the same power in every image of a radio. It covers its whole 10 MHz block on every radio (Owner, e6580), by ADR 017's block rule: the slot on the exact frequency first, else the slot whose 10 MHz block holds it. Exact matching in the images without the menu would not be "using" the slot as the user set it |
-| Undo | An image without the menu writes the Undo page back unchanged. If something in that image changes a slot, that slot's Undo is dropped, so an Undo never brings back values from before a later edit |
-| MD-UV380 | Four slots and no Undo page in every image |
+| Undo | An image without the menu writes the Undo page back unchanged. If something in that image changes a slot, the same settings save also drops that slot's Undo and every other Undo's reference to that slot, as below |
+| MD-UV380 | Four slots and no Undo page in every image. It has no references to clear |
+
+**Why other Undo entries change too.** An Undo entry can name another slot as a *peer*: an old slot in the same block
+that has not changed since. The peer reference lets that Undo put the pair back (`core/settings/settings.c:1149-1167`).
+
+- After a change of the peer's drive, or a move inside the block, the reference would allow an Undo that it no longer
+  describes.
+- After the peer is cleared or moved out of the block, the reference no longer fits the slots. The loader then rejects
+  the whole set, all slots with it (`settings.c:543-562`, `682-689`).
+
+So a change of slot *n* in an image without the menu does this in one save: it writes the slot, clears slot *n*'s Undo
+with that entry's own references, and clears the reference to slot *n* in every other entry. The other entries keep
+their values. They can still be undone, unless another slot now holds the block. If the save fails, all of it goes
+back. A save that changes no slot leaves the page as it is, references included. The menu's own store already clears
+references this way (`settings.c:1214`).
 
 **This amends ADR 017 D8,** which gives four slots and block matching to the DM-32UV only and leaves the other radios on
 three slots and exact frequencies. The DM-32UV keeps its rule, and the other radios now get the same one. The effect on
@@ -893,8 +967,11 @@ slots users already have:
 
 - **A slot saved for one frequency starts to apply to its whole 10 MHz block.** A slot on 146.000 MHz then also sets the
   power at 144.300 MHz. The release notes and the usage guide have to say so.
-- Two old slots in one block keep their own exact frequencies only, until the user clears one. PR 599 already does this
-  (`core/settings/settings.c:1086-1101`).
+- **Exception: old slots that share a block.** The 0.16 line allows up to three slots in one block, on different
+  frequencies. While more than one slot remains in a block, each covers its exact frequency only. Any other frequency
+  there gets the normal drive. When one slot remains, it covers the block. With three, the user has to clear two. PR 599
+  already matches this way (`core/settings/settings.c:1086-1101`). [Q8](#q8-the-frequency-on-the-md-uv380) says what the
+  MD-UV380 opens.
 
 **Going back to a released version still loses slots.** The 0.16 line refuses a four-slot page, so no slot applies, and
 its next save drops slot 4 and Undo with the rest. The usage guide should say to save the JSON file first (ADR 017).
@@ -937,7 +1014,21 @@ The two notices to unplug the cable stand in for the rest.
 | No frequency, or one the radio can't transmit on | The entry is refused: "The radio can't transmit there" |
 | Where it is kept | Next to the reason, in the same memory. It belongs to that one restart: armed with `B`, read back with it, and cleared with it on every path |
 | Checked again at the start | With the same band and limit checks. If it fails, the radio starts normally. There is no default frequency |
-| Use | It opens the slot whose block holds it, or gives a new slot its frequency. For another frequency, the user leaves, picks another channel and enters again |
+| Use | It opens a slot or gives a new slot its frequency, as the next table says. For another frequency, the user leaves, picks another channel and enters again |
+
+After the first page's OK, the slots in the stored frequency's 10 MHz block decide:
+
+| Slots in that block | What opens |
+|---|---|
+| One slot is on the exact frequency, alone or with others | That slot |
+| One slot, on another frequency | That slot. It covers the block |
+| More than one, none on the exact frequency | **The slot list. No slot is opened and no new slot can be made,** because a block takes no new slot while it holds one. The message is "This 10 MHz block has more than one slot. Clear all but one" |
+| None, and a slot is free | A new slot on the stored frequency |
+| None, and all four slots are used | The slot list. The user has to clear a slot first |
+
+From the slot list the user can open any saved slot. Its test uses that slot's own frequency, as in section 3, not the
+stored one. When a Clear changes which row applies, the new row applies at once, with no restart. A Clear can't be
+undone on this radio, so the page that asks before it stays.
 
 It costs another kept word. The implementation has to check that both platforms have room for it next to the reason.
 
