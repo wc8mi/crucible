@@ -21,3 +21,5 @@ No row of appendix A or B starts here: this stage only moves menu entries.
 - The Settings search still finds every entry.
 - The second Quick Menu page came in stage 5. This stage moves nothing on it. Test that each of its tiles still opens
   the same action as the entry in the new menus.
+- *VFO/MEM* stays the last entry of Tools, also when other entries move, and Settings and the main menu can still be
+  reached with the knob alone. Test that the knob gets to the VFO and back.

@@ -183,6 +183,7 @@ static void call_rows(const call_t *c, int y)
 typedef struct { const char *label, *value; uint8_t icon, flags; } row_t;
 static const row_t *rows;
 static bool numbered;
+static const char *row_keys;	// each row's number, where they have gaps
 
 static void row_item(uint16_t i, ui_item_t *it)
 {
@@ -190,7 +191,7 @@ static void row_item(uint16_t i, ui_item_t *it)
 	snprintf(it->value, sizeof it->value, "%s", rows[i].value ? rows[i].value : "");
 	int room = gfx_width() - 4 - (it->value[0] ? gfx_text_width(f, it->value) + f->w : 0) - (numbered ? 2 * f->w : 0);
 	cut_end(f, rows[i].label, room, it->label, sizeof it->label);
-	it->num = !numbered ? 0 : i < 9 ? (char)('1' + i) : '0';
+	it->num = !numbered ? 0 : row_keys ? row_keys[i] : i < 9 ? (char)('1' + i) : '0';
 	it->icon = rows[i].icon;
 	it->flags = rows[i].flags;
 }
@@ -303,7 +304,7 @@ static void a_menu(void)
 }
 
 static void b_quick(void) { script("quick"); }
-static void a_quick(void)
+static void quick_dmr(int focus)
 {
 	const tile_t t[] = {
 		{ "Power", "1W", MENU_ICON_Q_POWER, 0 }, { tiny() ? "Timeslot" : "Slot", "TS1", MENU_ICON_Q_TIMESLOT, 0 },
@@ -313,8 +314,9 @@ static void a_quick(void)
 		{ "Bright", "100%", MENU_ICON_DISPLAY, 0 },
 	};
 	script("quick");
-	quick(t, 1, "COUNTY DMR", 4);
+	quick(t, 1, "COUNTY DMR", focus);
 }
+static void a_quick(void) { quick_dmr(4); }
 
 static void b_settings(void) { script("ok 7"); }
 static void b_talk(void) { script("ok 7 3"); }
@@ -645,6 +647,37 @@ static void vfo_quick(void)
 }
 static void vfo_quick2(void) { script("vfokey wait:2500 quick 4 wait:2500 back wait:300 quick"); page2("VFO A", false, true, 0); }
 
+// The end of each page, numbers that cannot be used, and the last entry of Tools
+static void e_page1(void) { quick_dmr(8); }
+static void e_page2(void) { script("quick"); page2("COUNTY DMR", false, false, 8); }
+static void e_mode(void) { script("quick"); page2("COUNTY DMR", false, false, 0); ui_draw_hint("Mode: set in the channel", true); }
+static void e_reverse(void)
+{
+	script("quick");
+	page2("COUNTY DMR", false, false, 4);
+	ui_draw_hint("Repeater operation unavailable", true);
+}
+static void e_tools(void)
+{
+	const row_t r[] = {
+		{ "WIRES-X", 0, MENU_ICON_ROOMS, UI_ITEM_DIM }, { "USB network", "Serial", MENU_ICON_USB_NET, 0 },
+		{ "Diagnostics", 0, MENU_ICON_DIAG, 0 }, { "Hotspot", "Off", MENU_ICON_HOTSPOT, 0 },
+		{ "Single-freq repeater", 0, MENU_ICON_SFR, 0 }, { "View", 0, MENU_ICON_IDENTIFY, 0 },
+		{ "VFO/MEM", "VFO A", MENU_ICON_Q_TO_VFO, 0 },
+	};
+	int x, y, w, h, kx, ky, kw, kh;
+	script("ok 6 wait:300 9 wait:300");
+	row_keys = "1345689";
+	menu("Tools", "More", r, COUNT(r), COUNT(r) - 1, true, true, "1-9 open  Back");
+	row_keys = NULL;
+	if (!ui_grid_fits() || !sim_text_bounds("VFO/MEM", &x, &y, &w, &h) || !sim_text_bounds("9", &kx, &ky, &kw, &kh))
+		return;
+	// Its own icon, in place of the one of Copy to VFO, between its number and its name
+	int left = kx + kw + 1, top = ky - 2;
+	gfx_fill(left, top, gfx_width() - left, y - top, ui_col.focus);
+	vfo_mem_icon(x + (w - UI_ICON_PX) / 2, top + (y - top - UI_ICON_PX) / 2, ui_col.focus_fg);
+}
+
 #define VFO	"vfokey wait:3000 "
 
 // The VFO's name on a Home the simulator drew. b: VFO B
@@ -747,6 +780,11 @@ static const struct { const char *topic, *name, *label; void (*draw)(void); } sh
 	{ "quick", "after-quick-fm-2", "PROPOSED: FM channel, page 2", fm_quick2 },
 	{ "quick", "after-quick-vfo", "PROPOSED: VFO, page 1", vfo_quick },
 	{ "quick", "after-quick-vfo-2", "PROPOSED: VFO, page 2", vfo_quick2 },
+	{ "ends", "after-end-1", "PROPOSED: page 1, its last tile", e_page1 },
+	{ "ends", "after-end-2", "PROPOSED: page 2, its last tile", e_page2 },
+	{ "ends", "after-dimmed-mode", "PROPOSED: 1 on a channel", e_mode },
+	{ "ends", "after-dimmed-reverse", "PROPOSED: 5 on DMR", e_reverse },
+	{ "ends", "after-tools-vfo", "PROPOSED: Tools, More", e_tools },
 	{ "vfo", "before-vfo", "TODAY: in the VFO", b_vfo },
 	{ "vfo", "after-vfo-a", "PROPOSED: VFO A", a_vfo },
 	{ "vfo", "after-vfo-b", "PROPOSED: VFO B, other TX", a_vfo_b },

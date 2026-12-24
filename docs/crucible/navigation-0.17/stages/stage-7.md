@@ -32,4 +32,5 @@ There the first press also closes the list.
   That press sends nothing.
 - Holding P4 opened the Quick Menu since stage 5. Test that it now opens the shortcut list.
 - VFO/MEM is one of the actions a shortcut number can have. Test it on a channel, in the VFO and in dual watch, with the
-  results that [stage 5](stage-5.md) has for the key.
+  results that [stage 5](stage-5.md) has for the key. It calls the same function as the key (section 5.2), so it needs
+  no rule of its own. No number has it from the start.

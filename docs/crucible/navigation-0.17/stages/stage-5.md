@@ -75,25 +75,25 @@ Draft for decisions 15 and 16. The behavior is in sections 2.2 and 3.5 of the de
 
 **What is built**
 
-- One switch (`CONFIG_`) for all of it, on in every normal image, also for the AT-D578UV. The zone stop goes and the new
-  ways to the VFO come together. A build with the switch off is as today: the VFO is a stop among the zones.
+- One switch (`CONFIG_`) for all of it, on in every normal image, and off on the AT-D578UV until Dave answers the
+  question in section 12. It needs the switch of stage 1. The zone stop goes and the new ways to the VFO come together.
+  A build with the switch off is as today: the VFO is a stop among the zones.
 - The names VFO A and VFO B wherever the screen says `VFO` today. The sides of dual watch are 1 and 2.
 - Holding Back on Home, and the A/B function, now VFO A/B: channel, VFO A, VFO B, channel. A board with an A/B key on
   its front keeps holding Back as today. Core code asks what the board's keys do, and names no radio.
 - The VFO/Channel function is named VFO/MEM. The stored numbers 16 and 17 do not change.
-- The Quick Menu has two pages. Each tile runs the action that its key function or Tools entry runs today.
+- *VFO/MEM* as the last entry of Tools: number 9 of its second page, the only free place there. Tools has 16 places and
+  16 entries today, and the check at `core/ui/ui_menus.c:8127` stops the build at one more, so it has to allow the ninth
+  tile of that page. The number is 9 in every build, also without Quick Watch. No other number changes. The entry shows
+  where it goes, and then Home shows. This is the way to the VFO that no key assignment can take away.
+- The Quick Menu has two pages. Each tile runs the action that its key function or Tools entry runs. One is different:
+  7 on page 2 does not close Quick Watch when it is open. The key still does.
+- Every new way calls the one function of stage 1 that changes the place (section 5.2). This stage adds no other way out
+  of a scan, Quick Watch or Satellite.
 - A revision of ADR 009 for the names, the key and the zone stop.
 
-These changes start no new row in appendix A or B:
-
-| Change | Row it follows |
-|---|---|
-| From a channel into a VFO, or from one VFO to the other | A18: the VFO's own |
-| Back to a channel | A1: the channel's own |
-| The other side of dual watch | A28 |
-| What a side of dual watch is on | A30 |
-| During a scan | A37, then the row of the change |
-| While Satellite tracks | The change ends tracking, as A51c, then the row of the change |
+These changes start no new row in appendix A or B. They are changes of place by section 5.2, and the rows of
+[stage 1](stage-1.md) for the new place count: A1, A18, A28 and A30.
 
 **Tests for the VFOs.** Each case checks what is shown, then a PTT: what is sent, or the reason for the refusal. Then
 the next step in the last column must work.
@@ -105,23 +105,32 @@ the next step in the last column must work.
 | Home with two digits typed | Hold Back | Only the digits go. The channel stays | Hold Back again: VFO A |
 | A menu, or the Quick Watch list | Hold Back | Home, or the list. No VFO change | |
 | No channels in the radio | VFO/MEM in the VFO | `No channels`. Nothing changes | Hold Back: the other VFO |
+| The VFO, and the channel from before was deleted. Then also its zone. Then every zone, with channels left in *All channels* | VFO/MEM, holding Back, a zone key | The nearest channel in that zone. The first zone with a channel. *All channels* (section 5.2) | VFO/MEM: the VFO again |
 | A channel with a talkgroup and low power for now, and again with Reply | Into the VFO and back | The channel's own values, in the VFO and after it | A new Reply works |
 | A call is received | Hold Back during it, and again in the second after it | VFO A. PTT follows rules 1 to 3, with the VFO's target. Never the caller's | |
-| A zone scan that listens, one that is held on a call | Hold Back | The scan ends. VFO A | The scan key scans the band |
+| A zone scan that listens, one that is held on a call | Hold Back | VFO A, with its own frequency | VFO/MEM: the channel where the scan started. The scan key scans that zone |
+| VFO A with a split. A VFO scan listens, or is held | Hold Back, VFO A/B | VFO B | To VFO A: both frequencies from before the scan. PTT sends there |
+| The same | VFO/MEM, Quick Menu 4, the entry in Tools | The channel from before | The same |
+| The same | The scan key, and then VFO/MEM twice | A37: VFO A has the frequency where the scan stopped, and still has it afterwards | |
 | Transmitting | Hold Back, VFO/MEM, Quick Menu 4 | Nothing changes, on the screen or in the plan | After PTT is released, each works |
 | *OK to reply privately* is open | Hold Back | The question closes. No VFO change, no reply | Hold Back: VFO A |
-| Satellite tracks | VFO/MEM | Tracking ends. The VFO has its own frequency, not the satellite's | |
-| Quick Watch | VFO/MEM | Quick Watch ends. Home shows the VFO | |
+| The same | VFO/MEM, VFO A/B, a zone key, the knob on Channel or Zone, the Quick key, Scan, Quick Watch | `OK or Back first`. The question stays, and nothing changes | OK, and a new PTT press: the caller |
+| The same | The computer selects a channel | The question closes with no reply. That channel | |
+| Satellite tracks, started from a channel and from VFO A | VFO/MEM, VFO A/B | Tracking ends. The VFO, or the channel, has its own frequency, not the satellite's | Back: the place from before |
+| Satellite tracks, and dual watch waits | VFO/MEM. VFO A/B | The selected side changes between VFO and channel. The other side is selected. Dual watch goes on, with both records | |
+| Quick Watch from a channel, also with a chosen channel | VFO/MEM, VFO A/B | Quick Watch ends. Home shows the VFO | VFO/MEM: the channel from before, and not that of a slot |
 | Dual watch, side 1 on a channel, side 2 on VFO A | Hold Back | Side 2 is selected. Nothing on side 1 changes, also a value for now | Hold Back: side 1 with its value |
 | The same | VFO/MEM on side 1 | Side 1 is on VFO B, although VFO A was used last. The watch goes on | VFO/MEM: the channel of before |
-| Dual watch, the channel of side 1 is now on side 2, and there is no other | VFO/MEM on side 1 in the VFO | `No other zone`. Side 1 stays | Hold Back still changes the side |
+| Dual watch, the channel of side 1 is now on side 2, and there is no other | VFO/MEM on side 1 in the VFO | `No other channel`. Side 1 stays | Hold Back still changes the side |
 | Dual watch, choose for side 2 | The VFO of side 1 | Dimmed with `1`. OK: `That is 1: pick another` | The other VFO can be chosen |
 | Zones in a row, one zone, no zones | Zone keys in both directions, from a channel, from each VFO and on each side of dual watch | The VFO is never a stop. From the VFO: the zone next to the one of before | |
 | Zones list, main menu, Find *VFO* | Open them in the VFO | No VFO row. The zone of before. Find goes to the VFO used last | |
 | Each VFO, and each side of dual watch | Restart | The same VFO, frequency, mode and side | |
 | Settings saved by the firmware of today, in each VFO | Start this build, change nothing, save, read with the reader of today | The same bytes for the VFOs and the key functions | |
+| Every build, also without Quick Watch, Satellite or scan | Each number on both pages of Tools | Each entry has its number of today. 9 on the second page is *VFO/MEM* | |
 | A key that is set to 16 or 17 today | Press it | VFO A/B, or VFO/MEM | |
-| Every normal image's board, with every assignable key set to None | Reach the VFO and return | It works with Quick Menu 4 | |
+| Every normal image's board, with every assignable key set to *Nothing* | Tools, *More*, *VFO/MEM*, and the same again | To the VFO, and back to the channel | |
+| DB25-D PRO, microphone absent, the knob on Channel, on Volume and on Zone. TONE and P1 have other jobs, and P4 has its default | The same, with the knob alone | The same | |
 | A build without dual watch (hotspot images) | Hold Back twice. VFO/MEM twice | `VFO`, with no letter, then the channel | |
 | Every screen size and every split of `VFO A  TX 433.5375`, in English, Spanish and Chinese | Draw it | Not cut and not over another text. In large text at least the letter | |
 
@@ -145,9 +154,14 @@ the VFO:
 | TX freq with three digits | `*` | The editor stays open and says why | Back takes the digits back, then closes. The page is 2 |
 | `* 9` and `* * 9` | 4 in the editor, then the other way in | The same editor and the same value, 40 % | Back returns to the page it was opened from |
 | Brightness open from page 1, and from page 2 | Each digit, and `*` | 10 to 100 % and closed, and `*` closes with the value. The same on both pages | |
-| Each page, an editor open | The channel changes by the knob, by a scan, or by the computer | The page stays. An editor whose tile is another one now closes and changes nothing | |
+| Each page, the editor of a channel setting open | The channel changes by the knob, by a scan, or by the computer, also to one with the same tile | The page stays. The editor closes with `Not saved`, and neither channel has changed | The tile opens the editor for the new channel |
+| Each page, Brightness open | The same | It stays open | OK keeps the value |
 | Every tile of page 2 that is dimmed | OK, and its number | The reason of section 2.2. No setting, channel or plan changes | A usable tile works |
-| Page 2 | 6, 7 and 8 from each start of the table in section 2.2 | The result in that table | Back does not open the Quick Menu |
+| A channel, a VFO, a zone scan, a VFO scan, dual watch, Quick Watch with and without a chosen channel, tracking with and without a dual watch that waits | Page 2, then 6, 7 and 8 | As section 2.2 says. The Quick Menu is closed | Back does not open the Quick Menu. The place from before comes back by section 5.2 |
+| The same starts, and a scan that cannot start | Page 2, 6 | The reason. Everything is as before, also tracking and a dual watch that waits | |
+| Hotspot mode | The Quick key | The menu does not open, as today | |
+| 128×64, each page | Go through all rows | Nine rows with their numbers, also the dimmed ones | |
+| A board without key lock | Hold the Quick key for 3 s in the menu | The page changes once | |
 | A build without scan, Quick Watch, Satellite or Reply | Its number | Dimmed: `… not in this build` | |
 | Each radio's Quick keys: `*`, P1, P4, a side key set to Quick menu | Twice | Page 1, page 2 | |
 | DB25-D PRO | P4, 5. P4, P4, 5. Hold `*`, 5 | After one P4 the number only selects. After two P4, or after holding `*`, it acts at once | OK uses the selected tile |
@@ -159,6 +173,10 @@ the VFO:
 
 **Tests of earlier stages, again**
 
+- **Changing the place**, the whole group of [stage 1](stage-1.md), with the ways that are new here: holding Back,
+  VFO/MEM, Quick Menu 4, VFO A/B, the MD-9600 microphone's A/B key, the entry in Tools, and 2, 6, 7 and 8 of page 2.
+  Also its refused cases, its editors and PTT in the same reading of the keys. The build test with the switch off runs
+  with the switch of this stage off too.
 - *Copy to VFO* of [stage 1](stage-1.md), also the listen-only satellite: from number 2 of page 2, and from the key.
 - *PTT in a menu* of [stage 1](stage-1.md), on both pages.
 - The sets of cases that use side A and side B, with 1 and 2 on the screen. The debug link still says A and B.

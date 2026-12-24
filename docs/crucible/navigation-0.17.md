@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-23, sixteenth revision, with Dave's approval and decisions 13 to 16. The last independent review, round 13, accepted the thirteenth with no blockers |
+| Date | 2026-12-23, seventeenth revision, with Dave's approval and decisions 13 to 16. Review round 13 accepted the thirteenth with no blockers. Round 14 found five in the sixteenth, about the additions of decisions 15 and 16, and this revision answers them |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610) |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -55,8 +55,8 @@ them good places and make one set of rules for all modes.
 
 On the MD-9600, Zones goes from 5 presses to 2. Contacts goes from 2 presses to 5.
 
-The Quick Menu gets a second page. `*` opens it on page 1, `*` again changes the page, and Back leaves. So `* * 5` is
-Repeater reverse, on every channel.
+The Quick Menu gets a second page. `*` opens it on page 1, `*` again changes the page, and Back leaves. So
+`* * 5` is always the number of Repeater reverse. It works on FM channels with a repeater, and says why on others.
 
 | Number | Page 1 today | Page 1 in 0.17 | Page 2 in 0.17 |
 |---|---|---|---|
@@ -91,7 +91,7 @@ More: [the MD-9600's menus](navigation-0.17/sheets/menus-128x64.png),
 | MD-UV380 | Press SK2 | Hold SK2 | Up, Down on Home | The same |
 | MD-9600 | Press D on the microphone | Hold D | Press A, B on the microphone. Hold them for zones | Orange stays Power, C stays Monitor, P4 stays Talk target. Hold Back for VFO A/B |
 | DB25-D PRO | Hold 0 on the microphone | Hold P4 | None until you assign it, for example to P5 | P4 Quick Menu, P5 yours, P6 OK, P7 Back. Hold P7 to skip while a scan is stopped on a call. TONE for VFO A/B |
-| AT-D578UV | | | | No key moves. P6 stays the VFO key, now named VFO/MEM |
+| AT-D578UV | | | | No change. It stays exactly as today |
 
 A key that a user has assigned keeps its job. No job needs two keys at once.
 
@@ -109,9 +109,14 @@ The radio keeps two VFOs already, but the screen only says `VFO`, and you reach 
 - The screen says `VFO A` or `VFO B`. Each has its own frequency and settings.
 - **Hold Back on Home** goes from the channel to VFO A, then VFO B, then back to the channel that you left.
 - **VFO/MEM** goes to the VFO that you used last, and back. It is Quick Menu 4, and a key that you can assign.
+- **Tools gets a last entry, VFO/MEM.** So the DB25-D PRO reaches the VFO with its knob alone, whatever the keys are set
+  to.
 - The VFO is no longer a zone. Zone keys and the Zones list have zones only.
 - The two sides of dual watch are named **1 and 2**. Holding Back changes the side. VFO/MEM changes only the selected
   side, and the watch goes on.
+- **Leaving a scan changes.** When you go from a running scan to a VFO, another channel, Quick Watch, dual watch or
+  Satellite, the radio later comes back to where the scan started, and not to the channel or frequency that it was
+  passing. To keep that one, stop the scan with Scan or Back first. This starts with stage 1.
 
 ![VFO A and B, dual watch and Zones, 160x128](navigation-0.17/sheets/vfo-160x128.png)
 
@@ -191,15 +196,15 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
 
 | Stage | What you get | Flash |
 |---|---|---|
-| 1 | The PTT rules, and the PTT line on every screen where you talk | 850 to 1,700 |
+| 1 | The PTT rules, the PTT line on every screen where you talk, and one checked step for every change of place | 1,250 to 2,500 |
 | 2 | The new names, the dots and the arrow, and saving with OK | 800 to 1,500 |
 | 3 | The Listen page | 900 to 1,800 |
 | 4 | Inverse timeslot and color code, in every mode | 450 to 900 |
-| 5 | Reply to last, the new keys, automatic reply off, VFO A and B, the two Quick Menu pages | 1,500 to 3,100 |
+| 5 | Reply to last, the new keys, automatic reply off, VFO A and B, the two Quick Menu pages | 1,550 to 3,200 |
 | 6 | Talkgroup Lists: the list, typing, next and previous | 900 to 1,700 |
 | 7 | Shortcuts | 1,200 to 2,200 |
 | 8 | The menus | 500 to 900 |
-| All | | 7,100 to 13,800 |
+| All | | 7,550 to 14,700 |
 
 - **Stage 1 turns on as a whole.** Its code may be reviewed as two pull requests, but the first one stays inactive and
   the radio works as today. The new PTT rules start only with the second.
@@ -212,12 +217,13 @@ In this order, and each one is useful alone. All sizes are estimates in bytes.
   MD-UV380, each only in an image that a measured build shows to be too big: the GPS sky plot (`CONFIG_GPS_SKY`) first,
   then Signaling tones (`CONFIG_SIG_TONES`). The FM tones, CTCSS transmit and the Satellite tracking plot stay.
 - **These estimates count on space that Last heard is to free first**, about 4,600 bytes in each DM-1701 and MD-UV380
-  image. Without it, the maximal DM-1701 image can already be 2,320 bytes too big after stage 1, also without the GPS
+  image. Without it, the maximal DM-1701 image can already be 3,120 bytes too big after stage 1, also without the GPS
   sky plot.
-- **At the worst estimate, seven images do not fit at the end**, with that space and both drops: the two MD-UV380
-  images, all four images of the DM-1701, and the normal MD-9600 image, by 1,848 bytes. It was five before VFO A and B
-  and the second Quick Menu page. At the best estimate all of them fit with the GPS sky plot off, and none needs the
-  second drop.
+- **At the worst estimate, seven images do not fit after all eight stages**, with that space and both drops: the two
+  MD-UV380 images, all four images of the DM-1701, and the normal MD-9600 image, by 2,748 bytes. These include images
+  that users install. It was five images before VFO A and B and the second Quick Menu page. After stage 5, only two
+  images for testing are over, the maximal and the DMR IP image of the DM-1701. At the best estimate all of them fit
+  with the GPS sky plot off, and none needs the second drop.
 - The MD-UV380 10 W, the extra MD-9600 and the AnyTone images are not measured yet.
 - Every image is built and measured before stage 1 and before each later stage. If one does not fit, the work stops and
   you get the measured size. No digital mode is dropped, and not Satellite.
@@ -242,18 +248,23 @@ You decided all of this on 2026-12-23. Section 12 has the exact words.
   own in 0.16. Stage 1 fixes it in 0.17: the copy is receive-only.
 - *Copy to VFO* from Satellite, when dual watch waits and its other side is a VFO, uses the free VFO. The other side
   stays as it is.
-- VFO A and VFO B as above, in stage 5. The AT-D578UV keeps its keys, and TONE does it on the DB25-D PRO.
+- VFO A and VFO B as above, in stage 5. TONE does it on the DB25-D PRO, and the key's job is named *VFO A/B* in
+  Settings.
 - The Quick Menu has two pages as above. Mic gain is not on them. Brightness is number 9 of page 2, and it stays number
-  9 of page 1 too. That last part is Crucci's choice, which you were told.
+  9 of page 1 too.
+- On the DB25-D PRO, a number on page 2 acts at once, as on page 1.
+- The last three small points, the name *VFO A/B*, Brightness on both pages and the numbers that act at once, are
+  Crucci's choices, which you were told.
 
-**Five small points of decisions 15 and 16 need your answer before stage 5.** They are at the end of section 12, each
-with a recommendation. Stage 1 does not wait for them. The quick wins' stages above are a proposal. Whether the images
+**One question is open: the AT-D578UV** (end of section 12). It stays exactly as today until you answer, and no stage
+waits for it. The quick wins' stages above are a proposal. Whether the images
 fit is known only when they are built.
 
 ### Good to know
 
 - **SK2 changes its job on the handhelds.** It is the A/B key today, and that moves to holding Back. A hint says so the
   first three times.
+- **Leaving a scan brings you back to where it started.** Stop it with Scan or Back to stay on what you hear.
 - **`*` no longer closes the Quick Menu.** It shows the other page, and Back closes. *Copy to VFO* moves from `* 4` to
   `* * 2`. In the VFO, Mode moves from `* 4` to `* * 1`, and TX freq from `* 5` to `* * 3`.
 - **Your own DB25-D PRO keeps Repeater reverse on P6 and Talkaround on P7** until you clear those two assignments. Until
@@ -275,7 +286,7 @@ is the rule, and this table is only the way to find it.
 | 2 | **One send plan.** What the screen shows is what PTT sends, or PTT sends nothing. It is checked on the channel that will transmit | Section 5.1, rules 1 and 2 |
 | 3 | **A change that was not seen is not sent.** After a key press, PTT waits for the picture. After a change by itself, it is refused for one full second. In a menu, a plan that was not drawn yet is drawn by the first press | Section 5.1, rule 3 |
 | 4 | **A refused press is used up.** It never goes to another channel or another target, and the key must be pressed again | Section 5.1, rules 2 and 3, and *A refused PTT during a scan* |
-| 5 | **One owner of the target at a time.** What starts and ends it, what counts as leaving the channel, one record for each side of dual watch, and what a scan and Satellite give back. An owner that was replaced never returns | Sections 5.1 (rule 4 and *Satellite*) and 5.2 (*What PTT uses after a change*) |
+| 5 | **One owner of the target at a time, and one checked step for every change of place.** What starts and ends it, what counts as leaving the channel, one record for each side of dual watch, and what a scan and Satellite give back. An owner that was replaced never returns | Sections 5.1 (rule 4 and *Satellite*) and 5.2 (*Changing the place* and *What PTT uses after a change*) |
 | 6 | **One order of values, and one function for each mode** that works out what is sent. No stage writes its own | Sections 5.3 and 5.6 |
 | 7 | **The chosen channel of Quick Watch** | Section 5.8, and [Amendment 3 of ADR 015](adr/015-views-and-quick-watch-slots.md#amendment-3-the-chosen-channel-of-quick-watch) |
 | 8 | **Nothing that can be assigned to a key or a shortcut keys the transmitter** | Section 5.1, rule 7, and section 6 |
@@ -385,6 +396,11 @@ to press, for example `* * 5`. So a number means the same thing on every channel
 Other sizes: [240×320](navigation-0.17/sheets/quick-240x320i10x5.png), [160×120](navigation-0.17/sheets/quick-160x120i5.png),
 [128×64](navigation-0.17/sheets/quick-128x64.png).
 
+![The end of each page, a press on a dimmed number, and Tools with VFO/MEM, 160x128](navigation-0.17/sheets/ends-160x128.png)
+
+Other sizes: [240×320](navigation-0.17/sheets/ends-240x320i10x5.png), [160×120](navigation-0.17/sheets/ends-160x120i5.png),
+[128×64](navigation-0.17/sheets/ends-128x64.png).
+
 **Numbers that still change with the mode** are 2, 3, 5, 6 and 8 of page 1, as today and as approved before. No other
 number changes, and page 2 has none. The VFO has the same numbers as a channel: tile 5 is Reply there too, because TX
 freq has its own place on page 2. In a build without Reply, tile 5 is dimmed on a digital channel: `Reply: not in this
@@ -409,7 +425,7 @@ build`.
 | Back in the menu | Leaves, from both pages |
 | Down or Right on tile 9, Up or Left on tile 1 | Goes on to the other page. This is the way for a radio with few keys |
 | 0 | All settings, from both pages |
-| Hold `*` | On Home: the key lock, as today. In the menu: nothing, as today. A radio without a key lock takes a held Quick key as a press, as today, so there it changes the page |
+| Hold `*` | On Home: the key lock, as today. In the menu: nothing, as today. A radio without a key lock takes a held Quick key as a press, as today, so there it changes the page. It does that once, and the repeats of a held key do nothing |
 
 - The title says `Quick 1/2` or `Quick 2/2`. The hint line, where there is one, is `* page  Back exit`. It names the
   Quick key of that radio, for example `P1 page` on the front of the MD-9600.
@@ -418,9 +434,9 @@ build`.
   DB25-D PRO, P1 on its front, and a side key that is set to Quick menu.
 - A radio that opens the menu with a long OK has no Quick key. There, page 2 comes after tile 9. Holding OK in the menu
   saves, as today. No Crucible radio is like this.
-- On 128×64 the menu is a list. Each page is nine rows with the same numbers.
-- If the channel or its mode changes while the menu is open, the page and the selected number stay, and the tiles are
-  drawn again.
+- On 128×64 the menu is a list. Each page has nine numbered rows. A dimmed row stays in the list with its number.
+- If the channel or its mode changes while the menu is open with no editor, the page and the selected number stay, and
+  the tiles are drawn again.
 - Voice prompts, where they are built, speak the selected tile after a change of page. No new recorded word is needed.
 - The key functions *Copy to VFO*, *Talkaround* and *Repeater reverse* stay, for users who want one press.
 
@@ -431,7 +447,7 @@ build`.
 | `*` or OK | Takes the value, closes the editor and stays on that page. The next `*` changes the page. A frequency that is not complete or not possible keeps the editor open | The same |
 | Back | Closes the editor, as today, and **stays on the page where it was opened**. The next Back leaves the menu. In TX freq, Back first takes back the digits | It also leaves the menu |
 | A number | What that editor does with it today: it types in a frequency or code. In Brightness, 1 to 9 are 10 to 90 %, 0 is 100 %, and the editor closes. Where the editor has no use for it, the editor closes and that number's tile on the same page is used | The same |
-| The channel or mode changes, so that the tile is another one | The editor closes and changes nothing | |
+| Another channel comes into use, also one for which the tile looks the same, or the mode changes | The editor closes and says `Not saved`. Nothing is written, neither to the old channel nor to the new one (section 5.2, *An editor belongs to a place*). Only Brightness stays open, because it belongs to no channel | |
 
 **When a number cannot be used,** its tile is dimmed and stays in its place, also when it is selected. A black and white
 display has no gray, so the value there is `-`. The press changes nothing and says why:
@@ -448,21 +464,26 @@ display has no gray, so the value there is `-`. The press changes nothing and sa
 | 8 Satellite | See below | `Satellite: not in this build` |
 | 9 Brightness | Always | |
 
-**Scan, Quick Watch and Satellite** run what the Tools entries and the key functions run today. The menu closes first,
-so Back never returns to it:
+**Scan, Quick Watch and Satellite** run what the Tools entries and the key functions run. They are changes of place by
+the rule of section 5.2, and each one is accepted or refused in one step. The menu closes, so Back never returns to it.
+Only the Quick Menu closes: a satellite screen under it stays until the radio core has accepted the change.
 
-| Used from | 6 Scan | 7 Quick Watch | 8 Satellite |
-|---|---|---|---|
-| A channel | Scans this zone. During a scan it stops the scan, as the scan key does (row A37 of appendix A) | Opens Quick Watch | Opens the pass list. Nothing else changes until you start to track |
-| The VFO | Scans the band | The same | The same |
-| Dual watch | Dual watch stops, then the scan starts, as today | Dual watch stops, as today | The watch goes on until tracking starts. Then it waits (section 5.1) |
-| A scan that runs | Stops it | The scan ends | The scan goes on until tracking starts |
-| Quick Watch | Dimmed | It is open already: only the menu closes | Opens the list. Quick Watch comes back after it, as today |
-| Satellite, while it tracks | Tracking ends, then the scan starts | Tracking ends | The list is open already: only the menu closes, and tracking goes on |
-| Hotspot mode | The Quick Menu cannot be opened there, as today | | |
+- **6, Scan**, on a channel scans its zone, and in a VFO its band. In dual watch it scans from the selected side, and
+  dual watch ends. **During a scan it stops the scan**, as the scan key does (row A37 of appendix A). While a satellite
+  is tracked it scans from the stored place: its zone, or the band of its VFO. A dual watch that waits for Satellite
+  ends then, with both records. If the scan cannot start, tracking goes on.
+- **7, Quick Watch**, opens Quick Watch and keeps the stored place for its end. With no filled slot its Empty view
+  opens, and PTT is refused there (A39a). A dual watch that waits for Satellite ends, with both records. When Quick
+  Watch is open already, 7 only closes the menu. The Quick Watch **key** still ends Quick Watch then, as today.
+- **8, Satellite**, opens the list of satellites. A scan, dual watch and PTT's target stay as they are until you start
+  to track. While a satellite is tracked, 8 only closes the menu, and tracking goes on. **From Quick Watch**, 8 ends
+  Quick Watch when the list opens, as today, and not when tracking starts. The chosen channel, its owner and the marked
+  slot's owner end there, in one step. In the list, PTT is for the stored place, with its Own. When you leave the
+  satellite screens, Quick Watch starts new, as today: the first filled slot is marked, with its Own, and no channel is
+  chosen.
+- In hotspot mode the Quick Menu cannot be opened, as today.
 
-What PTT uses after each of these is in section 5.2, as for the same action from Tools. Nothing here adds a rule, and no
-tile can transmit.
+No tile can transmit.
 
 ### 2.3 Settings
 
@@ -567,7 +588,7 @@ keypad microphone is in the second table.
 | | Mic 0 | A digit; hold only says that speed dial is empty | The same | **Reply to last** |
 | | Mic `*`, `#` | Down (hold Quick), Up (hold Context) | The same | The same |
 | The handhelds and the MD-9600 | Back on Home | Undo one thing; hold does nothing | The same | **VFO A/B**: channel, VFO A, VFO B, and back. In dual watch: the other side (section 3.5) |
-| AT-D578UV | All | P4 A/B (hold Dual watch), P6 VFO/Channel (hold Copy to VFO) | No key moves. P6 is named VFO/MEM | No change |
+| AT-D578UV | All | P4 A/B (hold Dual watch), P6 VFO/Channel (hold Copy to VFO), A/B on its microphone | No change | No change |
 
 Sources: `boards/dm1701/board.c:111`, `boards/mduv380/board.c:139`, `boards/dm32/board_keys.h:17`,
 `boards/md9600/board.c:50`, `boards/db25d/board.c:46`.
@@ -587,7 +608,8 @@ Sources: `boards/dm1701/board.c:111`, `boards/mduv380/board.c:139`, `boards/dm32
 | Change | Who feels it | Softened by |
 |---|---|---|
 | SK2 is no longer A/B | Handheld users with VFO or dual watch habits | `VFO A/B: hold Back` shows the first three times after the update that SK2 is pressed with dual watch or the VFO on |
-| The VFO is no longer a zone | Everyone who reaches it with the zone keys or the Zones list | Holding Back, Quick Menu 4, the VFO/MEM key, and *VFO* in Find. Section 3.5 has each radio |
+| The VFO is no longer a zone | Everyone who reaches it with the zone keys or the Zones list | Holding Back, Quick Menu 4, the VFO/MEM key, *VFO/MEM* at the end of Tools, and *VFO* in Find. Section 3.5 has each radio |
+| When you leave a running scan for a VFO, another channel, Quick Watch, dual watch or Satellite, the radio later comes back to where the scan started, and not to what it was passing | Everyone who scans. This starts with stage 1 | Scan or Back stops the scan and keeps the channel or frequency, as today. The release notes say it |
 | Dual watch sides are 1 and 2, not A and B | Users of dual watch | The sides keep their places on the screen |
 | `*` no longer closes the Quick Menu, but shows the other page | Everyone who closes it with `*` | The title says `1/2`, and the hint names Back |
 | Copy to VFO is `* * 2`, not `* 4`. In the VFO, Mode is `* * 1`, not `* 4`, and TX freq is `* * 3`, not `* 5` | Users who type these from memory | Both pages show the numbers. A wrong `* 4` changes to the VFO or back, and the same keys undo it. A key with *Copy to VFO* works as before |
@@ -603,6 +625,12 @@ Sources: `boards/dm1701/board.c:111`, `boards/mduv380/board.c:139`, `boards/dm32
 
 **Default keys are not stored in the radio** (`core/input/keyassign.c:135`), so a new default changes the key for each
 user who never assigned it. A key that the user did assign does not change. Both facts go in the release notes.
+
+**Text for the release notes of stage 1:**
+
+> **Scan:** When you go from a running scan to a VFO, another channel, Quick Watch, dual watch or Satellite, the radio
+> now comes back later to where the scan started. To stay on the channel or frequency that you hear, stop the scan with
+> Scan or Back first.
 
 ### 3.3 The MD-9600 microphone
 
@@ -738,10 +766,11 @@ Other sizes: [240×320](navigation-0.17/sheets/vfo-240x320i10x5.png), [160×120]
 |---|---|---|
 | Hold Back on Home (handhelds, MD-9600) | Drops a typed number. Else nothing | A typed number: only drops it. Else channel, VFO A, VFO B, channel. Always this order |
 | Hold Back in a menu, or in Quick Watch | Goes Home, or to the Quick Watch list | The same. The next hold, on Home, changes the VFO |
-| A/B key function (SK2 today, DB25-D PRO TONE, AT-D578UV P4) | In dual watch: the other side. Else only `Turn on dual watch first` | Named **VFO A/B**. In dual watch: the other side. Else the same steps as holding Back |
+| A/B key function (SK2 today, DB25-D PRO TONE) | In dual watch: the other side. Else only `Turn on dual watch first` | Named **VFO A/B**. In dual watch: the other side. Else the same steps as holding Back |
 | MD-9600 microphone A/B key, held on Home | In the VFO: the other VFO. On a channel: `A/B: use VFO or dual watch` | The same steps as holding Back |
-| VFO/Channel key function (AT-D578UV P6, or assigned) | To the VFO used last, and back | The same, named **VFO/MEM** |
+| VFO/Channel key function, when it is assigned | To the VFO used last, and back | The same, named **VFO/MEM** |
 | Quick Menu 4 | On a channel: copies it to the VFO | VFO/MEM. The tile shows where the press goes: `VFO A`, `VFO B` or `MEM` |
+| Tools, last entry *VFO/MEM*: number 9 behind *More* | Not there | The same as the VFO/MEM key. The entry shows where it goes, and then Home shows |
 | Zone keys, and Up and Down when they step zones | The VFO is a stop before All channels | All channels and the zones only. In the VFO, a step leaves it, for the zone next to the one you came from. If there is only one zone, it goes back to that one |
 | Zones list | First row `VFO` | No VFO row |
 | Main menu, value of Zones | `VFO` in the VFO | The zone that you left |
@@ -751,7 +780,7 @@ Other sizes: [240×320](navigation-0.17/sheets/vfo-240x320i10x5.png), [160×120]
 | Dual watch, list of zones for a side | First row `VFO`. It cannot say which one | Two rows, `VFO A` and `VFO B`, each with its frequency |
 | Dual watch, zone step on a side | The VFO is the first stop | Zones only |
 | Quick Watch, choosing a slot | Last row `VFO`: pins the frequency of the VFO in use | The row names it, `VFO A` or `VFO B` |
-| VFO scan | Scans around the VFO in use | The same. When you stop it, that VFO has the frequency |
+| VFO scan | Scans around the VFO in use | The same. When you stop it with Scan or Back, that VFO has the frequency. When you leave it in any other way, that VFO has the frequency from before the scan (section 5.2) |
 | Satellite, when tracking ends | Back to the channel or VFO from before | The same, also the same VFO |
 | Power-on | The channel or the VFO that was in use, and which VFO | The same |
 | Computer and debug link | `vfo`, `vfo_index`, `dual.a`, `dual.b`. CPS writes the first VFO | No change. The first VFO is A |
@@ -761,16 +790,26 @@ Other sizes: [240×320](navigation-0.17/sheets/vfo-240x320i10x5.png), [160×120]
 
 | Radio | To the VFO and back | To the other VFO without dual watch |
 |---|---|---|
-| DM-1701, MD-UV380, DM-32UV, DM-36 | Hold Back, Quick Menu 4, Find | Hold Back |
-| MD-9600 | Hold Back, also without the keypad microphone. Quick Menu 4 | Hold Back, or hold A/B on the microphone |
-| DB25-D PRO | TONE, Quick Menu 4, Find. Holding Back stays Home | TONE |
-| AT-D578UV | P6, Quick Menu 4, Find. Holding Back stays Home | P4, if question 1 of section 12 is answered with yes. Today it has no way |
-| Hotspot images | Hold Back, Quick Menu 4 | They have one VFO, because they are built without dual watch. It stays `VFO`, and holding Back goes there and back |
+| DM-1701, MD-UV380, DM-32UV, DM-36 | Hold Back, Quick Menu 4, Tools > VFO/MEM, Find | Hold Back |
+| MD-9600 | Hold Back, also without the keypad microphone. Quick Menu 4, Tools > VFO/MEM, Find | Hold Back, or hold A/B on the microphone |
+| DB25-D PRO | TONE, Quick Menu 4, Find, and **Tools > VFO/MEM with the knob alone**. Holding Back stays Home | TONE |
+| AT-D578UV | As today: P6, and the VFO among the zones | As today: only in dual watch (open question, section 12) |
+| Hotspot images | Hold Back, Quick Menu 4, Tools > VFO/MEM | They have one VFO, because they are built without dual watch. It stays `VFO`, and holding Back goes there and back. With no channels, the radio stays on it |
 
-Quick Menu 4 cannot be assigned away. So the VFO can be reached also when the user gave every key another job. The zone
-stop goes and these ways come under one switch (`CONFIG_`), so no build can have only the first half. It is on in every
-normal image, also for the AT-D578UV, where the other new features are off. If a measured image does not fit with it,
-that image keeps the VFO among the zones until Dave decides.
+**The way that is always there is the entry in Tools.** The knob reaches it alone: press for the main menu, then turn
+and press for Tools, for *More* and for *VFO/MEM*. Turning and pressing the knob cannot be assigned
+(`boards/db25d/board.c:46`), and no microphone is needed. With number keys it is OK, 6, 9, 9. Quick Menu 4 is not such a
+way: with its microphone absent and P1 assigned to something else, the DB25-D PRO cannot open the Quick Menu.
+
+No other number in Tools changes. Tools has two pages, and its 16 places are all taken (`core/ui/ui_menus.c:8121`), also
+by the entries that a Crucible build leaves out. Number 9 of the second page is free, because only the first page needs
+it, for *More*. *VFO/MEM* gets that number on every radio. The check in the code that allows two pages of eight then
+allows one more.
+
+The VFO's stop among the zones goes, and the entry in Tools and the other ways come, under one switch (`CONFIG_`), so no
+build can have only the first half. The switch is on in every normal image, and **off on the AT-D578UV until Dave
+answers the question in section 12**. That radio then is exactly as today. If a measured image does not fit with the
+switch, that image keeps the VFO among the zones until Dave decides.
 
 **VFO/MEM**
 
@@ -778,28 +817,20 @@ that image keeps the VFO among the zones until Dave decides.
   hold of every key that can be assigned, on every radio, and from stage 7 on a shortcut number.
 - In dual watch it changes only the selected side, and the watch goes on. From a channel it goes to the VFO used last,
   or to the other one when side 1 or 2 is on that already. Back goes to the channel that this side had.
-- If that channel is gone, or the other side is on it, the side takes the first channel of its last zone that the other
-  side is not on. If there is none, it stays in the VFO: `No other zone`.
+- If that channel is gone, or the other side is on it, section 5.2 has the order in which another one is taken (*When
+  the stored channel is gone*).
 - With no channel in the radio at all, it stays in the VFO: `No channels`. Holding Back then changes between VFO A and
-  VFO B only.
-- In Quick Watch it ends Quick Watch, as *Copy to VFO* does, and shows Home.
+  VFO B only. A hotspot image has one VFO, so there it changes nothing.
+- From Quick Watch, a scan or Satellite it goes by the rule of section 5.2, and then Home shows.
 
 **Both sides on the same VFO** is not possible, as today. In the list, the VFO of the other side is dimmed with that
 side's number, and OK says `That is 1: pick another`. VFO/MEM takes the free VFO by itself.
 
-**What PTT uses after a change** follows section 5.2, without a new rule. Going to a VFO is as selecting it there, and
-going back is as selecting a channel:
-
-| When you change to a VFO or back | What happens |
-|---|---|
-| With a talkgroup, power or another value for now, or with Reply | They end. The VFO or channel has its own values. They do not come back with the next change |
-| While a call is received | The call ends on the screen, as when you change the channel. PTT is for the new VFO or channel, by rules 1 to 3 |
-| During a scan | The scan ends first, as when you stop it. Then the change is made |
-| While transmitting | Nothing. The key is used up |
-| With the question of a private reply open | Holding Back is Back there: the question closes, and nothing else changes |
-| While Satellite tracks | Tracking ends, as when you select another channel |
-| In dual watch, holding Back | The other side with its own record (row A28 of appendix A). Nothing on the first side changes |
-| In dual watch, VFO/MEM | The selected side has its own values, and the other side is kept (row A30) |
+**What PTT uses after a change** is in section 5.2. Going to a VFO, back to the channel and to the other side of dual
+watch are changes of place by that rule, from every state: during a call, during a scan, in Quick Watch, while a
+satellite is tracked and with an editor open. While you transmit, the press does nothing and is used up. While the
+question of a private reply is open, these keys are refused with `OK or Back first`, and holding Back only closes the
+question.
 
 **The words on the screen**
 
@@ -976,7 +1007,8 @@ it means the same VFO (A or B) and the same tuning. For that, the radio core giv
 you change its receive or transmit frequency, mode or SFR role, also when only the transmit frequency changes. So a
 target for now does not come back when the VFO returns to a frequency. A receiver that is only tuned elsewhere, by a
 scan, dual watch, Quick Watch or Satellite, does not change that number. A VFO scan keeps the start tuning and the held
-one apart, and when it ends on the held one, that becomes this VFO's tuning and keeps its plan. A row of Last heard
+one apart. When Scan, Back, PTT or a setting by hand ends it on the held one, that becomes this VFO's tuning and keeps
+its plan. In every other case the VFO has its start tuning again (section 5.2). A row of Last heard
 keeps #604's check for the VFO: the same VFO (A or B), frequency and mode (its S8).
 
 These all work on the channel in use, and on no other one: the PTT row, Reply and its question, automatic reply, *Call
@@ -1041,19 +1073,19 @@ today. The SO-50 arm burst is a separate action (hold OK on the satellite screen
 as it is today: it starts at once or is refused, and it never waits for a picture. So its plan is copied while that tone
 is set, and the channel's own tone comes back afterwards.
 
-**What tracking gives back.** When tracking starts, a scan or Quick Watch ends, and no owner is kept. Only dual watch is
-different: it waits, and the record of each side and the selected side are kept. After that there are three cases:
+**What tracking gives back.** Starting to track is a change of place (section 5.2). A scan or Quick Watch ends by that
+rule, so the stored place is kept, and no owner is kept. Only dual watch is different: it waits, and the record of each
+side and the selected side are kept. After that there are three cases:
 
 | How it ends | What PTT uses then |
 |---|---|
 | **Without dual watch**, tracking ends, by you or by itself | Own of the channel from before |
 | **With dual watch that waits**, tracking ends, by you or by itself, or its start is refused | Dual watch goes on. The side that was selected is in use again with its kept record, so a picked target stays. The other side keeps its own record |
-| **You select another channel, copy to the VFO, or start a VFO scan**, with or without dual watch | That action sets the plan directly, and nothing is restored first. A copy: section 5.2. A channel: its Own. In dual watch it is the new channel of the selected side, and the other side keeps its record. A copy in dual watch: the selected side is the VFO with the copied values, as its Own. The other side keeps its channel or its VFO, and its record. A copy never goes to the VFO that the other side is on (section 5.2). Dual watch then goes on with these two. A VFO scan: Own of its start channel. It also ends a dual watch that waits, with both records, and they do not come back after the scan |
+| **Any other way**: another channel, a VFO, a copy to the VFO, a scan or Quick Watch, with or without dual watch | A change of place by section 5.2, with one plan. A copy: section 5.2, *Copy to VFO*. A channel: its Own. In dual watch it is the new channel of the selected side, and the other side keeps its record. A copy in dual watch: the selected side is the VFO with the copied values, as its Own. The other side keeps its channel or its VFO, and its record. A copy never goes to the VFO that the other side is on (section 5.2). Dual watch then goes on with these two. A scan: from the stored place, its zone or the band of its VFO, with the Own of its start channel. Quick Watch: Own of the marked slot. Both also end a dual watch that waits, with both records, and it does not come back afterwards. Dual watch turned on while none waits: side 1 is the stored place. Turned off while it waits: only the wait ends, with both records, and tracking goes on. Afterwards the selected side is the stored place |
 
 In the third case there is no plan in between that PTT could send or that a screen could show. In all three, rule 3
 applies to the final plan only: it is drawn before PTT is allowed, and if tracking ended by itself, the full second
-counts too. A start that is refused without dual watch changes no owner. If a scan was stopped for it, that counts as a
-scan that you stopped (section 5.2).
+counts too. When tracking cannot start without dual watch, nothing changes: a scan goes on, and the owner stays.
 
 **Hotspot.** The operator's PTT is refused in hotspot mode and in the SFR repeater role, as today. Section 5.2 says what
 PTT uses afterwards. Traffic from the host goes out on the hotspot's frequency with the host's own destination and
@@ -1092,6 +1124,110 @@ PTT during a call, and PTT after a private call, no longer answer the caller. St
 (section 5.5). The stage files have PTT's result in every state (appendix B).
 
 ### 5.2 One owner for the target
+
+**Changing the place.** The **stored place** is where you were before a scan, Quick Watch or Satellite: a channel in a
+zone, or VFO A or B with its tuning. Without one of the three, it is where you are. The **channel in use** is the one
+that the PTT line names (section 5.1). Going to a VFO, to another channel, to Quick Watch, to dual watch or to Satellite
+is a **change of place**, and one rule holds for all of them:
+
+> A change of place is one step in the radio core. It finds the new place, checks it, and only then leaves the old one.
+> The old place keeps what it had before. If a check fails, nothing has changed.
+
+| Step | What the core does |
+|---|---|
+| 1. Take down | It notes the stored place, the channel in use with its owner, both records and the selected side of dual watch (running, or waiting for Satellite), and the marker and chosen channel of Quick Watch. Nothing is changed yet |
+| 2. Find the new place | "Next", "the other side", "back" and "the free VFO" are worked out here and not on the screen, so two quick presses are two steps. **Back** means the stored place. **Here** (*Copy to VFO*, a step of the knob or of a zone key, side 1 when dual watch starts) means the channel in use. For a VFO scan, "here" is that VFO with its tuning from before. Only a frequency step counts from the frequency that is shown |
+| 3. Check | The new place exists, can be read, is in band, and its mode can run. The other side of dual watch is not on it. A scan or a satellite can start there. The radio is not transmitting and not in hotspot mode. For an edit or a copy, the place is still the one that the request names |
+| 4. Refuse | When any check fails, the step stops here. The core sends the reason back to the screen, as it does for the repeater keys today (`repeater_reply`) |
+| 5. End | The scan, Quick Watch, tracking or the waiting dual watch ends **by putting the stored place back in memory**. That place is not tuned, not drawn and not given to PTT |
+| 6. Apply | The new place, its owner and the records of dual watch are set, all together |
+| 7. Show | There is one new plan with one number, and one tuning. Rule 3 then holds PTT until that plan is on the screen |
+
+So VFO A has its receive and transmit frequency from before when you leave a scan of its band for VFO B, and a zone scan
+that you leave for a VFO brings you back to the channel where it started. **Only Scan or Back, pressed to stop a scan,
+keeps what the receiver is on** (A37). PTT and a setting by hand on a held channel end the scan on that channel (A38,
+A37b). They do not leave it, so they are no change of place.
+
+**What does not follow the rule word for word**, and why:
+
+| | What | Why |
+|---|---|---|
+| E1 | You stop a scan with Scan or Back. Held: the radio stays on the held channel. Searching: it stays where the receiver is, and a VFO takes that frequency | You ask for it (A37) |
+| E2 | When tracking starts, dual watch **waits**, with both records and the selected side | Section 5.1. When tracking is refused, dual watch goes on as it was |
+| E3 | *Talk here* makes a chosen channel inside Quick Watch. The stored place stays | Section 5.8 |
+| E4 | Tracking ends by itself, by *Stop* or when you leave its screens. That is **back**: to the stored place, or to the waiting dual watch with its records | Section 5.1 (A51a, A51b) |
+| E5 | The question of a private reply is open. Holding Back only closes the question, and every other key is refused. A change from a computer closes it without a reply | Rule 6. Nobody is at the keys for a computer |
+| E6 | The operator does not go anywhere: PTT and a setting by hand (A38, A37b), roaming, APRS and other short uses of the radio (A55), hotspot mode and the SFR repeater role (A53, A54), and a codeplug that is loaded | Their own rows stay as they are |
+
+**Refused means that everything goes on.** The checks read only the codeplug and the radio's state in memory. They never
+tune, and they stop no timer. A scan that goes on therefore keeps the channel that it holds and its hold timer, which
+runs on, its position in the list, its skipped channels, and the time of its next look at the priority channel. Nothing
+of it restarts. In the same way, Quick Watch keeps its marker, its chosen channel and Auto, tracking goes on, dual watch
+keeps both records, the owner stays, and an open editor stays open.
+
+**An editor belongs to a place.** Opening an editor for a channel setting notes the channel, or the VFO and its tuning.
+When another channel comes into use, also one for which the tile looks the same, the editor closes, writes nothing
+anywhere, and says `Not saved`. The request that saves carries the same note, and the core refuses it when the place has
+changed in the meantime. This counts for OK, holding OK, `*`, Back and every digit that closes an editor. When the
+receiver only listens elsewhere for a moment, the editor stays open. Brightness belongs to no channel, so its editor
+stays open too.
+
+**The question of a private reply** belongs to its place in the same way. While it is open, the ways to a VFO, a zone or
+a channel are refused with `OK or Back first`.
+
+**When the stored channel is gone**, "back" takes the first of these that can be used
+(`core/radio/radio_sm.c:11331`): the same channel in its zone, the nearest one in that zone, the first zone with a
+channel, then *All channels*. In dual watch, the channel of the other side is left out. When there is none, the radio
+stays in the same VFO and says `No channels`, or `No other channel` when only the other side has one. The zone keys use
+the same order when there are no zones or only empty ones.
+
+**Where it is enforced.** One function in the radio core does the seven steps, and every key, menu, list, shortcut and
+computer command calls it:
+
+- Today the start of `radio_sm_request` stops a running scan **before** anything is checked
+  (`core/radio/radio_sm.c:14439` to `:14464`), so a refused request has already moved the radio. This early stop goes.
+  So do the separate stops in `scan_start`, `quickwatch_start`, `dual_start`, `radio_sm_satellite_prepare` and the VFO
+  swap.
+- `scan_stop(…, false, …)`, which keeps what the receiver is on, may be called only for Scan, Back, the computer's
+  command that stops a scan, and PTT or a setting on a held channel.
+- The core tells the dual watch screen which side is on which place. Today the screen guesses it from where the receiver
+  is (`core/ui/ui_dual.c:1046` to `:1069`).
+- When a satellite screen closes, it names the tracking session that it belongs to. A late "stop" from a closed screen
+  then cannot undo the new place.
+- A host test reads the source. It fails on another caller of `scan_stop(…, false, …)`, and on any call that moves the
+  radio past the one function.
+
+**One change is one request with the whole destination.** Today a zone and a channel, or in rigctl the VFO and a
+frequency, are two or three requests in a row
+(`core/ui/ui_app.c:1294`, `core/ui/ui_menus.c:1578`, `:1959` and `:2979`, `core/ui/ui_find.c:456`,
+`core/net/radio_ctl.c:66`, `core/net/rigctld.c:103`), and between them the radio really is on the first channel of the
+zone. From stage 1 the radio's own screens, the web page and rigctl send one request. The old debug link commands stay,
+and **an older computer program that sends them one after the other still works**:
+
+| It sends this command | The radio goes to |
+|---|---|
+| VFO off | "Back": the stored channel. This is a complete change by the rule |
+| Zone | The first channel of that zone, as today. This is a complete change by the rule |
+| Channel | That channel in the zone. This is a complete change by the rule |
+| VFO on, then a frequency | The VFO that was used last, then the new frequency in it. The first is a complete change by the rule. The second changes that VFO only |
+
+The radio carries them out in the order in which they arrive. Each one is checked alone, is accepted or refused alone,
+and has its own plan and number, so none is lost, and none is merged with another without a word. Between two of them
+the radio really is on the place in between, as today, and rules 3 and 5 hold for PTT there. When the zone is refused,
+the channel that follows counts in the zone that is still in use, as today.
+
+**With the switch of stage 1 off, the old code is built unchanged.** That is the case for the AT-D578UV, which stays
+exactly as today (section 12). The early stop, the separate stops and the requests in a row stay in the source, inside
+the part for the switch off. The new function and its callers are in the part for the switch on. The radio core tests
+only the switch and never which radio it is, so the function is shared by every radio that has the switch on. The host
+test that reads the source allows the old calls only inside the part for the switch off. One build test builds the
+images with the switch off, and runs today's tests on them, also the one in which a refused request ends the scan. The
+two ways can live side by side, because they meet in few places: the start of `radio_sm_request`, the start functions
+above, and one helper that sends a zone and a channel. It costs no flash on any radio. It does cost work: until the
+question of the AT-D578UV is answered, a fault that is corrected in one of the two has to be looked for in the other
+too.
+
+**The owners:**
 
 | Owner | Starts with | Replaces | Ends when |
 |---|---|---|---|
@@ -1160,22 +1296,22 @@ code does something else today.
 | The scan stops on a call, also on the priority channel | Own of the channel where it stopped. A new owner can start there | |
 | The stopped scan looks at the priority channel for a moment and comes back | No change: the held channel stays in use, with its owner and its values for now | Today the held channel is loaded again, and both are lost |
 | The scan moves on by itself, or you skip the channel where it stopped and the skip is done | Own of the start channel. Everything set for now on the held channel ends | |
-| You stop the scan with the scan key or Back, and it is stopped on a call | The radio stays on the held channel, with its owner. During a look at the priority channel it first tunes back to the held one | During such a look, the radio stays on the priority channel today |
+| You stop the scan with Scan or Back, and it is stopped on a call | The radio stays on the held channel, with its owner. During a look at the priority channel it first tunes back to the held one | During such a look, the radio stays on the priority channel today |
 | The same, and the scan searches | The radio stays on the channel that the receiver is on, as today: Own of that channel. In a VFO scan, that frequency becomes the VFO's, with the VFO's own target | |
 | You set a timeslot, code, tone, bandwidth or mode, or turn Talkaround or Reverse on or off, during a scan | If the change is possible, the scan ends, and the change is made on the channel in use: the held one, or the start channel. If it is refused, nothing changes, and the scan goes on | Today the change is made on the channel that the receiver is on at that moment, and the scan ends also when it is refused. **The *Talkaround* and *Reverse* keys are different:** today they are refused during a scan (`core/radio/radio_sm.c:14262`). Only the *Talkaround/Rev* function ends it |
 | PTT ends the scan | No change: the plan on the screen is sent (rule 1) | During a look at the priority channel, PTT goes to the start channel today |
 | Quick Watch starts, or Auto moves the marker | Own of the marked slot. If that slot is empty, deleted or cannot be tuned, PTT is refused, and no other channel is used | Today PTT uses the first filled slot when the marked slot is empty. When it has a channel that cannot be tuned, PTT goes on with the channel that the receiver is on (`core/radio/radio_sm.c:10306`) |
 | You move the marker by hand | The heard values of a Slot, from #604's Stage 3 and when that slot's newest group call can be answered. Else as in the row above. A chosen channel ends (section 5.8) | |
-| Quick Watch ends | Own of the channel that is then selected | |
-| Dual watch starts | The selected side: no change when it is the channel that was in use, with its owner and its values for now. Any other side starts with its Own. A scan that runs ends first, as when you stop it | |
+| Quick Watch ends | By its key or Back: Own of the stored place. When you go somewhere else: the row of that change | |
+| Dual watch starts | The selected side: no change when it is the channel that was in use, with its owner and its values for now. Any other side starts with its Own. A scan that runs ends by the rule above, and side 1 is the place where it started | |
 | Dual watch: you select the other side, or talk back does | That side's record | |
 | Dual watch: one side gets another channel | Own on that side. The other side keeps its record | |
 | Dual watch stops, by you or by itself | The selected side stays in use, with its record. The other side's record ends | |
 | Dual watch, Quick Watch or a searching scan only listens elsewhere for a moment | No change | |
-| Satellite starts or ends | Section 5.1, *What tracking gives back* | |
+| Satellite starts or ends | The satellite, or the place that section 5.1 names in *What tracking gives back* | |
 | The hotspot or the SFR repeater role starts | PTT is refused, as today (section 5.1). A scan or Quick Watch ends | |
 | The hotspot or the SFR repeater role ends | Own. If dual watch goes on afterwards, Own on both sides | After the hotspot, today, other values for now stay, and so can the target of the other side of dual watch. The end of the SFR repeater role does not touch these values today (`core/radio/radio_sm.c:3485`) |
-| APRS, a DMR data message, a WIRES-X command or the debug link uses the radio for a moment | No change. A command that really ends a scan or a watch follows that row of this table. Nothing that has ended comes back. What each of them may send is in appendix E | Today a picked target is lost when APRS sends |
+| APRS, a DMR data message, a WIRES-X command or the debug link uses the radio for a moment | No change. A command that really goes to another place follows the rule above. Nothing that has ended comes back. What each of them may send is in appendix E | Today a picked target is lost when APRS sends |
 | The radio is turned off or restarts | Own. The VFO keeps what it has stored | |
 
 **Talkaround and Reverse** change more than the transmit frequency. The core makes the plan again with the same owner,
@@ -1209,9 +1345,10 @@ still counts, and the marks of P25, NXDN and AES count again as soon as the VFO 
 | Listen-only satellite: no transmit frequency | Stored as receive-only. **Changed from today** (below) |
 | Frequency, band, transmit limit, battery, a missing callsign, busy, and all other checks | Not stored. They are made again at each PTT, on the VFO |
 
-**Which channels.** As today, nothing is copied, and the radio says why, when: the radio is in the VFO already, the
-channel follows a trunked system, a frequency is outside the bands, or the firmware or the radio cannot run the mode or
-the NXDN rate there. It also does nothing during a transmission and in hotspot mode.
+**Which channels.** As today, nothing is copied, and the radio says why, when: the radio is in the VFO already (also
+with the selected side of dual watch, running or waiting for Satellite), the channel follows a trunked system, a
+frequency is outside the bands, or the firmware or the radio cannot run the mode or the NXDN rate there. It also does
+nothing during a transmission and in hotspot mode.
 
 **What is stored, by mode.** The last column has every value that is set by hand and that the copy stores. These are
 the ones that it stores today:
@@ -1253,18 +1390,19 @@ Bandwidth, power, tones and mode have no owner, so they are copied in each case.
   too. From 0.17 the target, the timeslot and the color code are the channel's own. An automatic reply adds nothing of
   its own to the copy, as today. A timeslot or a code that is set by hand is stored, and no automatic reply starts while
   it is set. If that change had ended before the automatic reply, nothing of it is stored.
-- **While a scan or Quick Watch listens on another channel.** The copy ends a scan or Quick Watch, as today. It takes
-  the channel in use (section 5.1). Today it takes the channel that the receiver is on at that moment. In dual watch
-  nothing changes: the copy takes the selected side, as today.
+- **While a scan or Quick Watch listens on another channel.** The copy is a change of place by the rule above. It takes
+  the channel in use (section 5.1), and the scan or Quick Watch ends. Today it takes the channel that the receiver is on
+  at that moment. In dual watch nothing changes: the copy takes the selected side, as today.
 - **On a listen-only satellite.** Today the copy makes the receive frequency the transmit frequency too
   (`core/radio/radio_sm.c:2371`), so the VFO could transmit on the satellite's downlink. From 0.17 the copy is
   receive-only, whether the channel from before could transmit or not (decision 13). On other satellites the copy takes
   the frequencies and the tone in use, as today. Tracking ends.
 - **While dual watch waits for Satellite and its other side is a VFO** (decision 14). From 0.17 the rule is the same as
-  in running dual watch (`core/radio/radio_sm.c:14441`): the copy goes to the VFO that the other side is not on, and
-  that VFO becomes the selected side. The other side keeps its VFO, its frequency and its record. Today the copy goes to
-  the VFO that was used last. When that is the other side's, the copy replaces its frequency and selects that side
-  (`core/ui/ui_dual.c:1049`).
+  in running dual watch (`core/radio/radio_sm.c:14441`). The side that was selected when tracking started decides
+  whether a copy is possible: when that side is a VFO, the copy is refused. Otherwise it goes to the VFO that the other
+  side is not on, and that VFO becomes the selected side. The other side keeps its VFO, its frequency and its record.
+  Today the copy goes to the VFO that was used last. When that is the other side's, the copy replaces its frequency and
+  selects that side (`core/ui/ui_dual.c:1049`).
 
 **The dot** is a middle dot before the value, on Home, in the Quick Menu and in lists. It and the value are in the
 theme's warning color. The channel's name also gets a dot when anything has changed. The dot is a shape, so it works in
@@ -1622,15 +1760,15 @@ record, apart from the owner of the target, so a row that gives no owner keeps i
 | Changes on it | A target, timeslot or code that you change belongs to the chosen channel and does not end it (sections 5.2 and 5.3) |
 | Listening | As today: first the chosen channel, then the slots again. After a transmission the radio listens there first, as it does on a marked slot. To transmit it tunes back, by rule 2 |
 | If it is edited, deleted or cannot be tuned later | PTT is refused, with the reason. It never uses the marked slot instead |
-| It ends when | You move the marker, also with the number of the slot that it is on. You select *Release hold*. While there is a chosen channel, it is in the menu that OK opens, from stage 1, also when the marked slot is empty. You select *Clear slot* on any slot, which ends Hold today too (`core/ui/ui_quickwatch.c:1356`). *Talk here* chooses another row. No slot is filled any more, by *Clear slot* or by a computer: Quick Watch then shows its Empty view, as today. Quick Watch ends |
+| It ends when | You move the marker, also with the number of the slot that it is on. You select *Release hold*. While there is a chosen channel, it is in the menu that OK opens, from stage 1, also when the marked slot is empty. You select *Clear slot* on any slot, which ends Hold today too (`core/ui/ui_quickwatch.c:1356`). *Talk here* chooses another row. No slot is filled any more, by *Clear slot* or by a computer: Quick Watch then shows its Empty view, as today. Quick Watch ends, also when the list of satellites opens (section 2.2) |
 
 **One step ends it.** The chosen channel, its owner and the values set by hand on it go together. PTT then uses the
 marked slot. After you moved the marker, that is the heard group call of that slot if it can be answered (from #604's
 Stage 3), else the slot's Own. After *Release hold* or *Clear slot* it is always the slot's Own. *Clear slot* on the
 marked slot first moves the marker to the next filled slot, as today. If the marked slot is empty, deleted or not
 tunable, PTT is refused. In the Empty view there is no channel in use, and PTT is refused until you add a slot or leave
-Quick Watch (A39a). When Quick Watch has ended, PTT uses the selected channel (A39). The new plan is subject to rule 3,
-so PTT sends nothing until the screen shows it.
+Quick Watch (A39a). When Quick Watch has ended, PTT uses the stored place (A39, section 5.2). The new plan is subject to
+rule 3, so PTT sends nothing until the screen shows it.
 
 **Why not leave it as today.** Today *Talk here* tunes to the channel, but PTT goes there only while Quick Watch still
 counts the marked slot as the one it listens to. Else PTT goes to the marked slot (`core/radio/radio_sm.c:7410`,
@@ -1836,14 +1974,18 @@ Other sizes: [240×320](navigation-0.17/sheets/longest-240x320i10x5.png), [160×
 - When the PTT row is too long, an arrow replaces the word `PTT`: `→TG 16776414 CC14 Direct`.
 - In a Quick Menu tile, a long number is shown without `TG`, and its dot moves to the tile's name.
 
-**VFO A and B, and the Quick Menu's pages.** All sizes are in [`sheets`](navigation-0.17/sheets):
+**VFO A and B, and the Quick Menu's pages.** All sizes are in [`sheets`](navigation-0.17/sheets). The last column has
+the end of each page, a press on a dimmed number, and Tools with its new last entry *VFO/MEM*:
 
-| Display | VFO A and B | Quick Menu pages |
-|---|---|---|
-| 240×320 | [vfo](navigation-0.17/sheets/vfo-240x320i10x5.png) | [quick](navigation-0.17/sheets/quick-240x320i10x5.png) |
-| 160×128 | [vfo](navigation-0.17/sheets/vfo-160x128.png) | [quick](navigation-0.17/sheets/quick-160x128.png) |
-| 160×120 | [vfo](navigation-0.17/sheets/vfo-160x120i5.png) | [quick](navigation-0.17/sheets/quick-160x120i5.png) |
-| 128×64 | [vfo](navigation-0.17/sheets/vfo-128x64.png) | [quick](navigation-0.17/sheets/quick-128x64.png) |
+| Display | VFO A and B | Quick Menu pages | Ends, dimmed numbers, Tools |
+|---|---|---|---|
+| 240×320 | [vfo](navigation-0.17/sheets/vfo-240x320i10x5.png) | [quick](navigation-0.17/sheets/quick-240x320i10x5.png) | [ends](navigation-0.17/sheets/ends-240x320i10x5.png) |
+| 160×128 | [vfo](navigation-0.17/sheets/vfo-160x128.png) | [quick](navigation-0.17/sheets/quick-160x128.png) | [ends](navigation-0.17/sheets/ends-160x128.png) |
+| 160×120 | [vfo](navigation-0.17/sheets/vfo-160x120i5.png) | [quick](navigation-0.17/sheets/quick-160x120i5.png) | [ends](navigation-0.17/sheets/ends-160x120i5.png) |
+| 128×64 | [vfo](navigation-0.17/sheets/vfo-128x64.png) | [quick](navigation-0.17/sheets/quick-128x64.png) | [ends](navigation-0.17/sheets/ends-128x64.png) |
+
+A VFO with another transmit frequency on every page and overlay is not drawn here. It belongs to the gallery of stage 5,
+which draws the real screens and fails on text that is cut.
 
 The key screens as text, at the real character widths:
 
@@ -1923,9 +2065,9 @@ Free flash is from #604's measured table. All sizes of this work are **estimates
 functions in a default MD-UV380 build of the baseline: `call_back_key` 288 bytes, `ui_talk_step` 412, `ui_quick_tile`
 1,260, `draw_dmr_call` 1,916, `save_channel_job` 280, the Talk & Listen table 864, the Keys table 1,224.
 
-- This work: 7,100 to 13,800 bytes. Last heard: 3,300 to 7,500 bytes. RAM: 300 to 400 bytes, and the least free today
+- This work: 7,550 to 14,700 bytes. Last heard: 3,300 to 7,500 bytes. RAM: 300 to 400 bytes, and the least free today
   is 24,164.
-- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, at least 25,000 bytes at the worst estimate.
+- **The DM-32UV, DM-36, DB25-D PRO and all hotspot images have room**, at least 24,000 bytes at the worst estimate.
 - **The DM-1701, MD-UV380 and MD-9600 images may not fit.** Appendix D has each image.
 
 **Drops on the DM-1701 and MD-UV380.** Decided (Dave, 2026-12-23). Only two switches may be turned off, in this order,
@@ -1953,16 +2095,17 @@ decides. Nothing else is dropped without an answer.
 ### 10.2 The stages
 
 Each stage is one pull request to `releases/0.17`, complete and useful alone (the code of stage 1 may come in two, see
-below). Each new feature has a switch (`CONFIG_`), off on the AnyTone boards, except the one for VFO A and B and the
-Quick Menu's pages (section 3.5). This is the only table of what must come first.
+below). Each new feature has a switch (`CONFIG_`), off on the AnyTone boards, also the one of stage 1 and the one for
+VFO A and B and the Quick Menu's pages. So the AT-D578UV stays exactly as today (section 12). Only the new name
+*Talkgroup List* appears there. This is the only table of what must come first.
 
 | Stage | Contents | Flash (estimate) | Needs before it |
 |---|---|---|---|
-| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. Of today's reply window, only the part after a group call stays | 850 to 1,700 | #604 Stages 1 and 2, #602, #603 |
+| 1. PTT rules | The send plan, checks on the right channel, owners, canceled keys, the chosen channel of Quick Watch (section 5.8), the PTT row, **also as a plain line on today's call screen in every mode, in place of `PTT replies`**, the function of section 5.6. **The one step for every change of place** (section 5.2), with its reasons for a refusal, the editors that belong to a place, and all ways that exist today. Of today's reply window, only the part after a group call stays | 1,250 to 2,500 (below) | #604 Stages 1 and 2, #602, #603 |
 | 2. Names and marks | Talkgroup List rename, dots, the `→TS2` arrow, saving a talkgroup and squelch | 800 to 1,500 | Stage 1, #588, #591 |
 | 3. Listen | Three rows, defaults, migration, Monitor key restores | 900 to 1,800 | Stage 1, #590 |
 | 4. Mismatch | TS and CC inverse, and the rest of the call screen in section 4.4, the same for NXDN, P25, M17 and YSF | 450 to 900 | Stages 1 and 2 |
-| 5. Reply to last | The heard call, the keys, Quick Menu 5, automatic reply off, private question. The DB25-D PRO's new presses, hold 0, hold P4 (Quick Menu until stage 7), hold P7 and the hold `#` rule. VFO A and B, VFO/MEM and dual watch sides 1 and 2 (section 3.5). The two Quick Menu pages (section 2.2), with a revision of [ADR 009](adr/009-quick-menu-and-identity.md) | 1,500 to 3,100 (below) | Stages 1 and 4. In Quick Watch: #604 Stage 3 |
+| 5. Reply to last | The heard call, the keys, Quick Menu 5, automatic reply off, private question. The DB25-D PRO's new presses, hold 0, hold P4 (Quick Menu until stage 7), hold P7 and the hold `#` rule. VFO A and B, VFO/MEM and dual watch sides 1 and 2 (section 3.5). *VFO/MEM* as the last entry of Tools. The two Quick Menu pages (section 2.2), with a revision of [ADR 009](adr/009-quick-menu-and-identity.md). The new ways use the one step of stage 1 | 1,550 to 3,200 (below) | Stages 1 and 4. In Quick Watch: #604 Stage 3 |
 | 6. Talkgroup Lists | Picker, manual entry, next and previous keys, P25 and NXDN lists | 900 to 1,700 | Stages 1 and 2 |
 | 7. Shortcuts | The list on a held key, assigning, editor rows | 1,200 to 2,200 | Stage 5 |
 | 8. Menus | Main menu order, Talk & Listen pages, Recent moves | 500 to 900 | Stage 6, #604 Stage 1 |
@@ -1974,19 +2117,36 @@ Quick Menu's pages (section 3.5). This is the only table of what must come first
 | Reply to last, the keys, automatic reply off, as before | 600 to 1,300 |
 | VFO A and B: hold Back, names, zone step and Zones list, Find, dual watch sides 1 and 2 | 300 to 600 |
 | VFO/MEM: tile 4, its icon, the new names | 100 to 200 |
+| *VFO/MEM* as the last entry of Tools | 50 to 100 |
 | Two pages: the page, `*`, Back, title, hint | 150 to 300 |
 | The tiles of page 2, and why each one is dimmed | 350 to 700 |
-| All of stage 5 | 1,500 to 3,100 |
+| All of stage 5 | 1,550 to 3,200 |
 
 They need no codeplug bytes and one or two bytes of RAM. Both parts come together in stage 5: tile 4 can only become
 VFO/MEM when page 2 has a place for *Copy to VFO*, Mode and TX freq. Stage 7 adds VFO/MEM to the list of shortcuts.
-Stage 8 gives up nothing, because it changes the main menu and Settings only. Stage 1 does not grow.
+Stage 8 gives up nothing, because it changes the main menu and Settings only.
+
+**Stage 1 grows by 400 to 800** for the one step of section 5.2:
+
+| Part | Flash (estimate) |
+|---|---|
+| The PTT rules, as before | 850 to 1,700 |
+| The function that changes the place | 250 to 450 |
+| Its reasons, and the answer to the screen | 50 to 100 |
+| Editors that belong to a place | 50 to 100 |
+| What follows Satellite and Quick Watch | 50 to 150 |
+| All of stage 1 | 1,250 to 2,500 |
+
+It is in stage 1 and not in stage 5, because stage 1 gives each place its one plan with one number. Without this step,
+stage 1 would build the wrong way out of a scan, Quick Watch and Satellite, and stage 5 would have to replace it. The
+code that it makes unnecessary is not counted as a saving.
 
 **Stage 1 turns on as a whole.** The new PTT rules and Amendment 3 of ADR 015 take effect together, or not at all. The
 code may be reviewed as two pull requests, because it is the largest stage:
 
 - **The first stays inactive.** It has the checks on the channel that will transmit, the refused press that is used up,
-  and the canceled keys. Its switch is off in every image, so the radio behaves as today. Only host tests turn it on.
+  and the canceled keys. It can also have the function that changes the place. Its switch is off in every image, so the
+  radio behaves as today. Only host tests turn it on.
 - **The second turns all of stage 1 on.** It adds the rest: the send plan, the owners, the PTT row on every screen, the
   wait for the picture and the chosen channel. It runs the tests of the first one again. It cannot be cut further,
   because these depend on each other.
@@ -2047,17 +2207,23 @@ The stage files have the cases (appendix C). The usual checks apply to each one:
 with the other new switches, the gallery, `uiFlowTest` flows for each new screen on each display size, and the AnyTone
 gallery and image size unchanged except for the renamed text.
 
+Stage 1 adds two checks for the change of place (section 5.2). **A test reads the source** and fails when code outside
+the one function moves the radio to another place, or when `scan_stop(…, false, …)` has a caller that is not allowed.
+The old calls are allowed only inside the part for the switch off. **A build test has the switch off:** it builds the
+AnyTone images and one other board like that, and runs today's tests. They must pass without a change, also the one in
+which a refused request ends the scan.
+
 ### 10.4 Shortest bench check
 
 Into a dummy load, with a second radio. About five minutes for each stage.
 
 | Stage | Check |
 |---|---|
-| 1 | The channel is on TG 3100. Open the monitor. The second radio calls TG 91. During the call, first read `PTT TG 3100 TS1 CC1` on the call screen, then press PTT: it goes to 3100. After a call that ended by itself, wait a second and press PTT: it goes to 91, as the PTT row shows. In Last heard, press OK on a private call, then PTT on Home: it goes to the channel's talkgroup. Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. **The second radio never hears a transmission that the screen did not name** |
+| 1 | The channel is on TG 3100. Open the monitor. The second radio calls TG 91. During the call, first read `PTT TG 3100 TS1 CC1` on the call screen, then press PTT: it goes to 3100. After a call that ended by itself, wait a second and press PTT: it goes to 91, as the PTT row shows. In Last heard, press OK on a private call, then PTT on Home: it goes to the channel's talkgroup. Satellite: one tracked uplink with its tone, one SO-50 arm burst, and a listen-only pass, where PTT is refused. Hotspot, where built: one call from the host in each timeslot. Then dual watch with one side receive-only: press PTT on each side while the other is heard. Scan: press PTT at the moment the scan moves on, 10 times. While a VFO scan runs, press VFO/Channel and then go back to the VFO: it has the frequency from before the scan. Start the scan again and stop it with Scan: the frequency stays where it stopped. **The second radio never hears a transmission that the screen did not name** |
 | 2 | Change power and talkgroup. See the dots. Change channel and come back: both are gone. Change again, hold OK, turn the radio off and on: both are there. Pick a talkgroup that has its own timeslot and see `→TS2` |
 | 3 | Second radio on another talkgroup, then timeslot (through a repeater or hotspot), then color code. Open only the matching row each time: heard. Close it: not heard. **Do the color code check on one HR_C6000 and one HR_C7000 radio: five calls heard from the start, then five calls joined late, counted apart** |
 | 4 | The same three calls. Only the item that differs is inverse. Look at the MD-9600 in daylight |
-| 5 | Receive a call on another talkgroup. Press PTT: it goes to the channel's. Press SK2, then PTT: it goes to the heard one. Wait two minutes and try again. Change channel and back: the channel's. Repeat once each in P25, NXDN, YSF and M17. MD-9600: the same with mic D. DB25-D PRO: the same with hold 0, and then each of P4 to P7, press and hold, on Home and in a menu. Hold P7 on a scan stopped on a call, and press PTT at once: refused, then one second later it goes to the channel on the screen. A private call: PTT is refused until OK. Then hold PTT on a DMR channel and press the Reply key: nothing changes. **VFO:** set two frequencies. Hold Back three times: VFO A, VFO B, the channel. PTT in each: the second radio hears it only on the frequency on the screen. In dual watch, hold Back and press VFO/MEM on each side. Step through all zones: the VFO is not there. **Quick Menu:** ask someone else to press `* 5`, then `* * 5`, on an FM repeater: Talkaround, then Reverse. PTT after each |
+| 5 | Receive a call on another talkgroup. Press PTT: it goes to the channel's. Press SK2, then PTT: it goes to the heard one. Wait two minutes and try again. Change channel and back: the channel's. Repeat once each in P25, NXDN, YSF and M17. MD-9600: the same with mic D. DB25-D PRO: the same with hold 0, and then each of P4 to P7, press and hold, on Home and in a menu. Hold P7 on a scan stopped on a call, and press PTT at once: refused, then one second later it goes to the channel on the screen. A private call: PTT is refused until OK. Then hold PTT on a DMR channel and press the Reply key: nothing changes. **VFO:** set two frequencies. Hold Back three times: VFO A, VFO B, the channel. PTT in each: the second radio hears it only on the frequency on the screen. In dual watch, hold Back and press VFO/MEM on each side. Step through all zones: the VFO is not there. Go to the VFO and back with Tools > VFO/MEM. **Quick Menu:** ask someone else to press `* 5`, then `* * 5`, on an FM repeater: Talkaround, then Reverse. PTT after each |
 | 6 | Step through a list and around. Type a number. Transmit on each |
 | 7 | Hold the Shortcuts key, release, press 1, 20 times. The scan starts each time, and never a reply. **Watch the second radio: nothing is transmitted.** MD-9600: with one hand. Then press a number with D still held, and write down what the radio reads. DB25-D PRO: pull the programming cable in and out while P4 is held |
 | 8 | Find Zones, Mic gain and Satellite without help |
@@ -2137,8 +2303,8 @@ first two stages of Last heard are in `releases/0.17`. The decisions of the same
 | 12 | The detailed PTT tables | They move to the build stages, one file for each. The core of the design stays here |
 | 13 | *Copy to VFO* on a listen-only satellite | The error of today, a VFO that can transmit on the downlink, gets no separate fix in 0.16. Stage 1 fixes it in 0.17 with the receive-only copy (section 5.2), and has a test for it |
 | 14 | *Copy to VFO* while dual watch waits for Satellite, and its other side is a VFO | "Yes, use the free VFO". The same rule as in running dual watch: the selected side gets the VFO that the other side is not on. The other side keeps its VFO, its frequency and its record (sections 5.1 and 5.2) |
-| 15 | VFO A and VFO B | "i wonder if we should have a VFO A and VFO B like most radios ? right now its a pseudo zone", then "Yes, as suggested". Named VFO A and VFO B, and out of the zones. Hold Back on Home: channel, VFO A, VFO B, and back to the channel. A separate key can still be assigned. Dual watch keeps hold Back for its other side, and its sides are 1 and 2. The AT-D578UV keeps its keys. TONE does this on the DB25-D PRO. In stage 5, without a delay for stage 1. Then: "we'll need a way to switch between VFO mode and MEM mode", as a key that can be assigned, in dual watch, and on the Quick Menu. That is VFO/MEM, and tile 4 goes both ways (section 3.5) |
-| 16 | Quick Menu pages | "i think i like that * to toggle page and back to exit out.. allows people to use numbers to access things * * 5 easy to tell someone (random example)". Two pages with fixed numbers (section 2.2). Page 2: 1 Mode, 2 Copy to VFO, 3 TX freq, 4 Talkaround, 5 Repeater reverse, 6 Scan, 7 Quick Watch, 8 Satellite, 9 Brightness (item 187). Mic gain is left out: "not sure i want mic gain as AGC is usually default and doesn't need manual adjustment". That Brightness also stays on page 1 is Crucci's choice, told to Dave |
+| 15 | VFO A and VFO B | "i wonder if we should have a VFO A and VFO B like most radios ? right now its a pseudo zone", then "Yes, as suggested". Named VFO A and VFO B, and out of the zones. Hold Back on Home: channel, VFO A, VFO B, and back to the channel. A separate key can still be assigned. Dual watch keeps hold Back for its other side, and its sides are 1 and 2. The AT-D578UV keeps its keys, and stays exactly as today until the question below is answered. TONE does this on the DB25-D PRO. In stage 5. The key's job is named *VFO A/B* in Settings and in the editor, because "A/B" alone no longer means the sides of dual watch. That name is Crucci's choice, told to Dave. Then: "we'll need a way to switch between VFO mode and MEM mode", as a key that can be assigned, in dual watch, and on the Quick Menu. That is VFO/MEM, and tile 4 goes both ways (section 3.5) |
+| 16 | Quick Menu pages | "i think i like that * to toggle page and back to exit out.. allows people to use numbers to access things * * 5 easy to tell someone (random example)". Two pages with fixed numbers (section 2.2). Page 2: 1 Mode, 2 Copy to VFO, 3 TX freq, 4 Talkaround, 5 Repeater reverse, 6 Scan, 7 Quick Watch, 8 Satellite, 9 Brightness (item 187). Mic gain is left out: "not sure i want mic gain as AGC is usually default and doesn't need manual adjustment". On the DB25-D PRO, the numbers of page 2 act at once, because nobody reaches page 2 by letting go of P4 too early. This, and that Brightness also stays on page 1, are Crucci's choices, told to Dave |
 
 Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
 The second revision had this wrong.
@@ -2146,15 +2312,17 @@ The second revision had this wrong.
 Stage 1 turns on as a whole, also if its code is reviewed as two pull requests (section 10.2). No question about stages
 1 to 4 is open.
 
-**Open, before stage 5:**
+**The plan for the flash.** By the worst estimate, and with both approved drops, seven images do not fit after all eight
+stages. With VFO A and B, the Quick Menu's pages and the one step of section 5.2, they include the default and the bench
+diagnostics image of the DM-1701. After stage 5, only the maximal and the DMR IP image of the DM-1701 are over, and no
+image that users install. Appendix D has each number. A measured build decides before each stage. Any further drop is
+Dave's decision, and none is proposed. Dave is being told these numbers.
+
+**One question is open.** No stage waits for it, and until Dave answers, the AT-D578UV stays exactly as today:
 
 | Question | Recommendation |
 |---|---|
-| AT-D578UV: outside dual watch, its P4 (A/B) only says `Turn on dual watch first` today. Should it also do channel, VFO A, VFO B, as the same function does on the other radios? | Yes. No key moves, and it is that radio's only way to VFO B without dual watch |
-| What is the A/B key function named in Settings and in the editor? | **VFO A/B**. "A/B" alone no longer means the dual watch sides |
-| DB25-D PRO: after P4 opened the Quick Menu, some numbers of page 1 only select their tile (section 3.4). Do the numbers of page 2 act at once? | Yes. Nobody reaches page 2 by letting go of P4 too early |
-| By the worst estimate, two more images do not fit after stage 5: the default and the bench diagnostics image of the DM-1701. Is that acceptable as a plan? | Yes. A measured build decides before stage 5, as for each stage. No other drop is proposed |
-| AT-D578UV: no other new feature of 0.17 is on there. Does it get VFO A and B and the two Quick Menu pages? | Yes, if the measured image has room, so that all radios have the same names and numbers. If not, it stays as today, with the VFO among the zones |
+| Does the AT-D578UV get VFO A and B and the two Quick Menu pages? No other new feature of 0.17 is on there. If yes, its P4 and the A/B key of its microphone, which have the same function, also do channel, VFO A, VFO B outside dual watch. Today they only say `Turn on dual watch first` there | Yes, if a measured image has room, so that all radios have the same names and numbers. The one step of section 5.2 comes with it, because the new ways need it |
 
 ## Appendix A. Changes of owner
 
@@ -2213,16 +2381,16 @@ that ends with a later stage ("1 to 5") is tested until then. A row that needs #
 request that comes last. In appendix E, the operator's sources are tested with appendix B, one press that is sent and
 one that is refused for each source, and all others in "1, not the operator". Both are stage 1.
 
-The ten sets of cases and the tests of each stage are in the stage files. A later stage adds its part to a set of stage
-1 and names that set:
+The eleven sets of cases and the tests of each stage are in the stage files. A later stage adds its part to a set of
+stage 1 and names that set:
 
 | File | Sets of cases | Test rows |
 |---|---|---|
-| [Stage 1](navigation-0.17/stages/stage-1.md) | Heard DMR calls. Chosen DMR targets. Automatic keeps the channel's own timeslot. A value set by hand. *Talk here*. The channel in use. A scan that is held. Satellite and the VFO. PTT in a menu | 1. 1, not the operator. 1, keys. 1, owners |
+| [Stage 1](navigation-0.17/stages/stage-1.md) | Changing the place. Heard DMR calls. Chosen DMR targets. Automatic keeps the channel's own timeslot. A value set by hand. *Talk here*. The channel in use. A scan that is held. Satellite and the VFO. PTT in a menu | 1. 1, not the operator. 1, keys. 1, owners |
 | [Stage 2](navigation-0.17/stages/stage-2.md) | None | 2 |
 | [Stage 3](navigation-0.17/stages/stage-3.md) | None | 3 |
 | [Stage 4](navigation-0.17/stages/stage-4.md) | One more case of *the channel in use* | 4 |
-| [Stage 5](navigation-0.17/stages/stage-5.md) | One more place, case or old plan for *heard DMR calls*, *the channel in use* and *a value set by hand*. *Copy to VFO* again, from its new tile | 5. 5, DB25-D PRO. 5, VFO A and B. 5, Quick Menu |
+| [Stage 5](navigation-0.17/stages/stage-5.md) | One more place, case or old plan for *heard DMR calls*, *the channel in use* and *a value set by hand*. *Copy to VFO* again, from its new tile. The new ways for *changing the place* | 5. 5, DB25-D PRO. 5, VFO A and B. 5, Quick Menu |
 | [Stage 6](navigation-0.17/stages/stage-6.md) | One more place for *heard DMR calls*, and one more way for *chosen DMR targets* | 6 |
 | [Stage 7](navigation-0.17/stages/stage-7.md) | *PTT in a menu*, with the shortcut list | 7 |
 | [Stage 8](navigation-0.17/stages/stage-8.md) | None | 8 |
@@ -2231,46 +2399,58 @@ The ten sets of cases and the tests of each stage are in the stage files. A late
 
 ## Appendix D. Flash for each image
 
-Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 7,100 to
-13,800 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
+Bytes. "Free today" is measured in #604. **All other figures are estimates**: 3,300 to 7,500 for Last heard and 7,550 to
+14,700 for this work. A negative number does not fit. The columns are sums, and dropping several features together can
 save less than the sum.
 
 | Image | Free today | #604's own drops (crash log screen, task stacks) | Left at the best, with no 0.17 drop | Left at the best, with `CONFIG_GPS_SKY` off | Left at the worst, with `CONFIG_GPS_SKY` and `CONFIG_SIG_TONES` off |
 |---|---|---|---|---|---|
-| DM-1701 default | 3,904 | 4,600 | **-1,896** | 4,880 | **-1,364** |
-| DM-1701 maximal | 104 | 4,600 | **-5,696** | 1,080 | **-5,164** |
-| DM-1701 DMR IP extra | 664 | 4,600 | **-5,136** | 1,640 | **-4,604** |
-| DM-1701 bench diagnostics | 3,620 | 4,600 | **-2,180** | 4,596 | **-1,648** |
-| MD-UV380 default | 2,236 | 4,592 | **-3,572** | 3,220 | **-3,012** |
-| MD-UV380 maximal | 2,232 | 4,592 | **-3,576** | 3,216 | **-3,016** |
+| DM-1701 default | 3,904 | 4,600 | **-2,346** | 4,430 | **-2,264** |
+| DM-1701 maximal | 104 | 4,600 | **-6,146** | 630 | **-6,064** |
+| DM-1701 DMR IP extra | 664 | 4,600 | **-5,586** | 1,190 | **-5,504** |
+| DM-1701 bench diagnostics | 3,620 | 4,600 | **-2,630** | 4,146 | **-2,548** |
+| MD-UV380 default | 2,236 | 4,592 | **-4,022** | 2,770 | **-3,912** |
+| MD-UV380 maximal | 2,232 | 4,592 | **-4,026** | 2,766 | **-3,916** |
 | MD-UV380 10 W | Not measured | | | | |
-| MD-9600 default | 19,452 | None needed | 9,052 | Off already | **-1,848** |
-| MD-9600 maximal | 25,336 | None needed | 14,936 | Off already | 4,036 |
+| MD-9600 default | 19,452 | None needed | 8,602 | Off already | **-2,748** |
+| MD-9600 maximal | 25,336 | None needed | 14,486 | Off already | 3,136 |
 | MD-9600 extras | Not measured | | | | |
-| DM-32UV default, maximal | 66,904, 46,784 | None | 56,504, 36,384 | None needed | 45,604, 25,484 |
-| DM-36 default, maximal | 78,480, 58,920 | None | 68,080, 48,520 | None needed | 57,180, 37,620 |
-| DB25-D PRO default, maximal | 105,356, 76,912 | None | 94,956, 66,512 | None needed | 84,056, 55,612 |
-| All hotspot images | 176,068 or more | None | 165,668 or more | None needed | 154,768 or more |
-| AnyTone | Not measured | | Only the renamed text, and VFO A and B with the Quick Menu's pages: 900 to 1,800 | | |
+| DM-32UV default, maximal | 66,904, 46,784 | None | 56,054, 35,934 | None needed | 44,704, 24,584 |
+| DM-36 default, maximal | 78,480, 58,920 | None | 67,630, 48,070 | None needed | 56,280, 36,720 |
+| DB25-D PRO default, maximal | 105,356, 76,912 | None | 94,506, 66,062 | None needed | 83,156, 54,712 |
+| All hotspot images | 176,068 or more | None | 165,218 or more | None needed | 153,868 or more |
+| AnyTone | Not measured | | Only the renamed text | | |
 
-**After stage 1 alone.** Stage 1 is now 850 to 1,700, because the PTT line on the call screen moved there from stage 4,
-which is now 450 to 900. What was added to stage 5 later does not change this table. Free after Last heard, #604's own
-drops and stage 1:
+**After stage 1 alone.** Stage 1 is now 1,250 to 2,500. The PTT line on the call screen moved there from stage 4, which
+is now 450 to 900, and the one step for every change of place is new there. What was added to stage 5 later does not
+change this table. Free after Last heard, #604's own drops and stage 1:
 
 | Image | At the best | At the worst | At the worst, with `CONFIG_GPS_SKY` off |
 |---|---|---|---|
-| DM-1701 default | 4,354 | **-696** | 6,080 |
-| DM-1701 maximal | 554 | **-4,496** | 2,280 |
-| DM-1701 DMR IP extra | 1,114 | **-3,936** | 2,840 |
-| DM-1701 bench diagnostics | 4,070 | **-980** | 5,796 |
-| MD-UV380 default | 2,678 | **-2,372** | 4,420 |
-| MD-UV380 maximal | 2,674 | **-2,376** | 4,416 |
-| MD-9600 default, maximal | 15,302, 21,186 | 10,252, 16,136 | Off already |
+| DM-1701 default | 3,954 | **-1,496** | 5,280 |
+| DM-1701 maximal | 154 | **-5,296** | 1,480 |
+| DM-1701 DMR IP extra | 714 | **-4,736** | 2,040 |
+| DM-1701 bench diagnostics | 3,670 | **-1,780** | 4,996 |
+| MD-UV380 default | 2,278 | **-3,172** | 3,620 |
+| MD-UV380 maximal | 2,274 | **-3,176** | 3,616 |
+| MD-9600 default, maximal | 14,902, 20,786 | 9,452, 15,336 | Off already |
 
 **This is an estimate, not a result.** By it, stage 1 fits in every image whose free space was measured, with the first
 drop at most, but only if #604 really saves what the first table lists for its own drops, in each image. Without those
-4,600 bytes, the DM-1701 maximal would be 2,320 bytes over at the worst, also with `CONFIG_GPS_SKY` off. The two checks
+4,600 bytes, the DM-1701 maximal would be 3,120 bytes over at the worst, also with `CONFIG_GPS_SKY` off. The two checks
 of section 10.2 decide with measured builds, before stage 1 and before each stage is merged. This table allows no drop.
+
+**After stage 5**, at the worst estimate and with both approved drops:
+
+| Image | Left |
+|---|---|
+| DM-1701 default | 2,536 |
+| DM-1701 maximal | **-1,264** |
+| DM-1701 DMR IP extra | **-704** |
+| DM-1701 bench diagnostics | 2,252 |
+| MD-UV380 default, maximal | 888, 884 |
+| MD-9600 default | 2,052 |
+
 
 - #604's drops were approved for #604, only in images where it needs them. If #604 fits without them, they are **not** a
   saving that this work can take. Using them here would be a new question for Dave.
