@@ -134,7 +134,9 @@ static void cw_cancel(radio_sm_t *sm);
 #endif
 
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
+#if CONFIG_DMR_TRUNK_TX || CONFIG_AIR
 static bool ptt_refused(const radio_sm_t *sm);
+#endif
 static void fm_released(radio_sm_t *sm, bool roger, bool keyed, uint32_t now_ms);
 
 // The board's receive, its return to it and its DMR transmit end, each with the band's reference trim handed over
@@ -10762,11 +10764,13 @@ static bool radio_owned_ptt(const radio_sm_t *sm)
 	return owned;
 }
 
+#if CONFIG_DMR_TRUNK_TX || CONFIG_AIR
 // The ptt held is one TX inhibit refused, or ended: a press made after it, from another source, isn't
 static bool ptt_refused(const radio_sm_t *sm)
 {
 	return sm->press_wait != 0 && (sm->ptt_from & ~sm->press_wait) == 0 && !radio_owned_ptt(sm);
 }
+#endif
 
 uint8_t radio_sm_keys_on_air(const radio_sm_t *sm)
 {
