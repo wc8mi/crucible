@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR ID database over TFTP (tftp_iddb.h, docs/spec/tftp.md 5).
 //
 // A database is too big for the staging area (megabytes against 256 KB), and doesn't need it: a broken one only
@@ -14,12 +15,14 @@
 #include "storage/storage.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/dmr_iddb.h"
+#include "codeplug/cp_bank.h"
 
 #define SECTOR		STORAGE_SECTOR
 #define FL_IMAGE	0x20000u	// image address of the flash image's start
 #define AREA2_VP	(FL_IMAGE + 0x8F400u)	// format 'n': area 2 in the voice prompt area (read only here)
 #define COUNT_MAX	0x400000u	// as dmr_iddb.c
 
+#if !CONFIG_CODEPLUG_SYNC
 static struct {
 	bool on;			// a database is being written
 	uint8_t h[TFTP_IDDB_HEADER];
@@ -34,6 +37,7 @@ static struct {
 	uint8_t h[TFTP_IDDB_HEADER];
 	uint32_t tsize;
 } f;
+#endif
 
 static const hal_flash_map_t *map(void)
 {
@@ -65,6 +69,7 @@ static bool fl_read(uint32_t addr, void *buf, uint32_t len)
 	return ok;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 static bool fl_erase(uint32_t addr)
 {
 	storage_lock();
@@ -86,6 +91,7 @@ static bool fl_program(uint32_t addr, const uint8_t *buf, uint32_t len)
 	}
 	return ok;
 }
+#endif
 
 // The header's record size and count, if the radio reads it (dmr_iddb.c's rules); format 'n' only when reading
 static bool parse(const uint8_t *h, bool allow_n, uint32_t *rec, uint32_t *count)
@@ -99,6 +105,7 @@ static bool parse(const uint8_t *h, bool allow_n, uint32_t *rec, uint32_t *count
 	return *rec > (packed ? 3u : 4u) && *rec <= DMR_IDDB_RECORD_MAX && *count <= COUNT_MAX;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 bool tftp_iddb_header_ok(const uint8_t *h, uint32_t *end, const char **msg)
 {
 	uint32_t rec, count;
@@ -236,12 +243,13 @@ void tftp_iddb_cancel(void)
 }
 
 // ---- iddb.bin ----
+#endif
 
 // The stored database: record size, count and where area 2 is; false if there is none
 static bool stored(uint32_t *rec, uint32_t *count, uint32_t *area2)
 {
 	uint8_t h[TFTP_IDDB_HEADER];
-	if (map() == NULL || board.flash == NULL || !fl_read(phys(TFTP_IDDB_AREA1), h, sizeof(h)) ||
+	if (map() == NULL || board.flash == NULL || !cp_list_ok() || !fl_read(phys(TFTP_IDDB_AREA1), h, sizeof(h)) ||
 	    !parse(h, true, rec, count) || *count == 0) {
 		return false;
 	}
@@ -288,6 +296,7 @@ static bool read_file(uint32_t off, uint8_t *buf, uint16_t len)
 	return true;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 static int open_write(uint32_t tsize, const char **msg)
 {
 	if (!tftp_codeplug_write_allowed()) {
@@ -356,13 +365,16 @@ static void abort_write(void)
 	f.open = false;
 	d.on = false;		// the header stays erased: no database
 }
+#endif
 
 const tftp_file_t tftp_iddb_file = {
 	.name = "iddb.bin",
 	.open_read = open_read,
 	.read = read_file,
+#if !CONFIG_CODEPLUG_SYNC
 	.open_write = open_write,
 	.write = write_file,
 	.commit = commit,
 	.abort = abort_write,
+#endif
 };

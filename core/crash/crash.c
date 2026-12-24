@@ -160,6 +160,10 @@ const char *crash_why_name(uint8_t why)
 	case CRASH_WHY_DEBUGLINK: return "debuglink";
 	case CRASH_WHY_KEYRUN: return "keyrun";
 	case CRASH_WHY_CPS: return "cps";
+#if CONFIG_CODEPLUG_SYNC
+	case CRASH_WHY_SYNC: return "sync";
+	case CRASH_WHY_BUILTIN: return "builtin";
+#endif
 	case CRASH_WHY_SETTINGS_RESET: return "settings_reset";
 	case CRASH_WHY_CRASH: return "crash";
 	case CRASH_WHY_CAPTURE_FAULT: return "capture_fault";

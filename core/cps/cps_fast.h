@@ -42,9 +42,11 @@ enum {
 // Block formats: an LZ4 stream, or none at all for a block of 0xFF (0 is kept for a raw block, not offered: an LZ4
 // stream of incompressible data is only 0.4 % longer, and one format keeps the radio smaller), or a patch: an LZ4
 // stream whose matches may reach into the block's current contents, as if they came before it (cps-fast.md 3.7)
+// The codeplug sync (cps_sync.h): its own commands behind one op, and the capability INFO shows
+enum { CPSF_OP_SYNC = 0x20 };
 enum { CPSF_FMT_LZ4 = 1, CPSF_FMT_BLANK = 2, CPSF_FMT_PATCH = 3 };
 // INFO flags
-enum { CPSF_INFO_STAGING = 1, CPSF_INFO_WRITABLE = 2, CPSF_INFO_PATCH = 4 };
+enum { CPSF_INFO_STAGING = 1, CPSF_INFO_WRITABLE = 2, CPSF_INFO_PATCH = 4, CPSF_INFO_SYNC = 8 };
 enum { CPSF_MODE_DIRECT = 0, CPSF_MODE_STAGED = 1 };
 // Areas (an optional last byte of SUMS, READ and BEGIN; 0 when left out): the codeplug image, or the voice prompt area
 // (hal_flash_map_t voice_addr, CONFIG_VOICE_PROMPTS; voice-prompts.md 7.1), addresses from its start
@@ -74,6 +76,7 @@ enum {
 	CPSF_R_FLASH,		// a flash operation failed
 	CPSF_R_BASE,		// a patch: the block on the radio isn't the one the patch was made against
 	CPSF_R_DATA,		// the theme area: the block is no good theme pack
+	CPSF_R_SYNC,		// only in a codeplug sync (cps_sync.h)
 };
 
 typedef struct {

@@ -40,6 +40,8 @@
 #endif
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
+#include "cps/cps_sync.h"
+#include "app/sync_mode.h"
 #endif
 #if CONFIG_TFTP
 #include "net/tftp_codeplug.h"
@@ -735,11 +737,52 @@ static void rest_if_idle_starved(void)
 	}
 }
 
+#if CONFIG_CODEPLUG_SYNC
+#define SYNC_WAIT_MS	10u
+
+// Sync mode (app/sync_mode.h): the port and the debug link's frames, nothing else
+__attribute__((noinline)) static void sync_loop(const hal_stream_t *port)
+{
+	uint8_t buf[READ_CHUNK];
+
+	for (;;) {
+		rest_if_idle_starved();
+		bool more = port->wait_rx(SYNC_WAIT_MS);
+		uint32_t now = hal_millis();
+
+		watchdog_task_pass(now);
+		while (more) {
+			size_t n = port->read(buf, sizeof(buf));
+			if (n == 0) {
+				break;
+			}
+			for (size_t at = 0; at < n && side != NULL;) {
+				size_t took = side->in_frame(now) || buf[at] == side->start ? side->feed(buf + at, n - at, now) : 0;
+				at += took > 0 ? took : 1u;
+			}
+			now = hal_millis();
+		}
+		cps_fast_tick(now);
+		cps_sync_tick(now);
+	}
+}
+#endif
+
 static void hostlink_task(void *arg)
 {
 	(void)arg;
 	const hal_stream_t *port = board.host_port;
 	uint8_t buf[READ_CHUNK];
+
+#if CONFIG_CODEPLUG_SYNC
+	if (sync_mode()) {
+		if ((port == NULL) || !port->start()) {
+			vTaskDelete(NULL);
+			return;
+		}
+		sync_loop(port);
+	}
+#endif
 
 #if CONFIG_HOTSPOT
 	make_description();
@@ -855,6 +898,9 @@ static void hostlink_task(void *arg)
 #endif
 #if CONFIG_CPS_FAST
 		cps_fast_tick(now);		// the fast codeplug protocol: session time-out, a commit's next sector
+#endif
+#if CONFIG_CODEPLUG_SYNC
+		cps_sync_tick(now);		// a restart into sync mode a program asked for
 #endif
 		usb_switch_now();
 #if CONFIG_NET_PPP

@@ -3,6 +3,7 @@
 // Copyright (c) 2026 David Behnke
 // TYT MD-9600 / Retevis RT90: board descriptor, clocks, reset-time pin levels, key map, the SPI2 lock
 // (docs/spec/hardware-md9600.md)
+#include "app/sync_mode.h"
 #include "board.h"
 #include "config.h"
 #include "md9600.h"
@@ -343,6 +344,9 @@ void board_init(void)
 	md9600_power.init();
 	md9600_flash_init();
 	md9600_cal_load();
+	if (sync_mode_start()) {
+		return;		// a codeplug sync: no radio parts
+	}
 	md9600_pa_tune_load();	// after the calibration: a stored tuning is checked against the factory rows
 #if CONFIG_NET_PPP && CONFIG_USB_NETWORK
 	hostlink_ppp_set_usb(&usb_ncm_netif);

@@ -326,6 +326,16 @@ bool dmr_emergency_start(void)
 	return ok;
 }
 
+#if CONFIG_CODEPLUG_SYNC
+bool dmr_emergency_pending(void)
+{
+	lock();
+	bool p = mbox.start || dmr_emergency_in_progress();
+	unlock();
+	return p;
+}
+#endif
+
 #if CONFIG_P25_PARROT
 bool dmr_emergency_inhibit(bool on)
 {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // codeplug.bin over TFTP (tftp_codeplug.h, docs/spec/tftp.md 3-4).
 //
 // The staging area (hal_flash_map_t.staging_*): sector 0 is the commit record, written only once the whole image is
@@ -12,6 +13,7 @@
 #include "net/tftp_iddb.h"
 #include "board.h"
 #include "storage/storage.h"
+#include "codeplug/cp_bank.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
 #include "config.h"
@@ -44,6 +46,7 @@ static const struct {
 #define REGIONS		(sizeof(regions) / sizeof(regions[0]))
 
 static bool allowed = true;
+#if !CONFIG_CODEPLUG_SYNC
 static struct {
 	bool open;			// a write is under way
 	bool committing;
@@ -60,6 +63,7 @@ static struct {
 	bool iddb;			// the file carries an ID database, written as it comes (tftp_iddb_image)
 #endif
 } w;
+#endif
 
 static const hal_flash_map_t *map(void)
 {
@@ -108,7 +112,7 @@ static bool staging_ok(void)
 static bool flash_read(uint32_t addr, void *buf, uint32_t len)
 {
 	storage_lock();
-	bool ok = board.flash->read(addr, buf, len);
+	bool ok = cp_read(addr, buf, len);
 	storage_unlock();
 	return ok;
 }
@@ -121,6 +125,7 @@ static bool flash_erase(uint32_t addr)
 	return ok;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 static bool flash_program(uint32_t addr, const void *buf, uint32_t len)
 {
 	storage_lock();
@@ -128,7 +133,9 @@ static bool flash_program(uint32_t addr, const void *buf, uint32_t len)
 	storage_unlock();
 	return ok;
 }
+#endif
 
+#if !CONFIG_CODEPLUG_SYNC
 static void put32le(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)v;
@@ -136,6 +143,7 @@ static void put32le(uint8_t *p, uint32_t v)
 	p[2] = (uint8_t)(v >> 16);
 	p[3] = (uint8_t)(v >> 24);
 }
+#endif
 
 static uint32_t get32le(const uint8_t *p)
 {
@@ -189,6 +197,7 @@ static bool read_file(uint32_t off, uint8_t *buf, uint16_t len)
 	return true;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 // ---- writing ----
 
 static void reset_write(void)
@@ -374,6 +383,8 @@ static bool write_record(uint32_t crc)
 	return flash_program(map()->staging_addr, h, sizeof(h));
 }
 
+#endif
+
 // The next sector to copy, from file offset `from` (sector aligned) on: its file offset, UINT32_MAX when done
 static uint32_t next_sector(uint32_t from)
 {
@@ -409,6 +420,7 @@ static bool copy_sector(uint32_t s, uint8_t *buf)
 	return storage_sector_write(phys(s), buf);
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 static int commit(uint32_t size, const char **msg)
 {
 	if (!w.committing) {
@@ -479,20 +491,27 @@ static void abort_write(void)
 		reset_write();		// what was staged is left: nothing reads it without a record
 	}
 }
+#endif
 
 const tftp_file_t tftp_codeplug_file = {
 	.name = "codeplug.bin",
 	.open_read = open_read,
 	.read = read_file,
+#if !CONFIG_CODEPLUG_SYNC
 	.open_write = open_write,
 	.write = write_file,
 	.commit = commit,
 	.abort = abort_write,
+#endif
 };
 
 bool tftp_codeplug_writing(void)
 {
+#if CONFIG_CODEPLUG_SYNC
+	return false;
+#else
 	return w.open;
+#endif
 }
 
 void tftp_codeplug_allow_write(bool allow)
@@ -531,7 +550,8 @@ bool tftp_codeplug_resume(void)
 	if (buf != NULL) {
 		storage_buffer_release();
 	}
-	if (done || !valid) {
+	// With the codeplug sync a record that does not check stays: it tells the first sync that a write was cut
+	if (done || (!valid && !CONFIG_CODEPLUG_SYNC)) {
 		flash_erase(map()->staging_addr);	// finished, or a torn record of a commit that never started
 	}
 	return done;

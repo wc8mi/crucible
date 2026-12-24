@@ -24,6 +24,7 @@
 #endif
 #if CONFIG_CPS_FAST && !CONFIG_DEBUGLINK
 #include "cps/cps_fast.h"
+#include "app/sync_mode.h"
 #endif
 
 #ifndef RFOUNDRY_GIT
@@ -229,6 +230,12 @@ static size_t codeplug(const uint8_t *req, uint16_t len, uint8_t *out, size_t ca
 
 static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
+#if CONFIG_CODEPLUG_SYNC
+	if (sync_mode() && cmd == DL_CMD_STUB) {
+		out[0] = DL_ST_BUSY;
+		return 1;
+	}
+#endif
 	return stub_link_handle(&ident, cmd, req, len, out, cap);
 }
 

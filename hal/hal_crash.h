@@ -132,6 +132,8 @@ enum {
 	CRASH_WHY_DEBUGLINK = 'D',	// the debug link's reboot command
 	CRASH_WHY_KEYRUN = 'K',		// a debug link key run's restart
 	CRASH_WHY_CPS = 'P',		// the codeplug programming port
+	CRASH_WHY_SYNC = 'Y',		// into sync mode (app/sync_mode.h)
+	CRASH_WHY_BUILTIN = 'B',	// out of it with the built-in channels
 	CRASH_WHY_SETTINGS_RESET = 'E',	// a reset to defaults from the menu
 	CRASH_WHY_CRASH = 'C',		// a crash capture's restart (the record says more)
 	CRASH_WHY_CAPTURE_FAULT = 'N',	// a fault inside a capture: no record

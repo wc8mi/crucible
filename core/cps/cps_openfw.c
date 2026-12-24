@@ -13,6 +13,7 @@
 #include "board.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
+#include "codeplug/cp_bank.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
 
@@ -142,7 +143,7 @@ static bool vfo_record(uint8_t *rec)
 {
 	channel_t ch;
 	uint32_t a = map()->openfw_eeprom + EE_VFO_A;
-	if (!vfo_from_settings(&ch) || !board.flash->read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
+	if (!vfo_from_settings(&ch) || !cp_read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
 		return false;
 	}
 	codeplug_openfw_encode(&ch, rec);
@@ -171,6 +172,30 @@ void cps_openfw_vfo_overlay(uint32_t addr, uint8_t *buf, uint32_t len)
 }
 
 // A commit that changed the VFO A record (the CPS edited it): the VFO takes the new settings at the next boot
+#if CONFIG_CODEPLUG_SYNC
+void cps_openfw_vfo_synced(uint32_t now_ms)
+{
+	uint8_t rec[CODEPLUG_OPENFW_CHANNEL_SIZE];
+	channel_t ch;
+	if (!vfo_record(rec) || !codeplug_openfw_decode(rec, &ch)) {
+		return;
+	}
+	settings_t *st = settings_begin();
+	st->vfo_memory[0] = (radio_vfo_memory_t){ 0 };
+	st->vfo_rx_hz = ch.rx_hz;
+	st->vfo_tx_hz = ch.tx_hz;
+	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
+				 (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM : RADIO_MODE_DMR, ch.bw);
+	st->vfo_rx_tone_type = ch.rx_tone.type;
+	st->vfo_rx_tone = ch.rx_tone.value;
+	st->vfo_tx_tone_type = ch.tx_tone.type;
+	st->vfo_tx_tone = ch.tx_tone.value;
+	st->vfo_power = ch.power == CODEPLUG_POWER_DEFAULT ? SETTINGS_UNSET8 : ch.power;
+	settings_set_vfo_cc_ts(st, ch.color_code, ch.timeslot);
+	settings_vfo_imported();
+	settings_end(now_ms);
+}
+#else
 void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 {
 	uint32_t v = map()->openfw_eeprom + EE_VFO_A;
@@ -198,6 +223,7 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 	settings_vfo_imported();
 	settings_end(now_ms);
 }
+#endif
 
 // --- R: read ---
 
@@ -246,14 +272,14 @@ static void read_flash(uint32_t addr, uint16_t len)
 	bool overlay = m != NULL && addr < v + CODEPLUG_OPENFW_CHANNEL_SIZE && addr + len > v && vfo_record(vfo);
 
 	// Check the whole range can be read before the header goes out (a failure later can't be a '-' any more)
-	if (!board.flash->read(addr, c, 1)) {
+	if (!cp_read(addr, c, 1)) {
 		refuse();
 		return;
 	}
 	size_t h = reply_header(c, len);
 	for (uint32_t off = 0; off < len; off += CHUNK) {
 		uint32_t n = len - off < CHUNK ? len - off : CHUNK;
-		if (!board.flash->read(addr + off, c + h, n)) {
+		if (!cp_read(addr + off, c + h, n)) {
 			memset(c + h, 0xFF, n);
 		}
 		if (overlay) {
@@ -366,8 +392,12 @@ static bool writable(uint32_t addr, bool *cal)
 		*cal = true;
 		return true;
 	}
+#if CONFIG_CODEPLUG_SYNC
+	return false;		// the codeplug and the caller ID list: a sync only (cps/cps_sync.h)
+#else
 	return (addr >= m->openfw_eeprom && addr < m->openfw_eeprom + EE_IMAGE_SIZE) ||
 	       (addr >= m->openfw_flash && addr < m->openfw_end);
+#endif
 }
 
 // Whether a byte of the pending sector may take the CPS's value: all of a codeplug sector (the quick-key slots
@@ -447,9 +477,13 @@ static void cmd_write(void)
 		}
 		// A settings area sector that would wipe or overwrite the radio's keys against the transfer rule (a tool
 		// without the area writes it 0xFF) is acknowledged and left as it is (codeplug-settings.md 6)
+#if CONFIG_CODEPLUG_SYNC
+		bool ok = storage_sector_write(sector_addr, sector);	// the calibration window only (writable)
+#else
 		bool ok = codeplug_kv_commit(sector_addr, sector);
 		if (ok)
 			cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
+#endif
 		drop_sector();
 		if (!ok) {
 			refuse();

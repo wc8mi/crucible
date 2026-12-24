@@ -10,6 +10,7 @@
 #include <string.h>
 #include "codeplug/dmr_iddb.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/cp_bank.h"
 #include "board.h"
 #if CONFIG_NXDN_ID_LOOKUP
 #include "storage/storage.h"
@@ -370,7 +371,7 @@ bool dmr_iddb_init(void)
 	db.checked = true;
 	db.serial = codeplug_serial();
 	// not even the header fits: nothing past the area is read (format C's is longer: compact_init checks its own)
-	if (board.flash == NULL || board.flash->size == 0 || room(IDDB_AREA2) < IDDB_HEADER ||
+	if (!cp_list_ok() || board.flash == NULL || board.flash->size == 0 || room(IDDB_AREA2) < IDDB_HEADER ||
 	    !rd(IDDB_AREA1, h, sizeof(h)) || h[0] != 'I' || h[1] != 'd') {
 		return false;
 	}
@@ -586,7 +587,7 @@ static void nx_init(void)
 	memset(&nx, 0, sizeof(nx));
 	nx.checked = true;
 	nx.serial = codeplug_serial();
-	if (board.flash == NULL || board.flash->size == 0 || !nx_start(&start)) {
+	if (!cp_list_ok() || board.flash == NULL || board.flash->size == 0 || !nx_start(&start)) {
 		return;
 	}
 	uint32_t space = room(IDDB_AREA2);

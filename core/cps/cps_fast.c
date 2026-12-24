@@ -27,6 +27,8 @@
 #include "cps/cps_openfw.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
+#include "codeplug/cp_bank.h"
+#include "cps/cps_sync.h"
 #include "storage/storage.h"
 #include "debuglink/debuglink_proto.h"
 #if CONFIG_TFTP
@@ -66,7 +68,9 @@ static struct {
 	// Staged blocks: slot k holds image block block[k]
 	uint16_t slots;
 	uint16_t copied;	// committing: slots copied so far
+#if !CONFIG_CODEPLUG_SYNC
 	uint16_t block[CPSF_STAGE_MAX];
+#endif
 } s;
 static cps_fast_stats_t stats;
 
@@ -104,7 +108,7 @@ static const hal_flash_map_t *map(void)
 static bool fread_(uint32_t addr, void *buf, uint32_t len)
 {
 	storage_lock();
-	bool ok = board.flash->read(addr, buf, len);
+	bool ok = cp_read(addr, buf, len);
 	storage_unlock();
 	return ok;
 }
@@ -117,6 +121,7 @@ static bool ferase(uint32_t addr)
 	return ok;
 }
 
+#if !CONFIG_CODEPLUG_SYNC || CONFIG_VOICE_PROMPTS || CONFIG_THEME_PACKS
 static bool fprog(uint32_t addr, const void *buf, uint32_t len)
 {
 	storage_lock();
@@ -140,6 +145,7 @@ static bool fcrc(uint32_t addr, uint32_t len, uint32_t *crc)
 	*crc = v;
 	return true;
 }
+#endif
 
 // --- the image and the radio's own areas ---
 
@@ -247,6 +253,7 @@ static uint32_t slot_addr(uint32_t k)
 	return map()->staging_addr + (k + 1u) * CPSF_BLOCK;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 static uint32_t record_word(void)
 {
 	uint8_t w[4];
@@ -267,6 +274,7 @@ static uint32_t make_record(uint8_t *r, uint32_t data_crc)
 	put32(&r[n], storage_crc32(0, r, n));
 	return n + 4u;
 }
+#endif
 
 // CRC-32 of the staged slots, in slot order
 static bool staged_crc(uint32_t count, uint32_t *crc)
@@ -359,10 +367,16 @@ static bool in_session(void)
 static size_t op_info(uint8_t *out)
 {
 	const hal_flash_map_t *m = map();
+#if CONFIG_CODEPLUG_SYNC
+	uint32_t cap = 0;	// the codeplug and the caller ID list: a sync only
+#define CPSF_CAPS	((storage_ready() ? CPSF_INFO_WRITABLE : 0u) | CPSF_INFO_SYNC)
+#else
 	uint32_t cap = stage_cap();
+#define CPSF_CAPS	((cap != 0 ? CPSF_INFO_STAGING : 0u) | (storage_ready() ? CPSF_INFO_WRITABLE : 0u) | CPSF_INFO_PATCH)
+#endif
 	out[0] = DL_ST_OK;
 	out[1] = CPSF_VERSION;
-	out[2] = (uint8_t)((cap != 0 ? CPSF_INFO_STAGING : 0u) | (storage_ready() ? CPSF_INFO_WRITABLE : 0u) | CPSF_INFO_PATCH);
+	out[2] = (uint8_t)(CPSF_CAPS);
 	put16(&out[3], CPSF_BLOCK);
 	out[5] = CPSF_SUMS_MAX;
 	out[6] = CPSF_DATA_MAX;
@@ -492,6 +506,10 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 		if (!locate(CPSF_AREA_THEME, 0, &p)) {
 			return refuse(out, CPSF_R_RANGE);
 		}
+#if CONFIG_CODEPLUG_SYNC
+	} else if (a[0] == CPSF_MODE_STAGED || !cps_sync_open()) {
+		return refuse(out, CPSF_R_SYNC);
+#else
 	} else if (a[0] == CPSF_MODE_STAGED) {
 		cap = stage_cap();
 		if (cap == 0) {
@@ -511,6 +529,7 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 		if ((!fcrc(map()->staging_addr, REC_MAX, &crc) || crc != REC_BLANK_CRC) && !ferase(map()->staging_addr)) {
 			return refuse(out, CPSF_R_FLASH);
 		}
+#endif
 	}
 	s.state = CPSF_ST_OPEN;
 	s.mode = a[0];
@@ -527,6 +546,7 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 	return 3;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 // A patch's dictionary: the block's current contents as the image shows them (what SUMS hashed). The block is
 // written at END, so the flash still holds them while the stream decodes
 static bool patch_dict(void *ctx, uint32_t pos, uint8_t *dst, uint32_t len)
@@ -538,6 +558,7 @@ static bool patch_dict(void *ctx, uint32_t pos, uint8_t *dst, uint32_t len)
 	cps_openfw_vfo_overlay(p, dst, len);
 	return true;
 }
+#endif
 
 static size_t op_block(const uint8_t *a, uint16_t len, uint8_t *out)
 {
@@ -558,6 +579,14 @@ static size_t op_block(const uint8_t *a, uint16_t len, uint8_t *out)
 	if (!locate(s.area, addr, &p)) {
 		return refuse(out, CPSF_R_RANGE);
 	}
+#if CONFIG_CODEPLUG_SYNC
+	if (format == CPSF_FMT_PATCH) {
+		return refuse(out, CPSF_R_BASE);	// whole blocks: the bank being filled is not the one read
+	}
+	if (s.area == CPSF_AREA_IMAGE && !cps_sync_takes(p)) {
+		return refuse(out, CPSF_R_SYNC);
+	}
+#else
 	if (s.mode == CPSF_MODE_STAGED && s.slots >= stage_cap()) {
 		bool again = false;
 		for (unsigned k = 0; k < s.slots && !again; k++) {
@@ -584,6 +613,7 @@ static size_t op_block(const uint8_t *a, uint16_t len, uint8_t *out)
 			return refuse(out, CPSF_R_BASE);
 		}
 	}
+#endif
 	if (s.buf == NULL && (s.buf = storage_buffer_acquire()) == NULL) {
 		return status_only(out, DL_ST_BUSY);
 	}
@@ -596,9 +626,11 @@ static size_t op_block(const uint8_t *a, uint16_t len, uint8_t *out)
 		memset(s.buf, 0xFF, CPSF_BLOCK);
 	} else {
 		cps_lz4_dec_init(&s.dec, s.buf, CPSF_BLOCK);
+#if !CONFIG_CODEPLUG_SYNC
 		if (format == CPSF_FMT_PATCH) {
 			cps_lz4_dec_dict(&s.dec, CPSF_BLOCK, patch_dict, &s.addr);
 		}
+#endif
 	}
 	s.state = CPSF_ST_BLOCK;
 	return status_only(out, DL_ST_OK);
@@ -630,6 +662,7 @@ static size_t op_data(const uint8_t *a, uint16_t len, uint8_t *out)
 	return 3;
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 // Stage the block in the buffer: its slot (the one it had, or the next) erased, programmed and read back
 static bool stage_block(uint32_t blk)
 {
@@ -647,6 +680,7 @@ static bool stage_block(uint32_t blk)
 	}
 	return true;
 }
+#endif
 
 #if CONFIG_VOICE_PROMPTS
 // A voice area block in place: the pack's header block erased first, before any other block of the session changes
@@ -711,7 +745,11 @@ static size_t op_end(uint16_t len, uint8_t *out, uint32_t now_ms)
 	}
 #endif
 	if (s.mode == CPSF_MODE_STAGED) {
+#if CONFIG_CODEPLUG_SYNC
+		ok = false;
+#else
 		ok = stage_block(s.addr / CPSF_BLOCK);
+#endif
 #if CONFIG_VOICE_PROMPTS
 	} else if (s.area == CPSF_AREA_VOICE) {
 		ok = voice_block();
@@ -721,10 +759,14 @@ static size_t op_end(uint16_t len, uint8_t *out, uint32_t now_ms)
 		ok = theme_block();
 #endif
 	} else {
+#if CONFIG_CODEPLUG_SYNC
+		ok = cps_sync_block(phys(s.addr), s.buf, now_ms);
+#else
 		ok = codeplug_kv_commit(phys(s.addr), s.buf);
 		if (ok)
 			cps_openfw_vfo_written(phys(s.addr), s.buf, now_ms);
 		s.written = s.written || ok;
+#endif
 	}
 	drop_block();
 	if (!ok) {
@@ -750,6 +792,9 @@ static size_t op_commit(uint16_t len, uint8_t *out)
 		end_session(CPSF_ST_DONE);
 		return status_only(out, DL_ST_OK);
 	}
+#if CONFIG_CODEPLUG_SYNC
+	return refuse(out, CPSF_R_STATE);
+#else
 	uint8_t r[REC_MAX];
 	uint32_t data_crc, back;
 	if (!staged_crc(s.slots, &data_crc)) {
@@ -764,6 +809,7 @@ static size_t op_commit(uint16_t len, uint8_t *out)
 	s.copied = 0;
 	s.state = CPSF_ST_COMMITTING;
 	return status_only(out, DL_ST_OK);
+#endif
 }
 
 static size_t op_status(uint8_t *out)
@@ -807,6 +853,10 @@ size_t cps_fast_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap, 
 		return op_end(n, out, now_ms);
 	case CPSF_OP_COMMIT:
 		return op_commit(n, out);
+#if CONFIG_CODEPLUG_SYNC
+	case CPSF_OP_SYNC:
+		return cps_sync_cmd(a, n, out, cap, now_ms);
+#endif
 	case CPSF_OP_STATUS:
 		return op_status(out);
 	case CPSF_OP_ABORT:
@@ -828,6 +878,7 @@ void cps_fast_tick(uint32_t now_ms)
 		end_session(CPSF_ST_IDLE);	// the host went away
 		return;
 	}
+#if !CONFIG_CODEPLUG_SYNC
 	if (s.state != CPSF_ST_COMMITTING) {
 		return;
 	}
@@ -852,8 +903,10 @@ void cps_fast_tick(uint32_t now_ms)
 	s.state = CPSF_ST_DONE;
 	stats.commits++;
 	codeplug_written();
+#endif
 }
 
+#if !CONFIG_CODEPLUG_SYNC
 bool cps_fast_staging_busy(void)
 {
 	if ((in_session() && s.mode == CPSF_MODE_STAGED) || s.state == CPSF_ST_COMMITTING) {
@@ -861,6 +914,7 @@ bool cps_fast_staging_busy(void)
 	}
 	return stage_cap() != 0 && record_word() == STORAGE_STAGE_MAGIC_CPSF;
 }
+#endif
 
 bool cps_fast_resume(void)
 {
@@ -889,7 +943,8 @@ bool cps_fast_resume(void)
 	if (buf != NULL) {
 		storage_buffer_release();
 	}
-	if (done || !valid) {
+	// With the codeplug sync a record that does not check stays: it tells the first sync that a write was cut
+	if (done || (!valid && !CONFIG_CODEPLUG_SYNC)) {
 		ferase(map()->staging_addr);	// finished, or a torn record of a commit that never started
 	}
 	return done;

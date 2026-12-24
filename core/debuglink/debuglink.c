@@ -27,6 +27,7 @@
 #endif
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
+#include "app/sync_mode.h"
 #endif
 #include "input/input.h"
 #if CONFIG_KEY_ASSIGN
@@ -826,6 +827,12 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 {
 	uint32_t frame_ms = hal_millis();
 
+#if CONFIG_CODEPLUG_SYNC
+	if (sync_mode() && cmd != DL_CMD_PING && cmd != DL_CMD_VERSION && cmd != DL_CMD_CODEPLUG) {
+		out[0] = DL_ST_BUSY;		// the parts the other commands ask about never started
+		return 1;
+	}
+#endif
 	switch (cmd) {
 	case DL_CMD_LINK_HOLD: {
 		uint32_t watch_s = (len == 3) ? ((uint32_t)req[1] | ((uint32_t)req[2] << 8)) : 0u;

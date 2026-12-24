@@ -545,6 +545,8 @@ static inline void settings_set_rx_agc(settings_t *s, unsigned mode, uint8_t cho
 #define SETTINGS_CP_SCREEN_STAYS_OFF	0x04u
 // cp_flags bit 3: Settings > Keys > Reverse up/down on hand mic (0 in an older record: * down and # up as marked)
 #define SETTINGS_CP_MIC_UPDOWN_REV	0x08u
+// cp_flags bits 4-7: the last codeplug sync whose VFO A was taken (CONFIG_CODEPLUG_SYNC)
+#define SETTINGS_CP_SYNC_SHIFT		4u
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 

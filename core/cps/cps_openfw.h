@@ -60,5 +60,6 @@ void cps_openfw_start(void);
 // gives the VFO its settings
 void cps_openfw_vfo_overlay(uint32_t addr, uint8_t *buf, uint32_t len);
 void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms);
+void cps_openfw_vfo_synced(uint32_t now_ms);	// the same from the codeplug in use, once after a sync
 
 #endif

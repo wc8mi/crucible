@@ -13,6 +13,91 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_NEWER"
+msgid "Newer firmware wrote the codeplug. Update the firmware first."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_INCOMPLETE"
+msgid "This radio needs the complete codeplug the first time. Read the radio, then sync all of it."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_FLASH"
+msgid "The radio's memory could not be written. The previous codeplug is still in use."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_CHECK"
+msgid "The codeplug did not arrive correctly. The previous codeplug is still in use."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_LINK"
+msgid "The connection was lost. The previous codeplug is still in use."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_HINT_CANCEL"
+msgid "Back Cancel"
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_CANNOT_TELL"
+msgid "The radio cannot tell which codeplug is current. Sync again, or press OK to use the built-in channels until power off."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_HINT_BUILTIN"
+msgid "OK Built-in"
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_LIST"
+msgid "The caller ID list is incomplete and not in use. Sync it again."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_HINT_RESTART"
+msgid "Back Restart"
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_DONE"
+msgid "Finished. The radio restarts."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_SAVING"
+msgid "Saving. Keep the radio on."
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_CHECKING"
+msgid "Checking"
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_WAITING"
+msgid "Waiting for the program"
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_LIST_BLOCKS"
+msgid "Caller ID list, blocks: "
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_BODY_CODEPLUG_PARTS"
+msgid "Codeplug, parts: "
+msgstr ""
+
+#: core/app/sync_mode.c
+msgctxt "SYNC_TITLE"
+msgid "Codeplug sync"
+msgstr ""
+
 #: core/satellite/ui.c
 msgctxt "SATELLITE_ERR_TLE_SAVE"
 msgid "Couldn't save satellite TLE"

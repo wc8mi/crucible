@@ -6203,6 +6203,23 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *ti
 	return max_first;
 }
 
+#if CONFIG_CODEPLUG_SYNC
+void ui_draw_message(const char *title, const char *text, const char *hint)
+{
+	const font_t *f = ui_layout.tiny;
+	char line[64];
+	int y = f->h + 2, end = gfx_height() - f->h;
+
+	gfx_clear(ui_col.bg);
+	gfx_text(f, 0, 0, title, gfx_bpp() == 1 ? ui_col.fg : ui_col.dim);
+	for (const char *t = text; *t && y + f->h <= end; y += f->h) {
+		t = wrap_line(f, t, gfx_width(), line, sizeof line);
+		gfx_text(f, 0, y, line, ui_col.fg);
+	}
+	gfx_text(f, 0, end, hint, ui_col.fg);
+}
+#endif
+
 // s shortened at the end, at a word if one ends late enough, with an ellipsis: for a preview of longer text (a
 // message), where the start is what matters
 static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len)

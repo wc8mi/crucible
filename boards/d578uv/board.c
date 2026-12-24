@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // AnyTone AT-D578UV: board descriptor, clocks and reset-time pin levels, key map
+#include "app/sync_mode.h"
 #include "board.h"
 #include "config.h"
 #include "d578uv.h"
@@ -235,6 +236,9 @@ void board_init(void)
 	// the default settings
 	d578uv_flash.init();
 #endif
+	if (sync_mode_start()) {
+		return;		// a codeplug sync: no radio parts
+	}
 #if CONFIG_AIR
 	d578uv_air_init();	// before the modem task, which polls it
 #endif

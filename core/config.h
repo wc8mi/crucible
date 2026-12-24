@@ -177,6 +177,11 @@
 #ifndef CONFIG_CPS_OPENFW
 #define CONFIG_CPS_OPENFW		CONFIG_HOSTLINK
 #endif
+// The codeplug sync (design 195): a sync writes a spare bank in a mode of its own, entered by a restart, and one record
+// decides which bank the radio uses. The programs' other codeplug writes are left out
+#ifndef CONFIG_CODEPLUG_SYNC
+#define CONFIG_CODEPLUG_SYNC		0
+#endif
 #ifndef CONFIG_CPS_FAST
 #define CONFIG_CPS_FAST			(CONFIG_CPS_OPENFW && (CONFIG_DEBUGLINK || CONFIG_STUB_ENTRY))
 #endif

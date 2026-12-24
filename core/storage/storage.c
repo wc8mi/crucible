@@ -50,6 +50,9 @@ static uint8_t buffer[STORAGE_SECTOR] RFOUNDRY_COLD_RAM;	// task-side only (stor
 static bool buffer_taken;
 static storage_stats_t stats;
 static bool started;			// start-up is over: the housekeeping task runs
+#if CONFIG_CODEPLUG_SYNC
+static uint32_t bank_addr;		// the private bank in use: the only place saves go. 0: the old codeplug
+#endif
 static bool own_buffer;			// a small edit holds the shared buffer, for merged()
 // J0's first bytes, of the entry being written or finished. Under the storage lock; static to stay off the stack
 static uint8_t head[P_DATA];
@@ -142,6 +145,17 @@ uint32_t storage_theme_size(void)
 	return clear ? n : 0;
 }
 
+// The journal in use: the old one, or with a private bank its own two sectors (storage_start)
+static uint32_t jaddr(const hal_flash_map_t *m)
+{
+#if CONFIG_CODEPLUG_SYNC
+	if (bank_addr != 0) {
+		return m->native_addr + STORAGE_BANK_JOURNAL;
+	}
+#endif
+	return m->journal_addr;
+}
+
 static bool fail(void)
 {
 	stats.errors++;
@@ -210,7 +224,7 @@ static bool overlay(uint32_t addr, uint8_t *b, uint32_t len)
 	if (hi > addr + len) {
 		hi = addr + len;
 	}
-	return lo >= hi || rd(storage_map()->journal_addr + P_DATA + (lo - at), b + (lo - addr), hi - lo);
+	return lo >= hi || rd(jaddr(storage_map()) + P_DATA + (lo - at), b + (lo - addr), hi - lo);
 }
 
 // Whether the sector at dst is the one at src with the data of the patch in J0 for the sector at base over it. write:
@@ -247,8 +261,13 @@ static inline __attribute__((always_inline)) bool from_j1(uint32_t base, uint32_
 
 static bool target_ok(const hal_flash_map_t *m, uint32_t target)
 {
-	uint32_t j = m->journal_addr;
+	uint32_t j = jaddr(m);
 
+#if CONFIG_CODEPLUG_SYNC
+	if (bank_addr != 0 && (target < bank_addr || target - bank_addr >= STORAGE_BANK_SIZE)) {
+		return false;		// also an entry left for the other bank: nothing to finish
+	}
+#endif
 	return (target % STORAGE_SECTOR) == 0 && target < board.flash->size && target + STORAGE_SECTOR > target &&
 	       !(target + STORAGE_SECTOR > j && target < j + 2u * STORAGE_SECTOR);
 }
@@ -272,7 +291,7 @@ static uint32_t patch_len(const hal_flash_map_t *m)
 	if (get32(&head[0]) != P_MAGIC || len == 0 || len > P_MAX_OLD) {
 		return 0;
 	}
-	if (!flash_crc(m->journal_addr + P_DATA, len, storage_crc32(0, head, 12), &crc)) {
+	if (!flash_crc(jaddr(m) + P_DATA, len, storage_crc32(0, head, 12), &crc)) {
 		return P_UNREADABLE;
 	}
 	return crc == get32(&head[12]) ? P_DATA + len : 0;
@@ -282,7 +301,7 @@ static uint32_t patch_len(const hal_flash_map_t *m)
 // then rewritten from J1
 static bool patch_sector(const hal_flash_map_t *m, unsigned k)
 {
-	uint32_t j0 = m->journal_addr, j1 = j0 + STORAGE_SECTOR, len = get32(&head[8]);
+	uint32_t j0 = jaddr(m), j1 = j0 + STORAGE_SECTOR, len = get32(&head[8]);
 	uint32_t base = (get32(&head[4]) & ~(STORAGE_SECTOR - 1u)) + k * STORAGE_SECTOR;
 	uint32_t mark = j0 + P_MARK + 2u * k, bind = j0 + P_DATA + len + 4u * k, crc;
 	uint8_t mk[2], w[4] = { 0xFF, 0xFF, 0xFF, 0xFF }, half = (uint8_t)k;
@@ -322,7 +341,7 @@ static bool retired(void)
 // The entry in J0 is over: no erase of J0 cut half way may bring it back
 static bool journal_retire(const hal_flash_map_t *m)
 {
-	if (!clear(m->journal_addr + J_RETIRE, J_RETIRE_LEN)) {
+	if (!clear(jaddr(m) + J_RETIRE, J_RETIRE_LEN)) {
 		return false;
 	}
 	stats.pending = false;
@@ -344,7 +363,7 @@ static bool patch_finish(const hal_flash_map_t *m)
 // The whole-sector entry in J0: its header's CRC covers the target and J1's CRC
 static bool sector_finish(const hal_flash_map_t *m)
 {
-	uint32_t j1 = m->journal_addr + STORAGE_SECTOR, target = get32(&head[4]), crc;
+	uint32_t j1 = jaddr(m) + STORAGE_SECTOR, target = get32(&head[4]), crc;
 
 	if (!(flash_crc(target, STORAGE_SECTOR, 0, &crc) && crc == get32(&head[8])) &&
 	    !(flash_crc(j1, STORAGE_SECTOR, 0, &crc) && crc == get32(&head[8]) &&
@@ -366,7 +385,7 @@ static replay_t replay(const hal_flash_map_t *m)
 {
 	bool live = false, patch;
 
-	if (!rd(m->journal_addr, head, P_DATA)) {
+	if (!rd(jaddr(m), head, P_DATA)) {
 		return REPLAY_UNREADABLE;
 	}
 	patch = get32(&head[0]) == P_MAGIC;
@@ -405,7 +424,7 @@ static void journal_start(const hal_flash_map_t *m)
 	if (replay(m) == REPLAY_FAILED) {
 		for (unsigned i = 0; i < J_TRIES; i++) {
 			if (head[J_COUNT + i] != 0) {
-				(void)clear(m->journal_addr + J_COUNT + i, 1);
+				(void)clear(jaddr(m) + J_COUNT + i, 1);
 				break;
 			}
 		}
@@ -581,12 +600,35 @@ bool storage_init(void)
 	ready = true;
 	storage_lock();
 	region = scan_region(m);
+#if !CONFIG_CODEPLUG_SYNC
 	if (region == STORAGE_REGION_OURS) {
 		journal_start(m);
 	}
+#endif
 	storage_unlock();
 	return region == STORAGE_REGION_OURS;
 }
+
+#if CONFIG_CODEPLUG_SYNC
+void storage_start(uint32_t bank)
+{
+	bank_addr = bank;
+	storage_lock();
+	if (region == STORAGE_REGION_OURS) {
+		journal_start(storage_map());
+	}
+	storage_unlock();
+}
+
+bool storage_bank_journal_erase(void)
+{
+	uint32_t j = storage_map()->native_addr + STORAGE_BANK_JOURNAL;
+	storage_lock();
+	bool ok = er(j) && er(j + STORAGE_SECTOR);
+	storage_unlock();
+	return ok;
+}
+#endif
 
 bool storage_ready(void)
 {
@@ -706,14 +748,14 @@ bool storage_sector_write(uint32_t addr, const uint8_t *data)
 		storage_unlock();
 		return ok;
 	}
-	uint32_t j1 = m->journal_addr + STORAGE_SECTOR;
+	uint32_t j1 = jaddr(m) + STORAGE_SECTOR;
 	put32(&head[0], J_MAGIC);
 	put32(&head[4], addr);
 	put32(&head[8], storage_crc32(0, data, STORAGE_SECTOR));
 	put32(&head[12], storage_crc32(0, head, 12));
 	if (er(j1) && wr(j1, data, STORAGE_SECTOR) && same(j1, data, STORAGE_SECTOR) &&
-	    (stats.pending = true) && er(m->journal_addr) && wr(m->journal_addr, head, J_HDR_LEN) &&
-	    same(m->journal_addr, head, J_HDR_LEN)) {
+	    (stats.pending = true) && er(jaddr(m)) && wr(jaddr(m), head, J_HDR_LEN) &&
+	    same(jaddr(m), head, J_HDR_LEN)) {
 		ok = sector_finish(m);
 	}
 	storage_unlock();
@@ -780,8 +822,8 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 			memcpy(b + P_DATA, p, len);
 			memcpy(head, b, P_DATA);
 			stats.pending = true;
-			ok = er(m->journal_addr) && wr(m->journal_addr, b, P_DATA + len) &&
-			     same(m->journal_addr, b, P_DATA + len);
+			ok = er(jaddr(m)) && wr(jaddr(m), b, P_DATA + len) &&
+			     same(jaddr(m), b, P_DATA + len);
 			own_buffer = ok;
 			ok = ok && patch_finish(m);
 			own_buffer = false;
@@ -816,30 +858,32 @@ storage_native_t storage_native_erase(void)
 {
 	const hal_flash_map_t *m = storage_map();
 	// a map without a native area (a small chip's): nothing there to empty, so a factory reset goes on
-	if (storage_ready() && m != NULL && m->native_size == 0) {
+	if (storage_ready() && m != NULL && m->native_size <= STORAGE_NATIVE_PLAN) {
 		return STORAGE_NATIVE_BLANK;
 	}
 	if (!storage_ready() || m == NULL || (m->native_addr % STORAGE_SECTOR) != 0 ||
 	    (m->native_size % STORAGE_SECTOR) != 0 || m->native_addr + m->native_size > board.flash->size) {
 		return STORAGE_NATIVE_FAILED;
 	}
+	// The records and the private banks come first in the area: a factory reset leaves them
+	uint32_t from = m->native_addr + STORAGE_NATIVE_PLAN, size = m->native_size - STORAGE_NATIVE_PLAN;
 	storage_native_t r = STORAGE_NATIVE_FAILED;
 	uint8_t h[4];
 	storage_lock();
-	if (!journal_ready(m, m->native_addr, NULL, 0) || !rd(m->native_addr, h, sizeof(h))) {
+	if (!journal_ready(m, from, NULL, 0) || !rd(from, h, sizeof(h))) {
 		goto out;
 	}
 	if (get32(h) != STORAGE_NATIVE_MAGIC) {
-		r = blank(m->native_addr, m->native_size) ? STORAGE_NATIVE_BLANK : STORAGE_NATIVE_FOREIGN;
+		r = blank(from, size) ? STORAGE_NATIVE_BLANK : STORAGE_NATIVE_FOREIGN;
 		goto out;
 	}
-	for (uint32_t a = m->native_addr + m->native_size; a > m->native_addr; ) {
+	for (uint32_t a = from + size; a > from; ) {
 		a -= STORAGE_SECTOR;		// from the end: the header sector last
 		if (!blank(a, STORAGE_SECTOR) && !er(a)) {
 			goto out;
 		}
 	}
-	r = blank(m->native_addr, STORAGE_SECTOR) ? STORAGE_NATIVE_ERASED : STORAGE_NATIVE_FAILED;
+	r = blank(from, STORAGE_SECTOR) ? STORAGE_NATIVE_ERASED : STORAGE_NATIVE_FAILED;
 out:
 	storage_unlock();
 	return r;

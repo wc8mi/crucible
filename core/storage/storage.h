@@ -107,6 +107,22 @@ uint32_t storage_theme_size(void);
 // --- The native codeplug area (docs/spec/codeplug-native.md 4) ---
 // Its header sector starts with this magic (bytes 4F 44 52 4E, little endian). Nothing writes the area yet; the magic is what
 // tells our data from another firmware's there
+#if CONFIG_CODEPLUG_SYNC
+// The reserved area (native_addr): the codeplug's decision record, the private journal, the caller ID list's decision
+// record, then the two private banks. A bank holds the codeplug's sectors one after the other (codeplug/cp_bank.h)
+#define STORAGE_BANK_RECORD	0x00000u
+#define STORAGE_BANK_JOURNAL	0x06000u
+#define STORAGE_LIST_RECORD	0x08000u
+#define STORAGE_BANK_P		0x20000u
+#define STORAGE_BANK_Q		0x42000u
+#define STORAGE_BANK_SIZE	(34u * STORAGE_SECTOR)
+#define STORAGE_NATIVE_PLAN	0x64000u
+// After storage_init, once the bank in use is known (0: the old codeplug): finishes that bank's pending save
+void storage_start(uint32_t bank);
+bool storage_bank_journal_erase(void);
+#else
+#define STORAGE_NATIVE_PLAN	0u
+#endif
 #define STORAGE_NATIVE_MAGIC	0x4E52444Fu
 typedef enum {
 	STORAGE_NATIVE_BLANK,		// nothing there (or no native area in the map): nothing to do

@@ -3,6 +3,7 @@
 // Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
 // Baofeng DM-32UV: board descriptor, IO mux and reset-time pin levels, key map
+#include "app/sync_mode.h"
 #include "board.h"
 #include "config.h"
 #include "dm32.h"
@@ -224,6 +225,9 @@ void board_init(void)
 	board_power.init();
 	dm32_flash.init();
 	bf_cal_load(&hrc_flash_spi0, 0x710000u);	// other firmware may keep a decoded copy there
+	if (sync_mode_start()) {
+		return;		// a codeplug sync: no radio parts
+	}
 	dm32_pa_tune_load(&hrc_flash_spi0);	// after the calibration: a stored tuning is checked against its rows
 #if CONFIG_GPS
 	hrc_gps_init(&gps_cfg);

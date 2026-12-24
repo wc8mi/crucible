@@ -3,6 +3,7 @@
 // Copyright (c) 2026 David Behnke
 // UV380 family start-up: the RTOS heap in the CCM, clocks, reset-time pin levels, the LCD bus lock, the transmitter's
 // emergency off. The radio's descriptor, key map and differences are in its board.c (uvf.h)
+#include "app/sync_mode.h"
 #include "board.h"
 #include "config.h"
 #include "uvf.h"
@@ -132,6 +133,9 @@ void board_init(void)
 	uvf_power.init();
 	uvf_flash_init();
 	uvf_cal_load();
+	if (sync_mode_start()) {
+		return;		// a codeplug sync: no radio parts
+	}
 	uvf_pa_tune_load();	// after the calibration: a stored tuning is checked against its rows
 	if (uvf_variant.init != NULL) {
 		uvf_variant.init();

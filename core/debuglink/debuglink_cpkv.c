@@ -7,6 +7,7 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "codeplug/codeplug_kv.h"
+#include "codeplug/cp_bank.h"
 
 #if CONFIG_DMR_DATA_CORE || CONFIG_DMR_TRUNK
 #define VALUE_MAX	128u	// the longest value set through here: a request is at most DL_REQ_MAX bytes a piece
@@ -51,6 +52,19 @@ size_t __attribute__((noinline)) debuglink_cmd_cpkv(const uint8_t *req, uint16_t
 		}
 		return 3u + k;
 	}
+#if CONFIG_CODEPLUG_SYNC
+	case DL_CPKV_SET:
+	case DL_CPKV_REMOVE:
+		if (cp_bank() != CP_BANK_OLD) {
+			out[0] = DL_ST_REFUSED;		// a private bank changes in a sync or by an edit on the radio
+			return 1;
+		}
+		break;
+	default:
+		break;
+	}
+	switch (req[0]) {
+#endif
 	case DL_CPKV_SET: {	// key u16, offset u16, bytes: offset 0 replaces the value, else patches it from offset
 		if (len < 5u) {
 			out[0] = DL_ST_BAD_ARG;

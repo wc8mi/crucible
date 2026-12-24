@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug settings area (docs/spec/codeplug-settings.md). Reads walk the flash a few bytes at a time (no sector
 // in RAM, and nothing of the area kept between calls); a write applies a batch of sets and removes to the sector in
 // the storage's shared buffer and rewrites it through the journal in one step, so a power cut leaves the old area or
@@ -7,6 +8,7 @@
 #include <string.h>
 #include "codeplug.h"
 #include "codeplug_kv.h"
+#include "cp_bank.h"
 #include "board.h"
 #include "storage/storage.h"
 
@@ -25,8 +27,8 @@ static bool area_addr(uint32_t *addr)
 	if (m == NULL || codeplug_foreign() || board.flash->size == 0 || m->openfw_eeprom + CODEPLUG_KV_ADDR + STORAGE_SECTOR > board.flash->size) {
 		return false;
 	}
-	*addr = m->openfw_eeprom + CODEPLUG_KV_ADDR;
-	return true;
+	*addr = cp_phys(m->openfw_eeprom + CODEPLUG_KV_ADDR, NULL);
+	return *addr != UINT32_MAX;
 }
 
 // The header's state; on CODEPLUG_KV_VALID the header length, data length and CRC it names (the entries unchecked)

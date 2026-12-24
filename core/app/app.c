@@ -23,6 +23,8 @@
 #include "board.h"
 #include "hal_time.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/cp_bank.h"
+#include "app/sync_mode.h"
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "radio/radio.h"
@@ -106,6 +108,16 @@ static void startup_task(void *arg)
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
+#if CONFIG_CODEPLUG_SYNC
+	bool written = cp_bank_start();	// the bank in use, then its pending save; the old codeplug: older firmware's writes
+	if (sync_mode_enter()) {
+#if CONFIG_CPS_OPENFW
+		cps_openfw_start();
+#endif
+		hostlink_start();
+		sync_mode_run();
+	}
+#else
 	storage_init();			// finishes a codeplug sector rewrite a power cut interrupted
 	bool written = false;		// a commit below wrote a new codeplug
 #if CONFIG_CPS_FAST
@@ -113,6 +125,7 @@ static void startup_task(void *arg)
 #endif
 #if CONFIG_TFTP
 	written = tftp_codeplug_resume() || written;	// and a TFTP codeplug write's commit (before the codeplug is read)
+#endif
 #endif
 	settings_init();
 	settings_t *cp = settings_begin();
@@ -123,10 +136,22 @@ static void startup_task(void *arg)
 	if (written) {
 		cp->cp_flags &= (uint8_t)~SETTINGS_CP_ACCEPTED;	// "Use anyway" was for the codeplug replaced
 	}
+#if CONFIG_CODEPLUG_SYNC
+	// Each sync's VFO A once: the low bits of its number say which one was taken
+	bool vfo = cp_bank_record.state == DECISION_MADE && (cp->cp_flags >> SETTINGS_CP_SYNC_SHIFT) != (cp_bank_record.number & 0xFu);
+	if (vfo) {
+		cp->cp_flags = (uint8_t)((cp->cp_flags & 0xEu) | ((cp_bank_record.number & 0xFu) << SETTINGS_CP_SYNC_SHIFT));
+	}
+#endif
 	codeplug_accept((cp->cp_flags & SETTINGS_CP_ACCEPTED) != 0);
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	codeplug_init();
+#if CONFIG_CODEPLUG_SYNC && CONFIG_CPS_OPENFW
+	if (vfo) {
+		cps_openfw_vfo_synced(hal_millis());
+	}
+#endif
 	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
 	// second pass would read levels chosen since as former ones. A pass that failed keeps the old count for a rerun
 	codeplug_migrate_t mig = codeplug_power_migrate(settings_power_levels_loaded());

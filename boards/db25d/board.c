@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 // Radioddity DB25-D PRO: board descriptor, IO mux and reset-time pin levels, key map (docs/spec/hardware-db25d.md)
+#include "app/sync_mode.h"
 #include "board.h"
 #include "config.h"
 #include "db25d.h"
@@ -304,7 +305,9 @@ void board_init(void)
 {
 	db25d_power.init();
 #if CONFIG_GPS
-	hrc_gps_init(&gps_cfg);
+	if (!sync_mode_start()) {
+		hrc_gps_init(&gps_cfg);
+	}
 #endif
 	// Both calibration copies, the higher save counter wins (hardware-db25d.md 6.1). Without the NAND, the flash copy
 	bool nand = db25d_nand_init();
@@ -314,5 +317,7 @@ void board_init(void)
 	// the default settings, as before
 	nand_store_flash.init();
 #endif
-	db25d_pa_tune_load();	// after the page and the storage: a stored tuning is checked against the page's rows
+	if (!sync_mode_start()) {
+		db25d_pa_tune_load();
+	}	// after the page and the storage: a stored tuning is checked against the page's rows
 }
