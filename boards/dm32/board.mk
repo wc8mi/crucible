@@ -17,10 +17,6 @@ MCU_DEFS   += -DBOARD_BANDS_ALT	# bands.h: one table per RF section
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_SAFE_AREA=1 -DGFX_MAX_ROWS=320u
 # Transmit power tuning (pa_tune_dm32.c): own bytes for the calibration rows and radio levels, stored at 0x71F000
 BOARD_PA_TUNE := y
-# Opt-in DM-32 bench image. Only one-shot FM trials can exceed factory High.
-ifeq ($(DM32_PA_BENCH),y)
-MCU_DEFS += -DDM32_PA_BENCH=1
-endif
 # Scan timing measured on the SDR bench (ER #356): FM speech, DMR, P25 and NXDN calls at
 # squelch 5, the least value catching every call plus a margin. The dwell is set by CTCSS (70 ms; the scan's 25 ms
 # poll makes 55-75 one cost); the probes keep the defaults (a shorter FM probe leaves before the CTCSS decode)

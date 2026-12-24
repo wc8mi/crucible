@@ -2042,27 +2042,6 @@ static void test_pa_level_menu(void)
 	fake_radio.tx_drive_floor = NULL;
 }
 
-// The review of PR #582: who owns the drive while the menu holds the radio, and what a lost request may leave
-static int fake_guided_clears;
-static bool fake_guided_armed;
-static bool fake_guided_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
-{
-	(void)point; (void)hz; (void)dmr; (void)now_ms;
-	fake_guided_armed = step != 0u;
-	fake_guided_clears += step == 0u;
-	return true;
-}
-static const pa_tune_guided_t fake_guided = { .test = fake_guided_test };
-static const hal_pa_tune_t fake_pa_tune = { .guided = &fake_guided };
-
-// A board whose PTT path takes a wattmeter trial of its own over the drive set (boards/dm32 tx_ptt)
-static bool fake_tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
-{
-	if (fake_guided_armed)
-		fake_trial_drive = 999u;
-	return r_tx(hz, bw, p, t);
-}
-
 // Review of 5a7c0cf66, finding 2: a level's bounds and the menu's test drive come from the levels staged on the
 // screen, never the slot saved at the frequency. Staged 720/750 over a saved 700/700: level 0 may go up to the staged
 // level 1, and the test keys the staged drive and follows a live step up to that limit
@@ -2134,36 +2113,27 @@ static void test_pa_menu_staged_bounds(void)
 	sim_flash_free();
 }
 
-// Blocker 1: a menu test keys the drive the menu shows, whatever trial was armed before; the debug link's drive writes
-// stop while the menu holds the radio
-static void test_pa_menu_stale_drive(void)
+// The menu owns the transmitter from its open to its close (the debug link's drive writes stop), and a test keys the
+// drive the menu shows
+static void test_pa_menu_owner(void)
 {
 	setup_codeplug();
-	const uint32_t uhf = 446000000u, slot = 446500000u;
+	const uint32_t slot = 446500000u;
 	add(1, "UHF simplex", slot, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
 	start();
 	fake_radio.tx_drive = pa_override;
 	fake_radio.tx_drive_level = pa_base;
-	fake_radio.tx_ptt = fake_tx_ptt;
-	board.pa_tune = &fake_pa_tune;
-	fake_guided_clears = 0;
 
-	(void)fake_guided_test(0, slot, 50, false, now);	// a trial prepared on the same simplex frequency
-	CHECK(fake_guided_armed && !radio_pa_menu_owns());
+	CHECK(!radio_pa_menu_owns());
 	menu_hold(slot);
-	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && radio_pa_menu_owns() && !fake_guided_armed &&
-	      fake_guided_clears == 1);
-	(void)fake_guided_test(0, slot, 50, false, now);	// armed again during the hold (the link refuses it now)
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OPEN && radio_pa_menu_owns());
 	menu_level(0, 650);
 	menu_key(true);
-	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650);	// the plain key-up: no board trial
+	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650);
 	menu_key(false);
 	menu_close();
-	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && !radio_pa_menu_owns() && !fake_guided_armed);
-	(void)uhf;
+	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && !radio_pa_menu_owns());
 
-	board.pa_tune = NULL;
-	fake_radio.tx_ptt = NULL;
 	fake_radio.tx_drive = NULL;
 	fake_radio.tx_drive_level = NULL;
 }
@@ -2575,54 +2545,6 @@ static void test_pa_ext_lock(void)
 	fake_radio.tx_drive_top = NULL;
 	fake_radio.tx_drive_now = NULL;
 }
-
-#if CONFIG_PA_TUNE
-// Review of 4b1ffee5b, finding 3: the menu clears the board's own test under the lock it changes the owner with, the
-// one the link arms a test under. A test the link arms as soon as the menu has let the radio go is the next press's,
-// and no clear of the menu's lands outside the lock
-static int mc_depth, mc_unlocked;
-static bool mc_armed, mc_arm_on_release;
-static bool mc_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
-{
-	(void)point; (void)hz; (void)dmr; (void)now_ms;
-	mc_unlocked += mc_depth != 1;
-	mc_armed = step != 0u;
-	return true;
-}
-static const pa_tune_guided_t mc_guided = { .test = mc_test };
-static const hal_pa_tune_t mc_pa_tune = { .guided = &mc_guided };
-static void mc_lock(bool take)
-{
-	mc_depth += take ? 1 : -1;
-	if (!take && mc_depth == 0 && mc_arm_on_release && !radio_pa_menu_owns()) {
-		mc_arm_on_release = false;
-		mc_depth++;	// the link's arm, under the lock (debuglink_patune.c)
-		(void)mc_test(0, 446000000u, 50, false, now);
-		mc_depth--;
-	}
-}
-
-static void test_pa_menu_clear_lock(void)
-{
-	setup_codeplug();
-	const uint32_t uhf = 446000000u;
-	add(1, "UHF simplex", uhf, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
-	start();
-	board.pa_tune = &mc_pa_tune;
-	mc_depth = mc_unlocked = 0;
-	radio_sm_pa_lock_source(mc_lock);
-	mc_armed = true;
-	menu_hold(uhf);
-	CHECK(radio_pa_menu_owns() && !mc_armed && mc_unlocked == 0);	// the open clears the test armed before
-	mc_arm_on_release = true;
-	menu_close();
-	CHECK(!radio_pa_menu_owns() && !mc_arm_on_release);
-	CHECK(mc_armed && mc_unlocked == 0 && mc_depth == 0);	// the arm made after the release stays
-	radio_sm_pa_lock_source(NULL);
-	board.pa_tune = NULL;
-	mc_armed = false;
-}
-#endif
 
 // Blockers 3 and 4: busy channel lockout refuses a menu test, and a refused test waits for a new arm
 static void test_pa_menu_busy_refused(void)
@@ -24047,16 +23969,13 @@ int main(void)
 #if CONFIG_PA_LEVEL_MENU
 	test_pa_level_menu();
 	test_pa_menu_staged_bounds();
-	test_pa_menu_stale_drive();
+	test_pa_menu_owner();
 	test_pa_menu_lost_requests();
 	test_pa_menu_unarmed_refuses_ptt();
 	test_pa_menu_ptt_around_back();
 	test_pa_menu_ptt_queued_before_open();
 	test_pa_menu_busy_refused();
 	test_pa_ext_lock();
-#if CONFIG_PA_TUNE
-	test_pa_menu_clear_lock();
-#endif
 	test_pa_level_free();
 	test_pa_level_writes();
 	test_pa_presets_rules();

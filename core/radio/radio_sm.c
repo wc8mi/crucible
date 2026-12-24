@@ -1699,20 +1699,6 @@ bool radio_pa_menu_owns(void)
 	return pa_menu_rf;
 }
 
-// A wattmeter trial the board arms for itself (hal_pa_tune.h's guided test) would replace the menu's drive at the next
-// key-up: none outlives the menu taking the radio or letting it go. Called under radio_pa_ext_lock with the owner's
-// change, as the link arms a test: a test the link arms once the menu let the radio go stays
-static void pa_menu_guided_clear(uint32_t now_ms)
-{
-#if CONFIG_PA_TUNE
-	const hal_pa_tune_t *pt = board.pa_tune;
-	if (pt != NULL && pt->guided != NULL && pt->guided->test != NULL)
-		(void)pt->guided->test(0, 0, 0, false, now_ms);
-#else
-	(void)now_ms;
-#endif
-}
-
 static void pa_menu_unkey(radio_sm_t *sm)
 {
 	if (sm->view.pa_menu != RADIO_PA_MENU_KEYED)
@@ -1740,7 +1726,6 @@ static void pa_menu_drop(radio_sm_t *sm)
 	sm->pa_menu_refused = false;
 	sm->pa_menu_ended = sm->pa_menu_session;	// the screen opens it again only as a new session
 	radio_pa_ext_lock();
-	pa_menu_guided_clear(sm->led_now);
 	pa_menu_rf = false;
 	radio_pa_ext_unlock();
 	sm->view.pa_menu = RADIO_PA_MENU_OFF;
@@ -2856,7 +2841,6 @@ static bool pa_menu_keying(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t l
 	radio_ref_trim_tune(hz, false);
 	if (!board.radio->tx_drive(sm->pa_menu_drive))
 		return false;
-	// The plain key-up, never tx_ptt: a board's PTT path may take a trial drive of its own over the one set here
 	bool keyed = board.radio->tx(hz, bw, level, tone);
 	if (!keyed)
 		(void)board.radio->tx_drive(0);
@@ -2910,27 +2894,13 @@ static bool key_tx_on(radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power,
 	settings_pa_profile(hz, &saved);
 	uint16_t drive = physical_level < SETTINGS_PA_LEVELS ? saved.drive[physical_level] : 0u;
 	if (drive != 0u && pa_drive_valid_for(hz, physical_level, drive, saved.drive) && board.radio->tx_drive(drive)) {
-		bool keyed;
-#if CONFIG_PA_TUNE
-		if (ptt && board.radio->tx_ptt != NULL) {
-			keyed = board.radio->tx_ptt(hz, bw, power, tone);
-		} else
-#endif
-		{
-			keyed = board.radio->tx(hz, bw, power, tone);
-		}
+		bool keyed = board.radio->tx(hz, bw, power, tone);
 		if (!keyed)
 			(void)board.radio->tx_drive(0);
 		return keyed;
 	}
 #endif
-#if CONFIG_PA_TUNE
-	if (ptt && board.radio->tx_ptt != NULL) {
-		return board.radio->tx_ptt(hz, bw, power, tone);
-	}
-#else
-	(void)ptt;
-#endif
+	(void)ptt;	// only a calibration test asks who keys
 	return board.radio->tx(hz, bw, power, tone);
 }
 
@@ -12836,7 +12806,6 @@ static void pa_menu_hold(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
 		dmr_end(sm);
 		radio_pa_ext_lock();
 		pa_menu_rf = true;	// before anything keys: the debug link's drive writes stop here
-		pa_menu_guided_clear(now_ms);
 		radio_pa_ext_unlock();
 		sm->pa_menu = true;
 		sm->pa_menu_refused = false;

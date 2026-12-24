@@ -65,15 +65,14 @@ static bool ignored(uint8_t b) { return b == 1 && ignored_b; }
 static bool fixed_on;
 static bool level_fixed(uint8_t l) { return fixed_on && l != 1u; }
 static bool row_used(uint8_t b, uint8_t r) { return b != 1u || r != 0u; }
-static uint16_t trial_step, saved_steps[3];
+static uint16_t saved_steps[3];
 static uint32_t saved_hz;
 
-static uint16_t guide_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved)
+static uint16_t guide_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *saved)
 {
 	CHECK(point == 0);
 	if (*hz == 0u) *hz = saved_hz ? saved_hz : guide_point.hz;
 	memcpy(values, saved_steps, sizeof saved_steps);
-	*tested = false;
 	*saved = *hz == saved_hz;
 	return 154u;
 }
@@ -86,19 +85,11 @@ static pa_tune_result_t guide_set(uint8_t point, uint32_t hz, const uint16_t *va
 	return PA_TUNE_OK;
 }
 
-static int guide_unlocked_arms;
-static bool guide_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now)
-{
-	if (pa_lock_depth != 1)
-		guide_unlocked_arms++;
-	CHECK(point == 0 && now == 1234);
-	CHECK(step == 0 || (hz == guide_point.hz && !dmr));
-	trial_step = step;
-	return true;
-}
+// The operation a board's guided test had (debuglink_proto.h): nothing answers it
+#define GUIDED_TEST_WAS	6u
 
 static const pa_tune_guided_t guide = {
-	.count = 1, .points = &guide_point, .get = guide_get, .set = guide_set, .test = guide_test,
+	.count = 1, .points = &guide_point, .get = guide_get, .set = guide_set,
 };
 
 static pa_tune_result_t set(uint8_t b, const uint16_t *v)
@@ -302,7 +293,7 @@ static bool has_info(const char *s)
 #if CONFIG_PA_LEVEL_GUIDE
 // Review of 7176201d7, finding 3: the flags docs/spec/debuglink.md 3.31 gives the PATUNE requests and replies are the
 // ones this handler takes (test_levels: SLOT_STORE is 42 bytes with no flag byte, timed 1 is refused and any other
-// nonzero value a bad argument; GUIDED_GET's two bits). A flag the page names past these fails here
+// nonzero value a bad argument; GUIDED_GET's one bit). A flag the page names past these fails here
 static void test_doc_flags(void)
 {
 	static char doc[256 * 1024];
@@ -319,7 +310,7 @@ static void test_doc_flags(void)
 		return;
 	*to = '\0';
 	static const char *const known[] = {
-		"flags u8 (bit 0: trial used, bit 1: profile saved at this frequency)",
+		"flags u8 (bit 1: profile saved at this frequency; bit 0 is always 0)",
 		"timed u8 (0 manual; 1 refused; any other value a bad argument)",
 		("A request with `timed` 1 (a computer-timed transmission) is refused\n(`REFUSED`); any other value but 0 is "
 		 "a bad argument (2)."),
@@ -581,22 +572,7 @@ static void test_menu_owns(void)
 	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_REFUSED);
 	trial[6] = trial[7] = 0;
 	CHECK(cmd(trial, sizeof(trial)) == 1 && out[0] == DL_ST_OK);
-	const pa_tune_guided_t *was = tune.guided;
-	tune.guided = &guide;
-	uint8_t test[] = { DL_PATUNE_OP_GUIDED_TEST, 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
-		(uint8_t)(hz >> 24), 12, 0, 0 };
-	trial_step = 0;
-	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_REFUSED && trial_step == 0);
-	test[6] = 0;
-	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK);
 	menu_owned = false;
-	test[6] = 12;
-	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 12);
-	test[6] = 0;
-	CHECK(cmd(test, sizeof(test)) == 1 && out[0] == DL_ST_OK && trial_step == 0);
-	// Each arm the link makes ran under the lock that the radio task takes to change the owner
-	CHECK(guide_unlocked_arms == 0 && pa_lock_depth == 0);
-	tune.guided = was;
 }
 #endif
 #endif
@@ -641,7 +617,7 @@ static void test_guided(void)
 	const uint8_t info_req[] = { DL_PATUNE_OP_INFO };
 	const uint8_t get[] = { DL_PATUNE_OP_GUIDED_GET, 0, 0, 0, 0, 0 };
 	const uint32_t hz = guide_point.hz;
-	uint8_t req[] = { DL_PATUNE_OP_GUIDED_TEST, 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
+	uint8_t req[] = { GUIDED_TEST_WAS, 0, (uint8_t)hz, (uint8_t)(hz >> 8), (uint8_t)(hz >> 16),
 		(uint8_t)(hz >> 24), 12, 0, 0, 0, 0, 0 };
 	CHECK(cmd(get, sizeof get) == 1 && out[0] == DL_ST_UNAVAILABLE);
 	tune.guided = &guide;
@@ -649,15 +625,11 @@ static void test_guided(void)
 	      has("patune.guide.0.range=440000000|450000000\n"));
 	channel.tx_hz = channel.rx_hz = hz;
 	channel.mode = RADIO_MODE_FM;
-	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_OK && trial_step == 12);
-	channel.rx_only = true;
-	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_REFUSED && trial_step == 0);
-	channel.rx_only = false;
-	channel.tx_hz += 12500;
-	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_REFUSED);
-	channel.tx_hz = hz;
-	req[8] = 2;
+	// The board's guided test is gone: any request for it is a bad argument, a cancel too
 	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_BAD_ARG);
+	req[6] = 0;
+	CHECK(cmd(req, 9) == 1 && out[0] == DL_ST_BAD_ARG);
+	req[6] = 12;
 	req[0] = DL_PATUNE_OP_GUIDED_SET;
 	req[8] = 50;
 	req[10] = 154;
@@ -672,7 +644,7 @@ static void fuzz_guided(void)
 {
 	static const uint8_t seed[][42] = {
 		{ DL_PATUNE_OP_GUIDED_GET, 0 },
-		{ DL_PATUNE_OP_GUIDED_TEST, 0, 0x80, 0x6b, 0x95, 0x1a, 12 },
+		{ GUIDED_TEST_WAS, 0, 0x80, 0x6b, 0x95, 0x1a, 12 },
 		{ DL_PATUNE_OP_GUIDED_SET, 0, 0x80, 0x6b, 0x95, 0x1a, 12, 0, 50, 0, 154 },
 		{ DL_PATUNE_OP_SLOT_LIST },
 		{ DL_PATUNE_OP_SLOT_STORE, 0, 0x80, 0x6b, 0x95, 0x1a, 0, 0, 0, 0, 0x10, 0x02 },

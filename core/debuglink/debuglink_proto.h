@@ -136,7 +136,7 @@ enum {
 	DL_PATUNE_OP_COMMIT	= 4,	// band u8 -> none: store the band's held rows, all of them (bad argument: range,
 					// order or a row missing; refused: on air or not stored)
 	DL_PATUNE_OP_GUIDED_GET	= 5,	// point u8, Hz u32 -> Hz u32, max u16, flags u8, levels u16
-	DL_PATUNE_OP_GUIDED_TEST = 6,	// point u8, Hz u32, step u16, DMR u8 -> none; zero step cancels
+	// 6 was GUIDED_TEST, a trial the board armed for its next PTT: a bad argument now, not to be used again
 	DL_PATUNE_OP_GUIDED_SET	= 7,	// point u8, Hz u32, levels u16 -> none; all zero clears this point
 	DL_PATUNE_OP_LEVEL_INFO = 8,	// optional nonzero trial token, then read level names, drives, limits and status
 	DL_PATUNE_OP_LEVEL_TRIAL = 9,	// Hz u32, level u8, step u16, token u8, pulse u8; step 0 cancels

@@ -779,7 +779,7 @@ static void keyup_plan(uint32_t hz)
 }
 #endif
 
-static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone, bool ptt)
+static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
 	if (!board_in_band(hz, true) || rf_unlocked) {
 		return false;
@@ -794,15 +794,6 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
 	}
-#if CONFIG_PA_TUNE
-	uint16_t trial = dm32_pa_tune_trial(hz, ptt && have_rx && rx_hz == hz,
-					 mode == RADIO_MODE_FM, mode == RADIO_MODE_DMR, hal_millis());
-	if (trial != 0u) {
-		tx_drive = trial;
-	}
-#else
-	(void)ptt;
-#endif
 #if CONFIG_DMR
 	if (mode == RADIO_MODE_DMR) {
 		keyup_plan(hz);
@@ -868,18 +859,6 @@ static bool tx_start(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t 
 	ring_play();
 	return true;
 }
-
-static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
-{
-	return tx_start(hz, bw, power, tone, false);
-}
-
-#if CONFIG_PA_TUNE
-static bool tx_ptt(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
-{
-	return tx_start(hz, bw, power, tone, true);
-}
-#endif
 
 static void tx_end(bool keep)
 {
@@ -1436,9 +1415,6 @@ const hal_radio_t dm32_radio = {
 	.set_mode = set_mode,
 	.rx = rx,
 	.tx = tx,
-#if CONFIG_PA_TUNE
-	.tx_ptt = tx_ptt,
-#endif
 	.tx_off = tx_off,
 	.dmr_tx_end = hrc_dmr_tx_end,
 	.tx_tone = tx_tone,

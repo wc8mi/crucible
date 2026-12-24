@@ -24,7 +24,6 @@
 #define RECORD_SIZE	(3u * LEGACY_RECORD_SIZE)
 #define GUIDED_POINTS	3u
 #define GUIDED_TAG	1u
-#define TRIAL_MS	30000u
 
 static const pa_tune_guide_point_t guided_points[GUIDED_POINTS] = {
 	{ 146000000u, 144000000u, 148000000u },
@@ -51,10 +50,6 @@ _Static_assert(sizeof(tuning_record_t) + 8u == RECORD_SIZE, "keep the existing t
 #define DM32_PA_TUNE_MAX_UHF	0u
 #endif
 static const uint8_t cap_own[BANDS] = { DM32_PA_TUNE_MAX_VHF, DM32_PA_TUNE_MAX_UHF };
-
-#ifndef DM32_PA_BENCH
-#define DM32_PA_BENCH	0
-#endif
 
 // Highest PA drop-out floor (DM32_TUNE_FLOOR_DAC) lives in power_levels.h so PA tune and guided level bounds share it.
 
@@ -93,9 +88,6 @@ typedef struct {
 
 static tuning_snapshot_t snapshots[2];
 static uint8_t active_snapshot;
-static volatile uint32_t trial_hz, trial_start, tested_hz;
-static volatile uint16_t trial_step;
-static volatile bool trial_dmr;
 
 static void build_guided(guided_profile_t *profiles);
 
@@ -249,8 +241,6 @@ void dm32_pa_tune_load(const hal_flash_t *flash)
 		bands[b].max = cap(b);
 	}
 	memset(&stored, 0, sizeof stored);
-	trial_step = 0u;
-	tested_hz = 0u;
 	if (store != NULL && !record_sector_load(store, &pa_sector, (uint8_t *)&stored)) {
 		// A missing or torn new record leaves the latest legacy one available.
 		(void)record_sector_load(store, &legacy_sector, (uint8_t *)&stored);
@@ -316,8 +306,6 @@ static pa_tune_result_t set(uint8_t band, const uint16_t *values)
 
 static bool clear(void)
 {
-	trial_step = 0u;
-	tested_hz = 0u;
 	static const tuning_record_t none;
 	return save(&none);
 }
@@ -443,7 +431,7 @@ uint16_t dm32_pa_factory_high(uint32_t hz)
 	return (uint16_t)interpolate(w, lo * 16, hi * 16);
 }
 
-static uint16_t guided_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved)
+static uint16_t guided_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *saved)
 {
 	uint32_t saved_hz = active_tuning()->profiles[point].hz;
 	if (*hz == 0u) {
@@ -455,7 +443,6 @@ static uint16_t guided_get(uint8_t point, uint32_t *hz, uint16_t *values, bool *
 		values[l] = step < max ? step : max;
 	}
 	*saved = max != 0u && saved_hz == *hz;
-	*tested = max != 0u && tested_hz == *hz;
 	return max;
 }
 
@@ -488,53 +475,14 @@ static pa_tune_result_t guided_set(uint8_t point, uint32_t hz, const uint16_t *v
 	for (uint8_t l = 0; l < LEVELS; l++) {
 		next.guided[point][l] = (uint8_t)values[l];
 	}
-	trial_step = 0u;
-	tested_hz = 0u;
 	return save(&next) ? PA_TUNE_OK : PA_TUNE_STORE;
-}
-
-static bool guided_test(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms)
-{
-	trial_step = 0u;
-	tested_hz = 0u;
-	if (step == 0u) {
-		return true;
-	}
-	uint16_t max = guided_cap(point, hz);
-	if (DM32_PA_BENCH && !dmr && max != 0u) {
-		max = UINT8_MAX;
-	}
-	if (hz % 10u != 0u || step > max) {
-		return false;
-	}
-	trial_start = now_ms;
-	trial_hz = hz;
-	trial_dmr = dmr;
-	trial_step = step;
-	return true;
-}
-
-uint16_t dm32_pa_tune_trial(uint32_t hz, bool simplex_ptt, bool fm, bool dmr, uint32_t now_ms)
-{
-	if (!simplex_ptt) {
-		return 0u;
-	}
-	uint16_t step = trial_step;
-	trial_step = 0u;
-	if (step == 0u || !(trial_dmr ? dmr : fm) || hz != trial_hz || now_ms - trial_start >= TRIAL_MS) {
-		return 0u;
-	}
-	tested_hz = hz;
-	return step * 16u;
 }
 
 static const pa_tune_guided_t guided = {
 	.count = GUIDED_POINTS,
 	.points = guided_points,
-	.bench_max = DM32_PA_BENCH ? UINT8_MAX : 0u,
 	.get = guided_get,
 	.set = guided_set,
-	.test = guided_test,
 };
 
 static uint16_t level_drive(uint8_t band, uint8_t point, uint8_t level)

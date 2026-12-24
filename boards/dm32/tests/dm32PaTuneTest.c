@@ -23,11 +23,7 @@ static int failures;
 #define VHF_MAX		180	// DM32_PA_TUNE_MAX_VHF from the build
 #define UHF_MAX		170
 #else
-#if DM32_PA_BENCH
-#define TEST_NAME	"dm32PaTuneTestBench"
-#else
 #define TEST_NAME	"dm32PaTuneTest"
-#endif
 #define VHF_MAX		193	// the VHF high row's top: 189 + 4
 #define UHF_MAX		176	// the UHF high row's top at point 0
 #endif
@@ -499,10 +495,10 @@ static void test_guided_profiles(void)
 	      g->points[2].hz == 436000000u);
 
 	uint16_t v[DM32_POWER_LEVELS];
-	bool tested, saved;
+	bool saved;
 	uint32_t hz = 0u;
-	uint16_t cap = g->get(1, &hz, v, &tested, &saved);
-	CHECK(hz == 446000000u && cap >= 150u && !tested && !saved);
+	uint16_t cap = g->get(1, &hz, v, &saved);
+	CHECK(hz == 446000000u && cap >= 150u && !saved);
 	const uint32_t custom = 446012500u;
 	const uint16_t upper[] = { 8, 16, 98, 150, 150 };
 	const uint16_t lower[] = { 9, 18, 80, 140, 150 };
@@ -528,7 +524,7 @@ static void test_guided_profiles(void)
 
 	dm32_pa_tune_load(&flash);
 	hz = 0u;
-	CHECK(g->get(1, &hz, v, &tested, &saved) > 0u && hz == custom && saved && !tested);
+	CHECK(g->get(1, &hz, v, &saved) > 0u && hz == custom && saved);
 	CHECK(memcmp(v, upper, sizeof upper) == 0);
 	CHECK(dm32_pa_tune_drive(436000000u, 1) == lower[1] * 16u);
 	CHECK(pt->own(UHF, LOW, 0) == NONE);
@@ -540,51 +536,8 @@ static void test_guided_profiles(void)
 	CHECK(pt->clear());
 	dm32_pa_tune_load(&flash);
 	hz = 0u;
-	CHECK(g->get(1, &hz, v, &tested, &saved) == cap && hz == 446000000u && !saved);
+	CHECK(g->get(1, &hz, v, &saved) == cap && hz == 446000000u && !saved);
 	CHECK(dm32_pa_tune_drive(custom, 1) == dm32_level_drive_at(custom, 1));
-}
-
-static void test_guided_trial(void)
-{
-	start();
-	const pa_tune_guided_t *g = pt->guided;
-	uint32_t hz = 146000000u;
-	uint16_t v[DM32_POWER_LEVELS];
-	bool tested, saved;
-	CHECK(!g->test(1, hz, 16, false, 100u));
-#if DM32_PA_BENCH
-	CHECK(g->bench_max == 255u);
-	CHECK(!g->test(0, hz, 256, false, 100u));
-	CHECK(!g->test(0, hz, 255, true, 100u));
-	CHECK(g->test(0, hz, 255, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 110u) == 4080u);
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 120u) == 0u);
-	const uint16_t above_factory[DM32_POWER_LEVELS] = { 10u, 20u, 30u, 40u, 255u };
-	CHECK(g->set(0, hz, above_factory) == PA_TUNE_RANGE);
-#else
-	CHECK(g->bench_max == 0u);
-	CHECK(!g->test(0, hz, 255, false, 100u));
-#endif
-	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz + 10u, true, true, false, 110u) == 0);
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 120u) == 0);
-	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, true, false, true, 110u) == 0);
-	CHECK(g->test(0, hz, 16, false, 100u));
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 30100u) == 0);
-	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested && !saved);
-	CHECK(g->test(0, hz, 16, false, UINT32_MAX - 5u));
-	CHECK(dm32_pa_tune_trial(hz, false, true, false, 5u) == 0u);
-	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 10u) == 256u);
-	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && tested && !saved);
-	CHECK(dm32_pa_tune_trial(hz, true, true, false, 11u) == 0);
-	CHECK(g->test(0, hz, 8, true, 200u));
-	CHECK(dm32_pa_tune_trial(hz, true, false, true, 210u) == 128u);
-	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && tested);
-	CHECK(g->test(0, hz, 0, false, 220u));
-	CHECK(g->get(0, &hz, v, &tested, &saved) > 0u && !tested);
-	CHECK(writes == 0);
 }
 
 static void test_no_calibration(void)
@@ -596,7 +549,6 @@ static void test_no_calibration(void)
 	dm32_pa_tune_load(&flash);
 	CHECK(pt->bands[VHF].max == 0 && pt->bands[UHF].max == 0);
 	CHECK(pt->factory(VHF, LOW, 0) == NONE);
-	CHECK(!pt->guided->test(0, 146000000u, 255, false, 100u));
 	table(t);
 	t[HIGH * 5 + 0] = 170;
 	CHECK(pt->set(UHF, t) == PA_TUNE_RANGE && writes == 0);
@@ -643,7 +595,6 @@ int main(void)
 	test_legacy_migration();
 	test_ignored();
 	test_guided_profiles();
-	test_guided_trial();
 	test_no_calibration();
 	test_no_flash();
 #else

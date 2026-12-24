@@ -46,14 +46,11 @@ typedef struct {
 typedef struct {
 	uint8_t count;
 	const pa_tune_guide_point_t *points;
-	uint16_t bench_max;	// optional maximum for temporary FM tests in a bench build (0: no bench mode)
 	// Effective drive steps at *hz (0 selects the saved frequency or the suggested one).
 	// Returns the maximum permitted step, or 0 without factory calibration.
-	uint16_t (*get)(uint8_t point, uint32_t *hz, uint16_t *values, bool *tested, bool *saved);
+	uint16_t (*get)(uint8_t point, uint32_t *hz, uint16_t *values, bool *saved);
 	// Store every level in this slot, or clear it with an all-zero table.
 	pa_tune_result_t (*set)(uint8_t point, uint32_t hz, const uint16_t *values);
-	// Arm a time-limited test for the next simplex PTT at this frequency and mode. Zero cancels it.
-	bool (*test)(uint8_t point, uint32_t hz, uint16_t step, bool dmr, uint32_t now_ms);
 } pa_tune_guided_t;
 
 typedef struct {

@@ -1579,8 +1579,6 @@ can override a calibration row or the drive for a radio power level. The factory
 
 The cap is a draft: no wattmeter session has set it yet. Set it per band from the measurements of
 [power-calibration.md](../testing/power-calibration.md), never above the PA's rating.
-An opt-in build with `DM32_PA_BENCH=y` allows one-shot FM trials up to step 255 on the supported calibration
-frequencies. It keeps the normal limits for saved profiles, manual tables, and DMR trials.
 
 ---
 

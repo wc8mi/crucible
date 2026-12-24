@@ -54,9 +54,6 @@ static void info(const hal_pa_tune_t *pt, dl_text_t *t)
 			const pa_tune_guide_point_t *p = &pt->guided->points[i];
 			dl_text(t, "patune.guide.%u.range=%lu|%lu\n", i, (unsigned long)p->low_hz, (unsigned long)p->high_hz);
 		}
-		if (pt->guided->bench_max != 0u) {
-			dl_text(t, "patune.guide.bench_max=%u\n", pt->guided->bench_max);
-		}
 	}
 	if (pt->unordered_rows != 0u) {
 		dl_text(t, "patune.unordered=");
@@ -170,16 +167,6 @@ static size_t commit(const hal_pa_tune_t *pt, uint8_t b, uint8_t *out)
 	return status(out, whole ? set_status(pt->set(b, held.values)) : DL_ST_BAD_ARG);
 }
 
-// The calibration menu holds the transmitter (radio.h radio_pa_menu_t): trials of another kind are refused
-static bool menu_owns(void)
-{
-#if CONFIG_PA_LEVEL_MENU
-	return radio_pa_menu_owns();
-#else
-	return false;
-#endif
-}
-
 static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	const pa_tune_guided_t *g = pt->guided;
@@ -193,41 +180,17 @@ static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, 
 	uint32_t hz = get16(req + 2) | ((uint32_t)get16(req + 4) << 16);
 	uint16_t values[PA_TUNE_LEVELS_MAX];
 	if (req[0] == DL_PATUNE_OP_GUIDED_GET && len == 6u && cap >= 8u + 2u * pt->levels) {
-		bool tested, saved;
-		uint16_t max = g->get(point, &hz, values, &tested, &saved);
+		bool saved;
+		uint16_t max = g->get(point, &hz, values, &saved);
 		out[0] = DL_ST_OK;
 		put16(out + 1, (uint16_t)hz);
 		put16(out + 3, (uint16_t)(hz >> 16));
 		put16(out + 5, max);
-		out[7] = (tested ? 1u : 0u) | (saved ? 2u : 0u);
+		out[7] = saved ? 2u : 0u;
 		for (uint8_t l = 0; l < pt->levels; l++) {
 			put16(out + 8u + 2u * l, values[l]);
 		}
 		return 8u + 2u * pt->levels;
-	}
-	if (req[0] == DL_PATUNE_OP_GUIDED_TEST && len == 9u && req[8] <= 1u) {
-		uint16_t step = get16(req + 6);
-		bool dmr = req[8] != 0u;
-		if (step != 0u && menu_owns()) {
-			// The calibration menu chose the drive its tests key (radio.h radio_pa_menu_t): no trial of the board's
-			return status(out, DL_ST_REFUSED);
-		}
-		if (step != 0u) {
-			channel_t ch;
-			radio_get_channel_profile(&ch);
-			if (radio_get_state() != RS_IDLE || ch.rx_only || (dmr && !CONFIG_DMR) ||
-			    ch.mode != (dmr ? RADIO_MODE_DMR : RADIO_MODE_FM) || ch.rx_hz != ch.tx_hz || ch.tx_hz != hz) {
-				(void)g->test(point, hz, 0u, false, hal_millis());
-				return status(out, DL_ST_REFUSED);
-			}
-		}
-		// Armed under the radio's lock (radio.h radio_pa_ext_lock): the menu can't take the transmitter between the
-		// owner check and the arm, so its own clear (pa_menu_guided_clear) is never overtaken
-		radio_pa_ext_lock();
-		uint8_t st = step != 0u && menu_owns() ? DL_ST_REFUSED :
-			     g->test(point, hz, step, dmr, hal_millis()) ? DL_ST_OK : DL_ST_BAD_ARG;
-		radio_pa_ext_unlock();
-		return status(out, st);
 	}
 	if (req[0] == DL_PATUNE_OP_GUIDED_SET && len == 6u + 2u * pt->levels) {
 		if (radio_get_state() == RS_TX) {
@@ -242,6 +205,16 @@ static size_t guided(const hal_pa_tune_t *pt, const uint8_t *req, uint16_t len, 
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
+// The calibration menu holds the transmitter (radio.h radio_pa_menu_t): trials of another kind are refused
+static bool menu_owns(void)
+{
+#if CONFIG_PA_LEVEL_MENU
+	return radio_pa_menu_owns();
+#else
+	return false;
+#endif
+}
+
 static bool level_supported(void)
 {
 	return CONFIG_FM && board.radio != NULL && board.radio->tx_drive_level != NULL && board.radio->tx_drive != NULL &&

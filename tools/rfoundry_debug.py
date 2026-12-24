@@ -954,7 +954,7 @@ class DebugLink:
         if len(data) != 7 + 2 * levels:
             raise DebugLinkError(f"patune: invalid guided reply ({len(data)} bytes)")
         hz, limit, flags, *steps = struct.unpack(f"<IHB{levels}H", data)
-        return {"hz": hz, "max": limit, "tested": bool(flags & 1), "saved": bool(flags & 2), "steps": steps}
+        return {"hz": hz, "max": limit, "saved": bool(flags & 2), "steps": steps}
 
     # ── the air interface (CONFIG_AIR_RAW, docs/spec/debuglink.md 3.28) ──
     def air_status(self):

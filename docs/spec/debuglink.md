@@ -1251,8 +1251,8 @@ a factory table or exact-frequency presets answers with status 4. Values are u16
 | 2 | ROW | band u8, row u8, points values | none. One row of a band's new table, held until COMMIT. 0xFFFF at a point leaves the factory value in force there |
 | 3 | CLEAR | none | none. Removes every override, including guided profiles, and drops held rows |
 | 4 | COMMIT | band u8 | none. Stores the band's held rows as its own values: the whole band or nothing. Drops the held rows |
-| 5 | GUIDED_GET | slot u8, frequency u32 (Hz, 0 selects the saved or default frequency) | frequency u32, max step u16, flags u8 (bit 0: trial used, bit 1: profile saved at this frequency), one u16 drive step per power level |
-| 6 | GUIDED_TEST | slot u8, frequency u32, drive step u16 (0 cancels), mode u8 (0 FM, 1 DMR) | none. Stages the drive for one matching key-up |
+| 5 | GUIDED_GET | slot u8, frequency u32 (Hz, 0 selects the saved or default frequency) | frequency u32, max step u16, flags u8 (bit 1: profile saved at this frequency; bit 0 is always 0), one u16 drive step per power level |
+| 6 | (removed) | was GUIDED_TEST, a drive staged for the next PTT | bad argument (2). Not to be used again |
 | 7 | GUIDED_SET | slot u8, frequency u32, one u16 drive step per power level (all 0 clears the slot) | none. Stores all levels together |
 | 8 | LEVEL_INFO | optional nonzero trial token u8 | Key-value text with `hz`, `ready` (1 for tone-free simplex FM), `levels`, `trial`, `token`, `pulse_ms`, `free=1` where the board leaves every level to the user at `hz` (absent otherwise, see below), and one `level.<index>=base\|min\|max\|saved\|name` per logical level. `alias.<index>=<index>` appears for levels that share another level’s physical adjustment |
 | 9 | LEVEL_TRIAL | frequency u32, level u8, drive u16, token u8 (nonzero), timed u8 (0 manual; 1 refused; any other value a bad argument) | none. Drive 0 cancels the matching token |
@@ -1286,11 +1286,9 @@ tunable bounds are currently empty still reports its factory `base` (with `min=0
 clearing that level to zero remains permitted in both single-level and all-level restores. The firmware checks
 calibrated limits and ordering again at key-up and clears the override when FM or digital transmit ends.
 
-While the radio's calibration menu holds the transmitter (`CONFIG_PA_LEVEL_MENU`, [ui.md](ui.md) 2.8), LEVEL_TRIAL and
-GUIDED_TEST with a nonzero drive answer REFUSED, as do RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8): the menu chose
-the drive its tests key. A cancel (drive 0) still goes through. The menu clears a staged guided trial when it opens and
-when it closes, under the radio's lock with the owner's change, and its tests key the board's plain transmit path, never
-a staged trial.
+While the radio's calibration menu holds the transmitter (`CONFIG_PA_LEVEL_MENU`, [ui.md](ui.md) 2.8), LEVEL_TRIAL with
+a nonzero drive answers REFUSED, as do RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8): the menu chose
+the drive its tests key. A cancel (drive 0) still goes through.
 
 LEVEL_TRIAL queues a manual-PTT trial on the radio task, stamping the current disconnect epoch into each queued
 request so a pre-disconnect arm cannot be revived by a later enqueue attempt. It requires idle tone-free simplex FM, normal transmit
@@ -1346,13 +1344,9 @@ ROW request selects the automatic drive.
 
 Boards with guided calibration advertise `patune.guided`, the default frequencies in Hz separated by `|`, and
 `patune.guide.<slot>.range`, the inclusive lower and upper bounds in Hz separated by `|`. GUIDED_GET reports a
-maximum of 0 if the frequency lacks usable calibration. GUIDED_TEST requires an idle radio on a transmit-enabled
-simplex channel with the requested mode and frequency. It never starts a transmission. The trial expires after
-30 seconds or the next simplex PTT key-up, whichever comes first. Automatic transmissions leave it armed. A
-matching PTT key-up sets bit 0 in GUIDED_GET at the tested frequency until the trial is canceled, restaged, or saved. GUIDED_SET refuses writes while transmitting (7), and
-refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted.
-An opt-in bench build can advertise `patune.guide.bench_max` for temporary FM trials. GUIDED_GET still reports
-the maximum for a saved profile. Zero in GUIDED_TEST cancels the trial.
+maximum of 0 if the frequency lacks usable calibration. GUIDED_SET refuses writes while transmitting (7), and
+refuses drives outside the allowed range or out of order (2). Equal adjacent steps are permitted. No operation tests a
+guided profile's drive: a radio's levels are tested from its own menu ([ui.md](ui.md) 2.8) or with LEVEL_TRIAL.
 
 - COMMIT and CLEAR are refused (7) while transmitting, and when the board can't store them. ROW only holds values, so
   it is taken at any time.
@@ -1414,7 +1408,7 @@ without `CONFIG_CRASH_LOG` answers unavailable to a watch.
   and ends in a restart (3.22).
 - HWOPT SET is refused while transmitting (3.25).
 - PATUNE writes only the board's own tuning record. COMMIT, CLEAR, and GUIDED_SET are refused while transmitting.
-  GUIDED_TEST stages a drive value for a matching key-up (3.31).
+  LEVEL_TRIAL arms a drive for the operator's next PTT (3.31).
 - SUPPORT only reads, and HASH reads at most 32 KB of program flash per request (3.29).
 - AIR (bench builds only) keys the transmitter only through the radio core, which applies its transmit checks and the
   lowest power level; without the core's hook TX_KEY is unavailable (3.28).
