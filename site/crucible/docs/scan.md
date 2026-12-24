@@ -150,7 +150,7 @@ The view shows signal bars with a history fade. Only a real call stamps history 
 
 On a tall display, **Down** past the last slot opens **Last heard** under the slots. On a 128×64 display, **Down** past the last slot opens **Last heard** as a second page. **Back** returns to the slots.
 
-**OK** on a slot opens its menu. Select a call and push **#** to open **Reply privately**, **Talk here** and **Pin to slot**. On a radio without **#**, hold **OK**. **Talk here** stays in Quick Watch and tunes that channel.
+**OK** on a slot opens its menu. Select a call and push **#** to open **Reply privately** and **Pin to slot**. On a radio without **#**, hold **OK**. **Pin to slot** shows only when a slot is free.
 
 A 160×128 display shows one **Heard** line for the newest call. A 160×120 display keeps the bars and the PTT line.
 

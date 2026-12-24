@@ -5,11 +5,11 @@
 
 | | |
 |---|---|
-| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). **Stage 2 does not fit the MD-UV380** and needs a decision from Dave ([sizes after the first review](#sizes-after-the-first-review)). |
+| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). Talk here is left out of 0.16 and comes back later ([after the second review](#stage-2-after-its-second-review)). |
 | Date | 2026-12-23 |
 | Baseline | `releases/0.16` at `f0346ba1a` |
 | Decides | One Last heard list for the whole radio, where PTT goes from it, the screens, the stages and their tests |
-| Changes | [ADR 015](adr/015-views-and-quick-watch-slots.md), A5 (Talk here) and A6 (the Last heard page row), by an Amendment 2 written in Stage 1 |
+| Changes | [ADR 015](adr/015-views-and-quick-watch-slots.md), A5 (Talk here, now left out of 0.16) and A6 (the Last heard page row), by its Amendment 2 |
 
 Each rule is marked by where it comes from:
 
@@ -92,7 +92,7 @@ firmware holds five or six copies of that structure. The UI never holds a second
 |---|---|---|
 | Home, "stations heard" (`CONFIG_HEARD_LIST`, `ui_screens.c`) | 5 stations, played digital calls | Draws the store |
 | Scan "Last caller" (`scan_heard()`, `radio_sm.c`) | 5 channels, cleared at scan start | Draws the store |
-| Quick Watch Last heard, page and Talk here (`ui_quickwatch.c`) | The scan's 5 entries | Draws the store. Talk here and Pin to a slot stay, as actions on an entry |
+| Quick Watch Last heard, page and Talk here (`ui_quickwatch.c`) | The scan's 5 entries | Draws the store. Pin to a slot stays, as an action on an entry. Talk here is left out of 0.16 |
 | `Recent` screen (`ui_app.c`) | 12 DMR and YSF calls, in and out, with GPS distance | Stays as it is. It also lists outgoing calls, so it is a call log (question Q6) |
 
 This is with the switch on. With it off, all of these stay as they are today (section 9).
@@ -689,7 +689,7 @@ Stage 2 differs from this plan in these points:
 - A WIRES-X request ends a jump, and is refused on every highlighted row.
 - A row heard on a trunked channel only tunes.
 - An emergency that starts during a transmission to a temporary target begins when that transmission ends.
-- Talk here on a Quick Watch slot is as in Stage 1: the talkgroup only, with the channel's own timeslot and color code.
+- Talk here is left out ([after the second review](#stage-2-after-its-second-review)).
 
 ### Stage 2, after its first review
 
@@ -704,7 +704,7 @@ target line is refused without any code of its own. J1, J2 and J4 stay: after a 
 | 2 | The target line and Home after a jump show the timeslot and the code that are sent, `TG 91 TS2 CC1` | `ui_lh_target()` |
 | 3 | The scan's list has the target line in place of its key hint while an entry is highlighted | `ui_lh_draw_list()` |
 | 4 | A message on a list with an entry highlighted is drawn above the target line | `ui_lh_draw_list()` |
-| 5 | OK, Reply privately and Talk here clear a talkgroup that the operator dialed before. A highlight does not | `lh_tune()` |
+| 5 | OK and Reply privately clear a talkgroup that the operator dialed before. A highlight does not | `lh_tune()` |
 | 6 | After a jump, Home's NAC, RAN, CAN or DG-ID is the one that PTT sends, not the channel's | `code_shown()` in `ui_screens.c` |
 | 7 | After a jump, PTT inside an ordinary menu calls the target that Home showed, as it does for a stored channel | `lh_ptt_why()`: it checks the screen only while an entry is highlighted |
 | 8 | With the backlight fully off and an entry highlighted, the first PTT is refused and lights the display. A dimmed display counts as shown | `ui_lh_report()`, its `dark` argument |
@@ -762,6 +762,26 @@ No single drop is enough for the MD-UV380 now. Measured for a decision, none of 
 | DM-1701 DMR IP extra | Tone search and zone priority | **768 over** |
 |  | Last heard | 4,324 |
 
+### Stage 2, after its second review
+
+The review found that Talk here in Quick Watch could transmit with less than the call had, or on a channel that the
+screen did not name. Checking every path to PTT found the same fault in two older places. Dave decided on 2026-12-24:
+
+| Decision | Where |
+|---|---|
+| Talk here is left out of 0.16 on every radio and comes back in a later release. A highlighted call with PTT, OK to tune its channel, Reply privately and Pin to a slot stay in Quick Watch | [ADR 015](adr/015-views-and-quick-watch-slots.md), Amendment 2, item 6 |
+| The MD-UV380 default, 10 W and maximal images leave out the task stacks view and the battery graph. The crash log stays | `boards/mduv380/config.mk` |
+| The two DM-1701 debug extras leave Last heard out, and get their crash log screen back | `boards/dm1701/board.toml` |
+
+The other changes:
+
+| # | What the operator sees | Where to change it |
+|---|---|---|
+| 1 | Dual watch and Quick Watch: when the selected channel or the marked slot can't be tuned, PTT is refused. Before, it transmitted on the channel the receiver was on. A WIRES-X request follows the same rule | `ptt_untuned()` |
+| 2 | The backlight goes off only after the radio core knows that the target line can't be read, so the first PTT in the dark never calls anyone | `ui.c`, `ui_lh_report()` |
+| 3 | OK on an entry while a PA level is stored, or while the P25 parrot or the microphone test runs, is refused with a message and no tone. Before, the keys and PTT stayed blocked | The top of `key_filter()` |
+| 4 | An entry heard on a VFO is answered with that VFO's own codes, not those of the channel in use | `lh_resolve()` |
+
 ## 11. Stages
 
 Each stage is one pull request to `releases/0.16`. The next stage starts when the one before it is accepted. A
@@ -777,7 +797,7 @@ Contents: the store, the switch, the full page, the menu row and key function, H
 store, Pin on an entry, **the key order and the PTT check of section 3**, and ADR 015 Amendment 2.
 
 There is no override and no jump yet. With no row highlighted, PTT already works as H1 says. With any row highlighted,
-PTT is refused, so no build shows a highlight that PTT ignores. OK does nothing, and Talk here works as it does today.
+PTT is refused, so no build shows a highlight that PTT ignores. OK does nothing, and Talk here works as it did before.
 No release is made between Stage 1 and Stage 2, because this state does not meet H3.
 
 | Host test | Checks |

@@ -518,8 +518,11 @@ Last heard rules of A5 and the "Last heard page" row of A6.
    privately** in the entry's menu. A6's "Does not key" becomes these rules.
 5. **Keys before PTT come first.** PTT waits up to 500 ms for keys already pressed, so it acts on the highlight the
    operator chose. After that it is refused.
-6. **Talk here** (A5) stays inside a Quick Watch session, on the highlighted entry's menu. It does not key.
-7. **Slots.** The slots, the marker and Auto work as before. A call that moves the marker does not change the slot's
+6. **Talk here** (A5 and the Last heard page row of A6) is withdrawn from 0.16 on every radio, and comes back in a later
+   release (Dave, 2026-12-24). It armed PTT with less than the call had, or for a channel that the page did not name. To
+   answer a call of another channel, OK leaves Quick Watch and tunes it. PTT on a highlighted call and Pin to a slot stay.
+7. **Slots.** The slots, the marker and Auto work as before. PTT is refused when the marked slot can't be tuned; it never
+   talks on the channel the receiver happens to be on. A call that moves the marker does not change the slot's
    talkgroup.
 
 Dave has not confirmed the defaults listed in the plan's section 13. Each one is kept in one place, so it can change.

@@ -26,10 +26,9 @@ matching tone, or FM with no tone open for one second) raises history and Last h
 radio does not play. Noise on FM still opens the speaker and can hold the scan. On a tall display, **Down** past the
 last slot (or **Add channel...**) opens the **Last heard** list under the slots. On a 128×64 display, **Down** past
 the last slot (or **Add channel...**) opens **Last heard** as a second page. **Back** returns to the
-slots. **OK** on a slot still opens its menu. **Talk here** stays in Quick Watch and tunes that channel, including a
-channel that is no longer in a slot. **Pin to slot** appears when a slot is free. On a radio with the radio-wide [Last heard](#last-heard) list, **Down** past
-the last slot opens that list on every display size. Highlight a call and press **#** for this menu, or hold **OK** on
-a radio without **#**. On 160×128 the view shows one
+slots. **OK** on a slot still opens its menu. **OK** on a call offers **Pin to slot** when a slot is free. On a radio with the radio-wide [Last heard](#last-heard) list, **Down** past
+the last slot opens that list on every display size. **OK** on a highlighted call then leaves Quick Watch and goes to the call's channel. Press **#** for the
+menu with **Pin to slot**, or hold **OK** on a radio without **#**. On 160×128 the view shows one
 **Heard** line. On 160×120 the view keeps the bars and the PTT line and leaves the Heard line out. PTT does not
 transmit when no slot is filled or while you pick a channel. With a Last heard call highlighted, PTT answers a call
 heard on the marked slot's channel.
@@ -111,7 +110,7 @@ list also has calls from other channels and zones, and a new scan does not clear
 | Key | Does, on a radio with the radio-wide list |
 |---|---|
 | **Up**, **Down** | Highlight a call. The scan keeps running, and the bottom line shows whom **PTT** calls |
-| **OK**, a call highlighted | Stops the scan and goes to the channel of the call. If the channel is not in the zone scanned, the radio gives an error beep and the scan goes on |
+| **OK**, a call highlighted | Stops the scan and goes to the channel of the call, in any zone. If that channel was changed or deleted since the call, or the radio is busy, the radio shows a message and the scan goes on |
 | **OK**, nothing highlighted | Opens the full list |
 | **PTT**, a call highlighted | Works as in [Last heard](#last-heard) |
 | **Back** | Stops the scan |
@@ -165,7 +164,7 @@ play. The list is empty after the radio is turned off.
 | **PTT**, nothing highlighted | Talks as usual. Opening the list changes nothing |
 | **PTT**, a call highlighted | Answers the call if it came on the channel you are on. The bottom line shows whom **PTT** calls and with which timeslot and code, for example **PTT: TG 3100 TS2 CC1**, or why the radio does not transmit |
 | **OK**, a call highlighted | Goes to the channel of the call. The radio does not transmit until you press **PTT** |
-| **#** (hold **OK** on a radio without **#**) | Opens the actions for the highlighted call: **Reply privately**, **Pin to slot**, and **Talk here** in Quick Watch |
+| **#** (hold **OK** on a radio without **#**) | Opens the actions for the highlighted call: **Reply privately** and, in Quick Watch, **Pin to slot** while a slot is free |
 | **Back** | Closes the list and ends the highlight |
 
 To answer a call from another channel, highlight the call, press **OK**, then press **PTT**. The channel comes up with the
