@@ -957,6 +957,8 @@ typedef enum {
 } radio_press_source_t;
 // A PTT or tone burst key edge of one of the first five, pressed when the mark was `mark`
 void radio_req_press(radio_press_source_t source, bool down, uint32_t mark);
+// Whether the press this source holds is on the air now (RADIO_PRESS_KEY, RADIO_PRESS_BURST_KEY). Never waits
+bool radio_press_on_air(radio_press_source_t source);
 // The same with the press made now
 void radio_req_ptt(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone

@@ -6248,6 +6248,82 @@ static void test_blocked_press(void)
 	start();
 }
 
+static void ptt_by(unsigned source, bool down, bool refused)
+{
+	radio_req_t r = { .type = RREQ_PTT, .arg = down, .arg2 = RADIO_PTT_FROM(source == RADIO_PRESS_KEY ?
+			  RADIO_PTT_DIRECT : RADIO_PTT_REMOTE, source), .press = down && refused ? RADIO_PRESS_REFUSED : 0 };
+	if (source == RADIO_PRESS_BURST_KEY) {
+		r.type = RREQ_TONE_BURST_KEY;
+	}
+	radio_sm_request(&sm, &r, now);
+	run(100);
+}
+
+// A press TX inhibit refused and that is still held, by the key, a host or the tone burst key: another source's press
+// made after it keys, and the refused one's end doesn't end that
+static void test_blocked_other_source(void)
+{
+	static const unsigned sources[] = { RADIO_PRESS_KEY, RADIO_PRESS_NET, RADIO_PRESS_AUDIO, RADIO_PRESS_BURST_KEY };
+	for (unsigned i = 0; i < 16; i++) {
+		unsigned a = sources[i / 4], b = sources[i % 4];
+		if (a == b) {
+			continue;
+		}
+		for (unsigned c = 0; c < 6; c++) {
+			start();
+			int tx = hw.tx_calls;
+			if (c >= 4) {		// waiting since before the block: refused as it is lifted
+				if (a == RADIO_PRESS_BURST_KEY) {
+					continue;
+				}
+				radio_sm_tx_block(true);
+				ptt_by(a, true, false);
+				radio_sm_tx_block(false);
+				radio_sm_tx_unblocked(&sm, now);
+			} else if (c >= 2) {
+				ptt_by(a, true, true);
+			} else {
+				settings(set_inhibit);
+				ptt_by(a, true, false);
+				settings(clear_inhibit);
+			}
+			run(300);
+			CHECK(hw.tx_calls == tx && sm.view.state == RS_TX_DENIED);
+			// Said again: still the refused press (the tone burst key's is refused by radio_task.c, press_held)
+			ptt_by(a, true, a == RADIO_PRESS_BURST_KEY);
+			CHECK(hw.tx_calls == tx);
+			ptt_by(b, true, false);
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1);
+			ptt_by((c & 1) != 0 ? b : a, false, false);
+			run(1000);
+			CHECK((sm.view.state == RS_TX) == ((c & 1) == 0));
+			ptt_by((c & 1) != 0 ? a : b, false, false);
+			run(1000);
+			CHECK(sm.view.state == RS_IDLE && !sm.ptt && sm.press_wait == 0 && hw.tx_calls == tx + 1);
+			if (a != RADIO_PRESS_BURST_KEY) {
+				ptt_by(a, true, false);		// and pressed again
+				CHECK(sm.view.state == RS_TX);
+				ptt_by(a, false, false);
+				run(1000);
+			}
+		}
+		// A refused press on top of a transmission that counts: neither its start nor its end touches it
+		if (b != RADIO_PRESS_BURST_KEY && a != RADIO_PRESS_BURST_KEY) {
+			start();
+			ptt_by(b, true, false);
+			ptt_by(a, true, true);
+			ptt_by(a, false, false);
+			CHECK(sm.view.state == RS_TX);
+			// ... and its own key is told as on the air, the refused one not
+			CHECK(radio_sm_keys_on_air(&sm) == 1u << b);
+			ptt_by(b, false, false);
+			run(1000);
+			CHECK(sm.view.state == RS_IDLE && radio_sm_keys_on_air(&sm) == 0);
+		}
+	}
+	start();
+}
+
 static void test_roger_burst(void)
 {
 	start();
@@ -9070,6 +9146,7 @@ int main(void)
 	test_tx_limit();
 	test_roger_burst();
 	test_blocked_press();
+	test_blocked_other_source();
 	test_burst_key();
 	test_channel_burst();
 	test_burst_deadlines();

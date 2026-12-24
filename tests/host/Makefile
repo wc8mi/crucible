@@ -901,6 +901,11 @@ TESTS   += inputMarkTest
 inputMarkTest: inputMarkTest.c $(CORE)/input/input_task.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c \
                $(CORE)/input/input_engine.h $(CORE)/input/input_forward.h $(wildcard stubs/radio_task/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -o $@ inputMarkTest.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c
+# ... and with the power calibration's own edges of the PTT key
+TESTS   += inputMarkTestGuide
+inputMarkTestGuide: inputMarkTest.c $(CORE)/input/input_task.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c \
+                    $(CORE)/input/input_engine.h $(CORE)/input/input_forward.h $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_PA_LEVEL_GUIDE=1 -Istubs/radio_task -o $@ inputMarkTest.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c
 
 # The input task's following of a channel switch (core/input/switch_follow.h)
 switchFollowTest: switchFollowTest.c $(CORE)/input/switch_follow.h
@@ -1007,7 +1012,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioTaskTest radioTaskStoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest inputMarkTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioTaskTest radioTaskStoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest inputMarkTest inputMarkTestGuide switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
@@ -1047,6 +1052,7 @@ run-core: radioCoreTest radioTaskTest radioTaskStoreTest radioCorePaLevelTest ra
 	./radioListenBandsTest
 	./inputTest
 	./inputMarkTest
+	./inputMarkTestGuide
 	./switchFollowTest
 	./quadratureTest
 	./serialmicTest

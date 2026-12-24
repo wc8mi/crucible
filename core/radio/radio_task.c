@@ -145,6 +145,7 @@ static radio_t3_view_t shared_t3;	// ... and the whole trunking view (radio_get_
 #if CONFIG_DMR_ROAMING
 static radio_roam_detail_t shared_roamd;	// ... and roaming's detail (radio_with_roam_detail)
 #endif
+static volatile uint8_t keys_on_air;	// radio_sm_keys_on_air, read without the lock (radio_press_on_air)
 static volatile bool dtmf_ready;	// shared_view.dtmf_ready, read without the lock (radio_dtmf_ready)
 #if CONFIG_DUAL_WATCH
 static channel_t shared_vfo[2];		// the VFOs' settings (radio_get_vfo), under view_lock
@@ -353,6 +354,7 @@ static void publish(void)
 	shared_satellite_view.elevation_tenths = satellite_live.elevation_tenths;
 #endif
 	dtmf_ready = sm.view.dtmf_ready;
+	keys_on_air = radio_sm_keys_on_air(&sm);
 	radio_sm_shown_view(&sm, &shared_view);	// a roaming survey visit: the screens keep the site it left
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
@@ -1120,11 +1122,11 @@ uint16_t radio_pa_trial_status(void)
 
 void radio_req_press(radio_press_source_t source, bool down, uint32_t mark)
 {
-	radio_req_t r = { .type = RREQ_PTT, .arg = down, .arg2 = RADIO_PTT_REMOTE };
+	radio_req_t r = { .type = RREQ_PTT, .arg = down, .arg2 = RADIO_PTT_FROM(RADIO_PTT_REMOTE, source) };
 	switch (source) {
 	case RADIO_PRESS_KEY:
 		if (!CONFIG_PA_LEVEL_GUIDE) {	// with it, RADIO_PRESS_CAL_KEY tells of the physical key
-			r.arg2 = 0;
+			r.arg2 = RADIO_PTT_FROM(RADIO_PTT_DIRECT, source);
 		}
 		break;
 	case RADIO_PRESS_AUDIO:
@@ -1132,7 +1134,7 @@ void radio_req_press(radio_press_source_t source, bool down, uint32_t mark)
 		break;
 #if CONFIG_PA_LEVEL_GUIDE
 	case RADIO_PRESS_CAL_KEY:
-		r.arg2 = RADIO_PTT_CAL_KEY;
+		r.arg2 = RADIO_PTT_FROM(RADIO_PTT_CAL_KEY, source);
 		break;
 #endif
 	case RADIO_PRESS_BURST_KEY:
@@ -1446,6 +1448,11 @@ bool radio_get_quickwatch(quickwatch_t *out)
 	return true;
 }
 #endif
+bool radio_press_on_air(radio_press_source_t source)
+{
+	return (keys_on_air >> source & 1u) != 0;
+}
+
 bool radio_dtmf_ready(void)
 {
 	return dtmf_ready;

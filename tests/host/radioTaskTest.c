@@ -180,10 +180,12 @@ static void note(char c)
 void radio_settings_default(radio_settings_t *s) { memset(s, 0, sizeof(*s)); }
 void radio_sm_init(radio_sm_t *m, uint32_t now_ms) { memset(m, 0, sizeof(*m)); }
 static uint8_t last_type, last_press;
+static uint32_t last_arg2;
 void radio_sm_request(radio_sm_t *m, const radio_req_t *req, uint32_t now_ms)
 {
 	last_type = req->type;
 	last_press = req->press;
+	last_arg2 = req->arg2;
 	if (req->type == RREQ_POWER) {
 		note('P');
 	} else if (req->type == RREQ_SQUELCH) {
@@ -206,6 +208,8 @@ void radio_sm_press_mark(uint32_t mark) { press_mark = mark; }
 uint32_t radio_press_mark(void) { return press_mark; }
 void radio_sm_tx_blocked(radio_sm_t *m) {}
 void radio_sm_tx_unblocked(radio_sm_t *m, uint32_t now_ms) { note('U'); }
+static uint8_t on_air;
+uint8_t radio_sm_keys_on_air(const radio_sm_t *m) { return on_air; }
 void radio_sm_poll(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_tick(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_shown_view(const radio_sm_t *m, radio_view_t *v) { *v = m->view; }
@@ -539,6 +543,36 @@ static void test_marks(void)
 	run(RADIO_POLL_MS);
 	CHECK(last_type == RREQ_PTT && last_press == RADIO_PRESS_REFUSED);
 	CHECK(mark_of(RREQ_PTT, 1, false) == 0);
+
+	// One source's press from before the inhibit, still held, doesn't refuse another's. Each says whose it is
+	static const radio_press_source_t sources[] = { RADIO_PRESS_KEY, RADIO_PRESS_NET, RADIO_PRESS_AUDIO };
+	for (unsigned i = 0; i < 9; i++) {
+		radio_press_source_t a = sources[i / 3], b = sources[i % 3];
+		if (a == b) {
+			continue;
+		}
+		for (unsigned k = 0; k < 3; k++) {
+			radio_req_press(sources[k], false, 0);
+		}
+		uint32_t before = radio_press_mark();
+		(void)mark_of(RREQ_MONITOR, 1, true);
+		(void)mark_of(RREQ_MONITOR, 1, false);
+		radio_req_press(a, true, before);
+		run(RADIO_POLL_MS);
+		CHECK(last_type == RREQ_PTT && last_press == RADIO_PRESS_REFUSED && RADIO_PTT_SOURCE(last_arg2) == a);
+		radio_req_press(b, true, radio_press_mark());
+		run(RADIO_POLL_MS);
+		CHECK(last_type == RREQ_PTT && last_press == 0 && RADIO_PTT_SOURCE(last_arg2) == b);
+		radio_req_press(a, true, radio_press_mark());
+		run(RADIO_POLL_MS);
+		CHECK(last_press == RADIO_PRESS_REFUSED);
+	}
+	on_air = 1u << RADIO_PRESS_KEY;
+	publish();
+	CHECK(radio_press_on_air(RADIO_PRESS_KEY) && !radio_press_on_air(RADIO_PRESS_BURST_KEY));
+	on_air = 0;
+	publish();
+	CHECK(!radio_press_on_air(RADIO_PRESS_KEY));
 }
 
 int main(void)

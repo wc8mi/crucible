@@ -411,8 +411,8 @@ request made under a block, or before one, is never sent after it, however late 
 
 | Request | The mark is read | Refused or dropped |
 |---|---|---|
-| PTT and burst side keys, the calibration key | at the key scan, from before the scan that first saw the key | `tx_denied` until the release |
-| Injected keys, a host's PTT command, a host audio session | as the call or the first frame comes in | the same; an audio session needs its end or time-out first |
+| PTT and burst side keys, the calibration key | at the key scan, from before the scan that first saw the key | `tx_denied` until that key's release |
+| Injected keys, a host's PTT command, a host audio session | as the call or the first frame comes in | the same, until the host lets go; an audio session needs its end or time-out first |
 | Tone burst, satellite timer arm, WIRES-X command, the bench's keying | as the request is made | not started |
 | CW ID | as the host's command comes in | not sent, `cw_busy` ends |
 | A hotspot host's voice call, stream or data list | at its first frame; it goes on until its end frame, another call's header, or 1 s without a frame (a data list: `HOTSPOT_DATA_GAP_MS`) | the rest of the call goes nowhere, not even as a late entry |
@@ -424,10 +424,22 @@ request made under a block, or before one, is never sent after it, however late 
 
 - **Repeated DOWN.** A source's press counts from its first DOWN after an UP, even if the queue had no room for that
   DOWN. Sending it again doesn't make a new press.
+- **Each source for itself.** The input task keeps the key bits, the keys a host holds and the host's PTT command apart
+  (`input_hold_t`), and the radio task keeps the key, the host link, host audio and the burst key apart (`press_wait`).
+  A refused press waits for the release of its own source only. A fresh press from another source keys, takes the place
+  of the refused one, and goes on when that one is let go. A host's hold that doesn't include PTT has no part in it. A
+  refused hold never joins or extends a transmission.
+- **Several sources on one transmission.** Holds that count and overlap in the input task are one press, up to the
+  last release. In the radio task the first release of a source that has a part in the transmission ends it.
 - **Old and new together.** An old request never takes the place of a new one. When a new call, list or message comes
   while old ones wait, the old ones are dropped first and the new one is kept whole. A header with other contents than
   the call's starts a new call, and so does the same header 180 ms or more after the call's last frame
-  (`HOTSPOT_HEADER_GAP_MS`). Within that time it is a repeated header of the same call.
+  (`HOTSPOT_HEADER_GAP_MS`). Less than that after it, it is a repeated header of the same call. The rule is the same in
+  every role, and each slot has its own call.
+- **Aborted.** A host's DMR_ABORT, SET_MODE 00 or a retune ends the call and the data list it drops, with what is known
+  of their header. The next header or CSBK begins a new call at once, even with the same contents. Voice frames that
+  still come of the aborted call go on as a late entry, as before, but not once a block has begun since the call did.
+  The blocks of an aborted data list go nowhere.
 - **Prefill.** A transmission that was queued but not started ends without a TX done event
   ([air-interface.md](air-interface.md)), so the next one can start.
 - **Held.** A PTT held through a block stays `tx_denied`, and nothing keys at the lift: the user lets go and presses

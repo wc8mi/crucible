@@ -209,6 +209,10 @@ typedef enum {
 	RADIO_PTT_REMOTE,     // host or combined input edge
 	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
 } radio_ptt_source_t;
+// RREQ_PTT's arg2: the kind of edge, and which source sent it (radio_press_source_t, radio.h)
+#define RADIO_PTT_FROM(kind, source)	((uint32_t)(kind) | (uint32_t)(source) << 8)
+#define RADIO_PTT_KIND(arg2)		((arg2) & 0xFFu)
+#define RADIO_PTT_SOURCE(arg2)		((arg2) >> 8 & 7u)
 
 typedef enum {
 	RREQ_CH_STEP,		// arg: direction
@@ -217,7 +221,7 @@ typedef enum {
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
-	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up; arg2: radio_ptt_source_t
+	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up; arg2: RADIO_PTT_FROM
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
@@ -479,8 +483,10 @@ typedef struct {
 
 	bool ptt;			// PTT held
 	bool press_refused;		// the request being handled is a press made while transmitting was inhibited
-	bool press_wait;		// PTT was refused by TX inhibit and is still down: nothing keys for it, and no
-					// other PTT press counts, until a release
+	uint8_t press_wait;		// the sources (bit: radio_press_source_t) whose PTT press TX inhibit refused or
+					// ended and that still hold it: nothing keys for one until it lets go. Another
+					// source's press counts
+	uint8_t ptt_from;		// ... the sources the ptt above stands for, unless the radio keyed by itself
 	bool host_audio;		// this PTT is a host audio session's (USRP): its audio, not the microphone
 	uint32_t host_pushes;		// the host's audio pushes last seen, and when they last moved (the watchdog)
 	uint32_t host_push_ms;
@@ -961,6 +967,8 @@ void radio_sm_tx_blocked(radio_sm_t *sm);
 // The block is off and transmitting allowed again. A press held since before doesn't key now: it is refused until it is
 // let go. The hotspot's keying is armed again
 void radio_sm_tx_unblocked(radio_sm_t *sm, uint32_t now_ms);
+// The sources (bit: radio_press_source_t) whose held key is on the air (radio_press_on_air)
+uint8_t radio_sm_keys_on_air(const radio_sm_t *sm);
 
 // Settings in effect from now on (radio_task.c calls it for RREQ_SETTINGS; the tests call it directly)
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms);
