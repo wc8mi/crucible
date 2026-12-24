@@ -34,14 +34,14 @@ class Spy:
         self.s = {"state": "idle", "mode": "dmr", "hotspot": "0", "scan": "off", "scan_phase": "listen", "dual.a": "-", "p25.on": "0",
                   "zone_index": "0", "channel_number": "1", "channel_name": "ch", "rx_hz": "446000000",
                   "tx_hz": "446000000", "vfo": "0", "vfo_index": "0", "p25.tx_calls": "0", "p25.tx_syms": "0",
-                  "p25.tx_failed": "0", "p25.tx": "0", "board.p25_rx_word": "0x3028",
+                  "p25.tx_failed": "0", "p25.tx": "0", "p25.built": "1", "board.p25_rx_word": "0x3028",
                   "temp": "0x01", "power": "3", "split": "0", "ch.repeater_operation": "1",
                   # what else could have the receiver, all at rest, as a build with every feature says it
-                  "msearch": "idle", "rssi_dbm": "-115",
-                  "roam.built": "1", "roam.state": "off", "roam.searches": "0", "roam.surveys": "0", "roam.visits": "0",
+                  "msearch": "idle", "msearch.mode": "", "rssi_dbm": "-115",
+                  "roam.built": "1", "roam.state": "off", "roam.searches": "0", "roam.surveys": "0", "roam.visits": "0", "roam.visit": "-1",
                   "aprs.built": "1", "aprs.rf_active": "0", "aprs.rf_sent": "0", "aprs.rf_failed": "0",
                   "aprs.rf_busy": "0", "hostlink": "idle", "hs.running": "0", "hs.starts": "0", "hs.stops": "0",
-                  "hs.enter_attempts": "0", "p25t.built": "1", "p25t.on": "0"}
+                  "hs.enter_attempts": "0", "p25t.built": "1", "p25t.on": "0", "p25t.state": "0"}
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
         self.built = {"P25"}
@@ -391,7 +391,7 @@ def test_a_receiver_that_is_elsewhere_is_inconclusive_until_it_is_back(mode, awa
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("before, during", [
     ({"msearch": "idle"}, {"msearch": "run"}),
-    ({"msearch": "idle"}, {"msearch": "found"}),        # a whole search between two views
+    ({"msearch": "idle"}, {"msearch": "found", "msearch.mode": "dmr"}),        # a whole search between two views
     ({"msearch": "idle"}, {"msearch": "none"}),
     ({"msearch": "found", "msearch.mode": "dmr"}, {"msearch.mode": "p25"}),
     ({"roam.state": "watch"}, {"roam.state": "survey"}),
@@ -414,7 +414,7 @@ def test_a_receiver_that_leaves_during_the_measurement_never_passes(mode, before
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("settled", [
     {},                                 # everything at rest
-    {"msearch": "idle"}, {"msearch": "found"}, {"msearch": "none"},     # a finished search has the VFO back
+    {"msearch": "idle"}, {"msearch": "found", "msearch.mode": "p25"}, {"msearch": "none"},     # a finished search has the VFO back
     {"roam.state": "off"}, {"roam.state": "watch"}, {"roam.state": "locked"}, {"aprs.rf_active": "0"},
 ], ids=lambda d: "-".join(x for kv in d.items() for x in kv) or "rest")
 def test_a_steady_receiver_on_the_selected_channel_is_judged(mode, settled):
@@ -568,7 +568,7 @@ def test_a_hotspot_that_comes_during_the_measurement_never_passes(core_reply, mo
 @pytest.mark.parametrize("mode", MODES)
 def test_a_core_reply_cut_before_mode_search_cannot_rule_it_out(mode):
     r = Spy(mode=mode, truncated="1", **({"p25.on": "1"} if mode == "p25" else {}))
-    drop(r, "msearch", "rssi_dbm")
+    drop(r, "msearch", "msearch.mode", "rssi_dbm")
     r.chip_reg = unread
     with pytest.raises(Skipped, match="Mode Search"):
         observe(r)
@@ -579,7 +579,7 @@ def test_a_core_reply_cut_before_mode_search_cannot_rule_it_out(mode):
 
 @pytest.mark.parametrize("gone", ["roam.built", "roam.state", "roam.searches", "roam.surveys", "roam.visits",
                                   "aprs.built", "aprs.rf_active", "aprs.rf_sent", "aprs.rf_failed", "aprs.rf_busy",
-                                  "state", "zone_index", "channel_number", "channel_name", "rx_hz", "tx_hz", "vfo",
+                                  "roam.visit", "msearch.mode", "hs.enter_attempts", "state", "zone_index", "channel_number", "channel_name", "rx_hz", "tx_hz", "vfo",
                                   "vfo_index"])
 def test_an_owner_or_identity_key_missing_from_its_view_is_inconclusive(gone):
     r = Spy()
@@ -600,8 +600,8 @@ def test_a_malformed_owner_value_is_inconclusive(state):
 
 def test_a_build_without_mode_search_roaming_or_aprs_is_judged():
     r = Spy(**{"roam.built": "0", "aprs.built": "0"})
-    drop(r, "msearch", "roam.state", "roam.searches", "roam.surveys", "roam.visits", "aprs.rf_active", "aprs.rf_sent",
-         "aprs.rf_failed", "aprs.rf_busy")
+    drop(r, "msearch", "msearch.mode", "roam.state", "roam.searches", "roam.surveys", "roam.visits", "roam.visit",
+         "aprs.rf_active", "aprs.rf_sent", "aprs.rf_failed", "aprs.rf_busy")
     assert observe(r) == ("dmr", 0x3048)
 
 
@@ -617,5 +617,70 @@ def test_a_trunk_section_that_does_not_say_it_is_off_is_inconclusive(trunk, gone
 
 def test_a_build_without_p25_trunking_is_judged():
     r = Spy(mode="p25", **{"p25.on": "1", "p25t.built": "0"})
-    drop(r, "p25t.on")
+    drop(r, "p25t.on", "p25t.state")
     assert observe(r) == ("p25", 0x3028)
+
+
+# ── coherent evidence only: a value no formatter emits, or two keys against each other, in every sample alike ──────
+# The same invalid reading in all four samples is steady, so it has to be refused in the sample itself.
+
+INCOHERENT = {
+    "msearch-idle-with-a-mode": ({"msearch.mode": "dmr"}, ()),
+    "msearch-found-without-a-mode": ({"msearch": "found"}, ()),
+    "msearch-found-unknown-mode": ({"msearch": "found", "msearch.mode": "?"}, ()),
+    "msearch-mode-without-msearch": ({"msearch.mode": "dmr"}, ("msearch",)),
+    "zone-unknown": ({"zone_index": "?"}, ()), "frequency-empty": ({"rx_hz": ""}, ()),
+    "vfo-unknown": ({"vfo": "2"}, ()),
+    "dual-b-while-off": ({"dual.b": "1:3"}, ()), "dual-receiver-while-off": ({"dual.at": "b"}, ()),
+    "dual-both-while-off": ({"dual.both": "1"}, ()),
+    "roam-built-off-with-state": ({"roam.built": "0"}, ()),
+    "roam-searches-unknown": ({"roam.searches": "?"}, ()), "roam-surveys-negative": ({"roam.surveys": "-1"}, ()),
+    "roam-visits-empty": ({"roam.visits": ""}, ()),
+    "roam-visiting-while-watching": ({"roam.state": "watch", "roam.visit": "2"}, ()),
+    "aprs-built-off-and-active": ({"aprs.built": "0", "aprs.rf_active": "1"}, ()),
+    "aprs-sent-unknown": ({"aprs.rf_sent": "?"}, ()), "aprs-failed-unknown": ({"aprs.rf_failed": "?"}, ()),
+    "aprs-busy-unknown": ({"aprs.rf_busy": "?"}, ()),
+    "hotspot-built-off-and-running": ({"hs.built": "0", "hs.running": "1"}, ()),
+    "hotspot-built-off-with-state": ({"hs.built": "0"}, ()),
+    "hotspot-built-unknown": ({"hs.built": "?"}, ()), "hotspot-built-one": ({"hs.built": "1"}, ()),
+    "hotspot-starts-unknown": ({"hs.starts": "?"}, ()), "hotspot-stops-unknown": ({"hs.stops": "?"}, ()),
+    "hotspot-attempts-unknown": ({"hs.enter_attempts": "?"}, ()),
+    "hotspot-transmitting-while-stopped": ({"hs.transmitting": "1"}, ()),
+    "hotspot-receiving-while-stopped": ({"hs.receiving": "1"}, ()),
+    "filter-word-unreadable": ({"board.p25_rx_word": "?"}, ()),
+}
+P25_INCOHERENT = {
+    "p25-built-off-and-on": ({"p25.built": "0"}, ()), "p25-without-built": ({}, ("p25.built",)),
+    "p25-counter-unknown": ({"p25.tx_calls": "?"}, ()), "p25-transmitting-while-idle": ({"p25.tx": "2"}, ()),
+    "trunk-state-unknown": ({"p25t.state": "?"}, ()), "trunk-built-off-with-state": ({"p25t.built": "0"}, ()),
+    "trunk-built-unknown": ({"p25t.built": "?"}, ()),
+}
+
+
+@pytest.mark.parametrize("mode, case", [(m, c) for m in MODES for c in INCOHERENT] +
+                         [("p25", c) for c in P25_INCOHERENT])
+def test_incoherent_evidence_is_never_judged_and_the_next_coherent_run_is(mode, case):
+    change, gone = {**INCOHERENT, **P25_INCOHERENT}[case]
+    state, word = MODES[mode]
+    r = Spy(**state)
+    rest = dict(r.s)
+    r.s.update(change)
+    drop(r, *gone)
+    r.chip_reg = unread
+    with pytest.raises(Skipped):
+        observe(r)
+    del r.chip_reg
+    r.s = rest
+    assert observe(r) == (mode, word)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("state", [
+    {"msearch": "found", "msearch.mode": "nxdn9600"}, {"msearch": "none"},
+    {"dual.b": "-", "dual.sel": "-", "dual.at": "-", "dual.both": "0"},
+    {"roam.state": "locked"}, {"roam.searches": "4294967295"}, {"hs.transmitting": "0", "hs.receiving": "0"},
+    {"hostlink": "tnc", "hs.starts": "3", "hs.stops": "3"},
+], ids=lambda d: "-".join(x for kv in d.items() for x in kv))
+def test_coherent_status_in_the_formatters_words_is_judged(mode, state):
+    base, word = MODES[mode]
+    assert observe(Spy(**base, **state)) == (mode, word)
