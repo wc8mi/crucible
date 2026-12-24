@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A simulated SPI NOR flash (sim_flash.h)
 #include <stdlib.h>
 #include <string.h>
@@ -8,7 +9,11 @@
 uint8_t *sim_flash_data;
 static uint32_t *erase_count;
 static uint32_t budget;		// units left before the cut, 0 = not armed
-static bool armed, cut;
+static bool armed, cut, cut_erase;
+static void (*torn_erase)(uint8_t *sector);
+static sim_fault_t fault;
+static uint32_t fault_in;	// calls before it
+static bool faulted;
 static uint32_t units, violations, reads;
 static uint32_t bad_addr, bad_len;
 static uint32_t unread_addr, unread_len;
@@ -37,6 +42,26 @@ static bool spend(void)
 	return true;
 }
 
+// Whether this call is the one with the armed fault
+static bool fault_now(bool reading)
+{
+	if (cut || faulted || fault == SIM_NO_FAULT || (reading && fault != SIM_FAIL) || fault_in-- != 0) {
+		return false;
+	}
+	faulted = true;
+	cut = fault == SIM_CUT;
+	return true;
+}
+
+void sim_flash_fault(sim_fault_t kind, uint32_t n)
+{
+	fault = kind;
+	fault_in = n;
+	faulted = false;
+}
+
+bool sim_flash_faulted(void) { return faulted; }
+
 static bool sim_read(uint32_t addr, void *buf, uint32_t len)
 {
 	reads++;
@@ -44,6 +69,9 @@ static bool sim_read(uint32_t addr, void *buf, uint32_t len)
 		return false;
 	}
 	if (unread_len != 0 && addr < unread_addr + unread_len && addr + len > unread_addr) {
+		return false;
+	}
+	if (fault_now(true)) {
 		return false;
 	}
 	memcpy(buf, &sim_flash_data[addr], len);
@@ -58,6 +86,12 @@ static bool sim_write(uint32_t addr, const void *buf, uint32_t len)
 	}
 	if (bad_len != 0 && addr < bad_addr + bad_len && addr + len > bad_addr) {
 		return false;
+	}
+	if (fault_now(false)) {
+		for (uint32_t i = 0; i < len / 2; i++) {
+			sim_flash_data[addr + i] &= p[i];
+		}
+		return fault == SIM_SILENT;
 	}
 	for (uint32_t i = 0; i < len; i++) {
 		if (!spend()) {
@@ -77,7 +111,22 @@ static bool sim_erase(uint32_t addr)
 	if (cut || !in_range(base, SIM_FLASH_SECTOR)) {
 		return false;
 	}
+	if (fault_now(false)) {
+		if (torn_erase != NULL) {
+			torn_erase(&sim_flash_data[base]);
+		} else {
+			memset(&sim_flash_data[base], 0xFF, SIM_FLASH_SECTOR / 2);
+		}
+		return fault == SIM_SILENT;
+	}
 	if (!spend()) {
+		if (!cut_erase) {
+			cut_erase = true;
+			if (torn_erase != NULL) {
+				torn_erase(&sim_flash_data[base]);
+				return false;
+			}
+		}
 		// Torn erase: the first half erased, the rest scrambled
 		memset(&sim_flash_data[base], 0xFF, SIM_FLASH_SECTOR / 2);
 		for (uint32_t i = SIM_FLASH_SECTOR / 2; i < SIM_FLASH_SECTOR; i++) {
@@ -107,6 +156,7 @@ void sim_flash_create(uint32_t size, const hal_flash_map_t *map)
 	units = violations = 0;
 	bad_len = 0;
 	unread_len = 0;
+	sim_flash_fault(SIM_NO_FAULT, 0);
 }
 
 void sim_flash_free(void)
@@ -121,7 +171,16 @@ void sim_flash_cut_after(uint32_t n)
 {
 	armed = n != 0;
 	budget = n;
+	cut_erase = false;
 }
+
+void sim_flash_cut_next(void)
+{
+	sim_flash_cut_after(1);
+	budget = 0;
+}
+
+void sim_flash_torn_erase(void (*fn)(uint8_t sector[SIM_FLASH_SECTOR])) { torn_erase = fn; }
 
 bool sim_flash_is_cut(void) { return cut; }
 
