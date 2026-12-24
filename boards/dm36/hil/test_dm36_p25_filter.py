@@ -5,7 +5,7 @@
 with the P25 receive filter (RadioFoundry #1825; hardware-dm36.md 8.6 where that change is in).
 
 Applicability. Firmware without the filter keeps 0x3048 on a P25 channel too, and says so by having no
-`board.p25_rx_word` key (the board's first view line, only in a build with the filter). The P25 expectation applies only
+`board.p25_rx_word` key (the first board-specific line, only in a build with the filter). The P25 expectation applies only
 where the key is there: without it a P25 channel skips (not_built) and a DMR channel is still checked. With the key, a
 P25 channel must read the word it names, and that is 0x3028.
 
@@ -16,12 +16,14 @@ fixed vocabulary, so the same rule holds for every owner (core, scan and Dual Wa
 
 | Section | Shapes a radio sends | Judged only when |
 |---|---|---|
+| board | board.name and board.variant_mismatch=0 or 1 on every build | named |
+| scan | scan.built=0 or 1 and scan.led, on every build that has the section | (features says whether a scan runs) |
 | core | msearch and msearch.mode together (none without Mode Search); hotspot | msearch.mode is empty for idle and none, a mode for run and found |
 | features | scan, scan_phase, dual.* | scan off with scan_phase listen, and Dual Watch off in every key |
 | roam | roam.built=0 alone, or built=1 with state, visit and counts | off, watch or locked with visit -1 |
 | aprs | aprs.built=0 alone, or built=1 with rf_active and counts | rf_active=0 |
 | hotspot | hostlink with hs.built=0 alone, or with no hs.built and the hs.* state and counts | not hotspot, not running |
-| p25 | p25.built=1, on, tx and counts (a cut reply loses counts from the end; tx comes before them) | on and tx=0 |
+| p25 | p25.built=1, on, tx and counts (a cut reply loses counts from the end: tx_calls, tx_syms, tx_failed) | on and tx=0 |
 | p25_trunk | p25t.built=0 alone, or built=1 with on and state | on=0 |
 
 A value outside its vocabulary, a count that is not a number or two keys that contradict each other skips the sample.
@@ -31,7 +33,9 @@ with coherent status is judged.
 The same holds for a status that cannot be read, in every sample: the diagnostics lines, the core, features, board and
 (on a P25 channel) p25 views, the feature list and both register reads. A busy, unanswered, refused, unsupported or
 short reply, or a port that fails, skips the run. Only the sections a build may not have (scan, roam, aprs, hotspot,
-p25_trunk) may answer "bad argument". A register word read from a steady radio that is wrong still fails.
+p25_trunk) may answer "bad argument". A successful reply that is empty or lacks what every build sends in it is the
+same as no reply. The diagnostics lines must hold one RF set-up record, A or B; "rf -" (neither synthesizer locked) or
+no record skips, and A skips as not this hardware. A register word read from a steady radio that is wrong still fails.
 
 The transitions (P25 session open and close, retune, a transmission) are the host test's job
 (boards/dm36/tests/receiveControlTest.c, with the filter); a bench trace covers them on the radio.
@@ -64,6 +68,7 @@ IDENTITY = ("zone_index", "channel_number", "channel_name", "rx_hz", "tx_hz", "v
 # The P25 engine's transmit counters (view p25 section). Only a P25 session can leave 0x3048 on a P25 channel by a
 # transmission that began and ended between two views, and each of these moves with one.
 TX_COUNTERS = ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx")
+TAIL_COUNTERS = TX_COUNTERS[:3]     # in the order the firmware writes them, after p25.tx
 # What else can take the receiver off the selected channel. Mode Search tries modes on the VFO, and has put the VFO back
 # once it says found or none. A roaming search or survey visits other sites, and during a survey the rest of the view
 # keeps showing the site it left. An APRS RF transmission listens on the APRS frequency with the channel still shown.
@@ -167,13 +172,21 @@ def _sample(radio):
     core = _read("the core view", lambda: radio.view(["core"]))
     features = _read("the features view", lambda: radio.view(["features"]))
     board = _read("the board view", lambda: radio.view(["board"]))
-    # board.p25_rx_word is the board view's first line: a cut reply without it does not say the build has no filter
+    # Every build starts the section with these: a reply without them says nothing about the board
+    if not board.get("board.name"):
+        skip("state", "the board view does not name the board: the reply is incomplete")
+    _require(board, {"board.variant_mismatch": BIT}, "the board view is incomplete")
+    # board.p25_rx_word is the first board-specific line: a cut reply without it does not say the build has no filter
     if board.get("truncated") == "1" and "board.p25_rx_word" not in board:
         skip("state", "the board view was cut: whether this firmware has the P25 receive filter cannot be told")
     v = {**core, **features, **board}
     # the scan view as well: the scan state, Quick Watch and Dual Watch are judged by what the firmware emits there and
     # in the features view, never by their absence from one reply
-    v.update(_section(radio, "scan", "a scan or Quick Watch cannot be ruled out") or {})
+    scan = _section(radio, "scan", "a scan or Quick Watch cannot be ruled out")
+    if scan is not None:
+        _require(scan, {"scan.built": BIT, "scan.led": NUM}, "the scan status is incomplete: a scan or Quick Watch "
+                 "cannot be ruled out")
+        v.update(scan)
     for name, keys in OWNER_KEYS.items():
         part = _section(radio, name, "a receiver that is elsewhere cannot be ruled out")
         if part is None:
@@ -213,6 +226,10 @@ def _sample(radio):
         # missing. p25.tx comes early in the section and is needed
         _require(engine, {"p25.built": "1", "p25.on": BIT}, why)
         _require(engine, {k: NUM for k in TX_COUNTERS}, why, optional=True)
+        # A cut takes lines from the end, so a counter that is there after a missing one is not a cut reply
+        there = [k in engine for k in TAIL_COUNTERS]
+        if there != sorted(there, reverse=True):
+            skip("state", f"the p25 view lacks a counter ahead of one it has: {why}")
         _require(engine, {"p25.tx": "0"}, "the engine does not say it is not transmitting")
         v.update(engine)
         # Only the radio's "bad argument" for a section it does not have means no trunked channel exists
@@ -275,7 +292,11 @@ def observe(radio):
     lines = _read("the diagnostics lines", lambda: diag_lines(radio))
     if not lines:
         skip("state", "the diagnostics lines are empty: the RF set-up cannot be told")
-    if not any(line.endswith(" rf B") for line in lines):
+    # "flash <n> cal <source> rf <A, B or ->": one record, and only A says this is the other RF set-up
+    rf = [line.rsplit(" rf ", 1)[1] for line in lines if " rf " in line]
+    if rf not in (["A"], ["B"]):
+        skip("state", f"the diagnostics lines do not say which RF set-up this is (rf record: {rf})")
+    if rf != ["B"]:
         skip("no_hw", "needs RF set-up B")
     first = _sample(radio)
     time.sleep(SETTLE_S)

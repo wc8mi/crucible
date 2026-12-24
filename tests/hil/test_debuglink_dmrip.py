@@ -158,9 +158,9 @@ def test_dmrip_over_the_air(radio, pytestconfig):
         assert int(page["rx_hz"]) == int(radio.core()["rx_hz"])
         with pytest.raises(DebugLinkError) as e:
             air.request(RADIO, bytes([OP_TX_LIMIT, 0]))   # would stop the replies: the cable only
-        assert e.value.status == ST_REFUSED
+        assert e.value.status is None and "not sent over the air" in str(e.value)     # the host does not send it
         with pytest.raises(DebugLinkError) as e:
-            air.chip()          # the UID gives the default key: never sent on the air
+            air.chip()          # the UID gives the default key: a read the host sends and the firmware refuses
         assert e.value.status == ST_REFUSED
 
     with DebugLink(spec, dmrip_key=bytes(range(16)).hex()) as wrong:

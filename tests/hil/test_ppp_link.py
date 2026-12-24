@@ -2,7 +2,8 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 David Behnke
 """PPP on the serial host port (docs/spec/ppp.md), radio only, without pppd or root: tests/hil/ppp_client.py is the
-peer. It opens LCP and IPCP on the debug link's own port as pppd would (noipdefault), pings the radio (a short echo
+peer. The debug link gives the port up (Radio.released: the hold confirmed let go of, the radio reacquired
+afterwards), and the peer opens LCP and IPCP on it as pppd would (noipdefault), pings the radio (a short echo
 and a 500 byte one carrying every byte value, so the escapes are crossed both ways), runs the debug link over UDP
 3334 through the link (the network personality, ppp.md 4), reaches the network services that ride it (HTTP over TCP,
 SNMP, TFTP), then hangs up with LCP Terminate and checks the port is the debug link's again. Nothing transmits: the
@@ -18,7 +19,7 @@ import types
 import pytest
 
 from rfoundry_hil import skip
-from rfoundry_debug import DebugLink
+from rfoundry_debug import DebugLink, low_latency
 from ppp_client import PppClient, PppError, UdpPort, http_get, udp_socket
 import rfoundry_snmp
 import tftp_client
@@ -31,30 +32,33 @@ def ppp(radio):
     feats = radio.features()
     if "NET_PPP" not in feats:
         skip("not_built", "built without CONFIG_NET_PPP")
-    if str(radio.port).startswith("udp:"):
-        skip("state", "the debug link runs over UDP: PPP needs the serial port")
+    if str(radio.port).startswith(("udp:", "dmrip:")):
+        skip("state", "the debug link runs over UDP or the air: PPP needs the serial port")
     own = int(radio.view(["dmr"]).get("dmr.own_id", "0") or 0)
     if own == 0:
         skip("state", "the radio has no DMR ID (dmr.own_id=0): IPCP has no address to give")
     board = radio.version().get("board")      # now: a debug link frame on the port would end PPP (ppp.md 4)
-    held = radio.link._held
-    radio.link.hold(False)                    # a held port stays the debug link's: PPP could not start
-    port = radio.link.s
-    port.reset_input_buffer()
-    client = PppClient(port)
-    try:
+    import serial
+    # A held port stays the debug link's and the debug link writes only its own frames, so the port is given up for PPP.
+    # released() closes the link before anything else opens the port, and reacquires the radio however this ends
+    with radio.released() as name:
+        port = serial.serial_for_url(name, 115200, timeout=0.02)
         try:
-            client.open()
-        except PppError as e:
-            pytest.fail(f"{e} (bad frames {client.bad_frames})")
-        print(f"PPP up: host {client.local_ip}, radio {client.peer_ip}")
-        yield {"ppp": client, "own": own, "features": feats, "board": board}
-    finally:
-        hung_up = client.close()
-        time.sleep(4.0)           # the radio leaves PPP one restart time after the Terminate-Ack (ppp.md 4)
-        port.reset_input_buffer()
-        if held:
-            radio.link.hold(True)
+            low_latency(port)
+            port.reset_input_buffer()
+            client = PppClient(port)
+            try:
+                try:
+                    client.open()
+                except PppError as e:
+                    pytest.fail(f"{e} (bad frames {client.bad_frames})")
+                print(f"PPP up: host {client.local_ip}, radio {client.peer_ip}")
+                yield {"ppp": client, "own": own, "features": feats, "board": board}
+            finally:
+                hung_up = client.close()
+                time.sleep(4.0)     # the radio leaves PPP one restart time after the Terminate-Ack (ppp.md 4)
+        finally:
+            port.close()
     assert hung_up, "no Terminate-Ack from the radio"
     radio.ping()
     assert radio.view(["net_link"]).get("ppp.running") == "0", "the radio still runs PPP after the hang-up"

@@ -43,6 +43,7 @@ class Spy:
                   "aprs.built": "1", "aprs.rf_active": "0", "aprs.rf_sent": "0", "aprs.rf_failed": "0",
                   "aprs.rf_busy": "0", "hostlink": "idle", "hs.running": "0", "hs.starts": "0", "hs.stops": "0",
                   "hs.enter_attempts": "0", "p25t.built": "1", "p25t.on": "0", "p25t.state": "0"}
+        self.s.update({"board.name": "DM-36", "board.variant_mismatch": "0", "scan.built": "1", "scan.led": "0"})
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
         self.built = {"P25"}
@@ -799,3 +800,54 @@ def test_scan_off_beside_a_scan_phase_contradicts_itself(phase):
         r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
         with pytest.raises(Skipped, match=r"\[state\]"):
             observe(r)
+
+
+@pytest.mark.parametrize("gone", ["board.name", "board.variant_mismatch", "scan.built", "scan.led"])
+@pytest.mark.parametrize("state", [{}, P25], ids=["dmr", "p25"])
+def test_a_reply_without_what_every_build_sends_is_no_reply(state, gone):
+    r = Spy(**state)
+    del r.s[gone]
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+    with pytest.raises(Skipped, match=r"\[state\]"):
+        observe(r)
+    observe(Spy(**state))
+
+
+@pytest.mark.parametrize("key,value", [("board.name", ""), ("board.variant_mismatch", "2"),
+                                       ("board.variant_mismatch", ""), ("scan.built", "2"), ("scan.led", "on")])
+def test_a_board_or_scan_value_no_firmware_sends_skips(key, value):
+    with pytest.raises(Skipped, match=r"\[state\]"):
+        observe(Spy(**{key: value}))
+
+
+@pytest.mark.parametrize("gone", [("p25.tx_calls",), ("p25.tx_syms",), ("p25.tx_calls", "p25.tx_syms"),
+                                  ("p25.tx_calls", "p25.tx_failed")])
+def test_a_counter_missing_ahead_of_one_present_is_not_a_cut_reply(gone):
+    r = Spy(**P25)
+    for k in gone:
+        del r.s[k]
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+    with pytest.raises(Skipped, match="ahead of one it has"):
+        observe(r)
+
+
+@pytest.mark.parametrize("gone", [("p25.tx_failed",), ("p25.tx_syms", "p25.tx_failed"),
+                                  ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed")])
+def test_counters_cut_from_the_end_are_still_judged(gone):
+    r = Spy(**P25)
+    for k in gone:
+        del r.s[k]
+    assert observe(r) == ("p25", 0x3028)
+
+
+@pytest.mark.parametrize("lines,kind", [
+    (["flash 1 cal stored rf A"], "no_hw"), (["flash 1 cal stored rf -"], "state"),
+    (["flash 1 cal stored"], "state"), (["flash 1 cal stored rf C"], "state"), (["flash 1 cal stored rf "], "state"),
+    (["flash 1 cal stored rf B", "flash 1 cal stored rf A"], "state"),
+])
+def test_the_rf_record_says_which_hardware_or_nothing(monkeypatch, lines, kind):
+    monkeypatch.setattr(module, "diag_lines", lambda radio: ["summary"] + lines)
+    r = Spy()
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+    with pytest.raises(Skipped, match=rf"\[{kind}\]"):
+        observe(r)
