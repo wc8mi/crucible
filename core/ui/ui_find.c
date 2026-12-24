@@ -454,6 +454,8 @@ static void find_select(uint16_t i, bool hold)
 	const find_result_t *r = &results[i];
 	const radio_view_t *v = ui_view();
 	ui_target_t t;
+	if ((r->kind == FR_CHANNEL || r->kind == FR_ZONE || r->kind == FR_FREQ) && ui_locked())
+		return;
 	switch (r->kind) {
 	case FR_CHANNEL:
 		if (v->vfo)

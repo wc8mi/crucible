@@ -311,6 +311,10 @@ typedef struct {
 #define MYR_MIC		""
 #endif
 
+#if CONFIG_QUICK_WATCH
+#define MK_QW_TWO	"keyfn:0,42 keyfn:0,43 qwpin up qwpin qwkey wait:3000"	// Quick Watch, two slots, the first marked
+#endif
+
 static const flow_t flows[] = {
 	// The squelch chip shows the radio's own level outside a satellite session (sq_force none, #334)
 	{ "Home squelch chip on a plain FM channel", "down", "back", "screen=home mode=fm shows=SQ5", 1, false },
@@ -3086,6 +3090,56 @@ static const flow_t flows[] = {
 	{ "T after the transmission a digit opens Find again", "down pttdown pttup", "5", "screen=find", 1, false },
 	{ "T a transmission without PTT (beacon) leaves the digits alone", "down autotx", "5", "screen=find", 1, false },
 	{ "T a refused transmission (RX only) leaves the digits alone", "ok 4 down ok up up up up up up up up pttdown", "5", "zone=1 pos=9 screen=find", 1, false },
+	// PTT held or on air: nothing changes the channel or the talk target (radio-features.md 2.2c). The message goes with
+	// the lock, and the same key works after it
+	{ "L PTT held: Up keeps the channel", "", "pttdown up",
+	  "pos=3 toast=Release_PTT_first shows=Release_PTT_first", 2, false },
+	{ "L PTT held: the message goes with the key, Up works", "pttdown up", "pttup expect:toast=none expect:pos=3 up",
+	  "pos=4 toast=none", 2, false },
+	{ "L PTT held: a data burst on air", "datatx", "up",
+	  "pos=3 toast=Transmitting,_try_again shows=Transmitting", 1, false },
+	{ "L PTT held: the data burst over, Up works", "datatx up", "dataend expect:toast=none up",
+	  "pos=4 toast=none", 1, false },
+	{ "L PTT held: the message on the FM transmit screen", "down pttdown", "up",
+	  "pos=2 shows=Release_PTT_first", 1, false },
+	{ "L PTT held after a refusal: the message shows", "ok 4 down ok up up up up up up up up pttdown", "up",
+	  "zone=1 pos=9 shows=Release_PTT_first", 1, false },
+	{ "L PTT held: zone key", "pttdown", "zone+",
+	  "zone=0 pos=3 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: zone key after release", "pttdown zone+ pttup", "zone+",
+	  "zone=1", 1, false },
+	{ "L PTT went down first: Up refused", "", "pttrace up wait:100",
+	  "pos=3 toast=Transmitting,_try_again", 1, false },
+#if CONFIG_VFO
+	{ "L PTT held: VFO key", "pttdown", "vfokey", "vfo=0 pos=3 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: VFO key after release", "pttdown vfokey pttup", "vfokey", "vfo=1", 1, false },
+	{ "L PTT went down first: VFO key says it was refused", "", "pttrace vfokey wait:100", "vfo=0 toast=Transmitting,_try_again", 1, false },
+#endif
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+	{ "L PTT held: VFO swap", "vfokey wait:3000 pttdown", "long:selectab", "vfoindex=0 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: VFO swap after release", "vfokey pttdown long:selectab pttup", "long:selectab", "vfoindex=1", 1, false },
+#endif
+#if CONFIG_DUAL_WATCH
+	{ "L PTT held: dual watch side", "quick 7 wait:3000 pttdown", "long:selectab", "dual=1 sel=A toast=Release_PTT_first",
+	  1, false },
+	{ "L PTT held: dual watch side after release", "quick 7 pttdown long:selectab pttup", "long:selectab",
+	  "dual=1 sel=B", 1, false },
+#endif
+#if CONFIG_DMR
+	{ "L PTT held: Back keeps the talkgroup", "9 9 9 1 2 3 4 ok wait:5000 pttdown", "back",
+	  "tgmanual=1 talk=9991234 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: Back after release", "9 9 9 1 2 3 4 ok wait:5000 pttdown back pttup", "back", "tgmanual=0", 1, false },
+#endif
+#if CONFIG_QUICK_WATCH
+	{ "L PTT held: Quick Watch marker", MK_QW_TWO " pttdown", "down",
+	  "screen=quickwatch-live qwat=0 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: Quick Watch marker after release", MK_QW_TWO " pttdown down pttup", "down",
+	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
+	{ "L PTT went down first: Quick Watch marker goes back", MK_QW_TWO, "pttrace down wait:100 expect:qwat=0 down",
+	  "screen=quickwatch-live qwat=1", 2, false },
+	{ "L a received call leaves the Quick Watch marker free", MK_QW_TWO " rx:9991234,91,g", "down",
+	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
+#endif
 #if CONFIG_ZONE_EDIT
 	// The zone editor (task-flows.md 23-26, ui.md 2.2). The radio is on channel 3, position 3 of zone 0 "Local
 	// repeaters" (channels 1-16); a zone's list is "Add channel", the channels, "Zone options"

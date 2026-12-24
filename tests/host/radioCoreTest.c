@@ -4243,14 +4243,17 @@ static void test_temp_bw_tone(void)
 	CHECK(!sm.view.temporary && sm.view.temp == 0 && sm.view.ch.bw == RADIO_BW_12K5 && sm.view.ch.rx_tone.type == TONE_NONE);
 	CHECK(hw.rx_calls == calls + 1 && hw.rx_bw == RADIO_BW_12K5 && hw.rx_tone.type == TONE_NONE);
 
-	// Undo during TX: the receiver is retuned when PTT is released
+	// Undo during TX is refused (radio-features.md 2.2c): the screen goes on showing what is on air. It works after it
 	req(RREQ_BANDWIDTH, RADIO_BW_25K);
 	req(RREQ_PTT, 1);
 	calls = hw.rx_calls;
 	req(RREQ_CLEAR_TEMP, 0);
-	CHECK(hw.rx_calls == calls && sm.view.ch.bw == RADIO_BW_12K5);
+	CHECK(hw.rx_calls == calls && sm.view.ch.bw == RADIO_BW_25K && sm.view.temporary);
 	req(RREQ_PTT, 0);
-	CHECK(hw.rx_calls == calls + 1 && hw.rx_bw == RADIO_BW_12K5);
+	CHECK(sm.view.ch.bw == RADIO_BW_25K && sm.view.temporary);
+	calls = hw.rx_calls;
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(hw.rx_calls == calls + 1 && hw.rx_bw == RADIO_BW_12K5 && !sm.view.temporary);
 
 	// A reference trim change (RREQ_RETUNE): one tune once it has held still RADIO_RETUNE_SETTLE_MS, not one a step;
 	// during TX, at the release
@@ -4269,6 +4272,7 @@ static void test_temp_bw_tone(void)
 	poll_for(RADIO_RETUNE_SETTLE_MS + RADIO_POLL_MS);
 	CHECK(hw.rx_calls == calls + 1);
 	req(RREQ_PTT, 0);
+	poll_for(2 * RADIO_POLL_MS);
 	CHECK(hw.rx_calls == calls + 2);
 	poll_for(RADIO_RETUNE_SETTLE_MS);
 	CHECK(hw.rx_calls == calls + 2);
@@ -6485,9 +6489,12 @@ static void test_dmr_privacy_fixed_in_tx(void)
 		run(2500);
 		CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
 		if (reload) {
-			// A channel change in the refusal, PTT still held: dmr_configure takes the change in
+			// A channel change in the refusal is refused too while PTT is held; the release takes the key in
 			CHECK(sm.privacy_pending);
 			reload_channel();
+			CHECK(sm.privacy_pending && sm.view.locked == RADIO_LOCK_PTT);
+			req(RREQ_PTT, 0);
+			run(100);
 			CHECK(!sm.privacy_pending && sm.privacy_type == DMR_PRIVACY_MOTOROLA_BP && sm.privacy_key == 7);
 		}
 		req(RREQ_PTT, 0);
@@ -10829,14 +10836,15 @@ static void test_dmr_data_glue(void)
 	// On air without PTT, the view says TX like a call (#148): the strip's pill, the red LED, Home's activity line
 	bool shown_tx = false, red = false, unkeyed = true, dark = true;
 	uint32_t tx_ms = sm.view.last_tx_ms;
-	uint8_t ts0 = sm.view.ch.timeslot, ts_asked = 0;
+	uint8_t ts0 = sm.view.ch.timeslot, ts_asked = 0, refused = sm.view.refused_seq;
 	for (int i = 0; i < 60; i++) {
 		run(10);
 		if (sm.view.state == RS_TX && sm.view.dmr.state == RDMR_TX_DATA) {
-			if (ts_asked == 0) {	// a slot change while it is out waits for its end, not lost
+			if (ts_asked == 0) {	// a slot change while it is out is refused, with a message
 				ts_asked = (uint8_t)(3 - ts0);
 				req(RREQ_DMR_TS, ts_asked);
-				CHECK(sm.view.ch.timeslot == ts0);
+				CHECK(sm.view.ch.timeslot == ts0 && sm.view.refused_seq == (uint8_t)(refused + 1u));
+				CHECK(sm.view.locked == RADIO_LOCK_TX);
 			}
 			shown_tx = true;
 			red = red || hw.led[LED_RED];
@@ -10853,7 +10861,9 @@ static void test_dmr_data_glue(void)
 	CHECK(air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_CALL_ALERT) >= 1 && hw.tx_calls > tx0);
 	CHECK(dmr_signal_state(&kind, &dst) == DMR_REQ_SENDING && dst == 9991234);
 	CHECK(sm.view.state != RS_TX && !hw.led[LED_RED]);	// back to receive once the list is out
-	CHECK(ts_asked != 0 && sm.view.ch.timeslot == ts_asked);
+	CHECK(ts_asked != 0 && sm.view.ch.timeslot == ts0 && sm.view.locked == RADIO_LOCK_NONE);
+	req(RREQ_DMR_TS, ts_asked);	// the same request once it is out
+	CHECK(sm.view.ch.timeslot == ts_asked);
 	req(RREQ_DMR_TS, ts0);
 	CHECK(sm.view.ch.timeslot == ts0);
 	for (unsigned i = n0; i < sim.air_count; i++) {
@@ -12341,7 +12351,7 @@ static void test_p25_tx(void)
 	run(500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_off_calls == 3 && far_heard.starts == 3 && far_heard.ends == 3);
 
-	// Settings sent while transmitting: in force for the next transmission
+	// Settings sent while transmitting: refused, they work after it
 	req(RREQ_PTT, 1);
 	run(100);
 	radio_p25_settings_t s;
@@ -12350,11 +12360,17 @@ static void test_p25_tx(void)
 	s.tx_dst = 4321;
 	s.unit_id = 777;
 	s.tx_nac = 0x2A0;
+	uint8_t refused = sm.view.refused_seq;
 	radio_req_p25_settings(&s, radio_p25_settings(NULL, false), 0);
 	run(300);
 	CHECK(far_heard.call.lc.src == own_dmr_id);	// this one goes on as it began
+	radio_p25_settings_t kept;
+	radio_p25_settings(&kept, false);
+	CHECK((uint8_t)(sm.view.refused_seq - refused) == 1 && !kept.unit_call && kept.tx_dst == 1 &&
+	      kept.tx_nac == P25_NAC_DEFAULT);
 	req(RREQ_PTT, 0);
 	run(500);
+	radio_req_p25_settings(&s, radio_p25_settings(NULL, false), 0);
 	req(RREQ_PTT, 1);
 	run(400);
 	CHECK(far_heard.call.nac == 0x2A0 && far_heard.call.lc.lcf == P25_LCF_UNIT && far_heard.call.lc.dst == 4321 &&
@@ -15372,7 +15388,7 @@ static void test_nxdn_tx(void)
 	radio_nxdn_stats(&st);
 	CHECK(st.air.tx_calls == 1 && st.air.tx_underruns == 0 && st.air.tx_syms > 0);
 
-	// Settings sent while transmitting: in force for the next transmission
+	// Settings sent while transmitting: refused, they work after it
 	req(RREQ_PTT, 1);
 	run(100);
 	s.unit_call = true;
@@ -15380,11 +15396,17 @@ static void test_nxdn_tx(void)
 	s.unit_id = 777;
 	s.tx_ran = 9;
 	s.emergency = true;
+	uint8_t refused = sm.view.refused_seq;
+	radio_nxdn_settings_t before, kept;
+	radio_nxdn_settings(&before, false);
 	radio_req_nxdn_settings(&s, radio_nxdn_settings(NULL, false), 0);
 	run(300);
 	CHECK(nfar_heard.call.vcall.src == 1);	// this one goes on as it began
+	radio_nxdn_settings(&kept, false);
+	CHECK((uint8_t)(sm.view.refused_seq - refused) == 1 && memcmp(&kept, &before, sizeof kept) == 0);
 	req(RREQ_PTT, 0);
 	run(500);
+	radio_req_nxdn_settings(&s, radio_nxdn_settings(NULL, false), 0);
 	req(RREQ_PTT, 1);
 	run(400);
 	CHECK(nfar_heard.call.ran == 9 && nfar_heard.call.vcall.call_type == NXDN_CALL_INDIVIDUAL &&
@@ -22689,6 +22711,7 @@ static void test_detour(void)
 	detour_req(RADIO_DETOUR_RETURN, 0);
 	run(100);
 	CHECK(!sm.view.detour.armed && !sm.ptt && sm.view.state != RS_TX && sm.view.channel_number == 4);
+	CHECK(sm.view.locked == RADIO_LOCK_NONE);	// the host's PTT may never be released: not held after the return
 	CHECK(sm.view.detour.tx_count == 1 && sm.view.detour.tx_ms >= 50);
 
 	// The backstop during a transmission: the return waits for the transmission's end and is still the backstop's

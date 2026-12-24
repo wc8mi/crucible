@@ -273,10 +273,17 @@ void radio_core_safe_start(bool on)
 
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
-// On air, or pressed and about to be: nothing retunes. A refused press still held down has no transmission to keep
-static bool tx_owned(const radio_sm_t *sm)
+// PTT is held, or the radio transmits (the start tone, permit, pre-key, roger beep, ID and tail too): the channel and
+// the talk target stay what the screen showed at the press. The key counts while it is down, refused or timed out as
+// well; a refused VOX, burst or emergency press holds no key
+static bool target_locked(const radio_sm_t *sm)
 {
-	return sm->view.state == RS_TX || (sm->ptt && sm->view.state != RS_TX_DENIED);
+	return sm->key_down || sm->view.state == RS_TX || (sm->ptt && sm->view.state != RS_TX_DENIED);
+}
+
+bool radio_sm_target_locked(const radio_sm_t *sm)
+{
+	return target_locked(sm);
 }
 
 // Used ahead of their definitions by the emergency and trunking code
@@ -881,7 +888,6 @@ static bool clear_temporary(radio_sm_t *sm)
 	sm->temp_power = false;
 	sm->temp_squelch = false;
 	sm->temp_ts = 0;
-	sm->ts_pending = 0;
 	sm->view.power = channel_power(&sm->view.ch);
 	if (!sm->view.vfo) {
 		sm->view.ch.bw = sm->base_bw;
@@ -3471,14 +3477,8 @@ static void dmr_set_timeslot(radio_sm_t *sm, int32_t ts, bool busy)
 		return;
 	}
 	if (busy) {
-		// A data burst list (ARS after a slot change, a position) is not the user's transmission: the change waits
-		// for its end instead of being lost (a TS2 call went out on TS1, 2026-10-27)
-		if (sm->view.state == RS_TX && sm->tx_no_ptt && !sm->hotspot) {
-			sm->ts_pending = (uint8_t)ts;
-		}
 		return;
 	}
-	sm->ts_pending = 0;
 	if (sm->view.vfo) {
 		// The VFO's own slot, not a temporary change
 		if (ts != sm->view.ch.timeslot) {
@@ -3929,11 +3929,6 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 			quickwatch_mini_begin(sm, now_ms);
 		}
 #endif
-		if (sm->ts_pending != 0) {
-			uint8_t ts = sm->ts_pending;
-			sm->ts_pending = 0;	// taken or refused now, never left for a later transmission
-			dmr_set_timeslot(sm, ts, sm->hotspot);
-		}
 		if (cv->tx_error == DMR_TX_ERR_NO_REPEATER && !data) {	// a data sender hears about its own failure
 			// A short press goes on waking the repeater after the release: its failure still gets the deny tone and
 			// the deny flash
@@ -7417,7 +7412,7 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 		} else {
 			sm->quickwatch.marker_guard_ms = 0;
 		}
-		if (go && sm->scan.kind == SCAN_QUICK && !tx_owned(sm)) {
+		if (go && sm->scan.kind == SCAN_QUICK) {
 			(void)quickwatch_tune(sm, slot, now_ms);
 			sm->scan.phase = SCAN_PH_HOLD;
 			sm->scan.phase_ms = now_ms;
@@ -7446,7 +7441,7 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 		uint16_t want = (uint16_t)req->arg2;
 		uint8_t i = 0;
 		channel_t ch;
-		if (want == 0 || sm->scan.kind != SCAN_QUICK || tx_owned(sm)) {
+		if (want == 0 || sm->scan.kind != SCAN_QUICK) {
 			break;
 		}
 		while (i < RADIO_SCAN_HEARD_MAX - 1 && sm->heard[i].number != want) {
@@ -7505,10 +7500,9 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 			here = true;
 		}
 	}
-	bool on_air = sm->view.state == RS_TX || sm->ptt;
-	if (running && (here || on_air)) {
+	if (running && here) {
 #if CONFIG_DUAL_WATCH
-		if (board.rx2 != NULL && !on_air) {
+		if (board.rx2 != NULL) {
 			rx2_engage(sm, now_ms);	// the selection may have changed: the receivers swap channels
 			scan_publish(sm);
 		}
@@ -7561,7 +7555,7 @@ static bool dual_talk(radio_sm_t *sm, uint32_t now_ms)
 static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->dual_peek = false;
-	if (tx_owned(sm) || dual_here(sm, sm->dual_sel)) {
+	if (target_locked(sm) || dual_here(sm, sm->dual_sel)) {
 		return;
 	}
 	if (!dual_tune(sm, sm->dual_sel, now_ms)) {
@@ -7588,10 +7582,7 @@ static radio_dual_ref_t dual_ref(uint32_t a)
 static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	uint32_t a = (uint32_t)req->arg, b = req->arg2;
-	bool on_air = sm->view.state == RS_TX || sm->ptt;
-	// On air the screen can still change the pair and the selection: taken without a tune, so the next PTT talks on
-	// what it shows (dual_start). A start and a stop are refused there
-	if (sm->hotspot || (on_air && (!dual_running(sm) || ((a | b) & RADIO_DUAL_SEL) == 0))) {
+	if (sm->hotspot) {
 		return;
 	}
 	if (((a | b) & RADIO_DUAL_SEL) == 0) {
@@ -7994,7 +7985,7 @@ static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 
 static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
-	if (sm->view.state == RS_TX || sm->hotspot || sm->ptt) {
+	if (sm->hotspot) {
 		return;
 	}
 	switch (req->arg) {
@@ -8118,7 +8109,7 @@ uint8_t radio_sm_satellite_prepare(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 #if CONFIG_SCAN
-	if (!scan_on(&sm->scan) || sm->view.state == RS_TX || sm->ptt)
+	if (!scan_on(&sm->scan))
 		return RADIO_SAT_NOTICE_NONE;
 	if (dual_running(sm)) {
 		// Paused, not ended: on the selected channel, the pair and each channel's changes kept for after
@@ -8327,7 +8318,7 @@ static uint8_t roam_blocked(const radio_sm_t *sm, uint32_t now_ms)
 		return RROAM_BLOCK_SCAN;
 	}
 #endif
-	if (sm->ptt || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED || sm->dmr_keyed || dmr_call_data_busy()) {
+	if (target_locked(sm) || sm->view.state == RS_TX_DENIED || sm->dmr_keyed || dmr_call_data_busy()) {
 		return RROAM_BLOCK_TX;
 	}
 	if (sm->view.state == RS_RX || sm->view.dmr.state != RDMR_IDLE) {
@@ -11047,7 +11038,7 @@ static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 #if CONFIG_SFR
 	keyed = keyed && !sm->sfr_rpt;	// the repeater role's keying stays armed while it runs: dmr_end ends it
 #endif
-	if (sm->hotspot || board.dmr == NULL || sm->ptt || sm->view.state == RS_TX || keyed || sm->dmr_killed) {
+	if (sm->hotspot || board.dmr == NULL || target_locked(sm) || keyed || sm->dmr_killed) {
 		return;		// refused for now: the hotspot asks again
 	}
 #if CONFIG_AIR_RAW
@@ -11150,7 +11141,7 @@ static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR
 	keyed = sm->dmr_keyed;
 #endif
-	if (sm->air_bench || sm->hotspot || sm->ptt || sm->view.state == RS_TX || keyed) {
+	if (sm->air_bench || sm->hotspot || target_locked(sm) || keyed) {
 		return;
 	}
 #if CONFIG_SFR
@@ -12118,7 +12109,7 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 		sm->detour_backstop_ms = now_ms + backstop_ms;	// a second mark only moves the deadline
 		return;
 	}
-	if (sm->hotspot || sm->view.state == RS_TX) {
+	if (sm->hotspot || target_locked(sm)) {
 		return;		// view.detour.armed stays false: the debug link answers BUSY and the host tries again
 	}
 	radio_detour_home_t *h = &sm->detour;
@@ -12241,6 +12232,7 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	if (sm->detour_why == 0 || why == RADIO_DETOUR_WHY_BACKSTOP) {	// the first reason, or the backstop's
 		sm->detour_why = why;
 	}
+	sm->key_down = false;		// a host's key: its release may never come
 	ptt_release(sm, false, now_ms);
 	if (sm->view.state == RS_TX) {
 		d->returning = true;	// a reception is cut; a transmission ends first (the data a radio queued with it)
@@ -12381,7 +12373,8 @@ static void detour_poll(radio_sm_t *sm, uint32_t now_ms)
 // the USB link isn't in network mode (a personality switch mid-transmission)
 static void host_audio_watch(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!sm->ptt || !sm->host_audio) {
+	bool held = sm->key_down && sm->key_host;	// a refused press too: its release would never come
+	if (!held && (!sm->ptt || !sm->host_audio)) {
 		return;
 	}
 	uint32_t p = audio_mux_host_pushes();
@@ -12389,7 +12382,12 @@ static void host_audio_watch(radio_sm_t *sm, uint32_t now_ms)
 		sm->host_pushes = p;
 		sm->host_push_ms = now_ms;
 	} else if ((now_ms - sm->host_push_ms) >= AUDIO_MUX_HOST_STALE_MS) {
-		ptt_release(sm, false, now_ms);
+		if (held) {
+			sm->key_down = false;
+		}
+		if (sm->host_audio) {
+			ptt_release(sm, false, now_ms);
+		}
 	}
 }
 
@@ -12728,19 +12726,21 @@ enum {
 	RQ_KEEP_ROAM	= 1u << 2,	// a roaming search carries on
 	RQ_RETUNES	= 1u << 3,	// changes what the receiver is tuned to: a scan ends first (it stays where it is)
 	RQ_SELECTED	= 1u << 4,	// acts on the channel the receiver is on: in dual watch the selected one
+	RQ_ON_AIR	= 1u << 5,	// taken while target_locked: it changes neither the channel nor the talk target,
+					// or waits for the end itself. Every other request is refused then
 };
 
 static const uint8_t req_flags[RREQ_COUNT] = {
-	[RREQ_BEEP] = RQ_ALERT,
-	[RREQ_SAY] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
-	[RREQ_MIC] = RQ_ALERT | RQ_KEEP_APRS,
-	[RREQ_VIBRATE] = RQ_ALERT,
-	[RREQ_VOLUME] = RQ_ALERT,
-	[RREQ_VOLUME_OVERRIDE] = RQ_ALERT,
-	[RREQ_VOLUME_HOLD] = RQ_ALERT,
-	[RREQ_DMR_FOCUS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
-	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
-	[RREQ_RETUNE] = RQ_KEEP_APRS,
+	[RREQ_BEEP] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_SAY] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR,
+	[RREQ_MIC] = RQ_ALERT | RQ_KEEP_APRS | RQ_ON_AIR,
+	[RREQ_VIBRATE] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_VOLUME] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_VOLUME_OVERRIDE] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_VOLUME_HOLD] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_DMR_FOCUS] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR,
+	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR,
+	[RREQ_RETUNE] = RQ_KEEP_APRS | RQ_ON_AIR,
 	[RREQ_ROAM] = RQ_KEEP_ROAM,
 	[RREQ_CH_STEP] = RQ_RETUNES,
 	[RREQ_ZONE_POS] = RQ_RETUNES,
@@ -12757,14 +12757,46 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_DMR_TS] = RQ_RETUNES,
 	[RREQ_DMR_CC] = RQ_RETUNES,
 	[RREQ_SPLIT] = RQ_RETUNES,
-	[RREQ_POWER] = RQ_SELECTED,
-	[RREQ_SQUELCH] = RQ_SELECTED,
+	[RREQ_POWER] = RQ_SELECTED | RQ_ON_AIR,
+	[RREQ_SQUELCH] = RQ_SELECTED | RQ_ON_AIR,
 	[RREQ_CLEAR_TEMP] = RQ_SELECTED,
 	[RREQ_DMR_TARGET] = RQ_SELECTED,
 	[RREQ_DMR_CONTACT] = RQ_SELECTED,
 	[RREQ_DMR_CALL_BACK] = RQ_SELECTED,
 	[RREQ_DMR_TARGET_CLEAR] = RQ_SELECTED,
-	[RREQ_DMR_HEAR_ALL] = RQ_SELECTED,
+	[RREQ_DMR_HEAR_ALL] = RQ_SELECTED | RQ_ON_AIR,
+	[RREQ_PTT] = RQ_ON_AIR,
+	[RREQ_MONITOR] = RQ_ON_AIR,
+	[RREQ_TONE_BURST] = RQ_ON_AIR,
+	[RREQ_TONE_BURST_KEY] = RQ_ON_AIR,
+	[RREQ_DTMF] = RQ_ON_AIR,
+	[RREQ_DUAL_HEAR_ALL] = RQ_ON_AIR,
+	[RREQ_DMR_PRIVACY] = RQ_ON_AIR,
+	[RREQ_VFO_STEP_SIZE] = RQ_ON_AIR,
+	[RREQ_POWER_OFF] = RQ_ON_AIR,
+	[RREQ_RELOAD] = RQ_ON_AIR,
+	[RREQ_HS_ENTER] = RQ_ON_AIR,
+	[RREQ_HS_FREQ] = RQ_ON_AIR,
+	[RREQ_HS_POWER] = RQ_ON_AIR,
+	[RREQ_HS_LEAVE] = RQ_ON_AIR,
+	[RREQ_HS_CWID] = RQ_ON_AIR,
+	[RREQ_HS_CW_ABORT] = RQ_ON_AIR,
+	[RREQ_T3] = RQ_ON_AIR,		// but a start or a stop (on_air_ok)
+	[RREQ_T3_POLL] = RQ_ON_AIR,
+	[RREQ_T3_DIAL] = RQ_ON_AIR,
+	[RREQ_YSF_WX] = RQ_ON_AIR,	// disarms itself
+	[RREQ_P25_PARROT] = RQ_ON_AIR,
+	[RREQ_MIC_TEST] = RQ_ON_AIR,
+	[RREQ_AIR_BENCH] = RQ_ON_AIR,
+	[RREQ_AIR_TX] = RQ_ON_AIR,
+	[RREQ_PA_TRIAL] = RQ_ON_AIR,
+#if CONFIG_SATELLITE_TLE
+	[RREQ_SATELLITE_ARM] = RQ_ON_AIR,
+	[RREQ_SATELLITE_SQUELCH] = RQ_ON_AIR,
+#endif
+#if CONFIG_RADIO_DETOUR
+	[RREQ_DETOUR] = RQ_ON_AIR,
+#endif
 };
 
 // --- The requests' own work (radio_sm_request). busy: transmitting, a hotspot or the air bench has the radio ---
@@ -13070,8 +13102,8 @@ static void squelch_request(radio_sm_t *sm, const radio_req_t *req)
 static void clear_temp_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 {
 #if CONFIG_REPEATER_OPERATION
-	if ((busy || sm->ptt) && sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
-		return;	// keep the effective pair until the transmitter has released it
+	if (busy && sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
+		return;	// the hotspot or the bench has the radio
 	}
 #endif
 	if (!sm->view.temporary) {
@@ -13693,7 +13725,7 @@ static void reload_request(radio_sm_t *sm, bool busy, uint32_t now_ms)
 #if CONFIG_APRS
 	aprs_reload();
 #endif
-	if (busy || sm->ptt || ZONE_WRITE_BUSY()) {
+	if (busy || target_locked(sm) || ZONE_WRITE_BUSY()) {
 		sm->reload_pending = true;	// after the transmission or the hotspot (radio_sm_poll)
 	} else {
 		reload(sm, now_ms);
@@ -14076,7 +14108,7 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint8_t reason;
 
-	if (sm->air_tx || sm->ptt || sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
+	if (sm->air_tx || target_locked(sm) || sm->hotspot || BENCH_HELD(sm)) {
 		radio_ysf_wx_disarm();
 		return;
 	}
@@ -14188,7 +14220,7 @@ static void parrot_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_
 {
 	if (req->arg == P25_PARROT_CLOSE) { parrot_close(sm, now_ms); return; }
 	if (req->arg == P25_PARROT_OPEN) {
-		if (sm->p25_parrot || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.state == RS_TX)
+		if (sm->p25_parrot || sm->hotspot || BENCH_HELD(sm) || target_locked(sm))
 			return;
 		if (!dmr_emergency_inhibit(true))
 			return;
@@ -14294,7 +14326,7 @@ static void mic_test_close(radio_sm_t *sm, uint32_t now_ms)
 
 static void mic_test_open(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (sm->mic_test || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.state == RS_TX)
+	if (sm->mic_test || sm->hotspot || BENCH_HELD(sm) || target_locked(sm))
 		return;
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot)
@@ -14486,10 +14518,58 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
+// Whether a request is taken while target_locked
+static bool on_air_ok(const radio_sm_t *sm, const radio_req_t *req)
+{
+#if CONFIG_QUICK_WATCH
+	if (req->type == RREQ_QUICKWATCH) {
+		uint8_t cmd = (uint8_t)req->arg;
+		return cmd == RQW_HOLD || cmd == RQW_FREEZE || cmd == RQW_PTT_GATE ||
+		       (cmd == RQW_LOAD && quickwatch_count(&sm->quickwatch) == 0);	// at power up: no marker yet
+	}
+#endif
+#if CONFIG_DMR_TRUNK
+	if (req->type == RREQ_T3 && (req->arg == RADIO_T3_START || req->arg == RADIO_T3_STOP)) {
+		return false;
+	}
+#endif
+	// Their screens cancel on every exit: with no search on, nothing to refuse
+#if CONFIG_TONE_SEARCH
+	if (req->type == RREQ_TONE_SEARCH && req->arg == RADIO_TONE_SEARCH_CANCEL)
+		return true;
+#endif
+#if CONFIG_MODE_SEARCH
+	if (req->type == RREQ_MODE_SEARCH && req->arg == RADIO_MODE_SEARCH_CANCEL && !mode_searching(sm))
+		return true;
+#endif
+	(void)sm;
+	return req->type < RREQ_COUNT && (req_flags[req->type] & RQ_ON_AIR) != 0;
+}
+
+// The view's side of the lock, for the screens: they show a refusal and take it off again with the lock
+static void lock_view(radio_sm_t *sm)
+{
+	uint8_t lock = sm->key_down ? RADIO_LOCK_PTT : target_locked(sm) ? RADIO_LOCK_TX : RADIO_LOCK_NONE;
+	if (lock != sm->view.locked) {
+		sm->view.locked = lock;
+		changed(sm);
+	}
+}
+
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
+	if (req->type == RREQ_PTT && req->arg2 != RADIO_PTT_CAL_KEY) {	// that edge comes besides the ordinary one
+		sm->key_down = req->arg != 0;
+#if CONFIG_NET_USRP
+		sm->key_host = req->arg == 2;
+		if (sm->key_host) {
+			sm->host_pushes = audio_mux_host_pushes();
+			sm->host_push_ms = now_ms;
+		}
+#endif
+	}
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 	if (req->type == RREQ_PA_STORE_HOLD) {
@@ -14533,6 +14613,19 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		pa_trial_stop(sm, false);
 	}
 #endif
+	// Before a request can end a search, a scan, roaming or dual watch: refused, it changes nothing at all
+	if (target_locked(sm) && !on_air_ok(sm, req)) {
+		lock_view(sm);
+		sm->view.refused_seq++;
+#if CONFIG_REPEATER_OPERATION
+		if (req->type == RREQ_REPEATER_OPERATION) {
+			sm->view.repeater_reply_seq++;
+			sm->view.repeater_reply = RADIO_REPEATER_REFUSED;
+		}
+#endif
+		changed(sm);
+		return;
+	}
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
 		switch (req->type) {
@@ -14624,14 +14717,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	if ((flags & (RQ_ALERT | RQ_KEEP_ROAM)) == 0) {
 		roam_cancel(sm, now_ms);	// the user does something: back to the site a roaming search started from
 	}
-	// Refused before the scan or dual watch ends for it. So is one between a press and its keying: the press has its
-	// channel
-	if ((flags & RQ_RETUNES) != 0 && (busy || tx_owned(sm))) {
-#if CONFIG_DMR
-		if (req->type == RREQ_DMR_TS) {
-			dmr_set_timeslot(sm, req->arg, true);	// it can wait for the end of a data burst
-		}
-#endif
+	// Refused before the scan or dual watch ends for it (the hotspot, the bench)
+	if ((flags & RQ_RETUNES) != 0 && busy) {
 		persist(sm, now_ms);
 		return;
 	}
@@ -14803,7 +14890,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_QUICKWATCH: quickwatch_request(sm, req, now_ms); break;
 #endif
 	case RREQ_SCAN_VFO:
-		if (!busy && !sm->ptt) {
+		if (!busy) {
 			scan_start(sm, SCAN_VFO, (uint32_t)req->arg, req->arg2, now_ms);
 		}
 		break;
@@ -15549,6 +15636,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st = { 0 };	// pending, carrier and unlocked stay false unless the board sets them
 	sm->led_now = now_ms;
+	lock_view(sm);
 #if CONFIG_P25_PARROT
 	if (sm->p25_parrot) {
 #if CONFIG_BATTERY_SAVE
@@ -15583,7 +15671,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-	(void)codeplug_follow(sm, now_ms);
+	if (!sm->key_down) {	// a refused or timed-out press still held keeps its channel; a new press reads it itself
+		(void)codeplug_follow(sm, now_ms);
+	}
 	follow_volume(sm);
 	follow_volume_b(sm);
 	battery_poll(sm, now_ms);
@@ -15638,16 +15728,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
-	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
+	// not at every step. It waits for an APRS job, PTT, a transmission or a hotspot
 	if (sm->retune_due && !mode_searching(sm) && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
 		bool aprs = false;
 #if CONFIG_APRS_AFSK
 		aprs = sm->aprs_phase != APRS_RF_OFF;
 #endif
-		if (sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
+		if (sm->hotspot || BENCH_HELD(sm)) {
 			sm->retune_due = false;
 			sm->retune_pending = true;
-		} else if (!aprs) {
+		} else if (!aprs && !target_locked(sm)) {
 			tune(sm, now_ms);
 		}
 	}
@@ -15746,7 +15836,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_SCAN
-	if (scan_on(&sm->scan) && !sm->ptt && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED && !sm->hotspot) {
+	if (scan_on(&sm->scan) && !target_locked(sm) && sm->view.state != RS_TX_DENIED && !sm->hotspot) {
 		uint32_t steps = sm->scan.steps;
 		scan_service(sm, &st, now_ms);
 		if (sm->scan.steps != steps) {
