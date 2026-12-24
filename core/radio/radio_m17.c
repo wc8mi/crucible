@@ -10,6 +10,7 @@
 
 #include "board.h"
 #include "radio/radio_m17.h"
+#include "radio/radio_override.h"
 #include "radio/radio_bands.h"
 #include "m17/m17_engine.h"
 #include "m17/m17_voice.h"
@@ -179,6 +180,11 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 		radio_m17_settings(p, false);
 	else
 		radio_m17_memory_settings(ch, number, p);
+	const radio_override_t *o = radio_override_for(ch, number);
+	if (o != NULL) {	// the call being answered
+		p->can = (uint8_t)o->tx_code;
+		memcpy(p->dest, o->to, sizeof p->dest);
+	}
 	m17_callsign(radio_name, call);
 	no_call = call[0] == '\0' || !m17_addr_encode(call, strlen(call), &tx_id.src);
 	if (!m17_addr_dest(p->dest, strlen(p->dest), &tx_id.dst))

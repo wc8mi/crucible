@@ -9,6 +9,7 @@
 #include "board.h"
 #include "hal_time.h"
 #include "radio/radio_ysf.h"
+#include "radio/radio_override.h"
 #include "radio/radio_bands.h"
 #include "ysf/ysf_engine.h"
 #include "ysf/ysf_codeplug.h"
@@ -249,6 +250,11 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 #endif
 	c->rx_dgid = p.rx_dgid;
 	c->tx.dgid = p.tx_dgid;
+	const radio_override_t *o = radio_override_for(ch, number);
+	if (o != NULL) {	// the call being answered
+		c->rx_dgid = (uint8_t)o->rx_code;
+		c->tx.dgid = (uint8_t)o->tx_code;
+	}
 	c->voice = p.voice;
 	c->narrow = p.narrow;
 #if CONFIG_YSF_VW

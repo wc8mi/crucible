@@ -308,6 +308,7 @@ bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop w
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
 #if CONFIG_LAST_HEARD
 bool ui_svc_last_heard(unsigned i, last_heard_t *out);	// radio_get_last_heard
+void ui_svc_last_heard_tune(uint32_t serial, bool reply);	// radio_req_last_heard_tune
 #else
 bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out);	// radio_get_scan_heard
 #endif

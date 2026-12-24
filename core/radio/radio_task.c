@@ -1026,6 +1026,13 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
+#if CONFIG_LAST_HEARD
+void radio_req_last_heard_tune(uint32_t serial, bool reply)
+{
+	post_pair(RREQ_LH_TUNE, reply ? 1 : 0, serial, 0);
+}
+#endif
+
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 #endif

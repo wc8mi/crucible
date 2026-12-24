@@ -13,6 +13,7 @@
 #include "radio/last_heard.h"
 
 extern const ui_scr_def_t ui_last_heard_screen;
+extern const ui_scr_def_t ui_last_heard_menu_screen;
 
 unsigned ui_lh_count(void);
 
@@ -45,5 +46,13 @@ void ui_lh_group(const last_heard_t *e, char *out, size_t cap);
 
 // Why PTT is refused on the entry highlighted, or was refused (RADIO_PTTR_*). NULL: it is not
 const char *ui_lh_why_text(uint8_t why);
+
+#if CONFIG_QUICK_WATCH
+// ui_quickwatch.c: what Quick Watch does with an entry
+void ui_quickwatch_left(void);		// the radio core left it to tune an entry
+int ui_quickwatch_free(void);		// the lowest free slot, -1 none
+void ui_quickwatch_talk(const last_heard_t *e);
+void ui_quickwatch_pin(const last_heard_t *e);
+#endif
 #endif
 #endif

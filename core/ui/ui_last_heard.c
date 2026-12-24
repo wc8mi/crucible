@@ -80,12 +80,8 @@ static bool lh_shown(const radio_view_t *v)
 	const ui_frame_t *f = ui_frame();
 	if (f == NULL)
 		return false;
-	if (f->scr == SCR_LAST_HEARD)
+	if (f->scr == SCR_LAST_HEARD || f->scr == SCR_LAST_HEARD_MENU)
 		return true;
-#if CONFIG_QUICK_WATCH
-	if (f->scr == SCR_QUICKWATCH_LH)
-		return true;
-#endif
 #if CONFIG_SCAN
 	if (f->scr == SCR_HOME && ui_scan_list_shown(v, &ui_st))
 		return true;
@@ -97,6 +93,14 @@ static bool lh_shown(const radio_view_t *v)
 
 bool ui_lh_tick(const radio_view_t *v)
 {
+	static uint8_t tunes;
+	if (v->lh_tunes != tunes) {	// OK or Reply privately tuned its channel; refused, the page stays
+		tunes = v->lh_tunes;
+#if CONFIG_QUICK_WATCH
+		ui_quickwatch_left();
+#endif
+		ui_go_home();
+	}
 	// PTT follows the radio core's highlight, so it is the one shown: ended by its time, or not moved while transmitting.
 	// Nothing is sent back: a request would also end the short time in which a press meant for that row is refused
 	bool changed = v->lh_ack == seq && v->lh_row != sel;
@@ -271,11 +275,11 @@ const char *ui_lh_why_text(uint8_t why)
 {
 	switch (why) {
 	case RADIO_PTTR_TUNE:
-		return TR(LASTHEARD_PTT_OTHER_CHANNEL, "Other channel");
+		return TR(LASTHEARD_PTT_OTHER_CHANNEL, "Press OK to tune");
 	case RADIO_PTTR_HERE:
 		return TR(LASTHEARD_PTT_BACK_FIRST, "Press Back first");
 	case RADIO_PTTR_PRIVATE:
-		return TR(LASTHEARD_PTT_PRIVATE, "Private call");
+		return TR(LASTHEARD_PTT_PRIVATE, "Use Reply privately");
 	case RADIO_PTTR_ALL_CALL:
 		return TR(LASTHEARD_PTT_ALL_CALL, "All call: no reply");
 	case RADIO_PTTR_NO_TARGET:
@@ -286,6 +290,10 @@ const char *ui_lh_why_text(uint8_t why)
 		return TR(LASTHEARD_PTT_TIMEOUT, "Row timed out");
 	case RADIO_PTTR_KEYS:
 		return TR(LASTHEARD_PTT_KEYS, "Press PTT again");
+	case RADIO_PTTR_CODE:
+		return TR(LASTHEARD_PTT_CODE, "Code differs");
+	case RADIO_PTTR_UNKNOWN:
+		return TR(LASTHEARD_PTT_UNKNOWN, "Code not heard");
 	default:
 		return NULL;
 	}
@@ -375,7 +383,28 @@ void ui_lh_draw_rows(int y, int bottom, bool all)
 
 // --- The page ---
 
-static void lh_draw_target(const char *why)
+// What PTT calls, from the radio core's own record of it: the text and the transmission can't differ
+static void lh_target(const radio_override_t *o, char *out, size_t cap)
+{
+	sbuf_t b;
+	sb_init(&b, out, cap);
+	if (o->mode == RADIO_MODE_FM) {
+		if (lh_at() >= 0)
+			ui_lh_who(&row, out, cap);
+	} else if (o->to[0] != '\0') {
+		sb_str(&b, o->to);
+	} else if (o->dst != 0) {
+		sb_str(&b, "TG ");
+		sb_u32(&b, o->dst, 1);
+	} else {
+		sb_str(&b, ui_mode_name(o->mode));
+		if (o->tx_code != RADIO_OVERRIDE_CHANNEL)
+			lh_code(&b, o->mode == RADIO_MODE_NXDN ? "RAN " : "DG-ID ", o->tx_code);
+	}
+}
+
+// The bottom line while an entry is highlighted: whom PTT calls, or why it calls no one
+static void lh_draw_target(const char *what, bool refused)
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->small;
@@ -384,16 +413,16 @@ static void lh_draw_target(const char *why)
 	sbuf_t b;
 	sb_init(&b, text, sizeof text);
 	sb_str(&b, "PTT: ");
-	sb_str(&b, why);
+	sb_str(&b, what);
 	const char *line = text;
 	if (gfx_text_width(f, line) > w - 2)
 		f = L->tiny;
 	if (gfx_text_width(f, line) > w - 2)
-		line = why;	// what happens on PTT is never cut: its label goes first
+		line = what;	// what happens on PTT is never cut: its label goes first
 	bool mono = gfx_bpp() == 1;
 	gfx_fill(0, L->hint_y, w, h - L->hint_y, mono ? ui_col.fg : ui_col.hint_bg);
 	gfx_text(f, (w - gfx_text_width(f, line)) / 2, L->hint_y + (h - L->hint_y - f->h) / 2, line,
-		 mono ? ui_col.bg : ui_col.warn);
+		 mono ? ui_col.bg : refused ? ui_col.warn : ui_col.fg);
 }
 
 static void lh_draw(void)
@@ -422,27 +451,127 @@ static void lh_draw(void)
 		ui_lh_draw_rows(y, bottom, true);
 	ui_draw_banner(&ui_st);
 	// The radio core's word on this entry; until it has the highlight, that there is one
-	const char *why = at < 0 ? NULL : ui_lh_why_text(v->lh_row == sel ? v->lh_why : RADIO_PTTR_KEYS);
-	if (why != NULL && ui_st.toast == NULL)
-		lh_draw_target(why);
-	else
+	if (at < 0 || ui_st.toast != NULL) {
 		ui_draw_bottom(&ui_st, TR(LASTHEARD_HINT_PICK, "Up/Down pick  Back"));
+	} else if (v->lh_row == sel && v->lh_why == RADIO_PTTR_HERE) {
+		char to[24];
+		lh_target(&v->lh_to, to, sizeof to);
+		lh_draw_target(to, false);
+	} else {
+		lh_draw_target(ui_lh_why_text(v->lh_row == sel ? v->lh_why : RADIO_PTTR_KEYS), true);
+	}
 }
+
+// --- The actions of an entry ---
+
+enum { LH_REPLY, LH_TALK, LH_PIN };
+static uint8_t action[3], actions;	// the lines of the menu
+static last_heard_t acted;	// the entry its menu was opened on: the highlight may end meanwhile
+
+// Its caller can be called back. The radio core has the last word (radio_req_last_heard_tune)
+static bool lh_can_reply(const last_heard_t *e)
+{
+	switch (e->mode) {
+	case RADIO_MODE_M17:
+		return e->call[0] != '\0';
+	case RADIO_MODE_DMR:
+	case RADIO_MODE_P25:
+	case RADIO_MODE_NXDN:
+		return e->id != 0;
+	default:
+		return false;		// FM and YSF have no private call
+	}
+}
+
+// Opens the menu of the entry in row, if anything can be done with it
+static __attribute__((noinline)) void lh_menu_open(void)
+{
+	acted = row;
+	actions = 0;
+	if (lh_can_reply(&row))
+		action[actions++] = LH_REPLY;
+#if CONFIG_QUICK_WATCH
+	if ((row.flags & LAST_HEARD_VFO) == 0) {
+		if (ui_quickwatch_active())
+			action[actions++] = LH_TALK;
+		if (ui_quickwatch_free() >= 0)
+			action[actions++] = LH_PIN;
+	}
+#endif
+	if (actions != 0)
+		ui_push(SCR_LAST_HEARD_MENU, 0);
+}
+
+static uint16_t lh_menu_count(void)
+{
+	return actions;
+}
+
+static void lh_menu_item(uint16_t i, ui_item_t *it)
+{
+	item_num_set(it, (uint16_t)(i + 1u));
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	switch (action[i]) {
+	case LH_REPLY:
+		sb_str(&b, TR(LASTHEARD_ROW_REPLY_PRIVATE, "Reply privately"));
+		break;
+#if CONFIG_QUICK_WATCH
+	case LH_TALK:
+		sb_str(&b, TR(QUICKWATCH_ROW_TALK, "Talk here"));
+		break;
+	case LH_PIN:
+		sb_str(&b, TR(QUICKWATCH_ROW_PIN_SLOT, "Pin to slot "));
+		sb_u32(&b, (uint32_t)ui_quickwatch_free() + 1u, 1);
+		break;
+#endif
+	default:
+		break;
+	}
+}
+
+static void lh_menu_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	switch (action[i]) {
+	case LH_REPLY:
+		ui_svc_last_heard_tune(acted.serial, true);	// ui_lh_tick goes Home once it is tuned
+		break;
+#if CONFIG_QUICK_WATCH
+	case LH_TALK:
+		ui_quickwatch_talk(&acted);
+		break;
+	case LH_PIN:
+		ui_quickwatch_pin(&acted);
+		break;
+#endif
+	default:
+		break;
+	}
+}
+
+const ui_scr_def_t ui_last_heard_menu_screen = {
+	.name = "last-heard-menu", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.prefix = TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
+	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
+	.count = lh_menu_count, .item = lh_menu_item, .select = lh_menu_select,
+};
+
+// --- The page's keys ---
 
 static bool lh_key(const input_event_t *ev)
 {
 	if (ui_lh_key(ev))
 		return true;
-	bool actions = ev->action == ACT_CONTEXT ? ev->gesture == GESTURE_PRESS :
+	bool menu = ev->action == ACT_CONTEXT ? ev->gesture == GESTURE_PRESS :
 		ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG && !ui_has_action(ACT_CONTEXT);
-	if (actions) {
-#if CONFIG_QUICK_WATCH
-		if (!lh_transmitting() && lh_at() >= 0 && (row.flags & LAST_HEARD_VFO) == 0)
-			ui_push(SCR_QUICKWATCH_LH, 0);
-#endif
+	if (menu) {
+		if (!lh_transmitting() && lh_at() >= 0)
+			lh_menu_open();
 		return true;
 	}
-	// OK never keys the radio or changes the channel here
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS && !lh_transmitting() && lh_at() >= 0)
+		ui_svc_last_heard_tune(sel, false);	// never keys the radio. Tuned: ui_lh_tick goes Home
 	return ev->action == ACT_SELECT || (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9);
 }
 

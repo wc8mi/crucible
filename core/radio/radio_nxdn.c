@@ -8,6 +8,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_nxdn.h"
+#include "radio/radio_override.h"
 #include "radio/radio_bands.h"
 #include "nxdn/nxdn_engine.h"
 #include "nxdn/nxdn_codeplug.h"
@@ -217,6 +218,16 @@ void radio_nxdn_memory_settings(const channel_t *ch, uint16_t number, radio_nxdn
 static void params_monitored(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 {
 	params(ch, number, c);
+	const radio_override_t *o = radio_override_for(ch, number);
+	if (o != NULL) {	// the call being answered: the channel keeps its bit rate and cipher
+		c->rx_ran = (uint8_t)o->rx_code;
+		c->tx_ran = (uint8_t)o->tx_code;
+		c->tx_call_type = o->priv ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP;
+		c->tx_dst = (uint16_t)o->dst;
+		c->ran_only = o->dst == NXDN_CP_GROUP_NULL;	// a group call without a group: by RAN alone
+		if (c->rx_gid != 0)
+			c->rx_gid = o->priv || c->ran_only ? (uint16_t)NXDN_ID_ALL : (uint16_t)o->dst;
+	}
 	if (monitor) {
 		c->rx_ran = NXDN_RAN_ANY;
 		c->rx_gid = 0;

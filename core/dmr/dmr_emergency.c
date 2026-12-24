@@ -310,6 +310,14 @@ uint32_t dmr_emergency_settings_serial(void)
 
 // --- Any task ---
 
+bool dmr_emergency_start_waits(void)
+{
+	lock();
+	bool waits = mbox.start;
+	unlock();
+	return waits;
+}
+
 bool dmr_emergency_start(void)
 {
 	bool ok;

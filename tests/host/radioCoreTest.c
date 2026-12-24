@@ -7890,6 +7890,13 @@ void radio_req_scan_heard(uint32_t number)
 	radio_req_t r = { .type = RREQ_SCAN, .arg = RSCAN_LAST_HEARD, .arg2 = number };
 	radio_sm_request(&sm, &r, now);
 }
+#if CONFIG_LAST_HEARD
+void radio_req_last_heard_tune(uint32_t serial, bool reply)
+{
+	radio_req_t r = { .type = RREQ_LH_TUNE, .arg = reply, .arg2 = serial };
+	radio_sm_request(&sm, &r, now);
+}
+#endif
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
@@ -17825,6 +17832,289 @@ static void test_modem_voice_ysf(void)
 #endif
 #endif	// CONFIG_YSF
 
+#if CONFIG_LAST_HEARD && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
+// ---- Last heard: PTT on a highlighted entry and after OK, in the modes whose codes are the mode's own
+// (docs/crucible/last-heard-plan.md 6): the far radio says whom the transmission called, and with which code ----
+typedef struct {
+	uint16_t rx, tx;		// the channel's codes
+	uint16_t heard;			// the entry's
+	uint32_t dst;
+	const char *to;			// M17
+	uint8_t flags;
+	uint8_t why;			// what PTT does on the entry: RADIO_PTTR_HERE calls it
+	uint16_t sent;			// ... with this code
+} lha_case_t;
+
+typedef struct {
+	bool heard, priv;
+	uint16_t code;
+	uint32_t dst;
+	char to[16];
+} lha_call_t;
+
+// One mode: the channel's codes, the far radio's receiver, and the call it heard since the last look
+typedef struct {
+	uint8_t mode;
+	void (*codes)(uint16_t rx, uint16_t tx);
+	lha_call_t (*heard)(void);
+	uint32_t own_dst;		// the channel's own target
+	const char *own_to;
+	bool reply;			// Reply privately is there
+} lha_mode_t;
+
+static void lha_put(const lha_mode_t *m, const lha_case_t *c)
+{
+	last_heard_t e = { .mode = m->mode, .number = 3, .zone = sm.view.zone_index, .pos = 2, .rx_hz = 446100000, .id = 1234,
+			   .dst = c->dst, .code = c->heard, .flags = c->flags };
+	bool moved;
+	strcpy(e.call, "N1ABC");
+	if (c->to != NULL) {
+		strcpy(e.to, c->to);
+	}
+	(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+}
+
+static void lha_row(uint32_t serial)
+{
+	radio_req_t r = { .type = RREQ_LH_ROW, .arg2 = serial };
+	radio_sm_request(&sm, &r, now);
+	run(50);
+}
+
+static void lha_tune(uint32_t serial, bool privately)
+{
+	radio_req_last_heard_tune(serial, privately);
+	run(200);
+}
+
+// PTT held a moment: true when the far radio heard exactly this call
+static bool lha_calls(const lha_mode_t *m, uint32_t dst, const char *to, bool priv, uint16_t code)
+{
+	(void)m->heard();
+	req(RREQ_PTT, 1);
+	run(600);
+	bool keyed = hw.keyed && hw.tx_hz == 446100000;
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++) {
+		run(10);
+	}
+	run(200);
+	lha_call_t c = m->heard();
+	bool ok = keyed && c.heard && c.code == code && c.priv == priv && c.dst == dst && (to == NULL || strcmp(c.to, to) == 0);
+	if (!ok) {
+		printf("  mode %u: keyed %d heard %d code %x dst %u %s priv %d, not %x %u %s %d\n", m->mode, keyed, c.heard, c.code,
+		       (unsigned)c.dst, c.to, c.priv, code, (unsigned)dst, to != NULL ? to : "", priv);
+	}
+	return ok;
+}
+
+static bool lha_refused(const lha_mode_t *m, uint8_t why)
+{
+	int tx = hw.tx_calls;
+	uint8_t seq = sm.view.ptt_refused_seq;
+	(void)m->heard();
+	req(RREQ_PTT, 1);
+	run(300);
+	bool ok = hw.tx_calls == tx && !hw.keyed && sm.view.ptt_refused_seq == (uint8_t)(seq + 1) && sm.view.ptt_refused == why;
+	req(RREQ_PTT, 0);
+	run(100);
+	return ok && !m->heard().heard;
+}
+
+static void lha_run(const lha_mode_t *m, const lha_case_t *cases, unsigned n)
+{
+	for (unsigned i = 0; i < n; i++) {
+		const lha_case_t *c = &cases[i];
+		const uint16_t own = c->tx;
+		bool here = c->why == RADIO_PTTR_HERE;
+		m->codes(c->rx, c->tx);
+		start();
+		aud.feed = true;
+		req(RREQ_ZONE_POS, 2);
+		run(200);
+		lha_put(m, c);
+		uint32_t serial = sm.lh[0].serial;
+
+		// Highlighted on its channel: the entry's target and code, or refused
+		lha_row(serial);
+		CHECK(sm.view.lh_row == serial && sm.view.lh_why == c->why);
+		if (sm.view.lh_why != c->why) {
+			printf("  mode %u case %u: says %u, not %u\n", m->mode, i, sm.view.lh_why, c->why);
+		}
+		CHECK(here ? lha_calls(m, c->dst, c->to, false, c->sent) : lha_refused(m, c->why));
+		// The highlight gone: the channel's own again
+		lha_row(0);
+		CHECK(lha_calls(m, m->own_dst, m->own_to, false, own));
+
+		// Highlighted from another channel: refused, and OK tunes. Its target holds until Clear temporary
+		req(RREQ_ZONE_POS, 0);
+		run(100);
+		lha_row(serial);
+		CHECK(lha_refused(m, here ? RADIO_PTTR_TUNE : c->why) && sm.view.channel_number == 1);
+		lha_tune(serial, false);
+		CHECK(sm.view.channel_number == 3 && sm.view.temporary == here);
+		CHECK(here ? lha_calls(m, c->dst, c->to, false, c->sent) : lha_calls(m, m->own_dst, m->own_to, false, own));
+		if (here) {
+			CHECK(lha_calls(m, c->dst, c->to, false, c->sent));
+			req(RREQ_CLEAR_TEMP, 0);
+			run(200);
+			CHECK(sm.view.channel_number == 3 && !sm.view.temporary && sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+			CHECK(lha_calls(m, m->own_dst, m->own_to, false, own));
+			// Another channel and back: its own too
+			lha_tune(serial, false);
+			req(RREQ_ZONE_POS, 0);
+			run(50);
+			req(RREQ_ZONE_POS, 2);
+			run(200);
+			CHECK(lha_calls(m, m->own_dst, m->own_to, false, own));
+		}
+	}
+
+	// Reply privately: the caller alone, until Clear temporary
+	const lha_case_t *c = &cases[0];
+	m->codes(c->rx, c->tx);
+	start();
+	aud.feed = true;
+	lha_put(m, c);
+	run(50);
+	uint8_t seq = sm.view.ptt_refused_seq;
+	lha_tune(sm.lh[0].serial, true);
+	if (m->reply) {
+		CHECK(sm.view.temporary && lha_calls(m, m->own_to != NULL ? 0 : 1234, m->own_to != NULL ? "N1ABC" : NULL, true, c->sent));
+		req(RREQ_CLEAR_TEMP, 0);
+		run(200);
+		CHECK(lha_calls(m, m->own_dst, m->own_to, false, c->tx));
+	} else {
+		CHECK(sm.view.ptt_refused_seq != seq && sm.view.channel_number != 3 && !sm.view.temporary);
+	}
+	(void)m->heard();
+}
+
+#if CONFIG_P25
+static void lha_p25_codes(uint16_t rx, uint16_t tx)
+{
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { rx, tx, P25_SQUELCH_NORMAL }, .unit_id = 1, .target = 1 };
+}
+
+static lha_call_t lha_p25_heard(void)
+{
+	lha_call_t r = { .heard = far_heard.starts != 0, .priv = far_heard.call.lc.lcf == P25_LCF_UNIT, .code = far_heard.call.nac };
+	r.dst = r.priv ? far_heard.call.lc.dst : far_heard.call.lc.tgid;
+	memset(&far_heard, 0, sizeof far_heard);
+	return r;
+}
+
+static void test_p25_last_heard(void)
+{
+	static const lha_mode_t m = { RADIO_MODE_P25, lha_p25_codes, lha_p25_heard, 1, NULL, true };
+	static const lha_case_t cases[] = {
+		{ 0x293, 0x293, 0x293, 5001, NULL, 0, RADIO_PTTR_HERE, 0x293 },
+		{ 0xF7E, 0x293, 0x2A0, 5001, NULL, 0, RADIO_PTTR_HERE, 0x2A0 },	// hears every NAC: the one heard
+		{ 0x293, 0x293, 0x2A0, 5001, NULL, 0, RADIO_PTTR_HERE, 0x2A0 },
+		{ 0x293, 0x2B0, 0x293, 5001, NULL, 0, RADIO_PTTR_HERE, 0x2B0 },	// split: the repeater's input
+		{ 0x293, 0x2B0, 0x2A0, 5001, NULL, 0, RADIO_PTTR_CODE, 0 },	// another system's input is not known
+		{ 0x293, 0x293, 0x293, 1234, NULL, LAST_HEARD_PRIVATE, RADIO_PTTR_PRIVATE, 0 },
+		{ 0x293, 0x293, 0x293, 0xFFFF, NULL, 0, RADIO_PTTR_ALL_CALL, 0 },
+		{ 0x293, 0x293, 0x293, 0, NULL, 0, RADIO_PTTR_NO_TARGET, 0 },
+	};
+	setup_codeplug_p25();
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	start();
+	far_begin(P25_NAC_DEFAULT, 1001, false, 1);
+	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+	far_stop();
+	memset(stored_p25, 0, sizeof stored_p25);
+	setup_codeplug();
+}
+#endif
+
+#if CONFIG_NXDN
+static void lha_nxdn_codes(uint16_t rx, uint16_t tx)
+{
+	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = (uint8_t)rx, .tx_ran = (uint8_t)tx },
+					    .unit_id = 1, .target = 1 };
+}
+
+static lha_call_t lha_nxdn_heard(void)
+{
+	lha_call_t r = { .heard = nfar_heard.starts != 0, .priv = nfar_heard.call.vcall.call_type == NXDN_CALL_INDIVIDUAL,
+			 .code = nfar_heard.call.ran, .dst = nfar_heard.call.vcall.dst };
+	memset(&nfar_heard, 0, sizeof nfar_heard);
+	return r;
+}
+
+static void test_nxdn_last_heard(void)
+{
+	static const lha_mode_t m = { RADIO_MODE_NXDN, lha_nxdn_codes, lha_nxdn_heard, 1, NULL, true };
+	static const lha_case_t cases[] = {
+		{ 5, 5, 5, 5001, NULL, 0, RADIO_PTTR_HERE, 5 },
+		{ 0, 1, 9, 5001, NULL, 0, RADIO_PTTR_HERE, 9 },
+		{ 5, 5, 9, 5001, NULL, 0, RADIO_PTTR_HERE, 9 },
+		{ 5, 7, 5, 5001, NULL, 0, RADIO_PTTR_HERE, 7 },
+		{ 5, 7, 9, 5001, NULL, 0, RADIO_PTTR_CODE, 0 },
+		{ 5, 5, 5, 0, NULL, 0, RADIO_PTTR_HERE, 5 },		// a call by RAN alone
+		{ 5, 5, 5, 1234, NULL, LAST_HEARD_PRIVATE, RADIO_PTTR_PRIVATE, 0 },
+		{ 5, 5, 5, 65535, NULL, 0, RADIO_PTTR_ALL_CALL, 0 },
+		{ 5, 5, 5, 65520, NULL, 0, RADIO_PTTR_NO_TARGET, 0 },
+	};
+	setup_codeplug_nxdn();
+	chans[3].kind = CODEPLUG_KIND_NXDN;
+	chans[3].system = 0xFF;
+	start();
+	nfar_begin(true, 1, 2001, false, 1);
+	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+	nfar_stop();
+	memset(stored_nxdn, 0, sizeof stored_nxdn);
+	setup_codeplug();
+}
+#endif
+
+#if CONFIG_YSF
+static void lha_ysf_codes(uint16_t rx, uint16_t tx)
+{
+	stored_ysf[3] = (ysf_chan_t){ .rx_dgid = (uint8_t)rx, .tx_dgid = (uint8_t)tx, .voice = YSF_CP_VOICE_DN };
+}
+
+static uint32_t lha_ysf_calls;
+
+static lha_call_t lha_ysf_heard(void)
+{
+	lha_call_t r = { .heard = yfar.rx.stats.calls != lha_ysf_calls, .code = yfar.rx.call.dgid };
+	lha_ysf_calls = yfar.rx.stats.calls;
+	return r;
+}
+
+static void test_ysf_last_heard(void)
+{
+	static const lha_mode_t m = { RADIO_MODE_YSF, lha_ysf_codes, lha_ysf_heard, 0, NULL, false };
+	static const lha_case_t cases[] = {
+		{ 5, 5, 5, 0, NULL, 0, RADIO_PTTR_HERE, 5 },
+		{ 0, 0, 9, 0, NULL, 0, RADIO_PTTR_HERE, 9 },
+		{ 0, 7, 0, 0, NULL, 0, RADIO_PTTR_HERE, 0 },		// DG-ID 0 is one like the others
+		{ 5, 5, 9, 0, NULL, 0, RADIO_PTTR_HERE, 9 },
+		{ 5, 7, 5, 0, NULL, 0, RADIO_PTTR_HERE, 7 },
+		{ 5, 7, 9, 0, NULL, 0, RADIO_PTTR_CODE, 0 },
+	};
+	setup_codeplug();
+	add(3, "YSF", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	air_nofit = false;
+	memset(fair, 0, sizeof fair);
+	lha_ysf_codes(0, 0);
+	start();
+	yfar_begin(0);
+	lha_ysf_calls = 0;
+	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+	yfar_stop();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+#endif
+
 #if CONFIG_M17
 // ---- M17 in the radio core (docs/spec/m17.md 6-7): the far radio is a symbol source on the other fake provider, a
 // whole transmission built ahead (preamble, LSF, stream frames, EoT) and queued a chunk at a time. Transmit: a far M17
@@ -18146,6 +18436,54 @@ static void test_other_air_memory_to_vfo(void)
 	req(RREQ_VFO, 0);
 	CHECK(sm.view.channel_number == 3 && stored_ysf[3].tx_dgid == 9 && chans[3].rx_only);
 	p25_encrypted[1] = false;
+}
+#endif
+
+#if CONFIG_LAST_HEARD
+static void lha_m17_codes(uint16_t rx, uint16_t tx)
+{
+	(void)tx;	// one CAN; hear_any stands in for a receive code of its own (0xFFFF)
+	stored_m17[3] = (m17_chan_t){ .can = (uint8_t)tx, .hear_any = rx == 0xFFFFu, .dest = "" };
+}
+
+static lha_call_t lha_m17_heard(void)
+{
+	lha_call_t r = { .heard = mrx_got.starts != 0, .code = mrx_got.call.can };
+	if (r.heard) {
+		m17_addr_decode(mrx_got.call.dst, r.to);
+		r.priv = mrx_got.call.dst != M17_ADDR_BROADCAST && r.to[0] != '#';
+	}
+	memset(&mrx_got, 0, sizeof mrx_got);
+	return r;
+}
+
+static void test_m17_last_heard(void)
+{
+	static const lha_mode_t m = { RADIO_MODE_M17, lha_m17_codes, lha_m17_heard, 0, "@ALL", true };
+	static const lha_case_t cases[] = {
+		{ 5, 5, 5, 0, "@ALL", 0, RADIO_PTTR_HERE, 5 },
+		{ 5, 5, 5, 0, "#NET", 0, RADIO_PTTR_HERE, 5 },
+		{ 0xFFFF, 5, 9, 0, "#NET", 0, RADIO_PTTR_HERE, 9 },
+		{ 5, 5, 9, 0, "#NET", 0, RADIO_PTTR_HERE, 9 },
+		{ 5, 5, 5, 0, "N0CALL", LAST_HEARD_PRIVATE, RADIO_PTTR_PRIVATE, 0 },
+		{ 5, 5, 5, 0, "", 0, RADIO_PTTR_NO_TARGET, 0 },
+	};
+	m17_engine_cfg_t fc = { .hear_any = true };
+	setup_codeplug();
+	add(3, "M17 simp", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_M17;
+	chans[3].system = 0xFF;
+	air_nofit = false;
+	memset(fair, 0, sizeof fair);
+	lha_m17_codes(5, 5);
+	start();
+	memset(&mrx_got, 0, sizeof mrx_got);
+	CHECK(m17_engine_begin(&mrx, &fake_air1, &fc, &mrx_hooks, NULL));
+	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+	m17_engine_end(&mrx);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
 }
 #endif
 
@@ -23208,12 +23546,26 @@ int main(void)
 	test_ysf_dual();
 #endif
 #endif
+#if CONFIG_LAST_HEARD
+#if CONFIG_P25
+	test_p25_last_heard();
+#endif
+#if CONFIG_NXDN
+	test_nxdn_last_heard();
+#endif
+#if CONFIG_YSF
+	test_ysf_last_heard();
+#endif
+#endif
 #if CONFIG_M17
 	test_m17_copy_to_vfo();
 #if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
 	test_other_air_memory_to_vfo();
 #endif
 	test_m17();
+#if CONFIG_LAST_HEARD
+	test_m17_last_heard();
+#endif
 #endif
 #if CONFIG_DSTAR
 	test_dstar();

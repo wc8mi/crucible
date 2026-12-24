@@ -306,6 +306,7 @@ typedef enum {
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted (its serial), 0 none; arg = the answer's view.lh_ack
 	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h)
+	RREQ_LH_TUNE,		// Last heard: tune the entry with serial arg2 and answer it; arg 1: a private call to its caller
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -423,6 +424,8 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
+	uint8_t tx_rev;		// advances when what PTT would transmit changes: the channel, its settings, the target
+	uint8_t press_rev;	// ... as it was at the PTT press: a press that keys later sends that or nothing
 #if CONFIG_LAST_HEARD
 	last_heard_t lh[LAST_HEARD_MAX];	// the Last heard list, newest first (last_heard.h)
 	volatile uint32_t heard_seq;	// seqlock for radio_get_last_heard (even = stable)
@@ -431,8 +434,14 @@ typedef struct {
 	uint32_t lh_clamp_ms;		// when the ages were last held (last_heard_clamp)
 	last_heard_t lh_row;		// the entry highlighted, as it was then; serial 0: none
 	uint32_t lh_row_ms;		// ... its last activity
-	uint32_t lh_row_cp;		// ... the codeplug_serial() lh_row_ok was found with
-	bool lh_row_ok;			// ... its channel is still in the codeplug
+	uint32_t lh_row_cp;		// ... the codeplug_serial() lh_row_why was found with
+	uint8_t lh_row_why;		// ... why its call can't be answered on its channel (RADIO_PTTR_*, NONE: it can)
+	uint8_t lh_row_rev;		// ... and tx_rev
+	bool lh_to_end;			// the temporary target ends as soon as nothing transmits
+	uint32_t lh_to_cp;		// ... the codeplug_serial() it was set with
+	radio_dual_ref_t lh_dual;	// the dual watch channel lh_dual_ch was read for, with codeplug_serial() lh_dual_cp
+	uint16_t lh_dual_ch;
+	uint32_t lh_dual_cp;
 	uint32_t lh_gone_ms;		// a highlight ended by itself then, 0: none did
 	radio_req_t key_wait;		// a press that waits for the keys before it (key_waits)
 	uint32_t key_wait_ms;		// ... since then

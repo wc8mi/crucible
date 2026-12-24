@@ -13,6 +13,8 @@
 #include "board.h"
 #undef board
 #include "radio/scan_heard.h"
+#include "dmr/dmr_emergency.h"
+#include "dmr/sfr.h"
 
 // The heard list in either build: the scan's five channels, or the radio-wide Last heard list (CONFIG_LAST_HEARD),
 // where a pick names an entry by its serial and a new scan clears nothing
@@ -3575,10 +3577,17 @@ static void test_quickwatch_heard(void)
 #endif
 	// OK go-to: stop Quick Watch on that channel and take its talkgroup; nothing transmits
 	uint16_t tx0 = hw.tx_calls;
+#if CONFIG_LAST_HEARD
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	run(100);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 6);
+	CHECK(sm.view.dmr.target_id == 91u && !sm.manual && sm.view.lh_to.owner == RADIO_OVERRIDE_JUMP);
+#else
 	req2(RREQ_SCAN, RSCAN_LAST_HEARD, HEARD_PICK(0));
 	run(100);
 	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 6);
 	CHECK(sm.view.dmr.target_id == 91u && sm.manual);
+#endif
 	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 }
@@ -3929,6 +3938,81 @@ static void lh_put(uint8_t mode, uint16_t number, uint32_t hz, uint32_t id, uint
 	(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &changed);
 }
 
+// What PTT sent: the frequency, and for DMR the call, color code and timeslot of its voice header
+typedef struct {
+	bool keyed, priv;
+	uint32_t hz, dst;
+	uint8_t cc;
+	int8_t ts;
+} lh_tx_t;
+
+static lh_tx_t lh_key(void)
+{
+	lh_tx_t t;
+	int calls = hw.tx_calls;
+	unsigned first = sim.air_count;
+	memset(&t, 0, sizeof t);
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 60; i++) {
+		run(25);
+		for (unsigned k = first; k < sim.air_count && !t.keyed; k++) {
+			if (sim.air[k].kind == DMR_BURST_VOICE_LC_HEADER) {
+				dmr_lc_t l;
+				dmr_lc_unpack(sim.air[k].payload, &l);
+				t.keyed = true;
+				t.dst = l.dst;
+				t.priv = l.flco == DMR_FLCO_UNIT_VOICE;
+				t.ts = sim.air[k].ts;
+				t.cc = sim.cfg.cc;
+			}
+		}
+	}
+	t.hz = hw.tx_calls > calls ? hw.tx_hz : 0;
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE || sm.view.scan != SCAN_OFF);
+	return t;
+}
+
+static bool lh_calls(uint32_t hz, uint32_t dst, bool priv, uint8_t cc, int8_t ts)
+{
+	lh_tx_t t = lh_key();
+	bool ok = t.keyed && t.hz == hz && t.dst == dst && t.priv == priv && t.cc == cc && (ts == 0 || t.ts == ts);
+	if (!ok) {
+		printf("  sent keyed %d hz %u dst %u priv %d cc %u ts %d, not %u %u %d %u %d\n", t.keyed, t.hz, t.dst, t.priv,
+		       t.cc, t.ts, hz, dst, priv, cc, ts);
+	}
+	return ok;
+}
+
+static bool lh_highlight(unsigned i)
+{
+	uint32_t serial = sm.lh[i].serial;
+	req2(RREQ_LH_ROW, 0, serial);
+	run(20);
+	return sm.view.lh_row == serial;
+}
+
+static void lh_heard(uint16_t number, uint32_t hz, uint32_t id, uint32_t dst, uint8_t flags, uint16_t cc, uint8_t ts)
+{
+	last_heard_t e = { .mode = RADIO_MODE_DMR, .number = number, .pos = (uint8_t)(number - 1), .rx_hz = hz, .id = id,
+			   .dst = dst, .flags = flags, .code = cc, .ts = ts };
+	bool moved;
+	(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+}
+
+// Channel 6 through a repeater, or direct again
+static void lh_repeater(bool on)
+{
+	chans[6].tx_hz = on ? 443500000 : 438500000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	CHECK(sm.view.dmr.rmo == on);
+	sim.repeater = on;
+	run(200);
+}
+
 static void test_last_heard_row(void)
 {
 	enum { A = 3100001, B = 3100002 };
@@ -3937,11 +4021,11 @@ static void test_last_heard_row(void)
 	lh_quiet();
 	CHECK(lh_ptt_works());			// a list on the screen, nothing highlighted: PTT as always
 	// Each kind of row
-	lh_row_is(0, RADIO_PTTR_HERE);
-	req(RREQ_ZONE_POS, 0);
+	CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE && lh_calls(438500000, 91, false, 1, 0));
+	req(RREQ_ZONE_POS, 0);			// the operator went on: PTT is that channel's
 	run(100);
-	CHECK(sm.view.lh_row != 0 && sm.view.lh_why == RADIO_PTTR_TUNE);	// the text follows the channel
-	lh_refused(RADIO_PTTR_TUNE);
+	CHECK(sm.view.lh_row == 0 && sm.view.lh_to.owner == RADIO_OVERRIDE_NONE && lh_calls(146520000, 9, false, 1, 0));
+	lh_row_is(0, RADIO_PTTR_TUNE);
 	req(RREQ_ZONE_POS, 5);
 	run(100);
 	lh_put(RADIO_MODE_DMR, 6, 438500000, B, 9996543, LAST_HEARD_PRIVATE);
@@ -4034,7 +4118,11 @@ static void lh_burst(uint8_t index, uint8_t sync, int8_t ts, uint8_t cc, const u
 		memcpy(b.lc, lc, 9);
 	}
 	sim_rx(&b);
-	run(60);
+	for (int i = 0; i < 12; i++) {
+		run(5);
+		// The screen never sees a highlight on an entry the list no longer has
+		CHECK(sm.view.lh_row == 0 || last_heard_find(sm.lh, sm.view.lh_row) >= 0);
+	}
 }
 
 // A call joined late: its caller is known before its slot and color code. One entry, with what the call gave
@@ -4156,12 +4244,395 @@ static void test_last_heard_row_gone(void)
 {
 	lh_start();
 	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100001, 91, 0);
-	lh_row_is(0, RADIO_PTTR_HERE);
+	CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE);
 	req2(RREQ_LH_ROW, 0, 0xFFFFFFFFu);
 	CHECK(sm.view.lh_row == 0);
 	lh_refused(RADIO_PTTR_TIMEOUT);
 	run(RADIO_LH_GONE_MS);
 	CHECK(lh_ptt_works());
+}
+
+// Which timeslot and color code PTT on a highlighted entry sends: as heard through a repeater; the channel's timeslot
+// on a direct channel; and to a single frequency repeater all of the channel's, which listens on another slot than it
+// talks on. What isn't known is never made up
+static void test_last_heard_dmr_codes(void)
+{
+	enum { A = 3100001 };
+	lh_start();
+	// Direct: the slot heard means nothing
+	lh_heard(6, 438500000, A, 91, 0, 5, 2);
+	CHECK(lh_highlight(0) && sm.view.lh_to.ts == 0 && sm.view.lh_to.tx_code == 5);
+	CHECK(lh_calls(438500000, 91, false, 5, 0));
+	req2(RREQ_LH_ROW, 0, 0);
+	CHECK(lh_calls(438500000, 9, false, 1, 0));	// the channel's own again
+	lh_heard(6, 438500000, A, 92, 0, LAST_HEARD_NO_CODE, 0);
+	lh_row_is(0, RADIO_PTTR_UNKNOWN);
+	// Through a repeater: both as heard
+	lh_repeater(true);
+	for (uint8_t ts = 1; ts <= 2; ts++) {
+		lh_heard(6, 438500000, A, 91, 0, (uint8_t)(3 + ts), ts);
+		CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE && lh_calls(443500000, 91, false, (uint8_t)(3 + ts), (int8_t)ts));
+		CHECK(sm.view.ch.timeslot == 1 && sm.view.ch.color_code == 1 && !sm.manual);
+		req2(RREQ_LH_ROW, 0, 0);
+		CHECK(lh_calls(443500000, 9, false, 1, 1));
+	}
+	lh_heard(6, 438500000, A, 93, 0, 5, 0);
+	lh_row_is(0, RADIO_PTTR_UNKNOWN);
+	lh_heard(6, 438500000, A, 94, 0, LAST_HEARD_NO_CODE, 2);
+	lh_row_is(0, RADIO_PTTR_UNKNOWN);
+	lh_repeater(false);
+#if CONFIG_SFR
+	// A single frequency repeater: heard on its outbound slot, and it listens on the channel's inbound one
+	static const uint8_t roles[] = { SFR_ROLE_USER_STANDARD, SFR_ROLE_USER_ERDM };
+	for (unsigned i = 0; i < 2; i++) {
+		chans[6].sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
+		chans[6].sfr_a = roles[i];
+		req(RREQ_ZONE_POS, 0);
+		req(RREQ_ZONE_POS, 5);
+		run(50);
+		sim.repeater = true;
+		run(200);
+		uint8_t own = sm.view.dmr.ts;
+		CHECK(own == 1 || own == 2);
+		// Also when the slot or the code was not heard: neither is sent
+		for (unsigned k = 0; k < 2; k++) {
+			lh_heard(6, 438500000, A, 95 + k, 0, k ? LAST_HEARD_NO_CODE : 7, k ? 0 : (uint8_t)(3 - own));
+			CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE);
+			CHECK(lh_calls(438500000, 95 + k, false, 1, (int8_t)own));
+		}
+		sim.repeater = false;
+		chans[6].sfr_flag1 = chans[6].sfr_a = 0;
+		req2(RREQ_LH_ROW, 0, 0);
+	}
+#endif
+}
+
+// OK on an entry: its channel, and PTT answers the call from Home until Back. Neither the channel nor a setting changes
+static void test_last_heard_tune(void)
+{
+	enum { A = 3100001 };
+	lh_start();
+	chans[6].tx_hz = 443500000;
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	channel_t stored = chans[6];
+	lh_heard(6, 438500000, A, 91, 0, 5, 2);
+	lh_row_is(0, RADIO_PTTR_TUNE);
+	uint8_t tunes = sm.view.lh_tunes;
+	int tx = hw.tx_calls;
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	CHECK(sm.view.channel_number == 6 && sm.view.lh_row == 0 && sm.view.lh_tunes == (uint8_t)(tunes + 1));
+	CHECK(sm.view.temporary && sm.view.lh_to.owner == RADIO_OVERRIDE_JUMP && hw.tx_calls == tx);
+	CHECK(sm.view.dmr.target_id == 91 && sm.view.dmr.ts == 2 && sim.cfg.cc == 5);
+	sim.repeater = true;
+	run(200);
+	CHECK(lh_calls(443500000, 91, false, 5, 2));
+	run(RADIO_LH_ROW_MS + 2000);		// no time ends it
+	CHECK(lh_calls(443500000, 91, false, 5, 2));
+	CHECK(memcmp(&stored, &chans[6], sizeof stored) == 0 && sm.view.ch.timeslot == 1 && sm.view.ch.color_code == 1 && !sm.manual);
+	req(RREQ_CLEAR_TEMP, 0);
+	run(200);
+	CHECK(!sm.view.temporary && sm.view.channel_number == 6 && sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+	CHECK(lh_calls(443500000, 9, false, 1, 1));
+	// The channel left and chosen again: its own target
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	run(50);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 5);
+	run(200);
+	CHECK(lh_calls(443500000, 9, false, 1, 1));
+	// A copy of the channel in the VFO is the channel as stored
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	run(50);
+	req(RREQ_VFO_COPY, 0);
+	run(50);
+	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE && sm.vfo_ch.timeslot == 1 && sm.vfo_ch.color_code == 1);
+	CHECK(sm.vfo_talk_id == 9 && !sm.vfo_talk_private);
+	// ... and ends a scan, on the entry's channel
+	lh_start();
+	sim.repeater = false;
+	lh_heard(6, 438500000, A, 91, 0, 1, 2);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(400);
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	run(300);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 6 && sm.view.lh_to.dst == 91);
+	// The entry left the list, or its channel changed: nothing happens but the tone
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	chans[6].rx_hz = 438512500;
+	uint8_t seq = sm.view.ptt_refused_seq;
+	tunes = sm.view.lh_tunes;
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	req2(RREQ_LH_TUNE, 0, 0xFFFFFFF0u);
+	req2(RREQ_LH_TUNE, 0, 0);
+	run(50);
+	CHECK(sm.view.channel_number == 1 && sm.view.lh_tunes == tunes && sm.view.ptt_refused_seq == (uint8_t)(seq + 3));
+	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+	chans[6].rx_hz = 438500000;
+	// OK while PTT is held: PTT stays where it was, and nothing keys on the other channel afterwards
+	req(RREQ_PTT, 1);
+	run(400);
+	tx = hw.tx_calls;
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	run(400);
+	CHECK(sm.view.channel_number == 1 && sm.view.lh_tunes == tunes && hw.tx_calls == tx && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(sm.view.channel_number == 1 && sm.view.lh_to.owner == RADIO_OVERRIDE_NONE && hw.tx_calls == tx);
+	// FM: the channel, nothing temporary
+	lh_put(RADIO_MODE_FM, 2, 146940000, 0, 0, 0);
+	chans[2].mode = RADIO_MODE_FM;
+	sm.lh[0].pos = 1;
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	run(50);
+	CHECK(sm.view.channel_number == 2 && !sm.view.temporary && sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+	chans[6].tx_hz = 438500000;
+}
+
+// An entry PTT can't answer: OK tunes its channel, and PTT there is the channel's own
+static void test_last_heard_tune_only(void)
+{
+	static const struct { uint32_t dst; uint8_t flags; uint16_t cc; uint8_t why; } rows[] = {
+		{ 9996543, LAST_HEARD_PRIVATE, 5, RADIO_PTTR_PRIVATE },
+		{ 0xFFFFFF, 0, 5, RADIO_PTTR_ALL_CALL },
+		{ 0, 0, 5, RADIO_PTTR_NO_TARGET },
+		{ 91, 0, LAST_HEARD_NO_CODE, RADIO_PTTR_UNKNOWN },
+	};
+	for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		lh_start();
+		req(RREQ_ZONE_POS, 0);
+		run(50);
+		lh_heard(6, 438500000, 3100001, rows[i].dst, rows[i].flags, rows[i].cc, 0);
+		lh_row_is(0, rows[i].why);
+		uint8_t tunes = sm.view.lh_tunes;
+		req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+		run(100);
+		CHECK(sm.view.channel_number == 6 && sm.view.lh_tunes == (uint8_t)(tunes + 1) && !sm.view.temporary);
+		CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE && lh_calls(438500000, 9, false, 1, 0));
+	}
+}
+
+// Reply privately: the entry's channel, and PTT calls its caller alone
+static void test_last_heard_reply(void)
+{
+	enum { A = 3100001 };
+	lh_start();
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	lh_heard(6, 438500000, A, 9996543, LAST_HEARD_PRIVATE, 5, 0);
+	CHECK(lh_highlight(0));
+	req2(RREQ_LH_TUNE, 1, sm.lh[0].serial);
+	run(100);
+	CHECK(sm.view.channel_number == 6 && sm.view.lh_to.priv && sm.view.dmr.target_private && sm.view.dmr.target_id == A);
+	CHECK(lh_calls(438500000, A, true, 5, 0) && lh_calls(438500000, A, true, 5, 0));	// each press, not one
+	req(RREQ_CLEAR_TEMP, 0);
+	run(50);
+	CHECK(lh_calls(438500000, 9, false, 1, 0));
+	// A group call's caller too; one without a known color code is refused, and nothing is tuned
+	req(RREQ_ZONE_POS, 0);
+	lh_heard(6, 438500000, A, 91, 0, 1, 0);
+	req2(RREQ_LH_TUNE, 1, sm.lh[0].serial);
+	run(100);
+	CHECK(lh_calls(438500000, A, true, 1, 0));
+	req(RREQ_ZONE_POS, 0);
+	lh_heard(6, 438500000, A, 92, 0, LAST_HEARD_NO_CODE, 0);
+	req2(RREQ_LH_TUNE, 1, sm.lh[0].serial);
+	run(50);
+	CHECK(sm.view.channel_number == 1 && sm.view.ptt_refused == RADIO_PTTR_UNKNOWN && sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+}
+
+// What the operator picks after the jump, and an emergency, replace all of it: PTT never mixes two targets
+static void test_last_heard_target_ends(void)
+{
+	enum { A = 3100001 };
+	for (int how = 0; how < 5; how++) {
+		lh_start();
+		lh_repeater(true);
+		lh_heard(6, 438500000, A, 91, 0, 5, 2);
+		req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+		run(100);
+		CHECK(sm.view.lh_to.dst == 91);
+		switch (how) {
+		case 0: req(RREQ_DMR_TARGET, 98); break;
+		case 1: req(RREQ_DMR_TS, 2); break;
+		case 2: req(RREQ_DMR_CC, 7); break;
+		case 3: req(RREQ_DMR_TARGET_CLEAR, 0); break;
+		default: req(RREQ_DMR_CONTACT, 1); break;
+		}
+		run(200);
+		CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+		CHECK(lh_calls(443500000, how == 0 ? 98 : 9, false, how == 2 ? 7 : 1, how == 1 ? 2 : 1));
+		lh_repeater(false);
+	}
+#if CONFIG_DMR_EMERGENCY
+	// An emergency calls the channel's own target, on its slot and code
+	for (int row = 0; row < 3; row++) {	// 2: during a transmission to it
+		lh_start();
+		lh_repeater(true);
+		lh_heard(6, 438500000, A, 91, 0, 5, 2);
+		if (row == 1) {
+			CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE);
+		} else {
+			req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+			run(500);	// on the repeater's timing again, or the alarm can't go out
+		}
+		if (row == 2) {
+			req(RREQ_PTT, 1);
+			run(600);
+			CHECK(sm.view.state == RS_TX && sm.view.dmr.target_id == 91);
+		}
+		CHECK(sm.view.lh_to.dst == 91 && dmr_emergency_start());
+		run(20);
+		if (row == 2) {
+			CHECK(sm.view.state == RS_TX && !dmr_emergency_in_progress());
+			req(RREQ_PTT, 0);
+			run(1500);
+		}
+		uint32_t id;
+		bool priv;
+		dmr_emergency_target(&id, &priv);
+		CHECK(dmr_emergency_in_progress() && id == 9 && !priv);
+		CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE && sm.view.lh_row == 0);
+		dmr_emergency_cancel();
+		run(3000);
+		CHECK(!dmr_emergency_in_progress() && lh_calls(443500000, 9, false, 1, 1));
+		lh_repeater(false);
+	}
+#endif
+	// A change that isn't the target's leaves it
+	lh_start();
+	lh_heard(6, 438500000, A, 91, 0, 5, 2);
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	req(RREQ_SQUELCH, 3);
+	req(RREQ_BEEP, BEEP_KEY);
+	run(100);
+	CHECK(lh_calls(438500000, 91, false, 5, 0));
+	// The codeplug written meanwhile: the entry's channel may be another one now
+	lh_highlight(0);
+	req(RREQ_RELOAD, 0);
+	run(50);
+	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+}
+
+// PTT sends what the screen showed when it was pressed, also when the highlight ends or the channel is stored anew
+// before the transmitter is on air (the talk permit): never the channel's own target in its place
+static void test_last_heard_press(void)
+{
+	uint32_t caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;	// the talk permit plays before the transmitter is keyed
+	for (int how = 0; how < 3; how++) {
+		lh_start();
+		lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
+		CHECK(lh_highlight(0));
+		unsigned first = sim.air_count;
+		req(RREQ_PTT, 1);
+		run(5);
+		CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && sim.air_count == first);
+		if (how == 1) {
+			req2(RREQ_LH_ROW, 0, 0);
+		} else if (how == 2) {
+			chans[6].color_code = 9;	// stored meanwhile: not in this press
+		}
+		run(1200);
+		dmr_lc_t l;
+		CHECK(sim.air_count > first);
+		dmr_lc_unpack(sim.air[first].payload, &l);
+		CHECK(l.dst == 91 && sim.cfg.cc == 5);
+		req(RREQ_PTT, 0);
+		run(1500);
+		chans[6].color_code = 1;
+	}
+	board.caps = caps;
+}
+
+// The highlight's time does not run out under a transmission, and its target stays until the end of it
+static void test_last_heard_tx_time(void)
+{
+	lh_start();
+	lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
+	CHECK(lh_highlight(0));
+	unsigned begins = sim.tx_begins;
+	req(RREQ_PTT, 1);
+	run(RADIO_LH_ROW_MS + 3000);
+	CHECK(sm.view.lh_row != 0 && sm.view.state == RS_TX && sm.view.dmr.call.dst == 91 && sim.tx_begins == begins + 1);
+	// Back during it: the call goes on as it began, and the next press is the channel's
+	req2(RREQ_LH_ROW, 0, 0);
+	run(500);
+	CHECK(sm.view.lh_row == 0 && sm.view.state == RS_TX && sm.view.dmr.call.dst == 91 && sim.cfg.cc == 5);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE && lh_calls(438500000, 9, false, 1, 0));
+}
+
+// What each request does to a highlighted entry and its target. A request type without a line here doesn't build: a new
+// one that chooses a channel or a target must end them (radio_sm.c req_flags)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"
+static bool lh_request_keeps(radio_req_type_t type)
+{
+	switch (type) {
+	case RREQ_BEEP: case RREQ_PTT: case RREQ_MONITOR: case RREQ_POWER: case RREQ_SQUELCH: case RREQ_REPLY_CANCEL:
+	case RREQ_TONE_BURST: case RREQ_TONE_BURST_KEY: case RREQ_SETTINGS: case RREQ_DMR_HEAR_ALL:
+	case RREQ_DMR_FOCUS: case RREQ_HS_CWID: case RREQ_HS_CW_ABORT: case RREQ_VFO_STEP_SIZE: case RREQ_VIBRATE:
+	case RREQ_VOLUME: case RREQ_VOLUME_OVERRIDE: case RREQ_DTMF: case RREQ_RETUNE: case RREQ_WAKE:
+	case RREQ_VOLUME_HOLD: case RREQ_MIC: case RREQ_DUAL_HEAR_ALL: case RREQ_SAY:
+	case RREQ_PA_KEEPALIVE: case RREQ_LH_ROW: case RREQ_KEYS_DONE: case RREQ_LH_TUNE:
+#if CONFIG_SATELLITE_TLE
+	case RREQ_SATELLITE_SQUELCH:
+#endif
+		return true;
+	case RREQ_CH_STEP: case RREQ_ZONE_POS: case RREQ_ZONE: case RREQ_VFO: case RREQ_VFO_STEP:
+	case RREQ_VFO_SET: case RREQ_CLEAR_TEMP: case RREQ_BANDWIDTH: case RREQ_TONE: case RREQ_TONE_SEARCH:
+	case RREQ_MODE_SEARCH: case RREQ_DMR_TARGET: case RREQ_DMR_CONTACT: case RREQ_DMR_CALL_BACK:
+	case RREQ_DMR_TARGET_CLEAR: case RREQ_DMR_PRIVACY: case RREQ_HS_ENTER: case RREQ_HS_FREQ:
+	case RREQ_HS_POWER: case RREQ_HS_LEAVE: case RREQ_SCAN: case RREQ_SCAN_VFO:
+	case RREQ_POWER_OFF: case RREQ_RELOAD: case RREQ_DMR_TS: case RREQ_DMR_CC: case RREQ_MODE: case RREQ_ROAM:
+	case RREQ_VFO_COPY: case RREQ_DUAL: case RREQ_VFO_TX: case RREQ_VFO_SFR:
+	case RREQ_T3:
+	case RREQ_T3_POLL: case RREQ_T3_DIAL: case RREQ_P25_SET: case RREQ_AIR_BENCH: case RREQ_AIR_TX:
+	case RREQ_NXDN_SET: case RREQ_P25_PARROT: case RREQ_VFO_SWAP: case RREQ_YSF_SET: case RREQ_YSF_WX:
+	case RREQ_SPLIT: case RREQ_M17_SET: case RREQ_MIC_TEST:
+	case RREQ_PA_TRIAL: case RREQ_PA_STORE_HOLD:
+	case RREQ_SATELLITE_TRACK: case RREQ_SATELLITE_SCAN:
+#if CONFIG_QUICK_WATCH
+	case RREQ_QUICKWATCH:
+#endif
+#if CONFIG_SATELLITE_TLE
+	case RREQ_SATELLITE_ARM:
+#endif
+#if CONFIG_RADIO_DETOUR
+	case RREQ_DETOUR:
+#endif
+#if CONFIG_REPEATER_OPERATION
+	case RREQ_REPEATER_OPERATION:
+#endif
+		return false;
+	case RREQ_COUNT:
+		break;
+	}
+	return false;
+}
+#pragma GCC diagnostic pop
+
+static void test_last_heard_requests(void)
+{
+	for (int t = 0; t < RREQ_COUNT; t++) {
+		switch (t) {	// these change the highlight or key: tested on their own
+		case RREQ_LH_ROW: case RREQ_LH_TUNE: case RREQ_PTT: case RREQ_POWER_OFF: continue;
+		default: break;
+		}
+		lh_start();
+		lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
+		CHECK(lh_highlight(0) && sm.view.lh_to.owner == RADIO_OVERRIDE_HIGHLIGHT);
+		req(t, 0);
+		bool stays = sm.view.lh_row != 0;
+		if (stays != lh_request_keeps((radio_req_type_t)t)) {
+			printf("  request %d: kept %d\n", t, stays);
+		}
+		CHECK(stays == lh_request_keeps((radio_req_type_t)t));
+	}
+	start();
 }
 
 #if CONFIG_QUICK_WATCH && CONFIG_SCAN
@@ -4177,11 +4648,12 @@ static void test_last_heard_row_quickwatch(void)
 	lh_put(RADIO_MODE_DMR, 6, 438500000, 3100001, 91, 0);
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0u);
 	run(50);
-	lh_row_is(0, RADIO_PTTR_HERE);
-	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 1u);
+	CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE && lh_calls(438500000, 91, false, 0, 0));
+	CHECK(sm.view.scan == SCAN_QUICK);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 1u);	// the operator went on
 	run(50);
-	CHECK(sm.view.lh_why == RADIO_PTTR_TUNE);
-	lh_refused(RADIO_PTTR_TUNE);
+	CHECK(sm.view.lh_row == 0);
+	lh_row_is(0, RADIO_PTTR_TUNE);
 	CHECK(sm.view.scan == SCAN_QUICK && sm.quickwatch.ptt_at == 1);
 	req2(RREQ_LH_ROW, 0, 0);
 	req(RREQ_SCAN, RSCAN_CANCEL);
@@ -4218,6 +4690,22 @@ static void test_last_heard_row_dual(void)
 		req2(RREQ_DUAL, 0, 0);
 		req(RREQ_ZONE_POS, 5);
 	}
+	// Heard at another place of the zone, or in another zone: the same channel by its number
+	zone.channels[2] = 6;
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+	for (unsigned i = 0; i < 2; i++) {
+		e.pos = 2;
+		e.zone = (uint16_t)(at + i);
+		e.dst = 92 + i;
+		(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+		CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE);
+		run(500);
+		CHECK(sm.view.lh_why == RADIO_PTTR_HERE);
+	}
+	req2(RREQ_LH_ROW, 0, 0);
+	req2(RREQ_DUAL, 0, 0);
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
 }
 #endif
 
@@ -4234,8 +4722,8 @@ static void test_last_heard_vox(void)
 	press_after(RREQ_PTT, false, k.queued, k.lost, false);
 	run(1500);
 	settings(set_vox_all);
-	lh_put(RADIO_MODE_FM, 1, 146520000, 0, 0, 0);
-	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	lh_put(RADIO_MODE_FM, 2, 146940000, 0, 0, 0);
+	CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_TUNE);
 	int tx = hw.tx_calls;
 	uint8_t seq = sm.view.ptt_refused_seq;
 	hw.mic = 90;
@@ -4247,6 +4735,18 @@ static void test_last_heard_vox(void)
 	hw.mic = 0;
 	run(2500);
 	CHECK(sm.view.state == RS_IDLE);
+	// An entry on this channel: the voice keys as PTT does (VOX is for FM alone, so no entry gives it a target)
+	start();
+	settings(set_vox_all);
+	lh_put(RADIO_MODE_FM, 1, 146520000, 0, 0, 0);
+	CHECK(lh_highlight(0) && sm.view.lh_why == RADIO_PTTR_HERE);
+	hw.mic = 90;
+	run(400);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_hz == 146520000);
+	hw.mic = 0;
+	run(2500);
+	start();
+	settings(set_vox_all);
 	// A key the UI has not handled
 	tx = hw.tx_calls;
 	key_order_queued();
@@ -4378,17 +4878,18 @@ static void test_scan_heard_list(void)
 		      HEARD(1).number == 6 && HEARD_ID(1) == W8EAP &&
 		      HEARD_TG(1) == 91 && HEARD(2).number == (CONFIG_LAST_HEARD ? 6 : 0));
 		if (pick == 3) {		// a channel not listed: the scan goes on
-			req2(RREQ_SCAN, RSCAN_LAST_HEARD, 4242);
-			CHECK(sm.view.scan == SCAN_ZONE);
-#if CONFIG_LAST_HEARD	// an entry of another zone: an error beep, and the scan goes on
-			uint16_t pos = sm.lh[1].pos;
-			sm.lh[1].pos = 200;
+#if CONFIG_LAST_HEARD	// an entry of a zone that is gone: an error beep, and the scan goes on
+			uint16_t z = sm.lh[1].zone;
+			sm.lh[1].zone = 200;
 			beep_reset_stats();
-			req2(RREQ_SCAN, RSCAN_LAST_HEARD, HEARD_PICK(1));
+			req2(RREQ_LH_TUNE, 0, sm.lh[1].serial);
 			beep_stats_t bs;
 			beep_get_stats(&bs);
-			CHECK(sm.view.scan == SCAN_ZONE && bs.last == BEEP_TX_DENY);
-			sm.lh[1].pos = pos;
+			CHECK(sm.view.scan == SCAN_ZONE && bs.last == BEEP_TX_DENY && sm.view.ptt_refused == RADIO_PTTR_CHANGED);
+			sm.lh[1].zone = z;
+#else
+			req2(RREQ_SCAN, RSCAN_LAST_HEARD, 4242);
+			CHECK(sm.view.scan == SCAN_ZONE);
 #endif
 			req(RREQ_SCAN, RSCAN_STOP);
 			req(RREQ_SCAN, RSCAN_ZONE);
@@ -4396,10 +4897,20 @@ static void test_scan_heard_list(void)
 			continue;
 		}
 		// 0: the older entry, its talkgroup; 1: the newest, its talkgroup; 2: the menu's newest, channel only
+#if CONFIG_LAST_HEARD	// a pick is the jump, whose target is temporary
+		const bool dialed = false;
+		if (pick < 2) {
+			req2(RREQ_LH_TUNE, 0, HEARD_PICK(pick == 0 ? 1 : 0));
+		} else {
+			req(RREQ_SCAN, RSCAN_LAST_HEARD);
+		}
+#else
+		const bool dialed = pick != 2;
 		req2(RREQ_SCAN, RSCAN_LAST_HEARD, pick == 0 ? HEARD_PICK(1) : pick == 1 ? HEARD_PICK(0) : 0);
+#endif
 		run(100);
 		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == (pick == 0 ? 6 : 1));
-		CHECK(sm.view.dmr.target_id == (pick == 0 ? 91u : 9u) && sm.manual == (pick != 2));
+		CHECK(sm.view.dmr.target_id == (pick == 0 ? 91u : 9u) && sm.manual == dialed);
 		CHECK(sm.view.state != RS_TX && hw.tx_calls == 0);
 	}
 }
@@ -9577,6 +10088,14 @@ int main(void)
 	test_last_heard_row_time();
 	test_last_heard_row_scan();
 	test_last_heard_row_gone();
+	test_last_heard_dmr_codes();
+	test_last_heard_tune();
+	test_last_heard_tune_only();
+	test_last_heard_reply();
+	test_last_heard_target_ends();
+	test_last_heard_press();
+	test_last_heard_tx_time();
+	test_last_heard_requests();
 #if CONFIG_QUICK_WATCH && CONFIG_SCAN
 	test_last_heard_row_quickwatch();
 #endif

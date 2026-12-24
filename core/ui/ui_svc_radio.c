@@ -479,6 +479,11 @@ bool ui_svc_last_heard(unsigned i, last_heard_t *out)
 {
 	return radio_get_last_heard(i, out);
 }
+
+void ui_svc_last_heard_tune(uint32_t serial, bool reply)
+{
+	radio_req_last_heard_tune(serial, reply);
+}
 #endif
 
 #if CONFIG_DUAL_WATCH

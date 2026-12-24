@@ -2053,6 +2053,9 @@ static void load_channel(void)
 	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
 	view.squelch = 5;
 	temp_target = 0;
+#if CONFIG_LAST_HEARD
+	memset(&view.lh_to, 0, sizeof view.lh_to);
+#endif
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
 	view.dmr.hear_all = view.monitor;
 #if CONFIG_DMR_TRUNK
@@ -2305,6 +2308,9 @@ void radio_req_clear_temporary(void)
 	view.squelch = 5;
 	view.temp = 0;
 	view.temporary = false;
+#if CONFIG_LAST_HEARD
+	memset(&view.lh_to, 0, sizeof view.lh_to);	// the target of a call picked in Last heard too
+#endif
 	view.split = RADIO_SPLIT_OFF;
 	view.dmr.active = view.ch.mode == RADIO_MODE_DMR;
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
@@ -2457,6 +2463,18 @@ bool ui_svc_last_heard(unsigned i, last_heard_t *out)
 	return true;
 }
 
+// The target of an entry's call as the radio core resolves it (lh_resolve; its codes are tested in radioFeaturesTest)
+static void sim_lh_to(const last_heard_t *e, uint8_t whose)
+{
+	memset(&view.lh_to, 0, sizeof view.lh_to);
+	view.lh_to.owner = whose;
+	view.lh_to.mode = e->mode;
+	view.lh_to.dst = e->dst;
+	view.lh_to.ts = e->ts;
+	view.lh_to.tx_code = view.lh_to.rx_code = e->code;
+	str_copy(view.lh_to.to, sizeof view.lh_to.to, e->to);
+}
+
 static uint8_t sim_lh_why(void)
 {
 	const last_heard_t *e = &sim_lh_at;
@@ -2481,6 +2499,10 @@ static void sim_lh_set(uint32_t row)
 	sim_lh_row_ms = now_ms;
 	view.lh_row = sim_lh_row;
 	view.lh_why = sim_lh_row != 0 ? sim_lh_why() : RADIO_PTTR_NONE;
+	if (view.lh_why == RADIO_PTTR_HERE)
+		sim_lh_to(&sim_lh_at, RADIO_OVERRIDE_HIGHLIGHT);
+	else if (view.lh_to.owner == RADIO_OVERRIDE_HIGHLIGHT)
+		memset(&view.lh_to, 0, sizeof view.lh_to);
 	changed();
 }
 
@@ -2506,6 +2528,47 @@ bool radio_req_last_heard_row(uint32_t row, uint8_t seq)
 	sim_lh_waits = true;
 	sim_lh_answer();
 	return true;
+}
+
+// The jump: the entry's channel, and its target until Back
+void ui_svc_last_heard_tune(uint32_t entry, bool privately)
+{
+	int i = last_heard_find(sim_lh, entry);
+	if (i < 0 || view.state == RS_TX) {
+		view.ptt_refused = i < 0 ? RADIO_PTTR_TIMEOUT : RADIO_PTTR_KEYS;
+		view.ptt_refused_seq++;
+		changed();
+		return;
+	}
+	last_heard_t e = sim_lh[i];
+	sim_lh_set(0);
+	if (view.scan != 0)
+		ui_svc_scan(false);
+	if ((e.flags & LAST_HEARD_VFO) == 0) {
+		retune();
+		view.vfo = false;
+		view.zone_index = e.zone;
+		view.zone_pos = e.pos;
+		load_channel();
+	}
+	sim_lh_at = e;
+	memset(&view.lh_to, 0, sizeof view.lh_to);
+	if (e.mode != RADIO_MODE_FM && (privately || sim_lh_why() == RADIO_PTTR_HERE)) {
+		if (privately) {
+			e.dst = e.id;
+			str_copy(e.to, sizeof e.to, e.call);
+		}
+		sim_lh_to(&e, RADIO_OVERRIDE_JUMP);
+		view.lh_to.priv = privately;
+		view.temporary = true;		// Back at Home ends it
+		if (e.mode == RADIO_MODE_DMR) {
+			view.dmr.target_id = e.dst;
+			view.dmr.target_private = privately;
+			str_copy(view.dmr.target_name, sizeof view.dmr.target_name, contact_name(e.dst, !privately));
+		}
+	}
+	view.lh_tunes++;
+	changed();
 }
 
 static void sim_lh_step(void)
@@ -2625,7 +2688,7 @@ static void ptt(bool down)
 			return;	// A6: Empty, picker, Last heard page, Missing
 #endif
 #if CONFIG_LAST_HEARD
-		if (sim_lh_row != 0 || now_ms < sim_lh_gone) {
+		if ((sim_lh_row != 0 && sim_lh_why() != RADIO_PTTR_HERE) || now_ms < sim_lh_gone) {
 			view.ptt_refused = sim_lh_row != 0 ? sim_lh_why() : RADIO_PTTR_TIMEOUT;	// before anything is tuned
 			view.ptt_refused_seq++;
 			changed();
@@ -2678,6 +2741,12 @@ static void ptt(bool down)
 			sim_rec.tx_id = view.ch.tx_hz;
 			sim_rec.tx_private = false;
 		}
+#if CONFIG_LAST_HEARD
+		if (view.lh_to.owner != RADIO_OVERRIDE_NONE && view.lh_to.mode != RADIO_MODE_FM) {
+			sim_rec.tx_id = view.lh_to.dst;
+			sim_rec.tx_private = view.lh_to.priv;
+		}
+#endif
 		sim_rec.tx_count++;
 	} else {
 		if (view.state == RS_TX && view.dmr.active && view.dmr.reply_active)
@@ -3493,15 +3562,14 @@ bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 void ui_svc_scan_last_heard(uint32_t number)
 {
 #if CONFIG_LAST_HEARD
+	(void)number;
 	last_heard_t e;
-	unsigned i = 0;		// an entry's serial, or 0: the newest on a channel
-	while (ui_svc_last_heard(i, &e) && (number != 0 ? e.serial != number : e.number == 0))
+	unsigned i = 0;		// the newest on a channel
+	while (ui_svc_last_heard(i, &e) && e.number == 0)
 		i++;
 	if ((view.scan == SCAN_ZONE || view.scan == SCAN_QUICK) && ui_svc_last_heard(i, &e) && e.number != 0) {
 		ui_svc_scan(false);
 		radio_req_zone_pos(e.pos);
-		if (number != 0 && e.mode == RADIO_MODE_DMR && e.dst != 0 && (e.flags & LAST_HEARD_PRIVATE) == 0)
-			ui_svc_talk_to(e.dst, false, UI_TALK_TEMPORARY);
 	}
 #else
 	unsigned i = 0;
@@ -4538,6 +4606,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #if CONFIG_LAST_HEARD
 	memset(sim_lh, 0, sizeof sim_lh);
 	sim_lh_live = sim_lh_row = sim_lh_gone = sim_lh_slow = 0;
+	memset(&view.lh_to, 0, sizeof view.lh_to);
 	sim_lh_waits = false;
 #endif
 	hs_rx = false;
@@ -5170,6 +5239,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "lhsel") == 0) snprintf(got, sizeof got, "%d", last_heard_find(sim_lh, ui_lh_selected()) + 1);
 	else if (strcmp(key, "lhcount") == 0) snprintf(got, sizeof got, "%u", last_heard_count(sim_lh));
 	else if (strcmp(key, "refused") == 0) snprintf(got, sizeof got, "%u", view.ptt_refused_seq);
+	else if (strcmp(key, "lhto") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.lh_to.dst);	// 0: the channel's
+	else if (strcmp(key, "lhown") == 0) snprintf(got, sizeof got, "%u", view.lh_to.owner);
 #endif
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);

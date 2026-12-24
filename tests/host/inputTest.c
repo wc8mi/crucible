@@ -198,6 +198,28 @@ static void test_ptt_last(void)
 	CHECK(count(ACT_USER_1, GESTURE_PRESS) == 1 && count(ACT_ENC_STEP, GESTURE_DOWN) == steps);
 }
 
+// The tone burst key transmits too
+static void test_burst_last(void)
+{
+	static const keymap_entry_t map[] = {
+		{ K_MON, ACT_TONE_BURST, ACT_TONE_BURST, true, false, 0 },
+		{ K_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
+		{ K_SIDE, ACT_USER_1, ACT_NONE, false, false, 0 },
+	};
+	reset(0);
+	input_engine_init(&e, map, sizeof(map) / sizeof(map[0]), now);
+	run(INPUT_SCAN_MS, 0);
+	keys = 1u << K_SIDE;
+	run(50, 0);
+	keys = 1u << K_MON;
+	run(50, 0);
+	CHECK(nev == 2 && evs[0].action == ACT_USER_1 && evs[1].action == ACT_TONE_BURST &&
+	      evs[1].gesture == GESTURE_DOWN);
+	keys = 0;
+	run(50, 0);
+	CHECK(nev == 3 && evs[2].action == ACT_TONE_BURST && evs[2].gesture == GESTURE_UP);
+}
+
 static void test_chord(void)
 {
 	reset(0);
@@ -416,6 +438,7 @@ int main(void)
 	test_timing();
 	test_raw_edges();
 	test_ptt_last();
+	test_burst_last();
 	test_chord();
 	test_held_at_start();
 	test_encoder_idle();

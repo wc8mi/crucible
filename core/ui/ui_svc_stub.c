@@ -96,6 +96,7 @@ WEAK bool ui_svc_scan_skip(void) { return false; }
 WEAK void ui_svc_scan_last_heard(uint32_t number) { (void)number; }
 #if CONFIG_LAST_HEARD
 WEAK bool ui_svc_last_heard(unsigned i, last_heard_t *out) { (void)i; (void)out; return false; }
+WEAK void ui_svc_last_heard_tune(uint32_t serial, bool reply) { (void)serial; (void)reply; }
 #elif CONFIG_SCAN
 WEAK bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out) { (void)i; (void)out; return false; }
 #endif

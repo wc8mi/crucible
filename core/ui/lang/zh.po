@@ -1620,7 +1620,7 @@ msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "区域为"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
+#: core/ui/ui_dual.c core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "HINT_OK_PICK_BACK"
 msgid "OK pick  Back"
 msgstr "OK 选  返回"
@@ -1892,8 +1892,8 @@ msgstr "全部"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
-msgid "Other channel"
-msgstr "其他信道"
+msgid "Press OK to tune"
+msgstr "按 OK 调谐"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_BACK_FIRST"
@@ -1902,8 +1902,8 @@ msgstr "先按返回"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_PRIVATE"
-msgid "Private call"
-msgstr "个呼"
+msgid "Use Reply privately"
+msgstr "请用个呼回复"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_ALL_CALL"
@@ -1930,6 +1930,16 @@ msgctxt "LASTHEARD_PTT_KEYS"
 msgid "Press PTT again"
 msgstr "请再按 PTT"
 
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_CODE"
+msgid "Code differs"
+msgstr "编码不同"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_UNKNOWN"
+msgid "Code not heard"
+msgstr "未收到编码"
+
 #: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c core/ui/ui_screens.c
 msgctxt "SCAN_LABEL_LAST_HEARD"
 msgid "Last heard"
@@ -1939,6 +1949,21 @@ msgstr "最后接收"
 msgctxt "LASTHEARD_HINT_PICK"
 msgid "Up/Down pick  Back"
 msgstr "上/下 选  返回"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_ROW_REPLY_PRIVATE"
+msgid "Reply privately"
+msgstr "个呼回复"
+
+#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_TALK"
+msgid "Talk here"
+msgstr "Talk here"
+
+#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_SLOT"
+msgid "Pin to slot "
+msgstr "Pin to slot "
 
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
@@ -6499,16 +6524,6 @@ msgstr "Slot "
 msgctxt "QUICKWATCH_TITLE_CHANNEL"
 msgid "Channel"
 msgstr "信道"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_TALK"
-msgid "Talk here"
-msgstr "Talk here"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_PIN_SLOT"
-msgid "Pin to slot "
-msgstr "Pin to slot "
 
 #: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_CHANNEL"

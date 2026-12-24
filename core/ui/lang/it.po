@@ -1618,7 +1618,7 @@ msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Zona per"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
+#: core/ui/ui_dual.c core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "HINT_OK_PICK_BACK"
 msgid "OK pick  Back"
 msgstr "OK scegli  Indietro"
@@ -1890,8 +1890,8 @@ msgstr "Tutti"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
-msgid "Other channel"
-msgstr "Altro canale"
+msgid "Press OK to tune"
+msgstr "Premi OK per andarci"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_BACK_FIRST"
@@ -1900,8 +1900,8 @@ msgstr "Premi prima Indietro"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_PRIVATE"
-msgid "Private call"
-msgstr "Chiamata privata"
+msgid "Use Reply privately"
+msgstr "Usa Rispondi in privato"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_ALL_CALL"
@@ -1928,6 +1928,16 @@ msgctxt "LASTHEARD_PTT_KEYS"
 msgid "Press PTT again"
 msgstr "Premi ancora PTT"
 
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_CODE"
+msgid "Code differs"
+msgstr "Codice diverso"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_UNKNOWN"
+msgid "Code not heard"
+msgstr "Codice non ricevuto"
+
 #: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c core/ui/ui_screens.c
 msgctxt "SCAN_LABEL_LAST_HEARD"
 msgid "Last heard"
@@ -1937,6 +1947,21 @@ msgstr "Ultima ricezione"
 msgctxt "LASTHEARD_HINT_PICK"
 msgid "Up/Down pick  Back"
 msgstr "Su/Giù scegli  Indietro"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_ROW_REPLY_PRIVATE"
+msgid "Reply privately"
+msgstr "Rispondi in privato"
+
+#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_TALK"
+msgid "Talk here"
+msgstr "Parla qui"
+
+#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_SLOT"
+msgid "Pin to slot "
+msgstr "Fissa nello slot "
 
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
@@ -6497,16 +6522,6 @@ msgstr "Slot "
 msgctxt "QUICKWATCH_TITLE_CHANNEL"
 msgid "Channel"
 msgstr "Canale"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_TALK"
-msgid "Talk here"
-msgstr "Parla qui"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_PIN_SLOT"
-msgid "Pin to slot "
-msgstr "Fissa nello slot "
 
 #: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_CHANNEL"

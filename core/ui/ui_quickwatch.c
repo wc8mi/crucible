@@ -1186,7 +1186,9 @@ static bool qw_ptt_blocked(uint8_t scr)
 	    )
 		return true;
 	if (scr == SCR_QUICKWATCH_ZONE || scr == SCR_QUICKWATCH_CH
-#if QW_LH_FOCUS || CONFIG_LAST_HEARD
+#if CONFIG_LAST_HEARD
+	    || scr == SCR_LAST_HEARD_MENU
+#elif QW_LH_FOCUS
 	    || scr == SCR_QUICKWATCH_LH
 #endif
 	    )
@@ -1571,41 +1573,75 @@ const ui_scr_def_t ui_quickwatch_ch_screen = {
 	.count = qw_ch_count, .item = qw_ch_item, .select = qw_ch_select, .enter = qw_ch_enter,
 };
 
-#if QW_LH_FOCUS || CONFIG_LAST_HEARD
-// --- Last heard entry menu ---
-
 #if CONFIG_LAST_HEARD
-static last_heard_t qw_lh_e;	// the entry highlighted when the menu opened: later calls don't change what it acts on
+// --- The Quick Watch actions of a Last heard entry (ui_last_heard.c has their menu) ---
 
-// Talk here is a Quick Watch action (ADR 015 A5): outside it the menu only pins
-static uint16_t qw_lh_row(uint16_t i)
+void ui_quickwatch_left(void)
 {
-	return ui_quickwatch_active() ? i : QW_LH_PIN;
+	qw_session = false;
+	qw_set_resting(false);
 }
 
-static void qw_lh_open(void)
+int ui_quickwatch_free(void)
 {
 	qw_refresh();
-	if (!ui_lh_entry(ui_lh_selected(), &qw_lh_e))
-		qw_lh_e = (last_heard_t){ 0 };
+	return quickwatch_lowest_free(&qw);
 }
+
+// A5: stay in Quick Watch and tune that channel, even when its slot was cleared
+void ui_quickwatch_talk(const last_heard_t *e)
+{
+	qw_refresh();
+	int slot = quickwatch_find_channel(&qw, e->number);
+	last_heard_t now;
+	if (slot >= 0)
+		qw_set_marker((uint8_t)slot, false);
+	else if (e->serial != 0 && ui_lh_entry(e->serial, &now))
+		radio_req_quickwatch_talk(e->serial);
+	else
+		slot = -2;	// it left the list since the menu opened: no channel to tune, so its talkgroup isn't set either
+#if CONFIG_DMR
+	if (slot != -2 && e->mode == RADIO_MODE_DMR && e->dst != 0 && !(e->flags & LAST_HEARD_PRIVATE))
+		(void)ui_svc_talk_to(e->dst, false, UI_TALK_TEMPORARY);
 #endif
+	while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE && ui_frame()->scr != SCR_HOME)
+		ui_pop();
+}
+
+void ui_quickwatch_pin(const last_heard_t *e)
+{
+	channel_t ch;
+	if (!codeplug_channel(e->number, &ch)) {
+		ui_toast(TR(QUICKWATCH_TOAST_CANT_PIN, "Can't pin that channel"));
+		return;
+	}
+	qw_refresh();
+	int dup = quickwatch_find_channel(&qw, e->number);
+	if (dup >= 0) {
+		qw_toast_already(dup);
+		return;
+	}
+	if (qw.count >= QUICKWATCH_MAX) {
+		ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
+		return;
+	}
+	radio_req_quickwatch_pin_channel(e->zone, e->pos, e->number);
+	(void)quickwatch_pin_channel(&qw, e->zone, e->pos, e->number);
+	qw_persist_local();
+	ui_pop();
+	ui_toast(TR(QUICKWATCH_TOAST_PINNED, "Pinned"));
+}
+#elif QW_LH_FOCUS
+// --- Last heard entry menu ---
 
 static uint16_t qw_lh_count(void)
 {
-#if CONFIG_LAST_HEARD
-	if (!ui_quickwatch_active())
-		return 1u;
-#endif
 	return qw.count < QUICKWATCH_MAX ? QW_LH_N : 1u;
 }
 
 static void qw_lh_item(uint16_t i, ui_item_t *it)
 {
 	item_num_set(it, (uint16_t)(i + 1u));
-#if CONFIG_LAST_HEARD
-	i = qw_lh_row(i);
-#endif
 	if (i == QW_LH_TALK)
 		str_copy(it->label, sizeof it->label, TR(QUICKWATCH_ROW_TALK, "Talk here"));
 	else {
@@ -1620,35 +1656,18 @@ static void qw_lh_item(uint16_t i, ui_item_t *it)
 static void qw_lh_select(uint16_t i, bool hold)
 {
 	(void)hold;
-#if CONFIG_LAST_HEARD
-	uint16_t number = qw_lh_e.number;
-	i = qw_lh_row(i);
-#else
 	const radio_view_t *v = ui_view();
 	unsigned row = ui_scan_heard_row(v, ui_st.scan_sel);
 	uint16_t number = v->scan_heard[row];
-#endif
 	if (i == QW_LH_TALK) {
 		// A5: stay in Quick Watch and tune that channel, even when its slot was cleared
 		qw_refresh();
 		int slot = number != 0 ? quickwatch_find_channel(&qw, number) : -1;
-#if CONFIG_LAST_HEARD
-		// An entry that left the list since the menu opened has no channel to tune, so its talkgroup isn't set either
-		bool talk = slot >= 0 || ui_lh_entry(qw_lh_e.serial, &qw_lh_e);
-		if (slot >= 0)
-			qw_set_marker((uint8_t)slot, false);
-		else if (talk)
-			radio_req_quickwatch_talk(qw_lh_e.serial);
-#else
 		if (slot >= 0)
 			qw_set_marker((uint8_t)slot, false);
 		else if (number != 0)
 			radio_req_quickwatch_talk(number);
-#endif
-#if CONFIG_DMR && CONFIG_LAST_HEARD
-		if (talk && qw_lh_e.mode == RADIO_MODE_DMR && qw_lh_e.dst != 0 && !(qw_lh_e.flags & LAST_HEARD_PRIVATE))
-			(void)ui_svc_talk_to(qw_lh_e.dst, false, UI_TALK_TEMPORARY);
-#elif CONFIG_DMR
+#if CONFIG_DMR
 		{
 			radio_scan_heard_t e;
 			if (ui_svc_scan_heard(row, &e) && e.mode == RADIO_MODE_DMR && e.tg != 0)
@@ -1671,13 +1690,6 @@ static void qw_lh_select(uint16_t i, bool hold)
 		qw_toast_already(dup);
 		return;
 	}
-#if CONFIG_LAST_HEARD
-	if (qw.count >= QUICKWATCH_MAX) {
-		ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
-		return;
-	}
-	uint16_t zone = qw_lh_e.zone, pos = qw_lh_e.pos;
-#else
 	// Resolve zone/pos for the channel
 	uint16_t zone = 0, pos = 0;
 	bool found = false;
@@ -1695,7 +1707,6 @@ static void qw_lh_select(uint16_t i, bool hold)
 			}
 		}
 	}
-#endif
 	radio_req_quickwatch_pin_channel(zone, pos, number);
 	(void)quickwatch_pin_channel(&qw, zone, pos, number);
 	qw_persist_local();
@@ -1708,9 +1719,6 @@ const ui_scr_def_t ui_quickwatch_lh_screen = {
 	.prefix = TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = qw_lh_count, .item = qw_lh_item, .select = qw_lh_select,
-#if CONFIG_LAST_HEARD
-	.enter = qw_lh_open,
-#endif
 };
 #endif
 
@@ -1831,13 +1839,10 @@ bool ui_quickwatch_tick(const radio_view_t *v)
 	bool holding = qw_on_call(v);
 	bool freeze = scr == SCR_QUICKWATCH_MENU || scr == SCR_QUICKWATCH_ZONE ||
 		      scr == SCR_QUICKWATCH_CH
-#if QW_LH_FOCUS || CONFIG_LAST_HEARD
-		      || scr == SCR_QUICKWATCH_LH
-#endif
 #if CONFIG_LAST_HEARD
-		      || scr == SCR_LAST_HEARD
+		      || scr == SCR_LAST_HEARD || scr == SCR_LAST_HEARD_MENU
 #elif QW_LH_FOCUS
-		      || qw_lh_focus
+		      || qw_lh_focus || scr == SCR_QUICKWATCH_LH
 #endif
 		      ;
 	if (freeze != qw_marker_frozen) {

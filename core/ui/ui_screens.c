@@ -4471,6 +4471,10 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 	if (v->repeater_operation != RADIO_REPEATER_NORMAL)
 		return TR(HOME_HINT_REPEATER_UNDO, "Back undo");
 #endif
+#if CONFIG_LAST_HEARD
+	if (v->lh_to.owner == RADIO_OVERRIDE_JUMP)	// the talk target of a call picked in Last heard
+		return TR(HOME_HINT_REPEATER_UNDO, "Back undo");
+#endif
 #if CONFIG_DMR
 	if ((v->ch.mode == RADIO_MODE_DMR && v->dmr.target_manual) || nxdn_talk_temporary(v))
 		return v->vfo ?
