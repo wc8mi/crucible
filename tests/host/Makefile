@@ -2506,6 +2506,18 @@ TESTS   += $(JOURNAL_SWEEPS)
 $(JOURNAL_SWEEPS): journalSweep%Test: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -I. -Wno-unused-function -DCONFIG_RADIO_DETOUR=1 -DJOURNAL_SWEEP=$* -o $@ settingsTest.c $(STORE)
 
+# Two groups, so make -j runs the longest one next to the others
+run: run-journal-sweeps run-journal-sweep-two
+run-journal-sweeps: $(filter-out journalSweep2Test,$(JOURNAL_SWEEPS))
+	$(call summary,journalSweep0Test)
+	$(call summary,journalSweep1Test)
+	$(call summary,journalSweep3Test)
+	$(call summary,journalSweep4Test)
+	$(call summary,journalSweep5Test)
+run-journal-sweep-two: journalSweep2Test
+	$(call summary,journalSweep2Test)
+.PHONY: run-journal-sweeps run-journal-sweep-two
+
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ settingsTest.c $(STORE)

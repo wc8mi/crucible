@@ -81,6 +81,7 @@ static void weaken(uint32_t page, const uint8_t *to, bool erase)
 	memcpy(weak[page].to, to, RAW);
 }
 
+#ifdef NAND_WEAK
 // The power comes back. The weak pages read as before the cut operation, as after it, or (READ_MIXED) each its own way:
 // one of the two, a mix that ECC can't read, or, for a program, one that reads clean with only a part of the data
 static void nand_power_on(draw_t draw, uint32_t seed)
@@ -99,6 +100,7 @@ static void nand_power_on(draw_t draw, uint32_t seed)
 		}
 	}
 }
+#endif
 
 static void nand_create(uint16_t blocks, uint16_t ppb)
 {
