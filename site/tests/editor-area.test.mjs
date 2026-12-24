@@ -15,7 +15,7 @@ import { areaForWrite, decodeArea, putKeys } from "../static/js/codeplug/kv.js";
 
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 const load = app.slice(app.indexOf("function load("), app.indexOf("// Run fn as one undoable change"));
-const prepare = app.match(/areaForWrite\(file\.bytes, c\.image\.bytes, .*\);/)[0];
+const prepare = app.match(/areaForWrite\(file\.bytes, base\.bytes, .*\);/)[0];
 function fixture() {
 	const m = empty(), s = newSystem(m, 3, "County");
 	s.tx = false;
@@ -31,7 +31,7 @@ function fixture() {
 }
 function send(base, radio, fromRadio) {
 	const c = { image: radio }, S = { conn: c, history: { reset() {} } };
-	const ctx = { S, c, model: decode(base), file: encode(decode(base)), areaForWrite, partTexts, refresh() {}, draftSoon() {} };
+	const ctx = { S, c, base: radio, model: decode(base), file: encode(decode(base)), areaForWrite, partTexts, refresh() {}, draftSoon() {} };
 	runInNewContext(load + `load(model, "test", {fromRadio: ${fromRadio}});` + prepare, ctx);
 	return ctx;
 }
