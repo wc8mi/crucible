@@ -574,7 +574,11 @@ whichever is first, and the next test needs PTT released. A PTT press made while
 keys nothing after the screen closes until PTT is released. The key's own edge reaches the radio task before the
 ordinary one. Both down edges say whether the screen was open at any input scan of the press, from the first scan
 that saw the key down (`RADIO_PTT_MENU`), so the press is held whether Back's close comes before the debounce, the
-radio task reads the close before or after the queued edges, or a full queue loses one of them. Anything that retunes the radio ends the hold, and the screen
+radio task reads the close before or after the queued edges, or a full queue loses one of them. The merged edge, and a
+network PTT's (rigctld), carries the mark only once the key's own down was sent: a one-scan bounce under the screen
+holds nothing. A test needs a press made after the last arm or disarm: the key's down edge carries the screen's arm
+count from the scan the key went down at, and a down whose count is older keys nothing until PTT is released (a press
+queued on the intro, then Adjust). Anything that retunes the radio ends the hold, and the screen
 closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and
 a roaming search. A session the radio ended stays ended: the screen has to open a new one.
 

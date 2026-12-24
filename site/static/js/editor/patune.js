@@ -37,6 +37,10 @@ export function offersPowerTuning(info) {
 export const patuneKey = (conn) => JSON.stringify([conn.uid ?? null, conn.probe?.board ?? null, conn.probe?.git ?? null,
 	String(conn.probe?.features || "")]);
 
+// Whether conn.patune is the answer of the radio on the line now: false before its first answer, after a read that
+// failed, and once another radio is on the line (the Radio tab asks again, app.js powerTuningPart)
+export const patuneKnown = (conn) => conn?.patune !== undefined && conn.patuneKey === patuneKey(conn);
+
 export async function connPatune(conn, query, failed = () => {}) {
 	const key = patuneKey(conn);
 	if (conn.patuneKey !== key)

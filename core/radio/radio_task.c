@@ -952,6 +952,7 @@ uint16_t radio_pa_trial_status(void)
 // disarm or close would leave the old drive on the next press
 static radio_pa_menu_want_t pa_want;
 static volatile uint8_t pa_want_session;	// pa_want.session, read without the lock to skip the copy when closed
+static volatile uint32_t pa_want_arm;	// pa_want.arm, for the input task's scans (radio_pa_menu_ptt_scan)
 static uint8_t pa_sessions;
 
 static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint16_t drive, const uint16_t *staged)
@@ -961,6 +962,7 @@ static void pa_menu_write(bool open, bool hold, uint32_t hz, uint8_t level, uint
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	radio_pa_menu_put(&pa_want, &pa_sessions, open, hold, hz, level, drive, staged);
 	pa_want_session = pa_want.session;
+	pa_want_arm = pa_want.arm;
 	xSemaphoreGive(view_lock);
 	// Only a wake: the next poll applies the state if the queue is full
 	const radio_req_t r = { .type = RREQ_PA_MENU, .arg = RADIO_PA_MENU_REQ_WAKE };
@@ -998,23 +1000,40 @@ static bool post_ptt(int32_t edge, radio_ptt_source_t source)
 void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
 #if CONFIG_PA_LEVEL_MENU
 static volatile bool pa_press_menu;	// radio_ptt_menu_scan's mark, kept by the input task's scans
+static volatile bool pa_press_held;	// the key's own last edge was a down (radio_req_ptt_cal_key)
 
-// The merged edge of a press of the menu's carries the mark too (radio_sm.h RADIO_PTT_MENU). Only while the key
-// itself is down as the menu's: a network PTT alone (rigctld) has no physical release to end the wait
-void radio_req_ptt_remote(bool down) { post_ptt(radio_ptt_menu_edge(down, pa_press_menu), RADIO_PTT_REMOTE); }
+// The merged edge of a press of the menu's carries the mark too (radio_sm.h RADIO_PTT_MENU), while the key itself
+// is down as the menu's (radio_ptt_menu_remote)
+void radio_req_ptt_remote(bool down)
+{
+	post_ptt(radio_ptt_menu_edge(down, radio_ptt_menu_remote(pa_press_menu, pa_press_held)), RADIO_PTT_REMOTE);
+}
 #else
 void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
 #endif
 #if CONFIG_PA_LEVEL_GUIDE
 #if CONFIG_PA_LEVEL_MENU
+// Read and written by the input task alone
+static bool pa_press_raw;	// the key at the last scan
+static uint16_t pa_press_arm;	// the screen's arm count at the scan the key went down (radio_ptt_menu_arm)
+
 void radio_pa_menu_ptt_scan(bool down)
 {
+	pa_press_arm = radio_ptt_menu_press_arm(pa_press_arm, pa_press_raw, down, pa_want_arm);
+	pa_press_raw = down;
 	pa_press_menu = radio_ptt_menu_scan(pa_press_menu, down, pa_want_session != 0u);
 }
 
 bool radio_req_ptt_cal_key(bool down)
 {
-	return post_ptt(radio_ptt_menu_edge(down, pa_press_menu || pa_want_session != 0u), RADIO_PTT_CAL_KEY);
+	pa_press_held = down;
+	const radio_req_t r = {
+		.type = RREQ_PTT,
+		.pa_arm = pa_press_arm,
+		.arg = radio_ptt_menu_edge(down, pa_press_menu || pa_want_session != 0u),
+		.arg2 = RADIO_PTT_CAL_KEY,
+	};
+	return requests != NULL && send(&r, pdMS_TO_TICKS(50));
 }
 #else
 bool radio_req_ptt_cal_key(bool down) { return post_ptt(down, RADIO_PTT_CAL_KEY); }

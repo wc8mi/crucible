@@ -12944,7 +12944,8 @@ static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
 	return carrier_heard(sm->view.squelch, st.noise) ? TXDENY_BUSY : TXDENY_NONE;
 }
 
-static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
+// arm: the down's stamp (radio_req_t pa_arm)
+static void pa_menu_ptt(radio_sm_t *sm, bool down, uint16_t arm, uint32_t now_ms)
 {
 	if (!down) {
 		sm->ptt = false;
@@ -12954,6 +12955,12 @@ static void pa_menu_ptt(radio_sm_t *sm, bool down, uint32_t now_ms)
 			sm->view.pa_menu = RADIO_PA_MENU_OPEN;
 			changed(sm);
 		}
+		return;
+	}
+	// A press made before the user's last arm or disarm (queued on the intro, then Adjust) is not that arm's: it
+	// keys nothing until the key is released
+	if (arm != radio_ptt_menu_arm(sm->pa_menu_arm)) {
+		sm->pa_wait_release = true;
 		return;
 	}
 	if (sm->ptt || sm->pa_wait_release || sm->view.pa_menu != RADIO_PA_MENU_OPEN || sm->pa_menu_drive == 0u)
@@ -13006,7 +13013,7 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		// The key itself, not a host or the debug link. Where the PTT pin is the cable's serial line, a line held
 		// low reads as the key (drivers/input/sharedptt), so the menu says to unplug the cable
 		if (req->arg2 == RADIO_PTT_CAL_KEY)
-			pa_menu_ptt(sm, req->arg != 0, now_ms);
+			pa_menu_ptt(sm, req->arg != 0, req->pa_arm, now_ms);
 		else if (req->arg == 0)	// any release ends a test, should the key's own be lost; only the key's arms again
 			pa_menu_unkey(sm);
 		return true;

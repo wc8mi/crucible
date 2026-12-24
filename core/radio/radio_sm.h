@@ -251,6 +251,25 @@ static inline bool radio_ptt_menu_scan(bool seen, bool down, bool open)
 {
 	return down && (seen || open);
 }
+// The merged or network edge's mark (radio_req_ptt_remote): the press is the menu's only once the key's own down
+// was sent (held), since a network PTT alone (rigctld) has no physical release to end the wait, and a one-scan
+// bounce under the screen never sends one
+static inline bool radio_ptt_menu_remote(bool seen, bool held)
+{
+	return seen && held;
+}
+// The arm count of the screen's state (radio_pa_menu_want_t arm) a PTT down carries, from the scan the key went
+// down at: the menu tests only a press made after the user's last arm or disarm, so a press queued on the unarmed
+// intro or the levels page keys nothing once Adjust arms before the radio reads it
+static inline uint16_t radio_ptt_menu_arm(uint32_t arm)
+{
+	return (uint16_t)arm;
+}
+// The stamp kept for the press at each scan: kept, unless the key went down at this one (raw: the key at the last)
+static inline uint16_t radio_ptt_menu_press_arm(uint16_t kept, bool raw, bool down, uint32_t arm)
+{
+	return down && !raw ? radio_ptt_menu_arm(arm) : kept;
+}
 #endif
 
 typedef enum {
@@ -375,7 +394,12 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 typedef struct {
 	uint8_t type;		// radio_req_type_t
 #if CONFIG_PA_LEVEL_GUIDE
-	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
+	union {	// fills padding before arg
+		uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue
+#if CONFIG_PA_LEVEL_MENU
+		uint16_t pa_arm;	// RREQ_PTT down: radio_ptt_menu_arm of the menu's arm count when the key went down
+#endif
+	};
 #endif
 	int32_t arg;
 	uint32_t arg2;

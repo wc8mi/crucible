@@ -26,7 +26,7 @@ import { sourceOf, cleanSource, project, apply as applyNxdn, against, idList } f
 import { reductionDialog } from "./nxdnpart.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { FakePaTune, REFUSED_FIRST, UNUSED_ROWS } from "../codeplug/fakepatune.js";
-import { patuneDialog, offersPowerTuning, connPatune, connPatuneRead } from "./patune.js";
+import { patuneDialog, offersPowerTuning, connPatune, connPatuneRead, patuneKnown, patuneKey } from "./patune.js";
 import { duplicateRecords } from "../codeplug/duplicate.js";
 import { Grid } from "./grid.js";
 import { moveRecords, dropIndex, positionIndex } from "../codeplug/order.js";
@@ -780,14 +780,35 @@ function radioTab() {
 		const p = S.conn.probe;
 		parts.push(h("h3", {}, t("editor.connected_radio")), h("dl", { class: "specs" },
 			h("dt", {}, t("editor.radio_model")), h("dd", {}, S.conn.radio.name),
-			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")));
-		// transmit power tuning, only where the radio's PATUNE INFO offers it (read at the connection, patune.js)
-		if (offersPowerTuning(S.conn.patune)) {
-			parts.push(h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
-				h("p", {}, button(t("editor.patune.open"), openPowerTuning)));
-		}
+			h("dt", {}, t("editor.firmware")), h("dd", {}, p?.git || "?")),
+			...powerTuningPart());
 	}
 	return h("div", {}, ...parts);
+}
+
+// What the Radio tab shows of the radio on the line: drawn again when an answer changes it (askPatune)
+const radioTabSays = (c) => JSON.stringify([c?.radio?.name ?? null, c?.probe?.git ?? null, patuneKnown(c) && offersPowerTuning(c.patune)]);
+let radioTabShown = radioTabSays(null);
+// The Radio tab's transmit power tuning, only where the PATUNE INFO of the radio on the line now offers it
+// (patune.js). Without that answer (a radio swapped on an open cable, a read at the connection that timed out), the
+// tab asks again itself, once every PATUNE_RETRY_MS for each radio and never while an operation has the radio, and
+// askPatune draws the tab again with the answer
+const PATUNE_RETRY_MS = 5000;
+let patuneRetry = { key: null, at: 0 };
+function powerTuningPart() {
+	const c = S.conn;
+	radioTabShown = radioTabSays(c);
+	if (!patuneKnown(c)) {
+		const key = patuneKey(c), now = Date.now();
+		if (!radioBusy && !c.transport.lost && (patuneRetry.key !== key || now - patuneRetry.at >= PATUNE_RETRY_MS)) {
+			patuneRetry = { key, at: now };
+			exclusive(() => askPatune(c)).catch((e) => diag.note("radio tab not drawn again", { error: e?.message || String(e) }));
+		}
+		return [];
+	}
+	if (!offersPowerTuning(c.patune)) return [];
+	return [h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
+		h("p", {}, button(t("editor.patune.open"), openPowerTuning))];
 }
 
 // --- Keys (keyspart.js): Settings > Keys of one radio ---
@@ -1049,10 +1070,13 @@ function newCodeplug() {
 // --- Radio ---
 
 // PATUNE INFO, until the radio answers once a connection: the Radio tab offers Power tuning by the same answer the
-// page opens with (patune.js offersPowerTuning), so a radio whose menu is its only calibration shows no button
-function askPatune(c) {
-	return connPatune(c, () => c.transport.link.patuneInfo(),
+// page opens with (patune.js offersPowerTuning), so a radio whose menu is its only calibration shows no button. The
+// tab, when shown, is drawn again for the radio on the line once what it shows changed (a connection, a swap)
+async function askPatune(c) {
+	const info = await connPatune(c, () => c.transport.link.patuneInfo(),
 		(e) => diag.note("power tuning info failed", { error: e?.message || String(e) }));
+	if (c === S.conn && S.tab === "radio" && radioTabSays(c) !== radioTabShown) refresh();
+	return info;
 }
 
 async function connect() {

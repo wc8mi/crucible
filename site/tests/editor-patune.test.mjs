@@ -1618,7 +1618,7 @@ test("editor clears previously saved non-zero overrides on empty-bounds levels v
 // ---- Power tuning where the radio calibrates itself (item 134) ----
 
 
-const { offersPowerTuning, connPatune, connPatuneRead } = await import("../static/js/editor/patune.js");
+const { offersPowerTuning, connPatune, connPatuneRead, patuneKnown, patuneKey } = await import("../static/js/editor/patune.js");
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // What a build's PATUNE INFO says, as a fake radio: the guide, the menu and whether the menu is its only calibration
@@ -1713,7 +1713,7 @@ async function openAfterSwap(from, to, { timeouts = 0 } = {}) {
 		assert.ok(at >= 0, head);
 		return app.slice(at, app.indexOf("\n}\n", at) + 3);
 	};
-	const code = [fn("function openPowerTuning()"), fn("async function onLine(c)"), fn("function askPatune(c)")].join("\n");
+	const code = [fn("function openPowerTuning()"), fn("async function onLine(c)"), fn("async function askPatune(c)")].join("\n");
 	const { runInNewContext } = await import("node:vm");
 	const { usableUid } = await import("../static/js/editor/identity.js");
 	let online = from;
@@ -1789,6 +1789,113 @@ test("Power tuning: an INFO read that timed out after a swap, then answered, kee
 	assert.equal(both?.message, "no answer");
 });
 
+// The Radio tab's Power tuning section (app.js powerTuningPart, askPatune, onLine) with the tab shown, the radio on the
+// line from: each drawing of the tab is recorded (seen.draws: whether it had the button). swap(to): another radio on
+// the same open cable; late: INFO reads that time out from now; clock: Date.now()
+async function radioTabOn(from) {
+	const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
+	const fn = (head) => {
+		const at = app.indexOf(head);
+		assert.ok(at >= 0, head);
+		return app.slice(at, app.indexOf("\n}\n", at) + 3);
+	};
+	const code = [fn("const radioTabSays = "), fn("async function onLine(c)"), fn("async function askPatune(c)"),
+		fn("let radioBusy = false;")].join("\n");
+	const { runInNewContext } = await import("node:vm");
+	const { usableUid } = await import("../static/js/editor/identity.js");
+	let online = from;
+	const seen = { asked: [], draws: [] };
+	const state = { late: 0, clock: 1000 };
+	const link = {
+		patuneInfo: async () => {
+			seen.asked.push(online.uid);
+			if (state.late > 0) {
+				state.late--;
+				throw new Error("no answer");
+			}
+			return online.info && structuredClone(online.info);
+		},
+	};
+	const tr = {
+		link, fast: null, radio: from.radio, probe: from.probe,
+		async who() { this.radio = online.radio; this.probe = online.probe; return online.uid; },
+	};
+	const c = { transport: tr, radio: from.radio, probe: from.probe, image: null, uid: from.uid, cable: true, dbKnown: false };
+	const S = { conn: c, tab: "radio" };
+	const ctx = {
+		S, usableUid, connPatune, offersPowerTuning, patuneKnown, patuneKey, console,
+		Date: { now: () => state.clock }, sizedRadio: (x) => x.radio, loadRadioImage: async () => null, diag: { note() {} },
+		t: (key) => key, h: (tag, attrs, ...kids) => ({ tag, kids }), button: (label) => ({ button: label }),
+		openPowerTuning: () => {},
+	};
+	// the tab drawn: its Power tuning section, the button in it or not
+	const draw = () => {
+		const part = runInNewContext("powerTuningPart()", ctx);
+		seen.draws.push(part.some((x) => x.kids?.some((k) => k.button === "editor.patune.open")));
+	};
+	ctx.refresh = draw;
+	runInNewContext(code, ctx);
+	// the tab's own ask, started in the background
+	const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+	// connect() and a codeplug operation, each one radio operation (exclusive)
+	return {
+		c, seen, state, draw, settle,
+		connect: async () => { await runInNewContext("exclusive(() => askPatune(S.conn))", ctx); },
+		swap: async (to) => { online = to; await runInNewContext("exclusive(() => onLine(S.conn))", ctx); },
+	};
+}
+
+test("Power tuning: the Radio tab is drawn again for the radio on the line after a swap or a failed INFO", async () => {
+	const menuOnly = { uid: "uid-A", radio: { id: "menu", name: "Menu radio" }, probe: { board: "MENU", git: "aaa",
+		features: "FM,PA_TUNE,PA_LEVEL_MENU", version: { release: "v1.0.0" } }, info: await infoOf({ levelMenu: true, menuOnly: 1 }) };
+	const tuning = { uid: "uid-B", radio: { id: "tune", name: "Tuning radio" }, probe: { board: "TUNE", git: "bbb",
+		features: "FM,PA_TUNE", version: { release: "v2.0.0" } }, info: await infoOf({}) };
+
+	// a radio whose menu is its only calibration, then a tuning radio on the same cable: the swap, noticed by a
+	// codeplug operation, draws the tab again with the button
+	let tab = await radioTabOn(menuOnly);
+	await tab.connect();
+	tab.draw();
+	assert.equal(tab.seen.draws.at(-1), false);
+	await tab.swap(tuning);
+	await tab.settle();
+	assert.equal(tab.seen.draws.at(-1), true);
+	// and back: the button goes
+	await tab.swap(menuOnly);
+	await tab.settle();
+	assert.equal(tab.seen.draws.at(-1), false);
+
+	// INFO timed out at the connection: the tab asks again itself, and draws the button with the answer
+	tab = await radioTabOn(tuning);
+	tab.state.late = 1;
+	await tab.connect();
+	assert.equal(tab.c.patune, undefined);
+	tab.draw();
+	await tab.settle();
+	assert.deepEqual(tab.seen.asked, ["uid-B", "uid-B"]);
+	assert.equal(tab.seen.draws.at(-1), true);
+	// once answered, drawing the tab asks nothing
+	tab.draw();
+	await tab.settle();
+	assert.equal(tab.seen.asked.length, 2);
+
+	// the tab's own ask times out too: asked again only after PATUNE_RETRY_MS, never at every drawing
+	tab = await radioTabOn(tuning);
+	tab.state.late = 2;
+	await tab.connect();
+	tab.draw();
+	await tab.settle();
+	tab.draw();
+	await tab.settle();
+	assert.equal(tab.seen.asked.length, 2);
+	assert.equal(tab.seen.draws.at(-1), false);
+	tab.state.clock += 5000;
+	tab.draw();
+	await tab.settle();
+	assert.equal(tab.seen.asked.length, 3);
+	assert.equal(tab.seen.draws.at(-1), true);
+});
+
 test("Power tuning: a band the radio ignored is read again after a store or clear, and at each opening", async () => {
 	const ignoredInfo = await radio({ ignored: [0] }).link.patuneInfo(), plainInfo = await radio({}).link.patuneInfo();
 	assert.equal(ignoredInfo.bands[0].ignored, true);
@@ -1824,10 +1931,10 @@ test("Power tuning: the Radio tab's button and the page decide from the same PAT
 	// read for each connection through connPatune, at the connection and again at each operation until one answer
 	assert.match(app, /S\.conn = \{ transport: tr,[^\n]*\n\t\tawait askPatune\(S\.conn\);/);
 	assert.match(app, /if \(S\.conn\) \{\n\t\tawait askPatune\(S\.conn\);[^\n]*\n\t\treturn S\.conn;/);
-	assert.match(app, /return connPatune\(c, \(\) => c\.transport\.link\.patuneInfo\(\)/);
+	assert.match(app, /const info = await connPatune\(c, \(\) => c\.transport\.link\.patuneInfo\(\)/);
 	// no answer of its own is cached for a failed read
 	assert.doesNotMatch(app, /patuneInfo\(\)\.catch\(/);
-	assert.match(app, /if \(offersPowerTuning\(S\.conn\.patune\)\) \{/);
+	assert.match(app, /if \(!offersPowerTuning\(c\.patune\)\) return \[\];/);
 	assert.match(app, /if \(!offersPowerTuning\(info\)\) return say\(t\("editor\.patune\.menu_radio"/);
 	// never from VERSION's features, which a menu build before the flag doesn't carry
 	assert.doesNotMatch(app, /offersPowerTuning\(p\?\.features\)|includes\("PA_LEVEL_MENU"\)\) .*patune/);
