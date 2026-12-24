@@ -40,6 +40,8 @@
 //   dlsel:a|b           the debug link selects A or B of the dual watch (view.dual_sel); no UI tick after it
 //   cpwrite, cpdel:<n>, zonesize:<z>,<n>   the codeplug is written: channel 40 first in zone 0, channel n deleted,
 //                       zone z cut to n channels
+//   cpname:<n>[,<name>] the codeplug's channel n gets another name; no name: the channel is gone. The radio
+//                       keeps the one it has loaded
 //   zones:<n>           the codeplug keeps its first n zones (0 to 3; a zone gone: All channels)
 //   zonejob:<z>         another task (an import) deletes zone z (0-based) through the zone storage job
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
@@ -1253,9 +1255,12 @@ uint16_t codeplug_channel_count(void)
 	return top;
 }
 
+static uint16_t sim_cp_gone;		// cpname:N: no channel N
 bool codeplug_channel(uint16_t number, channel_t *out)
 {
 	const channel_t *e = sim_edit(number);
+	if (number != 0 && number == sim_cp_gone)
+		return false;
 	if (e != NULL) {
 		*out = *e;
 		return true;
@@ -4402,7 +4407,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_names_reset();
 	sim_cp_serial = 0;
 	sim_cp_insert = false;
-	sim_cp_deleted = 0;
+	sim_cp_deleted = sim_cp_gone = 0;
 	memset(sim_zone_size, 0, sizeof sim_zone_size);
 	sim_zones_edited = false;
 	sim_zn = 0;
@@ -5604,6 +5609,22 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		sim_cp_serial++;
 		changed();
+		return true;
+	}
+	if (strcmp(t, "cpname") == 0 && arg != NULL) {
+		uint16_t n = (uint16_t)atoi(arg);
+		const char *to = strchr(arg, ',');
+		channel_t ch;
+		if (to == NULL) {
+			sim_cp_gone = n;
+		} else if (codeplug_channel(n, &ch)) {
+			snprintf(ch.name, sizeof ch.name, "%s", to + 1);
+			sim_write(n, &ch);
+			sim_rec.codeplug_writes--;	// not the UI's write
+		}
+		sim_cp_serial++;
+		changed();
+		advance(300);
 		return true;
 	}
 	if (strcmp(t, "cpwrite") == 0 || (strcmp(t, "cpdel") == 0 && arg != NULL) ||

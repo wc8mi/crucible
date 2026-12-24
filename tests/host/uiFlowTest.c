@@ -312,6 +312,7 @@ typedef struct {
 #endif
 
 #if CONFIG_QUICK_WATCH
+#define MK_QW_ONE	"keyfn:0,43 qwpin qwkey wait:1000"	// Quick Watch, one slot: the channel the radio is on (3, COUNTY DMR)
 #define MK_QW_TWO	"keyfn:0,42 keyfn:0,43 qwpin up qwpin qwkey wait:3000"	// Quick Watch, two slots, the first marked
 #endif
 
@@ -3135,6 +3136,15 @@ static const flow_t flows[] = {
 	  "screen=quickwatch-live qwat=0 toast=Release_PTT_first", 1, false },
 	{ "L PTT held: Quick Watch marker after release", MK_QW_TWO " pttdown down pttup", "down",
 	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
+	// The slot on the air names the channel loaded; a codeplug change shows once the transmission has ended
+	{ "L PTT held: Quick Watch names the channel on the air", MK_QW_ONE " pttdown", "cpname:3,NEW wait:500",
+	  "screen=quickwatch-live tx=1 hides=NEW", 0, false },
+	{ "L PTT held: Quick Watch channel deleted", MK_QW_ONE " pttdown", "cpname:3 wait:500",
+	  "screen=quickwatch-live tx=1 hides=Missi", 0, false },
+	{ "L PTT held: Quick Watch new name after release", MK_QW_ONE " pttdown cpname:3,NEW wait:500", "pttup wait:2000",
+	  "screen=quickwatch-live shows=NEW hides=COUNTY", 0, false },
+	{ "L PTT held: Quick Watch channel missing after release", MK_QW_ONE " pttdown cpname:3 wait:500", "pttup wait:2000",
+	  "screen=quickwatch-live shows=Missing hides=COUNTY", 0, false },
 	{ "L PTT went down first: Quick Watch marker goes back", MK_QW_TWO, "pttrace down wait:100 expect:qwat=0 down",
 	  "screen=quickwatch-live qwat=1", 2, false },
 	{ "L a received call leaves the Quick Watch marker free", MK_QW_TWO " rx:9991234,91,g", "down",

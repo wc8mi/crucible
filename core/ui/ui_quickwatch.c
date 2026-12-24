@@ -313,6 +313,18 @@ static int qw_content_y0(void)
 	       (gfx_height() >= UI_TALL_PX ? ui_layout.small->h + 2 : 0);
 }
 
+// The channel of a slot. While PTT is held or the radio transmits, the channel loaded is the one on the air: its row
+// shows that, not a codeplug change that applies when the transmission ends
+static __attribute__((noinline)) bool qw_slot_channel(const quickwatch_pin_t *p, channel_t *ch)
+{
+	const radio_view_t *v = ui_view();
+	if (v->locked != RADIO_LOCK_NONE && !v->vfo && p->number == v->channel_number) {
+		*ch = v->ch;
+		return true;
+	}
+	return p->number != 0 && codeplug_channel(p->number, ch);
+}
+
 static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 {
 	sbuf_t b;
@@ -321,8 +333,9 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 		sb_freq(&b, p->rx_hz);
 		return;
 	}
-	char name[CODEPLUG_NAME_LEN + 1];
-	if (codeplug_channel_name(p->number, name)) {
+	channel_t ch;
+	if (qw_slot_channel(p, &ch)) {
+		const char *name = ch.name;
 		size_t n = 0;
 		while (name[n] != 0 && n < 9 && n + 1 < cap)
 			n++;
@@ -336,7 +349,7 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 static bool qw_pin_missing(const quickwatch_pin_t *p)
 {
 	channel_t ch;
-	return p->kind == QUICKWATCH_CHANNEL && (p->number == 0 || !codeplug_channel(p->number, &ch));
+	return p->kind == QUICKWATCH_CHANNEL && !qw_slot_channel(p, &ch);
 }
 
 static uint8_t qw_pin_mode(const quickwatch_pin_t *p)
@@ -344,7 +357,7 @@ static uint8_t qw_pin_mode(const quickwatch_pin_t *p)
 	if (p->kind == QUICKWATCH_VFO)
 		return p->mode;
 	channel_t ch;
-	if (codeplug_channel(p->number, &ch))
+	if (qw_slot_channel(p, &ch))
 		return ch.mode;
 	return RADIO_MODE_FM;
 }
