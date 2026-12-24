@@ -278,6 +278,9 @@ void dmrDataServiceTargetMoved(void);
 void dmrDataServiceTargetHopped(void);
 // A text, call alert or radio check is waiting, being sent or awaiting its answer (dmr-data.md 12.11)
 bool dmrDataServiceUserRequest(void);
+// The host gave up on a channel that refuses data: the text, call alert and radio check taken from the mailbox end as on
+// a target change (never on air: failed; sent: no more tries, the answer window stays). Everything else stays
+void dmrDataServiceUserGiveUp(void);
 bool dmrDataServiceUserMail(void);	// one waits in the mailbox, not taken yet
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)

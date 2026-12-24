@@ -928,12 +928,16 @@ and Quick Watch do not move the radio. They continue as soon as the request ends
 | Failed tune | The selected channel can't be read or tuned: the request fails and is counted as failed, and the scan or watch stops where it is |
 | User | A scan stop, a channel change and a new dual watch selection work as usual. A change of the transmit target cuts the request (12.10) |
 | New selection | A dual watch started, its selected side switched or a channel of the pair replaced: the radio tunes the selected channel at once, even when it is already on the other channel of the pair. The same target (the same channel again, or the other pane) does not cut the request |
-| Stop on the same tick | A scan or watch stopped before a request is bound: the request is bound to the selected channel first, so a stop from a look on another channel does not cut it |
+| Stop on the same tick | A scan or watch stopped or replaced before a request is bound: the request is bound to the selected channel first, so it is sent there and not on the channel of a look. A scan held on a hit has that channel selected |
 | Scan start | A scan started while a request is live is armed, and takes its first step after the request ends |
-| Refused channel | A channel that refuses data for 10 s without a break (`DATA_HOLD_DENY_MS`, for example transmit inhibit) ends the hold. The scan or watch continues, and the first move cuts the request as in 12.10, so it is not sent on another channel |
-| Request after that | One written while that request is still live is bound to the selected channel like any new one |
+| Refused channel | During a scan or watch only: if the selected channel refuses data for 10 s without a break (`DATA_HOLD_DENY_MS`; any reason a send would be refused, for example transmit inhibit or a lost synthesizer lock), the service gives up the text, call alert or radio check (`dmrDataServiceUserGiveUp`), and the scan or watch continues |
+| Given up, not sent | The request ends as failed, counted once, before the radio moves. It is not sent later, on any channel |
+| Given up, already sent | No further try. A list on air finishes, and the answer wait stays on the selected channel, so an answer still counts |
+| Never given up this way | Replies, automatic traffic, IP gateway packets and the emergency alarm. With no scan or watch, a request waits for its channel as before |
+| Request after that | A request written after that is bound and sent like any other |
 
-The service reports a live request with `dmrDataServiceUserRequest()`.
+The service reports a live request with `dmrDataServiceUserRequest()`. The 10 s limit for a list that waits for the channel
+(12.10) still applies, so a call alert or radio check that was already waiting can fail shortly before the refusal limit.
 
 Not covered: traffic the radio sends on its own (registration, position reports, replies, IP gateway packets, the
 emergency alarm) does not hold the radio. A move that is not a scan or watch (DMR roaming, APRS on RF, a satellite

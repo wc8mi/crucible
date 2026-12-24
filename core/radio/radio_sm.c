@@ -1639,7 +1639,7 @@ static void pa_trial_stop(radio_sm_t *sm, bool finished);
 enum { TGT_TUNE_NONE, TGT_TUNE_OPEN, TGT_TUNE_CUT };	// radio_sm_t.tgt_tune
 
 // A live text, call alert or radio check keeps scan and watch from moving the radio (dmr-data.md 12.11)
-#define DATA_HOLD_DENY_MS	10000u	// a channel refusing data this long ends the hold: scanning can't stall for good
+#define DATA_HOLD_DENY_MS	10000u	// a scan or watch: this long refused and the request fails, so it can go on
 static bool data_bind(radio_sm_t *sm, uint32_t now_ms);
 #if CONFIG_DUAL_WATCH
 static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms);
@@ -1647,7 +1647,8 @@ static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms);
 #if CONFIG_SCAN
 static bool data_held(const radio_sm_t *sm)
 {
-	return !sm->data_stuck && dmrDataServiceUserRequest();
+	(void)sm;
+	return dmrDataServiceUserRequest();
 }
 #endif
 
@@ -4864,11 +4865,14 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 	bool defer = data_bind(sm, now_ms);	// first: it may retune
 	const channel_t *ch = &sm->view.ch;
 	uint8_t deny = data_deny(sm);
-	if (!sm->data_bound || deny == TXDENY_NONE) {
+#if CONFIG_SCAN
+	// Without a scan or watch nothing is held up: a queued request waits for its channel
+	if (!scan_on(&sm->scan) || deny == TXDENY_NONE || !dmrDataServiceUserRequest()) {
 		sm->data_ok_ms = now_ms;
 	} else if (now_ms - sm->data_ok_ms >= DATA_HOLD_DENY_MS) {
-		sm->data_stuck = true;
+		dmrDataServiceUserGiveUp();
 	}
+#endif
 	dmrDataChannel_t c = {
 		.deferRequests = defer,
 		.ownId = sm->view.dmr.own_id,
@@ -6732,12 +6736,11 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 		return;
 	}
 #if CONFIG_DMR_DATA_CORE
-	// A request written on this tick is bound before the cancel: it was for the selected channel, not for a look
-	if (cancel) {
-		(void)data_bind(sm, now_ms);
-		if (!scan_on(sc)) {
-			return;
-		}
+	// A request written on this tick is bound first, whatever stops or replaces the scan: it was for the selected
+	// channel, not for a look
+	(void)data_bind(sm, now_ms);
+	if (!scan_on(sc)) {
+		return;
 	}
 #endif
 	uint8_t kind = sc->kind;
@@ -7587,7 +7590,7 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 #if CONFIG_DMR_DATA_CORE && CONFIG_DUAL_WATCH
 	// Another channel selected under a live text, call alert or radio check: the user's change, so the radio goes there
 	// now and the target rule applies (dmr-data.md 12.11)
-	if (sm->data_bound && !sm->data_stuck && dmrDataServiceUserRequest() && !dual_here(sm, sel)) {
+	if (sm->data_bound && dmrDataServiceUserRequest() && !dual_here(sm, sel)) {
 		dual_to_selected(sm, now_ms);
 		if (!dual_running(sm)) {
 			dmrDataServiceTargetMoved();	// never on the wrong channel
@@ -7872,11 +7875,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		return;
 	}
 #if CONFIG_DMR_DATA_CORE
-	// Free to move. With no request live, one written before the next tick is bound afresh. A request whose hold was
-	// given up stays bound, or it would pull the radio back at every tick
-	if (!dmrDataServiceUserRequest()) {
-		sm->data_bound = sm->data_stuck = false;
-	}
+	sm->data_bound = false;	// free to move: a request written before the next tick is bound afresh
 #endif
 #if CONFIG_DUAL_WATCH
 	// The second receiver only senses its channel and the main one looks there: no looks back from the look
@@ -8255,18 +8254,14 @@ static bool data_bind(radio_sm_t *sm, uint32_t now_ms)
 	scanning = scan_on(&sm->scan) && !sm->hotspot;
 #endif
 	if (!dmrDataServiceUserRequest()) {
-		sm->data_bound = sm->data_stuck = false;
+		sm->data_bound = false;
 		return scanning;
 	}
-	// Written after the hold was given up: bound like any new one, not sent wherever the watch is looking
-	if (sm->data_stuck && dmrDataServiceUserMail()) {
-		sm->data_bound = sm->data_stuck = false;
-	}
-	if (sm->data_bound) {
-		return sm->data_stuck;	// given up: nothing more is taken until it is bound
+	// A new one is bound even while an earlier one is: that one may have ended since the last tick
+	if (sm->data_bound && !dmrDataServiceUserMail()) {
+		return false;
 	}
 	sm->data_bound = true;
-	sm->data_ok_ms = now_ms;
 #if CONFIG_SCAN
 	if (scanning) {
 		sm->tgt_hop = true;
@@ -12111,6 +12106,9 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
 #endif
+#if CONFIG_DMR_DATA_CORE
+	(void)data_bind(sm, now_ms);	// before the channel in use is read: a waiting request is not for a scan's look
+#endif
 	uint16_t number = sm->have_channels ? sm->zone_ch : 0;
 	bool vfo = sm->view.vfo;
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
@@ -12133,6 +12131,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	select_position(sm, zi, number, pos);
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	if (sm->scan.kind == SCAN_ZONE && zone_sum(sm) != sum) {
+		sm->scan.origin_pos = sm->view.zone_pos;	// the old position may be another channel now
 		scan_stop(sm, false, now_ms);
 	}
 #endif

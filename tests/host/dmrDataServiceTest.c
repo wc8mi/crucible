@@ -2868,6 +2868,82 @@ static void testTargetMoved(void)
 	CHECK(!dmrDataServiceIpBusy());
 }
 
+// The wait is given up (dmrDataServiceUserGiveUp): a text, call alert or radio check ends as a target move ends it, and
+// nothing else is touched: a gateway datagram and another task's datagram still wait for the channel and go
+static void testUserGiveUp(void)
+{
+	dmrDataStats_t st0, st;
+	reset();
+	decodeTx = false;
+	txAutoDone = true;
+	channelClear = true;
+	runMainTask(30000);
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+
+	// A text not sent, the channel refusing: failed once, never keyed; the next one goes
+	reset();
+	channelClear = false;
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendSMS(false, RADIO_A, "hi", true));
+	runMainTask(100);
+	CHECK(dmrDataServiceUserRequest() && dmrDataServiceIsBusy());
+	dmrDataServiceUserGiveUp();
+	CHECK(!dmrDataServiceUserRequest() && !dmrDataServiceIsBusy() && sms_send_state() == DMR_REQ_FAILED);
+	channelClear = true;
+	runMainTask(30000);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists && st.smsFailed == st0.smsFailed + 1);
+	CHECK(dmrDataServiceSendSMS(false, RADIO_A, "ho", true));
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists + 1);
+	runMainTask(30000);
+
+	// A call alert not sent
+	reset();
+	channelClear = false;
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmr_signal_call_alert(RADIO_A));
+	runMainTask(100);
+	CHECK(dmrDataServiceUserRequest());
+	dmrDataServiceUserGiveUp();
+	CHECK(!dmrDataServiceUserRequest() && dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+	channelClear = true;
+	runMainTask(30000);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists);
+
+	// A gateway datagram waiting for the channel stays, and goes
+	reset();
+	channelClear = false;
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(100);
+	dmrDataServiceUserGiveUp();
+	CHECK(dmrDataServiceIpBusy());
+	channelClear = true;
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists + 1);
+	runMainTask(DMR_IPC_RESPONSE_MS * 20);
+#if DMR_DATA_UDP_API
+	uint8_t payload[] = {1, 2};
+	reset();
+	channelClear = false;
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(100);
+	dmrDataServiceUserGiveUp();
+	CHECK(dmr_data_udp_state() == DMR_REQ_SENDING);
+	dmrDataServiceGetStats(&st0);
+	channelClear = true;
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists + 1);
+	runMainTask(UDP_WAIT_MS);
+#endif
+	channelClear = true;
+}
+
 // After a target move: a late link acknowledgment of confirmed TMS text ends its tries (no new list), and the final TMS
 // acknowledgment still counts; a datagram of another task not on air yet ends as failed and a fresh one goes. Each with
 // its control that no move keeps the retry or the list
@@ -4345,6 +4421,7 @@ int main(void)
 #endif
 
 	testTargetMoved();
+	testUserGiveUp();
 	testLateAfterMove();
 	testNeverStarted();
 	testRetryAcrossMove();

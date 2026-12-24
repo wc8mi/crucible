@@ -2346,6 +2346,105 @@ void dmrDataServicePayloadStarted(void)
 	}
 }
 
+// Ends the critical section of a cut, then tells what it ended
+static void postHeld(void)
+{
+	holdEvents = false;
+	unlock();
+	for (uint8_t i = 0; i < heldCount; i++)
+	{
+		post(heldEvents[i].kind, heldEvents[i].id);
+	}
+	heldCount = 0;
+}
+
+// The confirmed packet under way gets no more tries: one that never went on air fails
+static void ipxCut(void)
+{
+	if (ipx.state != IPX_IDLE)
+	{
+		if (ipx.sent)
+		{
+			ipx.tries = TRIES_USED_UP;
+			if ((ipx.state != IPX_WAITING) && !LIST_ON_AIR(TXK_IP))
+			{
+				ipx.state = IPX_SENDING;
+				ipTxDone(true);// the retry is dropped: a window for the answer to the list that went
+			}
+		}
+		else if (ipx.sms && sms.sent)
+		{
+			ipx.sms = false;// a new try of a text that went before: the text's own window below
+			ipx.state = IPX_IDLE;
+		}
+		else
+		{
+			ipFinish(DMR_REQ_FAILED);
+		}
+	}
+}
+
+// The same for our text, call alert and radio check
+static void userCut(void)
+{
+	if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
+	{
+		if (!sms.sent)
+		{
+			smsFinish(DMR_REQ_FAILED);
+		}
+		else
+		{
+			sms.tries = TRIES_USED_UP;
+			if (!ipx.sms && !sms.waiting && !LIST_ON_AIR(TXK_SMS))
+			{
+				sms.state = DMR_REQ_SENDING;
+				smsTxDone(true);
+			}
+		}
+	}
+	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
+	{
+		if (!sig.sent)
+		{
+			signalFinish(false);
+		}
+		else
+		{
+			sig.tries = TRIES_USED_UP;
+			if (!sig.waiting && !LIST_ON_AIR(TXK_SIGNAL))
+			{
+				sig.state = DMR_REQ_SENDING;
+				signalTxDone(true);
+			}
+		}
+	}
+}
+
+void dmrDataServiceUserGiveUp(void)
+{
+	lock();
+	holdEvents = true;
+	// Their waiting list is dropped, and one accepted and not started is void; lists for anything else stay
+	if ((txKind == TXK_SMS) || (txKind == TXK_SIGNAL) || ((txKind == TXK_IP) && ipx.sms))
+	{
+		if (!txStarted)
+		{
+			txVoid = true;
+		}
+		if (!txRunning)
+		{
+			txPending = false;
+		}
+	}
+	if (ipx.sms)
+	{
+		ipxCut();
+	}
+	userCut();
+	postHeld();
+}
+
 // The transmit target (frequency, mode, slot, color code) changed: every request made before it is for the old one.
 // The request is what counts, not its attempt:
 //   - no list of it went on air (in a mailbox, queued, waiting for the channel, accepted but not yet started): it ends
@@ -2388,59 +2487,8 @@ static void targetMoved(bool keepMailbox)
 #if CONFIG_DMR_TMS
 	tmsAckPending = false;
 #endif
-	if (ipx.state != IPX_IDLE)
-	{
-		if (ipx.sent)
-		{
-			ipx.tries = TRIES_USED_UP;
-			if ((ipx.state != IPX_WAITING) && !LIST_ON_AIR(TXK_IP))
-			{
-				ipx.state = IPX_SENDING;
-				ipTxDone(true);// the retry is dropped: a window for the answer to the list that went
-			}
-		}
-		else if (ipx.sms && sms.sent)
-		{
-			ipx.sms = false;// a new try of a text that went before: the text's own window below
-			ipx.state = IPX_IDLE;
-		}
-		else
-		{
-			ipFinish(DMR_REQ_FAILED);
-		}
-	}
-	if ((sms.state == DMR_REQ_QUEUED) || (sms.state == DMR_REQ_SENDING))
-	{
-		if (!sms.sent)
-		{
-			smsFinish(DMR_REQ_FAILED);
-		}
-		else
-		{
-			sms.tries = TRIES_USED_UP;
-			if (!ipx.sms && !sms.waiting && !LIST_ON_AIR(TXK_SMS))
-			{
-				sms.state = DMR_REQ_SENDING;
-				smsTxDone(true);
-			}
-		}
-	}
-	if ((sig.state == DMR_REQ_QUEUED) || (sig.state == DMR_REQ_SENDING))
-	{
-		if (!sig.sent)
-		{
-			signalFinish(false);
-		}
-		else
-		{
-			sig.tries = TRIES_USED_UP;
-			if (!sig.waiting && !LIST_ON_AIR(TXK_SIGNAL))
-			{
-				sig.state = DMR_REQ_SENDING;
-				signalTxDone(true);
-			}
-		}
-	}
+	ipxCut();
+	userCut();
 	emergencyFinish(emg.sent);// a repeat of it went: sent, and no more repeats on the new target
 
 	// The mailbox entries, never sent. Beside one, a request made on the radio task may still run (it went on air): the
@@ -2472,13 +2520,7 @@ static void targetMoved(bool keepMailbox)
 			signalFinish(false);
 		}
 	}
-	holdEvents = false;
-	unlock();
-	for (uint8_t i = 0; i < heldCount; i++)
-	{
-		post(heldEvents[i].kind, heldEvents[i].id);
-	}
-	heldCount = 0;
+	postHeld();
 }
 
 void dmrDataServiceTargetMoved(void)

@@ -539,8 +539,7 @@ typedef struct {
 	// The hold on the selected channel while a text, call alert or radio check is live (dmr-data.md 12.11)
 	bool tgt_hop;			// the radio is moving by itself (a scan or watch hop), not at anyone's request
 	bool data_bound;		// tuned where the live request goes: not to be tuned there again
-	bool data_stuck;		// the channel refused data for too long: no more hold for this request
-	uint32_t data_ok_ms;		// when the bound channel last let data go
+	uint32_t data_ok_ms;		// since when a scan or watch has not been waiting on a refusal
 #endif
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)
