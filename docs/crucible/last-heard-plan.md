@@ -782,6 +782,39 @@ The other changes:
 | 3 | OK on an entry while a PA level is stored, or while the P25 parrot or the microphone test runs, is refused with a message and no tone. Before, the keys and PTT stayed blocked | The top of `key_filter()` |
 | 4 | An entry heard on a VFO is answered with that VFO's own codes, not those of the channel in use | `lh_resolve()` |
 
+#### Sizes after the second review
+
+2026-12-24, the same compilers, no warnings, and every task's stack fits. "Change" is against
+[the first review](#sizes-after-the-first-review), and includes the drops above. **Every image fits.**
+
+| Board | Image | Flash | Change | Free |
+|---|---|---|---|---|
+| DM-1701 | default | 737,152 | +248 | 128 |
+|  | hotspot | 570,356 | +248 | 166,924 |
+|  | maximal | 737,112 | +208 | 168 |
+|  | extra: DMR IP debug link, without Last heard | 736,820 | -3,568 | 460 |
+|  | extra: bench diagnostics, without Last heard | 733,980 | -4,096 | 3,300 |
+| MD-UV380 | default | 736,040 | -3,396 | 1,240 |
+|  | 10 W | 736,084 | -3,396 | 1,196 |
+|  | hotspot | 571,680 | +248 | 165,600 |
+|  | maximal | 736,044 | -3,392 | 1,236 |
+| MD-9600 | default | 725,144 | +208 | 12,136 |
+|  | hotspot | 546,500 | +616 | 190,780 |
+|  | maximal | 718,912 | +80 | 18,368 |
+| DM-32UV | default | 842,016 | +44 | 59,104 |
+|  | hotspot | 607,808 | +224 | 293,312 |
+|  | maximal | 862,600 | +24 | 38,520 |
+| DM-36 | default | 830,340 | +60 | 70,780 |
+|  | hotspot | 598,616 | +220 | 302,504 |
+|  | maximal | 850,080 | +20 | 51,040 |
+| DB25-D PRO | default | 801,416 | +144 | 95,608 |
+|  | hotspot | 554,300 | +236 | 342,724 |
+|  | maximal | 830,152 | +132 | 66,872 |
+
+The DM-1701 has almost nothing left. Built with a release version name and the packaging tool's settings, its default image
+is 737,204 bytes: **76 bytes free**. Another machine can add more than that, and the next change to shared code probably
+needs a drop first. The MD-UV380 10 W image has 1,120 bytes free with the same settings.
+
 ## 11. Stages
 
 Each stage is one pull request to `releases/0.16`. The next stage starts when the one before it is accepted. A
