@@ -516,8 +516,9 @@ def test_an_ambiguous_status_confirms_nothing_observer_first(wired, monkeypatch,
     no_writes(monkeypatch)
     with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
         next(plain(H.radio)(cfg))
-    # three tries, then the release (answered), and not one other write
-    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON] * 3 + [HOLD_OFF], s.sent
+    # three tries, then the release if one is owed, and not one other write
+    owed = [HOLD_OFF] if "lost" in answers[:3] else []      # refused takes owe no handback
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON] * 3 + owed, s.sent
     assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD} and not link.link._hold_maybe
     end(go)
 
@@ -637,8 +638,8 @@ def test_a_build_without_crash_log_gets_a_plain_confirmed_hold_writer_only(wired
     assert holds(s) == [WATCHED, PLAIN], s.sent      # the watch is unavailable, the plain hold is taken
     assert r.link._held and not r.link._hold_maybe and not r.link._hold_unsupported
     clock[0] += 21
-    r.ping()                                         # the refresh stays plain, never the watch again
-    assert holds(s) == [WATCHED, PLAIN, PLAIN], s.sent
+    r.ping()                                         # the refresh asks the watch again, then plain
+    assert holds(s) == [WATCHED, PLAIN] * 2, s.sent
     end(gr)
     assert holds(s)[-1] == HOLD_OFF and s.closed
 
@@ -652,11 +653,11 @@ def test_a_build_without_crash_log_promotion_and_reopening_keep_a_plain_hold(wir
     with r.released():
         pass
     s = wired[1]
-    assert holds(s) == [PLAIN] and r.link._held, s.sent      # plain from the first frame: no watch asked again
+    assert holds(s) == [WATCHED, PLAIN] and r.link._held, s.sent      # the new link asks the watch again
     r.link.tx_limit(block=True)
     clock[0] += 21
     r.ping()
-    assert holds(s) == [PLAIN, PLAIN] and WATCHED not in holds(s), s.sent
+    assert holds(s) == [WATCHED, PLAIN] * 2, s.sent
     end(gr)
     end(go)
 
@@ -773,8 +774,8 @@ def test_a_failed_renewal_after_the_idle_expiry_blocks_every_writer_request(wire
     gr, r = start(H.radio, cfg)
     s = wired[0]
     first = [(c, p) for c, p in s.sent if c == D.LINK_HOLD]
-    refresh = WATCHED if watched else PLAIN
-    assert first[-1][1] == refresh
+    assert first[-1][1] == (WATCHED if watched else PLAIN)
+    refresh = WATCHED                               # a build without the watch is asked for it again
     s.answers[D.LINK_HOLD] = list(answers)
     clock[0] += 61                                  # the radio let go after 60 s of silence
     errs = write_twice(r)
@@ -789,11 +790,12 @@ def test_a_failed_renewal_after_the_idle_expiry_blocks_every_writer_request(wire
     r.link.tx_limit(block=True)
     tail = s.sent[n:]
     # the chip is read before the hold is asked for, and again before the securing frame (each write is judged on its own fresh read)
-    assert [c for c, _ in tail] == [D.INFO_CHIP, D.LINK_HOLD, D.INFO_CHIP, D.RADIO], tail
+    takes = [D.INFO_CHIP, D.LINK_HOLD] * (1 if watched else 2)
+    assert [c for c, _ in tail] == takes + [D.INFO_CHIP, D.RADIO], tail
     assert r.link._held and not r.link._hold_maybe
     clock[0] += 5
     r.link.tx_limit(block=True)                     # inside the 20 s: no new hold frame
-    assert [c for c, _ in s.sent[n:]].count(D.LINK_HOLD) == 1
+    assert [c for c, _ in s.sent[n:]].count(D.LINK_HOLD) == (1 if watched else 2)
     end(gr)
     assert s.sent[-1] == (D.LINK_HOLD, HOLD_OFF) and s.closed
 
@@ -912,7 +914,8 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
                 next(plain(H.radio)(cfg))
             p = wired[0]
             assert not p.closed and D.RADIO not in p.cmds() and getattr(cfg, "_rfoundry_radio_started") is False
-            assert any(x == HOLD_OFF for c, x in p.sent if c == D.LINK_HOLD)
+            # a refused take owes no handback; an unanswered one does
+            assert any(x == HOLD_OFF for c, x in p.sent if c == D.LINK_HOLD) == (fault != "rejected_for_good")
             p.answers[D.LINK_HOLD] = []             # answered again: the observer's close hands the hold back, confirmed
             end(go)
             assert p.closed
@@ -929,7 +932,8 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
             s.answers[D.LINK_HOLD] = []             # the radio answers again: the next write follows a hold
             n = len(s.sent)
             r.link.tx_limit(block=True)
-            assert [c for c, _ in s.sent[n:]] == [D.INFO_CHIP, D.LINK_HOLD, D.INFO_CHIP, D.RADIO]
+            takes = [D.INFO_CHIP, D.LINK_HOLD] * (2 if build == "plain" else 1)
+            assert [c for c, _ in s.sent[n:]] == takes + [D.INFO_CHIP, D.RADIO]
         else:
             r.link.tx_limit(block=True)
             assert len(radio_frames(s)) == before + 1

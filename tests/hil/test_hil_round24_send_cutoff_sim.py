@@ -175,9 +175,10 @@ def test_proof_reads_of_bounded_typed_request(ports, clock, crosses):
 
 
 @pytest.mark.parametrize("crosses", [False, True])
-def test_initial_dmrip_frame_after_transport_setup(ports, clock, crosses):
+def test_initial_dmrip_frame_after_transport_setup(monkeypatch, ports, clock, crosses):
     from collections import Counter
-    from rfoundry.dmrip import DmripPort
+    DmripPort = D.dmrip_module().DmripPort
+    monkeypatch.setattr(D.dmrip_module(), "seal", lambda key, flags, rid, nonce, counter, chunk, body: (flags, counter, chunk, body))
 
     raw = DmripPort.__new__(DmripPort)
     raw.nonce, raw.counter, raw.tries, raw.timeout = 0, 0, 1, 1
@@ -198,7 +199,10 @@ def test_initial_dmrip_frame_after_transport_setup(ports, clock, crosses):
         sent.append((data[2], clock.now - end))
         reply = (0, 0, 1, counter, 1, D.frame(data[2] | 0x80, data[3], bytes([D.ST_OK]) + data[6:-2]))
 
-    raw.hello, raw._send, raw._recv = hello, send, lambda deadline: reply
+    raw.hello = hello
+    raw.key, raw.radio_id, raw.addr, raw.before_send = b"", 0, None, None
+    raw.sock = type("Sock", (), {"sendto": lambda self, d, addr: send(*d)})()
+    raw._recv = lambda deadline: reply
     error = None
     try:
         link.ping(until=end)
@@ -259,7 +263,7 @@ def test_take_refused_at_the_port_is_not_on_record(ports, clock, monkeypatch):
     with pytest.raises(D.SendCutoff):
         radio.link.ping(until=deadline)
     assert D.LINK_HOLD not in sent
-    assert radio.link._hold_maybe == maybe and not radio.link._held and radio.link._hold_asked == asked
+    assert radio.link._hold_maybe and not radio.link._held and radio.link._hold_asked == asked
 
 
 def test_take_sent_in_time_and_lost_stays_on_record(ports, clock):
@@ -305,7 +309,7 @@ def test_handback_is_cleanup_inside_an_expired_scope(ports, clock):
     radio, port = secured_radio(ports)
     sent = []
     port.on_write = lambda p, c, b: sent.append((c, bytes(b[:1])))
-    with radio.link._cut(clock.now - 1):
+    with radio.link.bounded(clock.now - 1):
         radio.link.hold(False)
     assert (D.LINK_HOLD, b"\x00") in sent and D.INFO_CHIP in [c for c, _ in sent]
 
@@ -325,13 +329,14 @@ def test_unbounded_request_has_no_cutoff(ports, clock):
 
     port.on_write = on_write
     radio.link.ping()
-    assert sent.count(D.PING) == 2 and D.LINK_HOLD in sent and radio.link._frame is None
+    assert sent.count(D.PING) == 2 and D.LINK_HOLD in sent and radio.link._until is None
 
 
-def test_dmrip_resend_after_cutoff_is_refused(ports, clock):
+def test_dmrip_resend_after_cutoff_is_refused(monkeypatch, ports, clock):
     """A resend is a transport send of its own: sent once in time, never again past the cutoff"""
     from collections import Counter
-    from rfoundry.dmrip import DmripPort
+    DmripPort = D.dmrip_module().DmripPort
+    monkeypatch.setattr(D.dmrip_module(), "seal", lambda key, flags, rid, nonce, counter, chunk, body: (flags, counter, chunk, body))
 
     raw = DmripPort.__new__(DmripPort)
     raw.nonce, raw.counter, raw.tries, raw.timeout = 1, 0, 3, 0.02
@@ -345,7 +350,9 @@ def test_dmrip_resend_after_cutoff_is_refused(ports, clock):
         sent.append(clock.now - end)
         clock.now = end + 0.001
 
-    raw._send, raw._recv = send, lambda deadline: None
+    raw.key, raw.radio_id, raw.addr, raw.before_send = b"", 0, None, None
+    raw.sock = type("Sock", (), {"sendto": lambda self, d, addr: send(*d)})()
+    raw._recv = lambda deadline: None
     with pytest.raises(D.DebugLinkError):
         link.ping(until=end)
     assert len(sent) == 1 and sent[0] < 0

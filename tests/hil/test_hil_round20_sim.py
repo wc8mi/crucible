@@ -87,7 +87,7 @@ def test_no_hold_retry_after_the_earlier_bound_and_handback_stays(ports, clock, 
     candidate.on_write = cb
     assert not _go(radio, timeout, caller, start)
     assert len(takes) == 1, takes
-    assert candidate.frames(D.LINK_HOLD)[-1] == b"\x00"     # the uncertain take is handed back
+    assert b"\x00" not in candidate.frames(D.LINK_HOLD)     # BUSY refused the take: nothing owed     # the uncertain take is handed back
     assert candidate.closed and radio.link.s._port is original
 
 

@@ -298,7 +298,7 @@ def test_a_watchless_build_is_not_asked_for_a_watch_on_any_reopening(strict, how
     D.serial.serial_for_url = no_watch
     try:
         g, r = radio()
-        assert r._watch_s == 0
+        assert r.link._held
         if how == "reacquire":
             r.link.close()
             r.reacquire(2, 0, "a test")
@@ -310,7 +310,8 @@ def test_a_watchless_build_is_not_asked_for_a_watch_on_any_reopening(strict, how
         later = strict[1:]
         assert later, how
         for p in later:
-            assert all(len(pl) == 1 for c, pl in p.sent if c == D.LINK_HOLD and pl[:1] == b"\x01"), p.sent
+            takes = [len(pl) for c, pl in p.sent if c == D.LINK_HOLD and pl[:1] == b"\x01"]
+            assert takes == [3, 1] * (len(takes) // 2) and takes, p.sent    # asked again, then taken plain
         end(g)
     finally:
         D.serial.serial_for_url = real
@@ -578,7 +579,7 @@ def test_a_watch_refused_at_a_renewal_is_not_asked_for_on_the_next_link(strict, 
     else:
         r.reconnect(timeout=5)
     for p in strict[1:]:
-        assert all(h == PLAIN_HOLD for h in holds_of(p) if h[:1] == b"\x01"), p.sent
+        assert holds_of(p)[:1] == [WATCH], p.sent            # the new link asks the watch again
     end(g)
 
 

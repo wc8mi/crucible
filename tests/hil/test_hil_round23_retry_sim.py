@@ -91,7 +91,7 @@ def test_every_crossing_during_renewal_sends_nothing_past_the_bound(ports, clock
                 port.answers[cmd] = []
 
     port.on_write = record
-    before = (radio.link.hold_until, radio.link.hold_retry_until, radio.link._hold_asked, radio.link._frame)
+    before = (radio.link.hold_until, radio.link.hold_retry_until, radio.link._hold_asked, radio.link._until)
     with pytest.raises(D.DebugLinkError):
         radio.link.ping(until=deadline)
     late_requests = [e for e in sent if e[2] >= 0 and e[0] == D.PING]
@@ -99,7 +99,7 @@ def test_every_crossing_during_renewal_sends_nothing_past_the_bound(ports, clock
     if cross != "pause":
         late_hold = [e for e in sent if e[2] >= 0 and e[0] == D.LINK_HOLD and e[1].startswith("01")]
         assert not late_hold, sent
-    assert (radio.link.hold_until, radio.link.hold_retry_until, radio.link._hold_asked, radio.link._frame) == before
+    assert (radio.link.hold_until, radio.link.hold_retry_until, radio.link._hold_asked, radio.link._until) == before
 
 
 def test_renewal_finishing_too_late_for_the_original_frame_sends_no_frame(ports, clock):
@@ -118,7 +118,7 @@ def test_renewal_finishing_too_late_for_the_original_frame_sends_no_frame(ports,
     with pytest.raises(D.DebugLinkError):
         radio.link.ping(until=deadline)
     assert not [e for e in sent if e[0] == D.PING], sent
-    assert radio.link._frame is None
+    assert radio.link._until is None
 
 
 def test_late_check_does_not_stop_cleanup_handback(ports, clock):
@@ -131,7 +131,7 @@ def test_late_check_does_not_stop_cleanup_handback(ports, clock):
     port.on_write = lambda port, cmd, payload: sent.append((cmd, payload.hex()))
     radio.link.hold(False)
     assert (D.LINK_HOLD, "00") in sent[:3] or any(e[0] == D.LINK_HOLD for e in sent)
-    assert radio.link._frame is None
+    assert radio.link._until is None
     radio.link.exchange_until = radio.link.retry_until = None
 
 
@@ -162,7 +162,7 @@ def test_unbounded_request_renews_and_sends_as_before(ports, clock):
     port.on_write = lambda port, cmd, payload: (sent.append(cmd), setattr(clock, "now", clock.now + 3))
     radio.link.ping()
     assert D.LINK_HOLD in sent and sent[-1] == D.PING
-    assert radio.link._frame is None and radio.link.hold_until is None
+    assert radio.link._until is None and radio.link.hold_until is None
 
 
 def test_state_restored_when_admission_raises(ports, clock):
@@ -173,4 +173,4 @@ def test_state_restored_when_admission_raises(ports, clock):
     with pytest.raises(Exception):
         radio.link.ping(until=clock.now + 0.05)
     assert radio.link.hold_until == owner and radio.link.hold_retry_until is None
-    assert radio.link._frame is None
+    assert radio.link._until is None

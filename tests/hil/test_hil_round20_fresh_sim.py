@@ -56,7 +56,7 @@ def test_no_hold_retry_after_attempt(ports, clock):
     except AssertionError:
         pass
     assert len(takes) == 1, takes
-    assert candidate.frames(D.LINK_HOLD)[-1] == b"\x00"
+    assert b"\x00" not in candidate.frames(D.LINK_HOLD)     # BUSY refused the take: nothing owed
     assert candidate.closed and radio.link.s._port is original
 
 
