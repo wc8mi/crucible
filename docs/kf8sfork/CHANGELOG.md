@@ -16,6 +16,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   using them. A factory reset removes the values saved for exact frequencies, and `tools/rfoundry_debug.py patune
   clear` removes the power table's values and the older guided profiles. Files saved from the power table can no
   longer be loaded on the site.
+- **MD-UV380: Quick Watch rows and Heard line.** Quick Watch again shows two lines per slot with three or fewer
+  slots filled, and the Heard line. The bezel leaves 127 rows on this screen, one less than the layout asked for.
+  Host-tested; untested on a radio.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).
