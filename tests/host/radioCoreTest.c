@@ -16752,11 +16752,11 @@ static void test_ysf_wx_quickwatch(void)
 #endif
 
 #if CONFIG_SCAN && (CONFIG_QUICK_WATCH || CONFIG_DUAL_WATCH)
-// A YSF transmission still ending, and the codeplug changed before the radio read it: PTT goes on unless the change is
-// to the channel on the air, then it is refused and the next press works
+// A YSF transmission still ending, and the codeplug changed before the radio read it, the channel on the air too: PTT goes
+// on with the channel loaded, and the change applies once off the air
 static void test_ysf_ptt_ending_codeplug(void)
 {
-	enum { ALL, OTHER_NAME, NAME, RELOAD, WRITE, OTHER_NAME_WRITE, KEEPS, HZ = KEEPS, GONE, CASES };
+	enum { ALL, OTHER_NAME, NAME, RELOAD, WRITE, OTHER_NAME_WRITE, HZ, GONE, CASES };
 
 	setup_codeplug();
 	for (uint16_t c = 1; c <= 3; c++) {
@@ -16805,11 +16805,11 @@ static void test_ysf_ptt_ending_codeplug(void)
 			default: used[1] = false; cp_serial++; break;
 			}
 			req(RREQ_PTT, 1);
-			CHECK(sm.ptt == (how < KEEPS) && sm.view.state == RS_TX);
+			CHECK(sm.ptt && !sm.deny_led && sm.view.state == RS_TX);
 			run(1200);	// longer than what was left to send
 			// The next call follows on the same channel, as it does with nothing changed
-			CHECK((sm.view.state == RS_TX) == (how < KEEPS) && hw.tx_calls == tx + (how < KEEPS));
-			CHECK(sm.view.channel_number == 1 || how == GONE);
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_hz == 446100000);
+			CHECK(sm.view.channel_number == 1 && sm.view.scan == kind);
 			req(RREQ_PTT, 0);
 			for (int i = 0; i < 300 && sm.view.state == RS_TX; i++)
 				run(10);

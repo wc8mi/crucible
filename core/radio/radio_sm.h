@@ -455,9 +455,6 @@ typedef struct {
 	uint8_t base_bw;		// the channel's own bandwidth and tones, for undoing temporary changes
 	subtone_t base_rx_tone;
 	subtone_t base_tx_tone;
-#if CONFIG_SCAN
-	uint32_t channel_sum;		// of the channel loaded, as the codeplug had it (channel_sum())
-#endif
 	uint8_t base_cc;		// the channel's own color code, timeslot and mode (temporary changes)
 	uint8_t base_ts;
 	uint8_t base_mode;

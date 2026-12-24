@@ -376,8 +376,10 @@ void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 uint16_t codeplug_channel_count(void) { return NCH; }
+static unsigned ch_reads;	// channels read: on the radio each waits for a codeplug write in progress
 bool codeplug_channel(uint16_t n, channel_t *out)
 {
+	ch_reads++;
 	if (n < 1 || n > NCH || !used[n]) {
 		return false;
 	}
@@ -8234,21 +8236,15 @@ static void test_quickwatch_ptt_resume(void)
 			}
 			req(RREQ_PTT, 1);
 			run(50);
-			if (then == THEN_SAME) {
-				CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off && hw.tx_hz == 146520000);
-				CHECK(sm.view.state == RS_TX && !sm.view.roger && !hw.tail_on && qw_on(0, 1));
-			} else if (then == THEN_CHANGED) {
-				CHECK(hw.tx_calls == tx + 2 && hw.tx_off_calls == off + 1 && hw.tx_hz == NEW_HZ);
-				CHECK(sm.view.state == RS_TX && qw_on(0, 1));
-			} else {
-				CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1);
-				CHECK(sm.view.state != RS_TX && !sm.ptt && sm.deny_led && sm.view.scan == SCAN_QUICK);
-			}
+			// On the air the channel is the one loaded, changed or deleted meanwhile or not
+			CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off && hw.tx_hz == 146520000);
+			CHECK(sm.ptt && !sm.deny_led && sm.view.state == RS_TX && !sm.view.roger && !hw.tail_on && qw_on(0, 1));
 			req(RREQ_PTT, 0);
 			run(900);	// the beep and the tail
 			CHECK(sm.view.state != RS_TX && !hw.tail_on);
-			CHECK(hw.tx_off_calls == off + (then == THEN_CHANGED ? 2 : 1));
+			CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1 && sm.codeplug_serial == cp_serial);
 			if (then == THEN_DELETED) {
+				CHECK(ptt_sends(0) && sm.view.scan == SCAN_QUICK);	// its slot's channel is gone
 				qw_mark(1, false);
 				CHECK(ptt_sends(145500000) && qw_on(1, 5));
 				run(400);
@@ -8301,19 +8297,14 @@ static void test_quickwatch_ptt_takeover(void)
 				req(RREQ_TONE_BURST, 0);	// the late "off": PTT has the transmission
 			}
 			run(1500);				// longer than the VOX tail
-			if (then == THEN_SAME) {
-				CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off && qw_on(0, 1));
-			} else if (then == THEN_CHANGED) {
-				CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 2 && hw.tx_off_calls == off + 1);
-				CHECK(hw.tx_hz == NEW_HZ && qw_on(0, 1) && !sm.view.tone_burst && hw.tone_hz == 0);
-			} else {
-				CHECK(sm.view.state != RS_TX && !sm.ptt && hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1);
-			}
+			CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off && qw_on(0, 1));
+			CHECK(hw.tx_hz == 146520000 && !sm.view.tone_burst && hw.tone_hz == 0);
 			req(RREQ_PTT, 0);
 			run(100);
 			CHECK(sm.view.state != RS_TX);
 			run(400);
 			if (then == THEN_DELETED) {
+				CHECK(ptt_sends(0) && sm.view.scan == SCAN_QUICK);
 				qw_mark(1, false);
 			}
 			CHECK(ptt_sends(then == THEN_SAME ? 146520000 : then == THEN_CHANGED ? NEW_HZ : 145500000));
@@ -8322,7 +8313,8 @@ static void test_quickwatch_ptt_takeover(void)
 	}
 }
 
-// A digital transmission still ending can't be retuned: the press is refused, and the next one sends
+// A digital transmission still ending goes on with the channel loaded, whatever the codeplug makes of it; the change
+// applies once off the air
 static void test_quickwatch_ptt_digital_ending(void)
 {
 	qw_start(6, 5);
@@ -8340,11 +8332,12 @@ static void test_quickwatch_ptt_digital_ending(void)
 	cp_serial++;
 	int fm = hw.tx_calls;
 	req(RREQ_PTT, 1);
-	CHECK(!sm.ptt && sm.deny_led && sm.view.state == RS_TX && qw_on(0, 6));
+	CHECK(sm.ptt && !sm.deny_led && sm.view.state == RS_TX && qw_on(0, 6));
 	run(1000);
-	CHECK(sm.view.state != RS_TX && hw.tx_calls == fm && sim.tx_begins == begins + 1);
+	CHECK(sm.view.state == RS_TX && sm.view.ch.mode == RADIO_MODE_DMR && hw.tx_calls == fm && sim.tx_begins == begins + 2);
 	req(RREQ_PTT, 0);
-	run(100);
+	run(1000);
+	CHECK(sm.view.state != RS_TX && sm.view.ch.mode == RADIO_MODE_FM);
 	CHECK(ptt_sends(145500000) && qw_on(0, 6) && hw.tx_calls > tx);
 	qw_end();
 }
@@ -8608,18 +8601,12 @@ static void test_dual_ptt_resume(void)
 			}
 			req(RREQ_PTT, 1);
 			run(50);
-			if (then == THEN_SAME) {
-				CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off && !hw.tail_on);
-			} else if (then == THEN_CHANGED) {
-				CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 2 && hw.tx_off_calls == off + 1);
-				CHECK(hw.tx_hz == NEW_HZ && sm.view.channel_number == 2 && sm.view.scan == SCAN_DUAL);
-			} else {
-				CHECK(sm.view.state != RS_TX && !sm.ptt && sm.deny_led);
-				CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1);
-			}
+			// On the air the channel is the one loaded, changed or deleted meanwhile or not
+			CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off && !hw.tail_on);
+			CHECK(hw.tx_hz == 146940000 && sm.view.channel_number == 2 && sm.view.scan == SCAN_DUAL);
 			req(RREQ_PTT, 0);
 			run(900);	// the beep and the tail
-			CHECK(sm.view.state != RS_TX);
+			CHECK(sm.view.state != RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1);
 			if (then == THEN_DELETED) {
 				req2(RREQ_DUAL, 0, 0);
 				req(RREQ_ZONE_POS, 4);
@@ -8804,37 +8791,35 @@ static void test_ptt_ending_codeplug(bool quick)
 			}
 			uint16_t number = ending_begin(quick, dmr, end, what == KEEP_TEMP);
 			const int tx = hw.tx_calls, off = hw.tx_off_calls;
-			const unsigned begins = sim.tx_begins;
+			const unsigned begins = sim.tx_begins, reads0 = ch_reads;
+			const channel_t loaded = sm.view.ch;
 			ending_touch(what, number);
 			const uint32_t hz = chans[number].tx_hz;
-			req(RREQ_PTT, 1);
-			if (what < KEEPS) {
-				// The same transmission, twice over: the carrier stays, nothing retuned. A digital one starts
-				// its next call on it, as it does with nothing changed
+			// The same transmission, twice over: the carrier stays, nothing retuned, whatever was edited. A digital
+			// one starts its next call on it, as it does with nothing changed
+			for (unsigned over = 1; over <= 2; over++) {
+				const unsigned reads = ch_reads;
+				req(RREQ_PTT, 1);
+				CHECK(ch_reads == reads);	// a read would wait for a codeplug write in progress
 				CHECK(sm.ptt && !sm.deny_led);
 				run(1000);
 				CHECK(sm.ptt && sm.view.state == RS_TX && sm.view.channel_number == number);
-				CHECK(hw.tx_calls == tx && hw.tx_off_calls == off && sim.tx_begins == begins + dmr);
+				CHECK(hw.tx_calls == tx && hw.tx_off_calls == off && sim.tx_begins == begins + over * dmr);
+				CHECK(hw.tx_hz == loaded.tx_hz && sm.view.scan == kind);
+				CHECK((what == KEEP_TEMP) == (sm.view.temp != 0));
+				CHECK(memcmp(&sm.view.ch.rx_tone, &loaded.rx_tone, sizeof(loaded.rx_tone)) == 0 &&
+				      sm.view.ch.contact == loaded.contact && strcmp(sm.view.ch.name, loaded.name) == 0);
+				if (over == 2) {
+					break;
+				}
 				if (dmr) {
 					req(RREQ_PTT, 0);
 					run(10);
 				} else {
 					ending_reach(end);
 				}
-				req(RREQ_PTT, 1);
-				run(1000);
-				CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_hz == hz && sm.view.scan == kind);
-				CHECK(hw.tx_calls == tx && hw.tx_off_calls == off && sim.tx_begins == begins + 2u * dmr);
-				CHECK((what == KEEP_TEMP) == (sm.view.temp != 0));
-			} else if (dmr) {
-				CHECK(!sm.ptt && sm.deny_led && sm.view.state == RS_TX && hw.tx_calls == tx);
-			} else if (what == EDIT_GONE) {
-				CHECK(!sm.ptt && sm.deny_led && hw.tx_calls == tx && hw.tx_off_calls == off + 1);
-			} else {
-				run(100);
-				CHECK(sm.ptt && sm.view.state == RS_TX && sm.view.channel_number == number);
-				CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1 && hw.tx_hz == hz);
 			}
+			CHECK(ch_reads == reads0);	// nor did anything else until the end
 			req(RREQ_PTT, 0);
 			run(1000);
 			CHECK(sm.view.state != RS_TX && !sm.ptt && !hw.tail_on);
@@ -8871,8 +8856,8 @@ static void test_ptt_ending_codeplug(bool quick)
 static void test_ptt_takeover_codeplug(bool quick)
 {
 	for (int burst = 0; burst < 2; burst++) {
-		for (int what = 0; what < KEEP_TEMP; what++) {
-			if (what == KEEP_WRITE && !CONFIG_ZONE_WRITE) {
+		for (int what = 0; what < EDITS; what++) {
+			if (what == KEEP_TEMP || what == EDIT_CONTACT || (what == KEEP_WRITE && !CONFIG_ZONE_WRITE)) {
 				continue;
 			}
 			const uint16_t number = 2;
@@ -8889,7 +8874,9 @@ static void test_ptt_takeover_codeplug(bool quick)
 			CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && (burst ? sm.burst_keyed : sm.view.vox_keyed));
 			ending_touch(what, number);
 			hw.mic = 0;
+			const unsigned reads = ch_reads;
 			req(RREQ_PTT, 1);
+			CHECK(ch_reads == reads);
 			CHECK(sm.ptt && !sm.burst_keyed && !sm.view.vox_keyed);
 			if (burst) {
 				req(RREQ_TONE_BURST, 0);
@@ -8902,8 +8889,11 @@ static void test_ptt_takeover_codeplug(bool quick)
 #if CONFIG_ZONE_WRITE
 			zone_shift_busy(false);
 #endif
-			if (what != KEEP_ZONE || quick) {	// dual watch: the UI sends the pair again first
-				CHECK(ptt_sends(hz));
+			run(500);
+			if (what == EDIT_GONE) {
+				CHECK(quick ? ptt_sends(0) : sm.view.scan == SCAN_OFF);
+			} else if (what != KEEP_ZONE || quick) {	// dual watch: the UI sends the pair again first
+				CHECK(ptt_sends(chans[number].tx_hz));
 			}
 			watch_end(quick);
 		}
@@ -8913,7 +8903,10 @@ static void test_ptt_takeover_codeplug(bool quick)
 // A scan held on a call ends at the first press, and stays on that channel: the second one goes on there too
 static void test_scan_ptt_ending_codeplug(void)
 {
-	for (int what = 0; what < KEEP_ZONE; what++) {
+	for (int what = 0; what < EDITS; what++) {
+		if (what == KEEP_TEMP || what == KEEP_ZONE || what == EDIT_CONTACT || (what == KEEP_WRITE && !CONFIG_ZONE_WRITE)) {
+			continue;
+		}
 		start();
 		ending_set(END_TAIL);
 		signal_on(0, 145500000, 30, no_tone);
@@ -8929,12 +8922,20 @@ static void test_scan_ptt_ending_codeplug(void)
 		CHECK(hw.tx_calls == tx + 1 && hw.tx_hz == 145500000);
 		ending_reach(END_TAIL);
 		ending_touch(what, 5);
+		const unsigned reads = ch_reads;
 		req(RREQ_PTT, 1);
+		CHECK(ch_reads == reads);
 		run(500);
 		CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off && hw.tx_hz == 145500000);
 		req(RREQ_PTT, 0);
 		run(900);
-		CHECK(sm.view.state != RS_TX && sm.view.channel_number == 5 && ptt_sends(145500000));
+#if CONFIG_ZONE_WRITE
+		zone_shift_busy(false);
+		run(100);
+#endif
+		CHECK(sm.view.state != RS_TX && sm.codeplug_serial == cp_serial);
+		CHECK((sm.view.channel_number == 5) == (what != EDIT_GONE));
+		CHECK(ptt_sends(chans[sm.view.channel_number].tx_hz));
 	}
 }
 #endif

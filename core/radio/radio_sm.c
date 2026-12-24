@@ -2048,20 +2048,9 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch);
 static void t3_off(radio_sm_t *sm);
 #endif
 
-#if CONFIG_SCAN
-// What the codeplug says of a channel, its name left out. The same sum: the same channel
-static uint32_t channel_sum(const channel_t *ch)
-{
-	return storage_crc32(0, &ch->rx_hz, sizeof(*ch) - offsetof(channel_t, rx_hz));
-}
-#endif
-
 // A channel's own settings into the view, temporary changes dropped (P7)
 static void load_channel(radio_sm_t *sm, const channel_t *ch)
 {
-#if CONFIG_SCAN
-	sm->channel_sum = channel_sum(ch);
-#endif
 	sm->view.ch = *ch;
 	sm->view.ch.name[CODEPLUG_NAME_LEN] = '\0';
 #if !CONFIG_SUBTONE
@@ -10381,11 +10370,8 @@ static bool talk_same(const radio_sm_t *sm)
 	if (!scan_on(&sm->scan)) {
 		return true;
 	}
-	// A changed codeplug alone says nothing about this channel: it is read, and compared with the one loaded
-	channel_t ch;
-	if (!sm->view.vfo && (!channel_read(sm->view.channel_number, &ch) || channel_sum(&ch) != sm->channel_sum)) {
-		return false;
-	}
+	// On the air the channel is the one loaded: a codeplug change applies when the transmission ends. So only memory is
+	// compared: a read would wait for a codeplug write in progress, with the transmitter keyed
 #if CONFIG_DUAL_WATCH
 	if (dual_running(sm)) {
 		return dual_here(sm, sm->dual_sel);
