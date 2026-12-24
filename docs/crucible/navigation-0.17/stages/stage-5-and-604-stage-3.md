@@ -65,5 +65,5 @@ frequency, and that nothing of A is in the plan:**
 - *Release hold* is tested here and in that file on purpose, with and without a reply.
 - Check H11 and S14 of #604 with and without a chosen channel that is in no slot, in both orders of merging.
 - T23 of stage 1 again with a reply in Quick Watch, with and without a chosen channel: a DMR message uses the resolved
-  timeslot and code of the reply. With a chosen channel, #603 sends it on the marked slot. That is one of the known
-  differences in the starting point of [stage 1](stage-1.md#starting-point-for-the-code), and needs an answer first.
+  timeslot and code of the reply. With a chosen channel, the message goes out on that channel and never on the marked
+  slot (the rows of T23 that are marked 1c in [stage 1](stage-1.md)).
