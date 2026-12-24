@@ -39,6 +39,7 @@ class Spy:
         self.asked = []                 # every section list view() was asked for
         self.no_trunk_section = False
         self.trunk_error = False        # a status the trunk section's read fails with (None: no answer at all)
+        self.section_errors = {}        # section: the status its read fails with (None: no answer at all)
         self.link = self
 
     def features(self):
@@ -51,6 +52,9 @@ class Spy:
             raise module.DebugLinkError("no such section", status=D.ST_BAD_ARG)
         if self.trunk_error is not False and "p25_trunk" in (sections or ()):
             raise module.DebugLinkError("trunk status", status=self.trunk_error)
+        for s, status in self.section_errors.items():
+            if s in (sections or ()):
+                raise module.DebugLinkError(f"{s} view", status=status)
         return dict(self.s)
 
     def chip_reg(self, chip, reg):
@@ -352,3 +356,71 @@ def test_a_scan_section_that_cannot_be_read_skips_instead_of_assuming_idle():
             return super().view(sections)
     with pytest.raises(Skipped):
         observe(NoScan())
+
+
+MODES = {"dmr": ({}, 0x3048), "p25": ({"mode": "p25", "p25.on": "1"}, 0x3028)}
+# The receiver is away from the selected channel, or the view cannot say that it is not: Mode Search tries modes on the
+# VFO, a roaming search or survey visits other sites (a survey's view keeps showing the site it left) and an APRS RF
+# transmission listens on the APRS frequency with the channel still shown
+ELSEWHERE = [{"msearch": "run"}, {"msearch": "?"}, {"roam.state": "search"}, {"roam.state": "survey"},
+             {"roam.state": "?"}, {"aprs.rf_active": "1"}]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("away", ELSEWHERE, ids=lambda d: "-".join(*d.items()))
+def test_a_receiver_that_is_elsewhere_is_inconclusive_until_it_is_back(mode, away):
+    state, word = MODES[mode]
+    r = Spy(**state, **away)
+    r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+    with pytest.raises(Skipped):
+        observe(r)
+    del r.chip_reg
+    r.s.update({"msearch": "idle", "roam.state": "watch", "aprs.rf_active": "0"})
+    assert observe(r) == (mode, word)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("before, during", [
+    ({"msearch": "idle"}, {"msearch": "run"}),
+    ({"msearch": "idle"}, {"msearch": "found"}),        # a whole search between two views
+    ({"msearch": "idle"}, {"msearch": "none"}),
+    ({"msearch": "found", "msearch.mode": "dmr"}, {"msearch.mode": "p25"}),
+    ({"roam.state": "watch"}, {"roam.state": "survey"}),
+    ({"roam.searches": "1"}, {"roam.searches": "2"}),   # back again by the next view: only the count shows it
+    ({"roam.surveys": "1"}, {"roam.surveys": "2"}),
+    ({"roam.visits": "1"}, {"roam.visits": "2"}),
+    ({"aprs.rf_active": "0"}, {"aprs.rf_active": "1"}),
+    ({"aprs.rf_sent": "0"}, {"aprs.rf_sent": "1"}),
+    ({"aprs.rf_failed": "0"}, {"aprs.rf_failed": "1"}),
+    ({"aprs.rf_busy": "0"}, {"aprs.rf_busy": "1"}),
+], ids=lambda d: "-".join(x for kv in d.items() for x in kv))
+def test_a_receiver_that_leaves_during_the_measurement_never_passes(mode, before, during):
+    state, word = MODES[mode]
+    r = Spy(**state, **before)
+    r.flip_after_reg = during
+    with pytest.raises(Skipped):
+        observe(r)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("settled", [
+    {},                                 # a build without these keys
+    {"msearch": "idle"}, {"msearch": "found"}, {"msearch": "none"},     # a finished search has the VFO back
+    {"roam.state": "off"}, {"roam.state": "watch"}, {"roam.state": "locked"}, {"aprs.rf_active": "0"},
+], ids=lambda d: "-".join(x for kv in d.items() for x in kv) or "absent")
+def test_a_steady_receiver_on_the_selected_channel_is_judged(mode, settled):
+    state, word = MODES[mode]
+    assert observe(Spy(**state, **settled)) == (mode, word)
+
+
+@pytest.mark.parametrize("section", ["roam", "aprs"])
+def test_an_owner_section_is_judged_only_when_read_or_not_built(section):
+    r = Spy()
+    r.section_errors = {section: D.ST_BAD_ARG}      # an older build without the section
+    assert observe(r) == ("dmr", 0x3048)
+    for status in (None, D.ST_BUSY):
+        r = Spy()
+        r.section_errors = {section: status}
+        r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
+        with pytest.raises(Skipped):
+            observe(r)

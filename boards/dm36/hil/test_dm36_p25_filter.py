@@ -40,6 +40,14 @@ IDENTITY = ("zone_index", "channel_number", "channel_name", "rx_hz", "tx_hz", "v
 # The P25 engine's transmit counters (view p25 section). Only a P25 session can leave 0x3048 on a P25 channel by a
 # transmission that began and ended between two views, and each of these moves with one.
 TX_COUNTERS = ("p25.tx_calls", "p25.tx_syms", "p25.tx_failed", "p25.tx")
+# What else can take the receiver off the selected channel (absent keys: a build without the feature). Mode Search tries
+# modes on the VFO, and has put the VFO back once it says found or none. A roaming search or survey visits other sites,
+# and during a survey the rest of the view keeps showing the site it left. An APRS RF transmission listens on the APRS
+# frequency with the channel still shown.
+AT_HOME = {"msearch": ("idle", "found", "none"), "roam.state": ("off", "watch", "locked"), "aprs.rf_active": ("0",)}
+# These move when one of them came and went between two views
+AWAY_MARKS = ("msearch", "msearch.mode", "roam.state", "roam.searches", "roam.surveys", "roam.visits", "aprs.rf_sent",
+              "aprs.rf_failed", "aprs.rf_busy")
 
 
 def _sample(radio):
@@ -53,6 +61,13 @@ def _sample(radio):
     except DebugLinkError as e:
         if e.status != ST_BAD_ARG:      # a build without the section says "bad argument"; any other failure is no word at all
             skip("state", f"the scan status could not be read ({e}): a scan or Quick Watch cannot be ruled out")
+    for section in ("roam", "aprs"):
+        try:
+            v.update(radio.view([section]))
+        except DebugLinkError as e:
+            if e.status != ST_BAD_ARG:
+                skip("state", f"the {section} status could not be read ({e}): a receiver that is elsewhere cannot be "
+                     "ruled out")
     if v.get("mode") == "p25":
         # P25's sections are read only on a P25 channel, so a DMR channel is checked on a build without CONFIG_P25
         if "P25" not in radio.features():
@@ -79,6 +94,10 @@ def _sample(radio):
         skip("state", "a scan or Quick Watch is active or held: stop it first")
     if v["dual.a"] != "-":
         skip("state", "Dual Watch is on: turn it off first")
+    away = [f"{k}={v[k]}" for k, home in AT_HOME.items() if v.get(k) is not None and v[k] not in home]
+    if away:
+        skip("state", f"the receiver may not be on the selected channel ({', '.join(away)}): wait for the search, survey "
+             "or transmission to end")
     if v.get("state", "idle") not in RX_STATES:
         skip("state", f"the radio is not receiving (state {v.get('state')}): the filter is set for receive")
     mode = v.get("mode")
@@ -95,14 +114,14 @@ def _sample(radio):
     if mode == "p25" and v.get("board.p25_rx_word") is None:
         skip("not_built", "this firmware has no P25 receive filter (no board.p25_rx_word): the filter expectation "
              "does not apply to it")
-    who = (mode, v.get("p25.on"), v.get("state", "idle")) + tuple(v.get(k) for k in IDENTITY) + \
+    who = (mode, v.get("p25.on"), v.get("state", "idle")) + tuple(v.get(k) for k in IDENTITY + AWAY_MARKS) + \
         (v.get("board.p25_rx_word"),)
     return who, tuple(v.get(k) for k in TX_COUNTERS)
 
 
 def observe(radio):
     """Sample the radio's view and register 0x43 in turn (view, view, 0x43, view, 0x43, view), SETTLE_S apart, and
-    judge the word only when every view shows the same channel (mode, zone, number, name, frequencies, VFO), the same
+    judge the word only when no view shows the receiver elsewhere (AT_HOME) and every view shows the same channel (mode, zone, number, name, frequencies, VFO), the same
     receive state and, on a P25 channel, the same transmit counters: a retune, a transmission or a turnaround in
     between is inconclusive and skips. The word must also be the same in both reads. A wrong word on a steady
     channel fails. Where a transmit counter is missing from the build's view, only a 0x3048 on a P25 channel skips instead of
