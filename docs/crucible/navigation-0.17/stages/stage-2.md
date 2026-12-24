@@ -21,7 +21,7 @@ rows of [stage 1](stage-1.md) too.
 **Work for a place that is gone.** Tests T2 to T5 and T7 of
 [stage 1](stage-1.md#work-for-a-place-that-is-gone-the-set-of-cases) run again, now with a talkgroup in the save,
 because from this stage holding OK saves a talkgroup too. The question about saving is one more point where a change is
-let in: the question closes, and nothing is written.
+let in: after it, OK on that question writes nothing.
 
 | Stage | Tests (in `tests/host`) |
 |---|---|

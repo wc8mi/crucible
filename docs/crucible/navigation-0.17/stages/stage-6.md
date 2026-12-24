@@ -37,7 +37,7 @@ design. [Its core](../../navigation-0.17.md#the-core-of-the-design) has the rule
 
 | Stage | Tests (in `tests/host`) |
 |---|---|
-| 6 | The rows of appendices A and B that start with 6. The other lists still make one call. Section 7.4's table. Stepping both ways and around, with the same number twice. Typed limits per mode. PTT with digits typed and not confirmed, and on each row type. PTT on a selected row: a second PTT goes to the same talkgroup, another channel and back gives the channel's own. A refused PTT and then Back: the target from before, also a reply. A row with its own timeslot: the bottom line, the plan and the transmission are equal. A target that is not in the list. P25 and NXDN with 0, 1 and 32 groups, and with entries that cannot be sent |
+| 6 | The rows of appendices A and B that start with 6. The other lists still make one call. Section 7.4's table. Stepping both ways and around, with the same number twice. Typed limits per mode. PTT with digits typed and not confirmed, and on each row type. PTT on a selected row: a second PTT goes to the same talkgroup, another channel and back gives the channel's own. A refused PTT and then Back: the target from before, also a reply. A row with its own timeslot: the bottom line, the plan and the transmission are equal. A target that is not in the list. Another channel comes into use while the list or a typed number is open, and OK or a step key is already in the queue: nothing is set on the new channel (section 5.2). P25 and NXDN with 0, 1 and 32 groups, and with entries that cannot be sent |
 
 ## Notes from review
 
