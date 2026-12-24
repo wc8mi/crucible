@@ -929,8 +929,9 @@ static void test_journal_old_entries(void)
 	memcpy(a, &sim_flash_data[SEC_A], sizeof(a));
 	boot();
 	CHECK(holds(SEC_A, a));
-	// The longest entry with room for the binding is finished once staged. A longer one never comes from a released firmware, and
-	// its J1 couldn't be proved after a cut: no sector is erased for it, it is retired, and the next save erases J0
+	// The longest entry with room for the binding is finished once staged. A longer one never comes from a released
+	// firmware, and its J1 couldn't be proved after a cut: no sector is erased for it, it is retired, and the next save
+	// erases J0
 	memset(big, 0x66, sizeof(big));
 	for (uint32_t len = 4064; len <= 4072; len++) {
 		for (unsigned staged = 0; staged < 2; staged++) {

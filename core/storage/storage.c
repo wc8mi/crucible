@@ -11,8 +11,8 @@
 // A write of up to P_MAX bytes (storage_write: a codeplug record, which may cross a sector end) is one transaction
 // over the one or two sectors it touches, so a cut never leaves a record half old, half new:
 //   J0  patch header: magic "OJN2", address, length, CRC-32 of bytes 0-11 and the data; marks (staged and done per
-//       sector, then all done, which only older firmware programs; 0xFF = not yet); the data at P_DATA; after it a CRC-32 per sector that binds J1 to
-//       this entry and that sector
+//       sector, then all done, which only older firmware programs; 0xFF = not yet); the data at P_DATA; after it a
+//       CRC-32 per sector that binds J1 to this entry and that sector
 //   J1  the new content of the sector being rewritten
 // J0 programmed is the commit point. Then for each sector: J1 = the sector merged with the data, its CRC, "staged",
 // the sector erased and programmed from J1, "done". Replay: with nothing staged no sector was touched, so the entry is
@@ -23,8 +23,8 @@
 // A finished entry is retired: everything after the magic that makes it valid is programmed to 0, so an erase of J0 cut
 // half way can't bring it back when J1 already holds something else.
 // An entry that can't be finished is held: J0 and J1 stay as they are and every save is refused, because the next one
-// would erase the only good copy. Each start and each save tries to finish it. J_TRIES failed starts, counted in J0, let the
-// next save release it (journal_release).
+// would erase the only good copy. Each start and each save tries to finish it. J_TRIES failed starts, counted in J0,
+// let the next save release it (journal_release).
 #include <stddef.h>
 #include <string.h>
 #include "config.h"
