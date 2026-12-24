@@ -603,10 +603,11 @@ are after the review of the first build, from a clean tree.
 |  | hotspot | 543,944 | 549,368 | +5,424 | 347,656 | None |
 |  | maximal | 820,112 | 826,296 | +6,184 | 70,728 | None |
 
-- Measured on the first build: without a drop, the DM-1701 default is over by 364 bytes, the DM-1701 bench diagnostics image by 1,092, the MD-UV380
-  default by 1,956 and the 10 W image by 1,984. On the MD-UV380 the task stacks view alone is not enough. On the DM-1701
-  maximal image the crash log screen alone is not enough.
-- The AnyTone boards have the switch off. Shared code adds 84 to 216 bytes to them (default and maximal images).
+- Measured on the first build: without a drop, the DM-1701 default is over by 364 bytes, the DM-1701 bench diagnostics
+  image by 1,092, the MD-UV380 default by 1,956 and the 10 W image by 1,984. On the MD-UV380 the task stacks view
+  alone is not enough. On the DM-1701 maximal image the crash log screen alone is not enough.
+- The AnyTone boards have the switch off. Shared code added 84 to 216 bytes to them in the first
+  build (default and maximal images).
 - RAM grows by 144 bytes on the DM-1701 default image, 160 on the MD-9600 and about 1,120 on the DM-32UV and DM-36.
 - Q10 does not arise: both DM-1701 images fit. Stage 2 has 448 bytes on the DM-1701 default image and 68 on its
   maximal image, so it needs more room there. Its first step is to measure.
