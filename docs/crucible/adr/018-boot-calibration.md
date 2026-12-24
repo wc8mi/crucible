@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | Proposed; targets 0.18. No code written, nothing built or tested for this record |
-| Date | 2026-12-24, revision 4: the corrections of the third review. Revision 3 added the owner's answers to Q1 to Q8 |
+| Date | 2026-12-24, revision 4: the corrections of the third and later reviews. Revision 3 added the owner's answers to Q1 to Q8 |
 | Decides | How the radio enters, runs and leaves power calibration. Item 134 |
 | Amends | ADR 017 (power calibration on the radio): how its menu opens, its radio phases, and D8's rule that only the DM-32UV has four slots and block matching ([Q6](#q6-the-fourth-slot)). Its steps, bounds and JSON file backup stay, except the parts cut on the MD-UV380 |
 
@@ -378,7 +378,7 @@ The first draft's single estimate of 13,276 bytes for every radio was wrong.
 | Cut | What the MD-UV380 user loses |
 |---|---|
 | Save review page | OK saves at once. The page that names the block is gone |
-| Undo and settings page 4 | No way back to the previous values. Clear is not one: it removes the slot, and the radio returns to its normal drive |
+| Undo and settings page 4 | No way back to the previous values. Clear is not one: it removes the slot and its values. The ordinary slot rules then decide the drive. That is the normal drive when no slot covers the frequency. When one old slot is left in the block, its values cover the whole block, the cleared frequency included ([Q6](#q6-the-fourth-slot)) |
 | Labels beside each level | "Changed", "Saved" and "Factory" |
 | Adjust bar and second line | The position between the lower and upper limit |
 | Debug link `pacal.*` keys | Nothing in this mode, because the debug link does not run |
@@ -430,6 +430,8 @@ limits and its own bench check first (ADR 017).
 | Host, gate test | For transmit, host and flash entry: work queued before the gate, work that arrives as it closes, and work after it. Nothing is running at the reset, and the gate is open again after each refusal and after a restart that returns |
 | Host, network tests | For both TFTP files, over PPP and USB network: the link ends before, during and after the commit, with the results of finding 14. The entry is refused while a write is open, being committed or left to resume |
 | Host, network and start-up tests, staging record | The erase after a finished copy fails once, fails every time, reports success but leaves the record, or fails but leaves no valid record. A header that can't be read. Each at the commit, with and without a link, and at the next start, for TFTP and CPS Fast. The entry is refused and calibration does not start exactly while finding 14 says the record remains. A new codeplug still ends "Use anyway" when only the erase failed |
+| Host, network and start-up tests, partial copy | For TFTP and CPS Fast: stop a copy after some sectors, then start again with a failed read of the staged data, at the check and during the copy. The record and the staged data are unchanged, the result is "unresolved", and calibration is refused. The next start without the fault finishes the copy. Separately, staged data that is wrong on both reads: nothing is copied, the record is erased, and the message shows. Wrong on the first read only: the copy runs |
+| Host, network tests, upload over a pending record | A TFTP upload while a TFTP or CPS Fast record is unresolved, or while the header can't be read, is refused, and every byte of the staging area is unchanged. The next start still finishes the first write. An upload opens once the earlier write is recovered, or is unusable and its record cleared |
 | Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. The first page's OK. Save, Clear, Undo, and the MD-UV380's menu without its six parts. "Keep the radio on" shows until the readback. Leaving waits for the write and its result, in the queued, running and result-ready states, and always restarts. **With the event queue full,** a write that succeeds and one that fails each show their result once, "Keep the radio on" goes away, and leaving works after it; the failed one keeps the page open. A failed settings save. A restart that returns. MD-UV380 entry with no transmit frequency, and with each row of Q8's table of slots |
 | Builds | Each radio in scope, default, maximal and hotspot image, menu on and off: zero warnings, stack check, and the exact sizes with commit and toolchain, recorded here |
 | Attended bench, no RF | The mark survives the restart on each radio, also through the DB25-D PRO's first stage. Once the start has consumed the mark, a power cycle returns to normal. Switch-off time |
@@ -663,7 +665,7 @@ ignores most of these results today, and several functions can't tell the cases 
 | Function | What it says today | What the calibration start needs |
 |---|---|---|
 | `storage_ready()` (`core/storage/storage.c:437-440`) | The flash is configured and the area is ours | Also the journal replay's result. `replay()` returns nothing and can leave its work for the next start (`storage.c:253-285`) |
-| `cps_fast_resume()`, `tftp_codeplug_resume()` (`core/cps/cps_fast.c:874-905`, `core/net/tftp_codeplug.c:508-540`) | False for "nothing to resume" and for "failed" | Three results: **nothing to do, recovered, unresolved** |
+| `cps_fast_resume()`, `tftp_codeplug_resume()` (`core/cps/cps_fast.c:874-905`, `core/net/tftp_codeplug.c:508-540`) | False for "nothing to resume" and for "failed" | Four results: **nothing to do, recovered, unresolved, unusable**. [Finding 14](#finding-14-tftp-and-restart-admission) defines the last two |
 | `codeplug_init()` (`core/codeplug/codeplug.c:564-608`) | The built-in codeplug for a blank area and for another firmware's codeplug | Blank, foreign, loaded or read error, as below |
 | The codeplug migration (`codeplug.c:1253-1315`) | "None" also when there was a codeplug it could not use | None needed, done or failed, and the result of the settings write after it |
 | `settings_flush()` (`core/settings/settings.c:962-992`) | Success without a write when nothing has changed | A save that always writes a record and reads it back |
@@ -678,13 +680,14 @@ can then return a codeplug that looks usable, or the built-in one as if the area
   for another firmware's codeplug (`codeplug.c:515-546`).
 - "Read error" comes before the other three results, whatever was found.
 
-The normal start keeps its behavior. It may ignore the new results as it does now.
+The normal start keeps its behavior. It may ignore the new results as it does now, except the resume's: the
+record rules of finding 14 and the "unusable" message apply to every start.
 
 | Step | Accepted | Otherwise |
 |---|---|---|
 | Storage | Ours and writable, with the journal's result "nothing to do" or "recovered" | Normal start |
 | Settings (`core/settings/settings.h:831-836`) | `SETTINGS_LOADED`, `SETTINGS_UPGRADED` | Normal start for defaults, RAM only and foreign data. A new radio may have no saved record yet, so check 6 of the entry writes one even when no setting has changed |
-| Interrupted codeplug write | Nothing to do, or recovered | Normal start for "unresolved". The write stays pending, as today |
+| Interrupted codeplug write | Nothing to do, or recovered | Normal start for "unresolved", and the write stays pending, also when its staged data can't be read. Normal start for "unusable", with its message |
 | Codeplug | One that loads, the built-in one over a blank area, or an empty one. Slots and limits do not come from channels | Normal start for a foreign codeplug, because the user has to deal with it first, and for any read error, a partial index included |
 | Codeplug migration | None needed, or done and its settings written | Normal start if either fails |
 | UART setup, shared-line radios | Reads back right (Q5) | Normal start |
@@ -784,12 +787,38 @@ finished copy. The rule is the same for a commit with a link, a commit without o
 | Retries | The commit tries the erase up to three times, one try in each pass, and counts as running until it ends. The resume tries up to three times too |
 | All tries fail | The commit ends, and check 2 reports a codeplug write left to resume. The entry is refused until a later start clears the record |
 | At the next start | The resume copies the staged data again, which changes nothing in a sector that already matches, and clears the record. If it still can't, the result is "unresolved", and that start is normal |
-| A valid header over staged data that fails its check | Nothing is copied, as today. The record is erased by the same rule, and is "unresolved" if it stays |
+| A valid header over staged data that can't be read or does not match | The next table |
 
 A copy that finished and a record that was cleared are two separate facts. Once the last sector is copied, the radio
 uses the new codeplug, and a host that is still connected is told that the write succeeded, as today. The resume also
 reports both, because the start ends "Use anyway" when a new codeplug was written (`app.c:123-125`), even if the
 record stays.
+
+**A valid record is the only way to finish a partial copy,** so a failed read must not erase it. Today both resumes treat
+staged data that can't be read like staged data with a wrong checksum, and erase the record for either
+(`tftp_codeplug.c:146-158`, `523-536`, `cps_fast.c:273-287`, `887-903`). If some sectors were already copied, the
+stored codeplug then stays a mix of old and new, and nothing shows it. The check of the staged data needs three answers:
+
+| Staged data under a valid record | Result | Record and staged data |
+|---|---|---|
+| Matches its checksum | The copy runs. "Recovered" once every sector is copied and the record is cleared | Cleared by the rule above |
+| Can't be read, at the check or during the copy. Also when a sector can't be written or the copy buffer is in use | **"Unresolved".** Normal start, and the entry is refused. The next start tries again | **Both stay as they are.** Nothing is erased |
+| Read in full twice, and wrong both times. For CPS Fast, also a record that names a block outside the codeplug | **"Unusable".** Nothing is copied. Normal start, with "The codeplug write could not be finished. Write the codeplug again" | The record is erased by the rule above, because no later start can use the data. If it stays, the result is "unresolved" |
+
+"Unusable" does not mean that the stored codeplug is good. An earlier start may have copied part of the data before it
+went bad, and the radio can't tell. That is why the message asks for a new write.
+
+**New staged data waits for the old.** Today a TFTP upload first runs the resume, then opens whatever the result
+(`tftp_codeplug.c:280-291`), and its first data erases the staged sectors that the record still names (`314-319`). The
+new rule for opening a codeplug upload:
+
+| After the resume that the upload runs first | The upload |
+|---|---|
+| The header reads, and it is blank or not a valid record of either protocol | Opens. This includes "unusable" once its record is cleared, so the user can write the codeplug again |
+| The header is still a valid record, or it can't be read | **Refused with a TFTP error,** before anything in the staging area is erased or written. The text is "an earlier codeplug write isn't finished: turn the radio off and on" |
+
+CPS Fast already refuses staged data unless the header's first word reads as blank (`cps_fast.c:505-513`), and keeps
+that rule. A flash fault that never goes away keeps both the entry and staged codeplug writes refused.
 
 One limit exists today and stays: when a record outlives its copy, the next start's copy also overwrites codeplug
 changes made on the radio in between.
@@ -798,9 +827,9 @@ A write that is really still running always refuses the entry. The tests cover b
 from queued work to the last check to the gate.
 
 **The admission race is resolved by the gate of [Q2](#q2-the-gap-between-the-last-check-and-the-reset),** and
-[Q3](#q3-a-restart-that-returns) says what is released. Re-checked: the codeplug commit, its abort and its resume, CPS
-Fast's resume, and the contact database's last step. Not re-verified: every caller that can start a flash write
-outside the storage job. The implementation has to list them, because each one needs the gate.
+[Q3](#q3-a-restart-that-returns) says what is released. Re-checked: the codeplug commit, its abort, its resume and its
+open, CPS Fast's resume and open, and the contact database's last step. Not re-verified: every caller that can start a
+flash write outside the storage job. The implementation has to list them, because each one needs the gate.
 
 ### Finding 15: cable and PTT
 
