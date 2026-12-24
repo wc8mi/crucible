@@ -2920,8 +2920,8 @@ static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 	radio_sm_request(&sm, &r, now);
 }
 
-// PTT again during the ID at the end, in Quick Watch: the transmission goes on only if the marked slot still names its
-// channel. Else it ends, and the press is refused. A slot swap on air is refused, so the transmission goes on
+// PTT again during the ID at the end, in Quick Watch: the transmission goes on, on the channel loaded. A slot swap on air
+// is refused, and the channel deleted meanwhile is gone only for the press after it
 static void test_mdc_quickwatch_ptt_again(void)
 {
 	enum { SAME, SWAPPED, DELETED, CASES };
@@ -2952,17 +2952,17 @@ static void test_mdc_quickwatch_ptt_again(void)
 		}
 		req(RREQ_PTT, 1);
 		run(50);
-		if (then != DELETED) {
-			CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off && sm.view.state == RS_TX && sm.ptt);
-		} else {
-			CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1 && sm.view.state != RS_TX);
-			CHECK(!sm.ptt && !hw.keyed && sm.deny_led);
-		}
+		CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off && sm.view.state == RS_TX && sm.ptt && !sm.deny_led);
 		req(RREQ_PTT, 0);
 		run(600);
 		CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_off_calls == off + 1);
 		// The next press: on the marked channel, once
 		if (then == DELETED) {
+			req(RREQ_PTT, 1);
+			run(50);
+			CHECK(hw.tx_calls == tx + 1 && !sm.ptt && !hw.keyed && sm.deny_led);
+			req(RREQ_PTT, 0);
+			run(50);
 			req2(RREQ_QUICKWATCH, RQW_MARKER, 1);
 		} else if (then == SWAPPED) {
 			req2(RREQ_QUICKWATCH, RQW_SWAP, 0u | (1u << 8));	// off air the same swap is taken
