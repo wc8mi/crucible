@@ -31,3 +31,5 @@ There the first press also closes the list.
 - When the list closes because of a press that is used up, the page under it only shows a plan that changed by itself.
   That press sends nothing.
 - Holding P4 opened the Quick Menu since stage 5. Test that it now opens the shortcut list.
+- VFO/MEM is one of the actions a shortcut number can have. Test it on a channel, in the VFO and in dual watch, with the
+  results that [stage 5](stage-5.md) has for the key.

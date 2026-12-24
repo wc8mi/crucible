@@ -212,22 +212,37 @@ static void menu(const char *title, const char *name, const row_t *r, int n, int
 
 // The Quick Menu's tiles, as draw_quick_tiles lays them out; st 0 plain, 1 on, 2 off, 3 for now, 4 not here
 typedef struct { const char *label, *value; uint8_t icon, st; } tile_t;
+#define VFO_MEM(v)	{ tiny() ? "VFO/MEM" : "VFO", v, ICON_VFO_MEM, 0 }
 
-static void quick(const tile_t *t, const char *name, int focus)
+#define ICON_VFO_MEM	255	// drawn here: two arrows, there and back
+
+static void vfo_mem_icon(int x, int y, color_t c)
+{
+	int w = UI_ICON_PX, a = w / 4, u = y + w / 4, d = y + w * 3 / 4 - 1;
+	gfx_fill(x + 1, u, w - 2, 2, c);
+	gfx_fill(x + 1, d, w - 2, 2, c);
+	for (int i = 0; i < a; i++) {
+		gfx_fill(x + w - 2 - i, u - i, 1, 2 * i + 2, c);
+		gfx_fill(x + 1 + i, d - i, 1, 2 * i + 2, c);
+	}
+}
+
+static void quick(const tile_t *t, int page, const char *name, int focus)
 {
 	static row_t r[9];
+	const char *title = page == 1 ? "Quick 1/2" : "Quick 2/2";
 	if (gfx_width() < 150) {
 		for (int i = 0; i < 9; i++) {
 			static char v[9][24];
 			snprintf(v[i], sizeof v[i], "%s%s", t[i].st == 3 ? DOT : "", t[i].value);
 			r[i] = (row_t){ t[i].label, v[i], 0, t[i].st == 3 ? UI_ITEM_TEMP : t[i].st == 4 ? UI_ITEM_DIM : 0 };
 		}
-		menu("Quick", name, r, 9, focus, false, true, "OK change  Hold OK save");	// the front of the radio has no numbers
+		menu(title, name, r, 9, focus, false, true, "P1 page  Back exit");	// the front of the radio has no numbers
 		return;
 	}
 	int w = gfx_width(), h = gfx_height();
 	gfx_clear(ui_col.bg);
-	int top = ui_draw_top(sim_view(), &ui_st, "Quick", name);
+	int top = ui_draw_top(sim_view(), &ui_st, title, name);
 	int bottom = tall() ? L->hint_y : h, gh = bottom - top;
 	const font_t *lf = L->small, *vf = L->medium;
 	if (gh / 3 < lf->h + vf->h + 2)
@@ -239,10 +254,12 @@ static void quick(const tile_t *t, const char *name, int focus)
 		color_t fg = ok ? ui_col.fg : ui_col.line;
 		if (f) {
 			gfx_fill(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1, ui_col.focus);
-			fg = ui_col.focus_fg;
+			fg = ok ? ui_col.focus_fg : ui_col.dim;
 		}
 		bool icon = UI_QUICK_ICONS && y1 - y0 >= lf->h + UI_ICON_PX + vf->h + 8;
-		if (icon)
+		if (icon && t[i].icon == ICON_VFO_MEM)
+			vfo_mem_icon(x0 + (x1 - x0 + 1 - UI_ICON_PX) / 2, y0 + lf->h + 5, ok && !f ? ui_icon_color(MENU_ICON_Q_TO_VFO) : fg);
+		else if (icon)
 			ui_icon_draw(t[i].icon, x0 + (x1 - x0 + 1 - UI_ICON_PX) / 2, y0 + lf->h + 5, ok && !f ? ui_icon_color(t[i].icon) : fg, ok && !f);
 		gfx_rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, ui_col.line);
 		gfx_clip(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1);
@@ -263,7 +280,7 @@ static void quick(const tile_t *t, const char *name, int focus)
 		gfx_clip_off();
 	}
 	if (tall())
-		hint("0 Settings  Hold OK save");
+		hint("* page  Back exit");
 }
 
 // ---- the screens -----------------------------------------------------------------------------------------------
@@ -290,13 +307,13 @@ static void a_quick(void)
 {
 	const tile_t t[] = {
 		{ "Power", "1W", MENU_ICON_Q_POWER, 0 }, { tiny() ? "Timeslot" : "Slot", "TS1", MENU_ICON_Q_TIMESLOT, 0 },
-		{ "Color", "CC1", MENU_ICON_Q_COLOR, 0 }, { tiny() ? "Copy to VFO" : "To VFO", "Copy", MENU_ICON_Q_TO_VFO, 0 },
+		{ "Color", "CC1", MENU_ICON_Q_COLOR, 0 }, VFO_MEM("VFO A"),
 		{ "Reply", "TG 91", MENU_ICON_Q_TALK_TO, 1 }, { "Listen", "Match", MENU_ICON_Q_DMON, 0 },
 		{ "Dual", "Off", MENU_ICON_Q_DUAL, 2 }, { tiny() ? "Talkgroup" : "TG", "3100", MENU_ICON_Q_GROUP, 0 },
 		{ "Bright", "100%", MENU_ICON_DISPLAY, 0 },
 	};
 	script("quick");
-	quick(t, "COUNTY DMR", 4);
+	quick(t, 1, "COUNTY DMR", 4);
 }
 
 static void b_settings(void) { script("ok 7"); }
@@ -573,13 +590,150 @@ static void l_quick(void)
 {
 	const tile_t t[] = {
 		{ "Power", "2.5W", MENU_ICON_Q_POWER, 3 }, { tiny() ? "Timeslot" : "Slot", "TS2", MENU_ICON_Q_TIMESLOT, 3 },
-		{ "Color", "CC15", MENU_ICON_Q_COLOR, 3 }, { tiny() ? "Copy to VFO" : "To VFO", "Copy", MENU_ICON_Q_TO_VFO, 0 },
+		{ "Color", "CC15", MENU_ICON_Q_COLOR, 3 }, VFO_MEM("VFO A"),
 		{ "Reply", LONG_ID, MENU_ICON_Q_TALK_TO, 1 }, { "Listen", "Open", MENU_ICON_Q_DMON, 3 },
 		{ "Dual", "Off", MENU_ICON_Q_DUAL, 2 }, { tiny() ? "Talkgroup" : "TG", LONG_ID, MENU_ICON_Q_GROUP, 3 },
 		{ "Bright", "100%", MENU_ICON_DISPLAY, 0 },
 	};
 	script("quick");
-	quick(t, "COUNTY DMR", 0);
+	quick(t, 1, "COUNTY DMR", 0);
+}
+
+// Page 2 of the Quick Menu. fm: the channel's mode; vfo: in a VFO
+static void page2(const char *name, bool fm, bool vfo, int focus)
+{
+	const tile_t t[] = {
+		{ "Mode", tiny() && !vfo ? "-" : fm ? "FM" : "DMR", MENU_ICON_Q_MODE, vfo ? 0 : 4 },
+		{ tiny() ? "Copy to VFO" : "To VFO", vfo ? "-" : "Copy", MENU_ICON_Q_TO_VFO, vfo ? 4 : 0 },
+		{ tiny() ? "TX freq" : "TX", vfo ? "Same" : "-", MENU_ICON_Q_SPLIT, vfo ? 0 : 4 },
+		{ tiny() ? "Talkaround" : "Direct", tiny() && vfo ? "-" : "Off", MENU_ICON_Q_TALK_TO, vfo ? 4 : 2 },
+		{ tiny() ? "Reverse" : "Rev", tiny() && (vfo || !fm) ? "-" : "Off", MENU_ICON_Q_DUAL, fm && !vfo ? 2 : 4 },
+		{ "Scan", vfo ? "Band" : "Zone", MENU_ICON_SCAN, 0 },
+		{ tiny() ? "Quick Watch" : "Watch", "Open", MENU_ICON_IDENTIFY, 0 },
+		{ tiny() ? "Satellite" : "Sat", "Open", MENU_ICON_SATELLITE, 0 },
+		{ "Bright", "100%", MENU_ICON_DISPLAY, 0 },
+	};
+	quick(t, 2, name, focus);
+}
+static void a_quick2(void) { script("quick"); page2("COUNTY DMR", false, false, 0); }
+
+static void fm_quick(void)
+{
+	const tile_t t[] = {
+		{ "Power", "1W", MENU_ICON_Q_POWER, 0 }, { tiny() ? "Squelch" : "Sql", "3", MENU_ICON_Q_SQUELCH, 0 },
+		{ "Tone", "100.0", MENU_ICON_Q_TONE, 0 }, VFO_MEM("VFO A"),
+		{ tiny() ? "Talkaround" : "Direct", "Off", MENU_ICON_Q_TALK_TO, 2 }, { tiny() ? "Monitor" : "Mon", "Off", MENU_ICON_Q_MONITOR, 2 },
+		{ "Dual", "Off", MENU_ICON_Q_DUAL, 2 }, { "Width", "25k", MENU_ICON_Q_WIDTH, 0 },
+		{ "Bright", "100%", MENU_ICON_DISPLAY, 0 },
+	};
+	script("down wait:300 quick");
+	quick(t, 1, "COUNTY FM", 4);
+}
+static void fm_quick2(void) { script("down wait:300 quick"); page2("COUNTY FM", true, false, 4); }
+
+static void vfo_quick(void)
+{
+	const tile_t t[] = {
+		{ "Power", "1W", MENU_ICON_Q_POWER, 0 }, { tiny() ? "Timeslot" : "Slot", "TS1", MENU_ICON_Q_TIMESLOT, 0 },
+		{ "Color", "CC1", MENU_ICON_Q_COLOR, 0 }, VFO_MEM("MEM"),
+		{ "Reply", "TG 91", MENU_ICON_Q_TALK_TO, 1 }, { "Listen", "Match", MENU_ICON_Q_DMON, 0 },
+		{ "Dual", "Off", MENU_ICON_Q_DUAL, 2 }, { tiny() ? "Talkgroup" : "TG", "3100", MENU_ICON_Q_GROUP, 0 },
+		{ "Bright", "100%", MENU_ICON_DISPLAY, 0 },
+	};
+	script("vfokey wait:2500 quick 4 wait:2500 back wait:300 quick");
+	quick(t, 1, "VFO A", 3);
+}
+static void vfo_quick2(void) { script("vfokey wait:2500 quick 4 wait:2500 back wait:300 quick"); page2("VFO A", false, true, 0); }
+
+#define VFO	"vfokey wait:3000 "
+
+// The VFO's name on a Home the simulator drew. b: VFO B
+static void vfo_name(bool b)
+{
+	const font_t *s = L->small;
+	const char *n = b ? "VFO B" : "VFO A";
+	int x, y, w, h;
+	if (L->zone_y >= 0) {
+		const radio_view_t *v = sim_view();
+		char t[40];
+		snprintf(t, sizeof t, "%s", n);
+		if (v->ch.mode == RADIO_MODE_DMR && v->ch.tx_hz != v->ch.rx_hz)	// FM: the talk line has it
+			snprintf(t, sizeof t, "%s  TX %u.%03u", n, (unsigned)(v->ch.tx_hz / 1000000u), (unsigned)(v->ch.tx_hz / 1000u % 1000u));
+		int rw = 0;
+		const char *step = sim_text_bounds("Step 12.5k", &x, &y, &w, &h) ? "Step 12.5k" : "Step 25k";
+		if (gfx_text_width(s, t) + s->w + gfx_text_width(s, step) <= gfx_width())
+			rw = gfx_text_width(s, step);
+		clear_row(L->zone_y, s->h);
+		gfx_text(s, 0, L->zone_y, t, ui_col.warn);
+		if (rw)
+			gfx_text(s, gfx_width() - rw, L->zone_y, step, ui_col.dim);
+		return;
+	}
+	y = text_y("VFO");
+	x = sim_text_bounds("MHz", &x, &y, &w, &h) ? x + w : 0;
+	y = text_y("VFO");
+	if (x + s->w / 2 + gfx_text_width(s, n) > gfx_width())
+		n += 4;		// the letter alone
+	gfx_fill(gfx_width() - 3 * s->w, y, 3 * s->w, s->h, ui_col.bg);
+	gfx_text(s, gfx_width() - gfx_text_width(s, n), y, n, ui_col.dim);
+}
+
+// The side's number in place of its letter, in the font the tag has
+static void side(const char *from, const char *to, bool sel)
+{
+	const font_t *const fonts[] = { L->large, L->medium, L->small };
+	int x, y, w, h;
+	if (!sim_text_bounds(from, &x, &y, &w, &h))
+		exit(1);
+	const font_t *f = L->small;
+	for (int i = 0; i < COUNT(fonts); i++)
+		if (fonts[i]->h == h && gfx_text_width(fonts[i], from) == w)
+			f = fonts[i];
+	gfx_fill(x, y, w, h, sel ? ui_col.fg : ui_col.bg);
+	gfx_text(f, x, y, to, sel ? ui_col.bg : ui_col.dim);
+}
+
+static void b_vfo(void) { script(VFO); }
+static void a_vfo(void) { script(VFO); vfo_name(false); }
+static void a_vfo_b(void)
+{
+	script(VFO "long:selectab wait:3000 4 5 3 6 2 5 ok wait:500 quick 4 wait:300 5 4 5 8 6 2 5 ok back wait:3000");
+	vfo_name(true);
+}
+static void b_vfo_dual(void) { script("dualkey wait:3000 vfokey wait:3000"); }
+static void a_vfo_dual(void)
+{
+	const font_t *s = L->small;
+	int x, y, w, h;
+	script("dualkey wait:3000 vfokey wait:3000");
+	side("A", "1", true);
+	side("B", "2", false);
+	if (sim_text_bounds("VFO", &x, &y, &w, &h)) {
+		const font_t *f = h == s->h ? s : L->tiny;
+		gfx_fill(x, y, w, h, ui_col.bg);
+		gfx_text(f, x < gfx_width() / 2 ? x : x + w - gfx_text_width(f, "VFO B"), y, "VFO B", ui_col.dim);
+	} else if (sim_text_bounds("MHz", &x, &y, &w, &h)) {	// no third row: after the frequency
+		gfx_text(s, x + w + s->w, y, "VFO B", ui_col.dim);
+	}
+}
+static void b_vfo_zones(void) { script("ok 4 wait:300"); }
+static void a_vfo_zones(void)
+{
+	const row_t r[] = {
+		{ "All channels", "40 channels", 0, 0 }, { "Local repeaters", "Here", 0, 0 }, { "Simplex", "12 channels", 0, 0 },
+		{ "Hotspots", "12 channels", 0, 0 }, { "Create New Zone", 0, 0, 0 },
+	};
+	script("ok 4 wait:300");
+	menu("Zones", NULL, r, COUNT(r), 1, false, false, "OK go  # channels");
+}
+static void a_vfo_pane(void)
+{
+	const row_t r[] = {
+		{ "VFO A", "146.520", 0, 0 }, { "VFO B", "On 1", 0, UI_ITEM_DIM },
+		{ "Local repeaters", 0, 0, 0 }, { "Simplex", 0, 0, 0 }, { "Hotspots", 0, 0, 0 },
+	};
+	script("ok 4 wait:300");
+	menu("Zone for", "2", r, COUNT(r), 0, false, false, "OK pick  Back");
 }
 
 static const struct { const char *topic, *name, *label; void (*draw)(void); } shots[] = {
@@ -587,6 +741,20 @@ static const struct { const char *topic, *name, *label; void (*draw)(void); } sh
 	{ "menus", "after-menu", "PROPOSED: main menu", a_menu },
 	{ "menus", "before-quick", "TODAY: Quick Menu", b_quick },
 	{ "menus", "after-quick", "PROPOSED: Quick Menu", a_quick },
+	{ "quick", "after-quick-dmr", "PROPOSED: DMR channel, page 1", a_quick },
+	{ "quick", "after-quick-dmr-2", "PROPOSED: DMR channel, page 2", a_quick2 },
+	{ "quick", "after-quick-fm", "PROPOSED: FM channel, page 1", fm_quick },
+	{ "quick", "after-quick-fm-2", "PROPOSED: FM channel, page 2", fm_quick2 },
+	{ "quick", "after-quick-vfo", "PROPOSED: VFO, page 1", vfo_quick },
+	{ "quick", "after-quick-vfo-2", "PROPOSED: VFO, page 2", vfo_quick2 },
+	{ "vfo", "before-vfo", "TODAY: in the VFO", b_vfo },
+	{ "vfo", "after-vfo-a", "PROPOSED: VFO A", a_vfo },
+	{ "vfo", "after-vfo-b", "PROPOSED: VFO B, other TX", a_vfo_b },
+	{ "vfo", "before-dual", "TODAY: dual watch", b_vfo_dual },
+	{ "vfo", "after-dual", "PROPOSED: sides 1 and 2", a_vfo_dual },
+	{ "vfo", "before-zones", "TODAY: Zones", b_vfo_zones },
+	{ "vfo", "after-zones", "PROPOSED: Zones", a_vfo_zones },
+	{ "vfo", "after-pane-zone", "PROPOSED: a zone for side 2", a_vfo_pane },
 	{ "settings", "before-settings", "TODAY AND PROPOSED: Settings", b_settings },
 	{ "settings", "before-talk", "TODAY: Talk & listen", b_talk },
 	{ "settings", "after-talk", "PROPOSED: Talk & listen", a_talk },

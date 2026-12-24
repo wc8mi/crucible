@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 David Behnke -->
 
-# Stage 5: Reply to last
+# Stage 5: Reply to last, VFO A and B, and the Quick Menu pages
 
 **This is a starting draft for stage 5's pull request.** It is reviewed there, with the code and the tests. If it
 disagrees with [the design](../../navigation-0.17.md), the design wins. Section numbers and appendices are those of the
@@ -68,3 +68,99 @@ private one after OK. After a restart the VFO has the channel's own values.
 - Keep Reply and *Call back* apart in the tests. Reply asks before a private call, and *Call back* does not.
 - Test a held key that overlaps PTT, and keys that the user assigned on the DB25-D PRO.
 - Until stage 7, holding P4 opens the Quick Menu. Stage 7 changes that, so its regression tests need this case.
+
+## VFO A and B, and the Quick Menu pages
+
+Draft for decisions 15 and 16. The behavior is in sections 2.2 and 3.5 of the design.
+
+**What is built**
+
+- One switch (`CONFIG_`) for all of it, on in every normal image, also for the AT-D578UV. The zone stop goes and the new
+  ways to the VFO come together. A build with the switch off is as today: the VFO is a stop among the zones.
+- The names VFO A and VFO B wherever the screen says `VFO` today. The sides of dual watch are 1 and 2.
+- Holding Back on Home, and the A/B function, now VFO A/B: channel, VFO A, VFO B, channel. A board with an A/B key on
+  its front keeps holding Back as today. Core code asks what the board's keys do, and names no radio.
+- The VFO/Channel function is named VFO/MEM. The stored numbers 16 and 17 do not change.
+- The Quick Menu has two pages. Each tile runs the action that its key function or Tools entry runs today.
+- A revision of ADR 009 for the names, the key and the zone stop.
+
+These changes start no new row in appendix A or B:
+
+| Change | Row it follows |
+|---|---|
+| From a channel into a VFO, or from one VFO to the other | A18: the VFO's own |
+| Back to a channel | A1: the channel's own |
+| The other side of dual watch | A28 |
+| What a side of dual watch is on | A30 |
+| During a scan | A37, then the row of the change |
+| While Satellite tracks | The change ends tracking, as A51c, then the row of the change |
+
+**Tests for the VFOs.** Each case checks what is shown, then a PTT: what is sent, or the reason for the refusal. Then
+the next step in the last column must work.
+
+| Start | Do | Expect | Then |
+|---|---|---|---|
+| A channel, for each way: holding Back, VFO A/B, the MD-9600 microphone's A/B | Three times | VFO A, VFO B, the same channel. The same order when VFO B was used last | PTT sends the channel's own |
+| A channel, VFO B used last | VFO/MEM, twice, from the key and from Quick Menu 4 | VFO B, then the same channel. The tile said `VFO B`, then `MEM` | |
+| Home with two digits typed | Hold Back | Only the digits go. The channel stays | Hold Back again: VFO A |
+| A menu, or the Quick Watch list | Hold Back | Home, or the list. No VFO change | |
+| No channels in the radio | VFO/MEM in the VFO | `No channels`. Nothing changes | Hold Back: the other VFO |
+| A channel with a talkgroup and low power for now, and again with Reply | Into the VFO and back | The channel's own values, in the VFO and after it | A new Reply works |
+| A call is received | Hold Back during it, and again in the second after it | VFO A. PTT follows rules 1 to 3, with the VFO's target. Never the caller's | |
+| A zone scan that listens, one that is held on a call | Hold Back | The scan ends. VFO A | The scan key scans the band |
+| Transmitting | Hold Back, VFO/MEM, Quick Menu 4 | Nothing changes, on the screen or in the plan | After PTT is released, each works |
+| *OK to reply privately* is open | Hold Back | The question closes. No VFO change, no reply | Hold Back: VFO A |
+| Satellite tracks | VFO/MEM | Tracking ends. The VFO has its own frequency, not the satellite's | |
+| Quick Watch | VFO/MEM | Quick Watch ends. Home shows the VFO | |
+| Dual watch, side 1 on a channel, side 2 on VFO A | Hold Back | Side 2 is selected. Nothing on side 1 changes, also a value for now | Hold Back: side 1 with its value |
+| The same | VFO/MEM on side 1 | Side 1 is on VFO B, although VFO A was used last. The watch goes on | VFO/MEM: the channel of before |
+| Dual watch, the channel of side 1 is now on side 2, and there is no other | VFO/MEM on side 1 in the VFO | `No other zone`. Side 1 stays | Hold Back still changes the side |
+| Dual watch, choose for side 2 | The VFO of side 1 | Dimmed with `1`. OK: `That is 1: pick another` | The other VFO can be chosen |
+| Zones in a row, one zone, no zones | Zone keys in both directions, from a channel, from each VFO and on each side of dual watch | The VFO is never a stop. From the VFO: the zone next to the one of before | |
+| Zones list, main menu, Find *VFO* | Open them in the VFO | No VFO row. The zone of before. Find goes to the VFO used last | |
+| Each VFO, and each side of dual watch | Restart | The same VFO, frequency, mode and side | |
+| Settings saved by the firmware of today, in each VFO | Start this build, change nothing, save, read with the reader of today | The same bytes for the VFOs and the key functions | |
+| A key that is set to 16 or 17 today | Press it | VFO A/B, or VFO/MEM | |
+| Every normal image's board, with every assignable key set to None | Reach the VFO and return | It works with Quick Menu 4 | |
+| A build without dual watch (hotspot images) | Hold Back twice. VFO/MEM twice | `VFO`, with no letter, then the channel | |
+| Every screen size and every split of `VFO A  TX 433.5375`, in English, Spanish and Chinese | Draw it | Not cut and not over another text. In large text at least the letter | |
+
+**Tests for the Quick Menu.** At a grid size and at the 128×64 list, on DMR, FM, YSF, P25, NXDN and M17 channels and in
+the VFO:
+
+| Start | Do | Expect | Then |
+|---|---|---|---|
+| Home on an FM repeater channel | `* * 5` | Repeater reverse | `* * 5` again: off |
+| The same | `* 5` (one `*` too few) | Talkaround, which says so | `* 5` again: off. `* * 5` gives reverse |
+| The same | `* * * 5` (one too many) | Page 1 again: Talkaround | |
+| Home on a DMR channel | `* * 5` | Dimmed: `Repeater operation unavailable`. Nothing changes and page 2 stays | `*`, then 5: Reply |
+| Page 2 was open, Back | `*` | Page 1 | |
+| Each page | Back | Home. No press is left over | |
+| Each page | 0 | All settings | |
+| Tile 9 of page 1, tile 1 of page 2, and the other two ends | One step on | The other page, its first or last tile | |
+| Home | `* *` with no time between, and `* * 5` the same way | No press is lost | |
+| Home, digits typed | `*` | The digits go. Page 1 | |
+| Home, and each page | Hold `*` | The key lock on Home. In the menu nothing. On a board without key lock, the other page | |
+| Each editor, on each page | `*`, OK, Back, a number, holding OK | As the editor table of section 2.2. `*` never changes the page while an editor is open | |
+| TX freq with three digits | `*` | The editor stays open and says why | Back takes the digits back, then closes. The page is 2 |
+| `* 9` and `* * 9` | 4 in the editor, then the other way in | The same editor and the same value, 40 % | Back returns to the page it was opened from |
+| Brightness open from page 1, and from page 2 | Each digit, and `*` | 10 to 100 % and closed, and `*` closes with the value. The same on both pages | |
+| Each page, an editor open | The channel changes by the knob, by a scan, or by the computer | The page stays. An editor whose tile is another one now closes and changes nothing | |
+| Every tile of page 2 that is dimmed | OK, and its number | The reason of section 2.2. No setting, channel or plan changes | A usable tile works |
+| Page 2 | 6, 7 and 8 from each start of the table in section 2.2 | The result in that table | Back does not open the Quick Menu |
+| A build without scan, Quick Watch, Satellite or Reply | Its number | Dimmed: `… not in this build` | |
+| Each radio's Quick keys: `*`, P1, P4, a side key set to Quick menu | Twice | Page 1, page 2 | |
+| DB25-D PRO | P4, 5. P4, P4, 5. Hold `*`, 5 | After one P4 the number only selects. After two P4, or after holding `*`, it acts at once | OK uses the selected tile |
+| A board that opens the menu with a long OK | Go down past tile 9 | Page 2 | |
+| Home, Number keys set to Shortcuts | 9, and hold 9 | The screen goes off or on. Satellite. As before this stage | |
+| Home, Number keys set to Search | 9 | Find starts with 9. As before this stage | |
+| Voice prompts on | Change the page | The first tile of the new page is spoken | |
+| Any tile of both pages | Every number and OK | Nothing is transmitted or armed | |
+
+**Tests of earlier stages, again**
+
+- *Copy to VFO* of [stage 1](stage-1.md), also the listen-only satellite: from number 2 of page 2, and from the key.
+- *PTT in a menu* of [stage 1](stage-1.md), on both pages.
+- The sets of cases that use side A and side B, with 1 and 2 on the screen. The debug link still says A and B.
+- The Listen tile of stage 3 and the Talkgroup tile, on page 1.
+- HIL: `tests/hil/test_ui.py` opens *Copy to VFO* and Mode by number. It gets the new numbers.

@@ -357,7 +357,8 @@ VFO after a restart, and then after the VFO was set to another mode and back:
 
 **Copy to VFO on a listen-only satellite** (decision 13, stage 1). Today this makes a VFO that can transmit on the
 downlink. The test uses the real *Copy to VFO* action, from its Quick Menu tile and from a key that is assigned to it,
-and not a direct call of the copy function:
+and not a direct call of the copy function. In stage 1 that is tile 4, as today. Stage 5 repeats the test with number 2
+of page 2:
 
 1. Select a memory channel that can transmit. PTT there is allowed.
 2. Track a satellite with no uplink. PTT is refused.

@@ -19,3 +19,5 @@ No row of appendix A or B starts here: this stage only moves menu entries.
 
 - When entries move, PTT in a menu works as before. Run *PTT in a menu* of [stage 1](stage-1.md) again.
 - The Settings search still finds every entry.
+- The second Quick Menu page came in stage 5. This stage moves nothing on it. Test that each of its tiles still opens
+  the same action as the entry in the new menus.
