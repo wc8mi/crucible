@@ -212,23 +212,28 @@ host) and for a WIRES-X room command ([ysf.md](ysf.md) 9.1), before anything is 
 | Dual watch, the selected channel can't be read | The watch ends and the press is refused |
 | Dual watch, another channel now at the selected one's position | Refused; the watch goes on until the UI sends the pair's new positions, after PTT is released |
 | Off the air, the codeplug changed and the radio has not read it again yet | Read at the press (`codeplug_follow`, the poll's own reload), then as above: a channel left alone or edited sends at once with its stored settings. Refused while it can't be read (a zone write in progress) |
-| Pressed again while the last FM transmission ends (roger beep, MDC ID, tail) | It goes on if the screen still names its channel, as below. Else it ends there, and the press starts its own transmission or is refused |
-| Pressed again while a digital transmission ends | It goes on if the screen still names its channel, as below. Else refused: the ending one can't be retuned. The next press sends |
-| Pressed while VOX or a tone burst has the transmitter | PTT takes the transmission over if the screen still names its channel. Else it ends, and the press starts its own |
+| Pressed again while the last FM transmission ends (roger beep, MDC ID, tail) | It goes on, on the channel loaded, whatever the codeplug says by then (below). Were the watch on another channel, it would end there, and the press would start its own transmission or be refused |
+| Pressed again while a digital transmission ends | The same, but refused were the watch on another channel: the ending one can't be retuned. The next press sends |
+| Pressed while VOX or a tone burst has the transmitter | PTT takes the transmission over, on the channel loaded. Were the watch on another channel, it would end, and the press would start its own |
 | The codeplug changes between the press and its keying (the FM start tone, the DMR talk permit) | Keys on the channel of the press (`ptt_key`). The next press uses the new one |
 
-While PTT is held or the radio transmits, nothing changes the channel or the talk target (2.2c). Only a codeplug or
-its zone order can still change then, so a press in the tail, or over VOX or a tone burst, is checked again (`talk_same`).
+While PTT is held or the radio transmits, nothing changes the channel or the talk target (2.2c). On the air the channel
+is the one loaded: its frequency, tones, contact, talkgroup, codes and name stay as the screen shows them, and a codeplug
+change of any kind applies when the transmission ends. A press in the tail, or over VOX or a tone burst, is checked again
+(`talk_same`), but only against what the radio has in memory. The check reads nothing from the codeplug, because a read
+waits for a codeplug write in progress with the transmitter keyed.
 
-On the air the radio keeps the settings it has, so that check reads the channel and compares the channel's own record
-with the one loaded (`channel_sum`, every field but the name), not the codeplug's serial:
+| Changed during the transmission | PTT pressed again before it ends | Once off the air |
+|---|---|---|
+| Another channel, zone positions, a zone write in progress | Goes on | The codeplug is read when no write is in progress. Dual watch then refuses until the UI sends the pair's new positions, as above |
+| This channel's name, frequency, mode, tones, power, contact or any other field | Goes on with the settings loaded | The next press uses the new ones |
+| This channel deleted | Goes on with the settings loaded | Quick Watch refuses until the marker is on a slot that can be tuned; dual watch ends |
+| A change for now (power, bandwidth) made on the radio | Goes on | The change stays |
 
-| Changed during the transmission | PTT pressed again |
-|---|---|
-| Another channel, this channel's name, a setting, zone positions (Quick Watch and dual watch), a zone write in progress | Goes on. The codeplug is read once the radio is off the air. Dual watch then refuses until the UI sends the pair's new positions, as above |
-| This channel's frequency, mode, tones, power, contact or any other field | Another channel: FM ends and keys again with the new settings, a digital press is refused |
-| This channel deleted | Refused |
-| A change for now (power, bandwidth) made on the radio | Goes on, and the change stays |
+A digital transmission that ends with PTT held again starts the next call on the channel loaded. In P25, NXDN, YSF and
+M17 the engine takes the stored talkgroup, NAC, RAN, DG-ID or CAN, and digital monitor, only once PTT is up
+(`air_apply_due`). While the channel is locked, the Quick Watch slot of the channel loaded shows that channel's name and
+mode, not the stored ones.
 
 A refusal flashes the deny LED. The radio's own PTT and a room command also beep (`BEEP_TX_DENY`); VOX and the host
 don't, since VOX would hear the beep and key again. `ptt` stays off, so nothing is keyed later in the same press.

@@ -15,9 +15,13 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   beeps and does not transmit. Before, a press right after a codeplug change or a slot change could go out on another
   channel. The same check now runs when PTT is pressed again during the roger beep, the ID or the tail, over VOX or a
   tone burst, and before a start tone or talk permit has ended. A channel edited over USB is read at the press, so PTT
-  sends without a wait. A codeplug change to another channel, or a new channel name, does not stop you from pressing PTT
-  again while the last transmission ends. A WIRES-X room command in Quick Watch now goes to the marked slot instead of the channel the receiver
-  was on. Host-tested; untested on a radio.
+  sends without a wait. A WIRES-X room command in Quick Watch now goes to the marked slot instead of the channel the
+  receiver was on. Host-tested; untested on a radio.
+- **A codeplug change applies when the transmission ends.** While you transmit, the radio stays on the channel it
+  shows, with the settings it has. If you press PTT again before the transmission has ended, you go on talking there.
+  The next press uses the new settings, or is refused if the channel is gone. Before, in P25, NXDN, YSF and M17, a call
+  could start with the new talkgroup or code under the old channel name. Quick Watch also keeps the name of the channel
+  on the air until the transmission ends. Host-tested; untested on a radio.
 - **No channel change while you transmit.** While PTT is held or the radio transmits, the channel and the talk target
   stay as they are. This includes the start tone, the roger beep and the tail. Before, **Back**, the VFO swap, the dual
   watch side and the Quick Watch marker could still change, so the screen could show another channel than the one in
