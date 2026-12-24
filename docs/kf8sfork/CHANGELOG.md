@@ -17,7 +17,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   entries. Changing the channel or zone never clears it. Highlight a call of the
   channel you are on and press PTT to talk to its talkgroup, with the codes heard. OK goes to the channel of a call from
   elsewhere, and PTT then answers it there; the temporary target ends with Back on Home or a channel change. **Reply
-  privately** calls the caller (DMR, P25, NXDN, M17). The bottom line shows whom PTT calls, or why it does not transmit. PTT pressed right after another key now waits up to half a second for that key's
+  privately** calls the caller (DMR, P25, NXDN, M17). The bottom line shows whom PTT calls, with the timeslot and code it sends, or why it does not transmit. PTT never
+  answers a call that the screen does not show: in the call's menu, press Back first. PTT pressed right after another key now waits up to half a second for that key's
   action. The MD-UV380 and DM-1701 images leave out the Crash log screen, and the DM-1701 image also leaves out the debug
   link's task stacks view, so that the list fits. Not on the AnyTone radios. Host-tested; untested on a radio
   ([radio-features.md](../spec/radio-features.md) 2.2b).

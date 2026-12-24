@@ -1089,15 +1089,15 @@ fits: 736,616 B / 664 B free (azimuth GCC 15.2 merge gate, 2026-12-20). Default 
 
 The radio-wide Last heard list (`CONFIG_LAST_HEARD`, [radio-features.md](radio-features.md) 2.2b) is on in every image of
 this board. The images that did not fit without it leave out the crash log screen (`CONFIG_CRASH_SCREEN`; the crash log
-stays), the task stacks view (`CONFIG_TASK_STACKS`), or both. Measured 2026-12-23 with Arm GCC 15.2 on a Mac:
+stays), the task stacks view (`CONFIG_TASK_STACKS`), or both. Measured 2026-12-24 with Arm GCC 15.2 on a Mac:
 
 | Image | Left out | Flash | Free |
 |---|---|---|---|
-| Default | Both | 735,828 B | 1,452 B |
-| Maximal | Both, and the microphone test | 735,828 B | 1,452 B |
-| Hotspot | Nothing | 569,004 B | 168,276 B |
-| CI `debuglink-dmrip` | Both | 739,220 B | **Does not fit: 1,940 B over** |
-| CI `bench-diag` | Crash log screen | 736,888 B | 392 B |
+| Default | Both | 736,904 B | 376 B |
+| Maximal | Both, and the microphone test | 736,904 B | 376 B |
+| Hotspot | Nothing | 570,108 B | 167,172 B |
+| CI `debuglink-dmrip` | Both | 740,388 B | **Does not fit: 3,108 B over** |
+| CI `bench-diag` | Crash log screen | 738,076 B | **Does not fit: 796 B over** |
 
 Host-tested; untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.
 

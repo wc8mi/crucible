@@ -196,9 +196,9 @@ The Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,212 B 
 
 The radio-wide Last heard list (`CONFIG_LAST_HEARD`, [radio-features.md](radio-features.md) 2.2b) is on in every image of
 this board. The default, 10 W and maximal images leave out the crash log screen to fit (`CONFIG_CRASH_SCREEN`; the
-crash log stays). Measured 2026-12-23 with Arm GCC 15.2 on a Mac: hotspot 570,356 B / 166,924 B free. **The other images
-do not fit**: default and maximal 738,400 B, 1,120 B over, and 10 W 738,440 B, 1,160 B over. What to leave out is an open
-decision ([the plan](../crucible/last-heard-plan.md#stage-2-measured)). Host-tested; untested on a radio.
+crash log stays). Measured 2026-12-24 with Arm GCC 15.2 on a Mac: hotspot 571,432 B / 165,848 B free. **The other images
+do not fit**: default and maximal 739,436 B, 2,156 B over, and 10 W 739,480 B, 2,200 B over. What to leave out is an open
+decision ([the plan](../crucible/last-heard-plan.md#sizes-after-the-first-review)). Host-tested; untested on a radio.
 
 ---
 

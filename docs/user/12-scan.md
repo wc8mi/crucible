@@ -102,12 +102,19 @@ receive screen while a call plays. Starting a new zone scan clears the list.
 | Key | Does, while a zone scan runs with **Last caller** |
 |---|---|
 | **Up**, **Down** | Select an entry. The scan keeps running, and holding the key does not stop the scan |
-| **OK** | While the list is on the screen, stops the scan and goes to the selected channel. On DMR, the talk target is also the talkgroup heard there, until you change the channel or press **Back**. Nothing is transmitted |
+| **OK**, an entry selected | While the list is on the screen, stops the scan and goes to the selected channel. On DMR, the talk target is also the talkgroup heard there, until you change the channel or press **Back**. Nothing is transmitted |
 | **Back** | Stops the scan |
 
-On a radio with the radio-wide [Last heard](#last-heard) list, the scan shows that list instead. It also has calls from
-other channels and zones, and a new scan does not clear it. **OK** on such a call gives an error beep, and the scan goes
-on. **PTT** on a selected call works as in [Last heard](#last-heard). **OK** with nothing selected opens the full list.
+On a radio with the radio-wide [Last heard](#last-heard) list, the scan shows the newest calls of that list instead. The
+list also has calls from other channels and zones, and a new scan does not clear it. The keys then do this:
+
+| Key | Does, on a radio with the radio-wide list |
+|---|---|
+| **Up**, **Down** | Highlight a call. The scan keeps running, and the bottom line shows whom **PTT** calls |
+| **OK**, a call highlighted | Stops the scan and goes to the channel of the call. If the channel is not in the zone scanned, the radio gives an error beep and the scan goes on |
+| **OK**, nothing highlighted | Opens the full list |
+| **PTT**, a call highlighted | Works as in [Last heard](#last-heard) |
+| **Back** | Stops the scan |
 
 A new call does not move your selection to a different entry. To stop on the newest channel without its talkgroup,
 open the scan actions and select **Go to last heard channel**.
@@ -156,18 +163,19 @@ play. The list is empty after the radio is turned off.
 |---|---|
 | **Up**, **Down**, the knob | The first press highlights the newest call, then the highlight moves. The title shows the zone of the highlighted call |
 | **PTT**, nothing highlighted | Talks as usual. Opening the list changes nothing |
-| **PTT**, a call highlighted | Answers the call if it came on the channel you are on. The bottom line shows whom **PTT** calls, for example **PTT: TG 3100**, or why it does not transmit |
+| **PTT**, a call highlighted | Answers the call if it came on the channel you are on. The bottom line shows whom **PTT** calls and with which timeslot and code, for example **PTT: TG 3100 TS2 CC1**, or why the radio does not transmit |
 | **OK**, a call highlighted | Goes to the channel of the call. The radio does not transmit until you press **PTT** |
 | **#** (hold **OK** on a radio without **#**) | Opens the actions for the highlighted call: **Reply privately**, **Pin to slot**, and **Talk here** in Quick Watch |
 | **Back** | Closes the list and ends the highlight |
 
 To answer a call from another channel, highlight the call, press **OK**, then press **PTT**. The channel comes up with the
 talkgroup and the codes that were heard. They are temporary: Home marks the channel as changed, and your settings return when you
-press **Back** on Home, change the channel or pick another talk target. If the call has nothing to answer, **OK** goes to
+press **Back** on Home, change the channel or pick another talk target. A talkgroup you dialed on that channel before is
+cleared. If the call has nothing to answer, **OK** goes to
 the channel with its own settings.
 
 To call one caller, open the actions with **#** and select **Reply privately**, then press **PTT**. DMR, P25, NXDN and M17
-have private calls.
+have private calls. **PTT** does not transmit while the actions are open: press **Back** first.
 
 When **PTT** does not transmit, the bottom line says why:
 
@@ -181,12 +189,14 @@ When **PTT** does not transmit, the bottom line says why:
 | Code not heard | The radio did not receive the color code or the timeslot of the call. Wait for the next call |
 | Channel changed | The channel was edited or deleted, or the VFO is on another frequency |
 
-The highlight stays on its call when new calls arrive. The highlight ends after 30 seconds without a key press or a call from that
+The highlight stays on its call when new calls arrive. If the same caller calls again, **PTT** still answers the call you
+highlighted. The highlight ends after 30 seconds without a key press or a call from that
 caller or talkgroup. **PTT** then uses the channel's own talkgroup again. If you press **PTT** in the second after the end, the radio shows **Row timed out** and does not
 transmit.
 
 If you press **PTT** right after another key, the radio finishes that key's action first. If that takes longer than half a second,
-the radio shows **Press PTT again**.
+the radio shows **Press PTT again**. The same message appears when the screen is off with a call highlighted: the first
+press of **PTT** turns the screen on, and the second press answers the call.
 
 ## Dual watch
 

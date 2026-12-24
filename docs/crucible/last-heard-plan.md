@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). **Stage 2 does not fit the MD-UV380** and needs a decision from Dave ([Stage 2, measured](#stage-2-measured)). |
+| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). **Stage 2 does not fit the MD-UV380** and needs a decision from Dave ([sizes after the first review](#sizes-after-the-first-review)). |
 | Date | 2026-12-23 |
 | Baseline | `releases/0.16` at `f0346ba1a` |
 | Decides | One Last heard list for the whole radio, where PTT goes from it, the screens, the stages and their tests |
@@ -690,6 +690,77 @@ Stage 2 differs from this plan in these points:
 - A row heard on a trunked channel only tunes.
 - An emergency that starts during a transmission to a temporary target begins when that transmission ends.
 - Talk here on a Quick Watch slot is as in Stage 1: the talkgroup only, with the channel's own timeslot and color code.
+
+### Stage 2, after its first review
+
+The review found ways for PTT to call a target that the screen did not show. The rule is now in one place,
+`lh_ptt_why()` in the radio core: with an entry highlighted, a press is taken only when the last frame on the display
+showed the target as it is now ([radio-features.md](../spec/radio-features.md) 2.2b). A screen that does not draw the
+target line is refused without any code of its own. J1, J2 and J4 stay: after a jump, Home keeps the heard values.
+
+| # | What the operator sees | Where to change it |
+|---|---|---|
+| 1 | PTT in the actions of an entry is refused with `Press Back first` | `lh_ptt_why()`, the case of no line shown |
+| 2 | The target line and Home after a jump show the timeslot and the code that are sent, `TG 91 TS2 CC1` | `ui_lh_target()` |
+| 3 | The scan's list has the target line in place of its key hint while an entry is highlighted | `ui_lh_draw_list()` |
+| 4 | A message on a list with an entry highlighted is drawn above the target line | `ui_lh_draw_list()` |
+| 5 | OK, Reply privately and Talk here clear a talkgroup that the operator dialed before. A highlight does not | `lh_tune()` |
+| 6 | After a jump, Home's NAC, RAN, CAN or DG-ID is the one that PTT sends, not the channel's | `code_shown()` in `ui_screens.c` |
+| 7 | After a jump, PTT inside an ordinary menu calls the target that Home showed, as it does for a stored channel | `lh_ptt_why()`: it checks the screen only while an entry is highlighted |
+| 8 | With the backlight fully off and an entry highlighted, the first PTT is refused and lights the display. A dimmed display counts as shown | `ui_lh_report()`, its `dark` argument |
+
+A newer call of the highlighted entry no longer changes the row (H12). Only the NACs F7E and F7F mean any code; they are
+never sent. A P25 radio with the ID 65535 can be called with Reply privately.
+
+#### Sizes after the first review
+
+2026-12-24, the same compilers, no warnings, and every task's stack fits in the images that link. "Change" is against
+the table of [Stage 2, measured](#stage-2-measured). No drop was added.
+
+| Board | Image | Flash | Change | Free |
+|---|---|---|---|---|
+| DM-1701 | default | 736,904 | +1,076 | 376 |
+|  | hotspot | 570,108 | +1,104 | 167,172 |
+|  | maximal | 736,904 | +1,076 | 376 |
+|  | extra: DMR IP debug link | 740,388 | +1,168 | **3,108 over** |
+|  | extra: bench diagnostics | 738,076 | +1,188 | **796 over** |
+| MD-UV380 | default | 739,436 | +1,036 | **2,156 over** |
+|  | 10 W | 739,480 | +1,040 | **2,200 over** |
+|  | hotspot | 571,432 | +1,076 | 165,848 |
+|  | maximal | 739,436 | +1,036 | **2,156 over** |
+| MD-9600 | default | 724,936 | +1,124 | 12,344 |
+|  | hotspot | 545,884 | +1,004 | 191,396 |
+|  | maximal | 718,832 | +1,100 | 18,448 |
+| DM-32UV | default | 841,972 | +1,096 | 59,148 |
+|  | hotspot | 607,584 | +1,064 | 293,536 |
+|  | maximal | 862,576 | +1,168 | 38,544 |
+| DM-36 | default | 830,280 | +1,000 | 70,840 |
+|  | hotspot | 598,396 | +1,080 | 302,724 |
+|  | maximal | 850,060 | +1,168 | 51,060 |
+| DB25-D PRO | default | 801,272 | +1,096 | 95,752 |
+|  | hotspot | 554,064 | +1,304 | 342,960 |
+|  | maximal | 830,020 | +1,052 | 67,004 |
+
+**Five images do not fit**: the MD-UV380 default, 10 W and maximal images, and both DM-1701 debug extras, which users do
+not get. The bench diagnostics extra fitted before. The DM-1701 default and maximal images have 376 bytes free, close to
+the 230 bytes that a size moves with the version name and the build machine.
+
+No single drop is enough for the MD-UV380 now. Measured for a decision, none of it in the build:
+
+| Image | Left out as well | Free |
+|---|---|---|
+| MD-UV380 default | Task stacks view | **1,216 over** |
+|  | Tone search | **720 over** |
+|  | RSSI graph | **628 over** |
+|  | Task stacks view and zone priority | **296 over** |
+|  | Task stacks view and tone search | 236 |
+|  | Task stacks view and RSSI graph | 336 (10 W: 292) |
+|  | RSSI graph and tone search | 824 |
+|  | Last heard | 1,920 |
+| DM-1701 bench diagnostics extra | Task stacks view | 84 |
+|  | RSSI graph | 636 |
+| DM-1701 DMR IP extra | Tone search and zone priority | **768 over** |
+|  | Last heard | 4,324 |
 
 ## 11. Stages
 
