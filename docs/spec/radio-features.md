@@ -443,7 +443,7 @@ command or frame counts from when the firmware handles it; the time it waits in 
 Trunking's own short messages and zone sharing's requests outside the DMR data queue have no mark.
 
 Host tests: `radioTaskStoreTest` and `radioTaskTest` (the queue, repeated presses, CW ID, the armed hotspot),
-`inputTaskTest` and `keyassignTest` (keys), `usrpNetTest`, `netSvcTest`, `mmdvmTest`, `hotspotDataTest`, `hotspotSfrTest`,
+`inputMarkTest` and `keyassignTest` (keys), `usrpNetTest`, `netSvcTest`, `mmdvmTest`, `hotspotDataTest`, `hotspotSfrTest`,
 `splitDuplexTest`, `hotspotYsfTest`, `dmrDataServiceTest`, `airQueueTest`, `aprsRadioTest`, `radioCoreTest` and
 `radioFeaturesTest` (`test_blocked_press`, `test_vox_block`), all in `tests/host`.
 

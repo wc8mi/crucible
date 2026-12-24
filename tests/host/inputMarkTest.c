@@ -159,6 +159,6 @@ int main(void)
 	scan(6);
 	CHECK(downs == 1 && down_mark == mark);
 
-	printf("inputTaskTest: %s\n", failures == 0 ? "passed" : "FAILED");
+	printf("inputMarkTest: %s\n", failures == 0 ? "passed" : "FAILED");
 	return failures != 0;
 }

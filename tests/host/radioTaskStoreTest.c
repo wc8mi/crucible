@@ -749,6 +749,7 @@ static void test_cw_id(void)
 		unsigned calls = tx_calls;
 		bool taken = radio_hs_ops.cw_id("W1AW", 4);
 		CHECK(taken && before_lock == NULL);
+		before_lock = NULL;
 		if (c == 1 || c == 3) {
 			one_by_one = c == 1;
 			on_and_off();

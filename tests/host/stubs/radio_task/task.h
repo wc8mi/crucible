@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
-// Host stand-in for task.h, for radioTaskTest and inputTaskTest only
+// Host stand-in for task.h, for radioTaskTest and inputMarkTest only
 #ifndef RADIO_TASK_STUB_TASK_H
 #define RADIO_TASK_STUB_TASK_H
 
