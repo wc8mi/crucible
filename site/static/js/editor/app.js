@@ -1442,6 +1442,9 @@ async function planWrite(ticks = null) {
 			c.transport.read({ iddb: false, signal, cache: c.image || c.cache, progress: (n, total) => bar.set(n, total) }));
 		if (c.image) copyRegions(c.image, now);
 		else c.image = now;
+		// what this write is planned on, until it is confirmed: the Radio tab's question (askWhoIsThere) can drop c.image while
+		// the dialog is open, for a radio that gives no chip UID. writeChosen checks that the radio is still this one
+		const base = c.image, target = { uid: c.uid, id: c.radio.id, git: c.probe?.git };
 		// the caller ID data the radio holds now, checked every time: the DMR database's header (an NXDN ID directory goes
 		// after it, iddbScope) and the NXDN callsigns' header where that puts them, with or without a DMR database
 		const live = await c.transport.readIddbHeader();
@@ -1452,13 +1455,13 @@ async function planWrite(ticks = null) {
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
 		const file = own.clone();
 		try {
-			areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.areaBase?.bytes : null);
+			areaForWrite(file.bytes, base.bytes, S.areaSource === c ? S.areaBase?.bytes : null);
 			ownIdentity(file, own);
 		} catch (e) {
 			if (!(e instanceof RangeError)) throw e;
 			return say(t("editor.write.area_full_file"), "bad");
 		}
-		const parts = partsState(file, own, c.image, S.texts);
+		const parts = partsState(file, own, base, S.texts);
 		const header = dbHeader(own.bytes), nxdn = nxdnHeader(own.bytes);
 		const db = iddbState({ header, nxdn, known: c.dbKnown, changed: S.iddbChanged, skipped: !!S.iddbSkipped, edits: S.dbEdits });
 		// a write that may carry caller ID data: the radio's NXDN callsigns read now, unit by unit, and checked as the radio
@@ -1467,7 +1470,7 @@ async function planWrite(ticks = null) {
 		if (liveNx && (db.offered || S.iddbChanged)) {
 			stage = "read NXDN callsigns";
 			nxLive = await withProgress(t("editor.comparing", { radio: c.radio.name }), (bar, signal) =>
-				c.transport.readNxdnLive({ signal, cache: c.image }));
+				c.transport.readNxdnLive({ signal, cache: base }));
 			stage = "plan write";
 		}
 		const installed = nxLive.state === "ok" ? nxLive.dir.units : null;
@@ -1518,14 +1521,14 @@ async function planWrite(ticks = null) {
 			let whole = d.own.clone();
 			areaOf(whole.bytes).set(areaOf(file.bytes));
 			try {
-				if (person) whole = withPerson(whole, c.image, person);
+				if (person) whole = withPerson(whole, base, person);
 				// by the boxes: a part not ticked that counts as the same may still differ in what the radio changes itself
-				out.want = mergeParts(whole, c.image, { ...ticked, identity: ticked.identity || !!person });
+				out.want = mergeParts(whole, base, { ...ticked, identity: ticked.identity || !!person });
 			} catch (e) {
 				if (!(e instanceof RangeError)) throw e;
 				return out;
 			}
-			if (!boxes && !partDiffers(out.want.bytes, c.image.bytes, "identity")) return { ...out, nothing: true };
+			if (!boxes && !partDiffers(out.want.bytes, base.bytes, "identity")) return { ...out, nothing: true };
 			let edits = S.dbEdits;
 			if (iddb && !nxdnOk) {
 				out.nxdnHeld = !!nxdnHeader(out.want.bytes);
@@ -1567,23 +1570,23 @@ async function planWrite(ticks = null) {
 				out.nxLoss = installed ? { ids: installed.map((u) => u.id), count: installed.length } : { ids: null, count: liveNx.count };
 			}
 			if (!tooBig) {
-				const { plan, bytes } = c.transport.cpsPlan(out.want, c.image, { iddb: out.scope.scope });
+				const { plan, bytes } = c.transport.cpsPlan(out.want, base, { iddb: out.scope.scope });
 				out.bytes = bytes;
 				out.seconds = estimate(bytes, c.cable, c.transport.fast ? plan.length : 0);
 			}
 			return out;
 		};
-		const general = { radio: decodeGeneral(c.image.bytes), file: decodeGeneral(file.bytes) };
+		const general = { radio: decodeGeneral(base.bytes), file: decodeGeneral(file.bytes) };
 		// the keys this write changes on this radio, by name, before they reach it (keyspart.js)
-		const keyLines = keysReview({ before: readSlots(c.image.bytes), after: readSlots(file.bytes), radio: madeFor()[0] ?? null, t });
+		const keyLines = keysReview({ before: readSlots(base.bytes), after: readSlots(file.bytes), radio: madeFor()[0] ?? null, t });
 		const channels = { radio: 0, file: S.model.channels.length };
 		try {
-			channels.radio = decode(c.image).channels.length;
+			channels.radio = decode(base).channels.length;
 		} catch {
 			// a codeplug the editor can't read: no count
 		}
-		const kinds = decodeArea(c.image.bytes).state === "newer" ? [] : identityKinds(c.transport.probe?.features);
-		const person = { kinds, start: personOf(c.image.bytes, kinds) };
+		const kinds = decodeArea(base.bytes).state === "newer" ? [] : identityKinds(c.transport.probe?.features);
+		const person = { kinds, start: personOf(base.bytes, kinds) };
 		// the channels and systems that go out with an ID of their own, whoever's radio it is
 		const ownIds = [...S.model.channels.filter((x) => x.dmrId), ...(S.model.systems ?? []).filter((x) => x.ownId)].map((x) => x.name);
 		const form = writeForm({ radio: c.radio.name, parts, db, header, nxdn, general, channels, keyLines, person, ownIds, ticked, choose, fast: !!c.transport.fast });
@@ -1603,7 +1606,7 @@ async function planWrite(ticks = null) {
 			const names = partNames({ parts, db, ticked });
 			const go = () => {
 				diag.note("write plan", { sent: x.sent, iddb: x.scope.scope, bytes: x.bytes, nxdnHeld: x.nxdnHeld });
-				writeChosen(c, { ...x, iddb: x.scope.scope, expect: x.scope.scope ? expect : null }, names, prepared);
+				writeChosen(c, { ...x, base, target, iddb: x.scope.scope, expect: x.scope.scope ? expect : null }, names, prepared);
 			};
 			// a codeplug from a file with a DMR database of its own: the directory goes after it, so it replaces the radio's
 			const ask = x.scope.ask === "replace" ? () => confirmDialog(t("editor.nxdn.replace_dmr", { radio: c.radio.name }), t("editor.nxdn.replace_dmr_go"), go) : go;
@@ -1726,15 +1729,22 @@ function offerNxdnFit(c, x, ticks) {
 	}, { radio: c.radio.name, installed: x.installed, liveNx: x.liveNx });
 }
 
+// base, target: the radio's bytes and the radio the write was planned on (planWrite);
 // own: the codeplug as the editor holds it; want: what goes to the radio, with the radio's own bytes in the parts not
 // sent; names: the parts as the result names them (writedialog.js partNames)
-function writeChosen(c, { want, own, sent, iddb, unsent, person, nxdnHeld, expect = null }, names, prepared) {
+function writeChosen(c, { base, target, want, own, sent, iddb, unsent, person, nxdnHeld, expect = null }, names, prepared) {
 	return exclusive(async () => {
-		let step = "write codeplug";
+		let step = "check radio";
 		try {
 			// caller ID data planned on this connection goes to no other: a radio plugged in again while the questions
 			// waited is planned again from the start
 			if (iddb && S.conn !== c) return say(t("editor.callerid.plan_stale"), "warn");
+			// another radio on the cable since the plan: its own bytes are read and the write is planned again
+			if (S.conn === c && !await stillTarget(c, base, target)) {
+				say(t("editor.callerid.plan_stale"), "warn");
+				return await planWrite();
+			}
+			step = "write codeplug";
 			const res = await withProgress(t("editor.writing", { radio: c.radio.name }), async (bar, signal) => {
 				// the CPS rewrites the whole codeplug with a database; the fast protocol checks every block's CRC itself. An
 				// NXDN ID directory alone (iddb "nxdn") never writes the DMR database: the transport checks the radio's DMR
@@ -1793,6 +1803,20 @@ function writeChosen(c, { want, own, sent, iddb, unsent, person, nxdnHeld, expec
 			await fail(step, e);
 		}
 	});
+}
+
+// The radio on the cable is still the one a write was planned on (planWrite's base and target), with its bytes in c.image.
+// A chip UID says so. Firmware that gives none is told by its codeplug, read again and unchanged (as readSkippedIddb).
+// A radio's own USB port goes with the radio
+async function stillTarget(c, base, target) {
+	if (S.conn !== c || (c.image && c.image !== base)) return false;
+	if (c.cable) {
+		await onLine(c);
+		if (c.uid !== target.uid || c.radio.id !== target.id || c.probe?.git !== target.git) return false;
+		if (!c.uid && !await sameCodeplug(c, base)) return false;
+	}
+	c.image = base;
+	return true;
 }
 
 const list = (keys) => new Intl.ListFormat(document.documentElement.lang || "en", { type: "conjunction" }).format(keys.map((k) => t(k)));

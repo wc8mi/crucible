@@ -31,7 +31,8 @@ function source(from, to) {
 }
 const code = source("function load(", "// A codeplug made by another editor") +
 	source("async function onLine(", "// The radio's bytes as now known kept") +
-	source("async function planWrite(", "// The ID database rewritten") +
+	source("async function sameCodeplug(", "function readSkippedIddb(") + source("const ASK_MS", "// --- Keys (keyspart.js)") +
+	"function polled() { return asking; }\n" + source("async function planWrite(", "// The ID database rewritten") +
 	source("function writeChosen(", "const list =") + source("function undo(", "document.addEventListener(\"keydown\"");
 
 const NUMBER_KEYS = 0x000A, YSF = 0x0A06, UNKNOWN = 0x7001;
@@ -78,6 +79,7 @@ function editor() {
 		exclusive: (fn) => fn(), withProgress: (title, fn) => fn({ set() {} }, undefined),
 		fail: async (stage, err) => { throw err; },
 		focusWrite() {},
+		EDITOR_REGIONS, radioBusy: false, document: { hidden: false }, setTimeout: () => 0, clearTimeout() {},
 		offerFit: (c, ticks) => { e.offered = { ...ticks }; },
 		say: (text) => { e.said = text; },
 		writeForm: (f) => ({ body: [], check: () => true, bind() { e.form = f; } }),
@@ -94,6 +96,12 @@ function editor() {
 	};
 	e.swap = (r) => {
 		S.conn.transport = new CpsSerial(r.stream());
+	};
+	// the Radio tab's question while a dialog is open (askWhoIsThere), and its answer taken in
+	e.poll = async () => {
+		ctx.askWhoIsThere(S.conn);
+		assert.ok(ctx.polled(), "the tab asked");
+		await ctx.polled();
 	};
 	e.open = (img, opts) => ctx.load(decode(img.clone()), "file", opts);
 	e.read = async ({ iddb = true } = {}) => {
@@ -322,6 +330,51 @@ test("a radio swapped on the cable, with a blank UID or its own, is read first",
 		await e.write({ ...NONE, other: true });
 		assert.equal(who(b.spi).identity, BRAVO.identity);
 		assert.equal(who(b.spi).keys, BRAVO.keys);
+	}
+});
+
+// A radio on a programming cable, its codeplug read and a name changed: the Write dialog is open, as planned on it
+async function planned(r) {
+	const e = editor();
+	e.plug(r);
+	e.S.conn.cable = true;
+	await e.read();
+	e.model().channels[0].name = "Two";
+	assert.equal((await e.ask()).other, true);
+	return e;
+}
+
+test("the Radio tab's question while the Write dialog is open: the write goes on, with a chip UID or without", async () => {
+	for (const uid of [0x11, 0x00, 0xFF]) {
+		const a = A({ uid }), e = await planned(a);
+		await e.poll();
+		assert.equal(e.S.conn.image === null, uid !== 0x11);	// without a UID the question drops the bytes read
+		assert.ok(e.form.choose().want, "the dialog still counts its boxes");
+		await e.write({ ...NONE, other: true });
+		assert.match(e.said, /^editor\.write/);
+		assert.match(who(a.spi).other, /^Two/);
+		assert.equal(who(a.spi).identity, ALPHA.identity);
+		assert.ok(e.S.conn.image);
+	}
+});
+
+test("another radio on the cable while the Write dialog is open: nothing is written, and the write is planned on it", async () => {
+	for (const [uid, other] of [[0x11, 0x22], [0x00, 0x00], [0xFF, 0xFF], [0x11, 0x00], [0x00, 0x22]]) {
+		for (const poll of [true, false]) {
+			const a = A({ uid }), b = B({ uid: other }), e = await planned(a), first = e.dialog;
+			e.swap(b);
+			if (poll) await e.poll();
+			const was = Buffer.from(b.spi);
+			assert.equal(await e.write({ ...NONE, other: true }), "editor.callerid.plan_stale");
+			for (let i = 0; i < 500 && e.dialog === first; i++) await new Promise((done) => setTimeout(done, 5));
+			assert.notEqual(e.dialog, first);	// the dialog again, for this radio
+			assert.ok(was.equals(Buffer.from(b.spi)), "nothing written");
+			assert.equal(who(a.spi).other, ALPHA.other);
+			await e.write({ ...NONE, other: true });
+			assert.match(e.said, /^editor\.write/);
+			assert.match(who(b.spi).other, /^Two/);
+			assert.deepEqual({ ...who(b.spi), other: 0 }, { ...BRAVO, other: 0 });
+		}
 	}
 });
 
