@@ -270,7 +270,7 @@ programmed and read back.
 
 1. An entry still pending in J0 is finished first ("An entry that can't be finished", below).
 2. If the target already holds exactly `data`, nothing is done (`storage.sector_skips`).
-3. Erase J1, program the copy, read it back and check its CRC.
+3. Erase J1, program the copy, read it back.
 4. Erase J0, program the header, read it back.
 5. Erase the target, program `data`, read it back.
 6. Retire the entry: program bytes 4 to 16 of J0 (address, CRCs, done byte) to 0, read them back.
