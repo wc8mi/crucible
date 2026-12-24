@@ -4,6 +4,7 @@
 reach the port. An observation-only run sends no LINK_HOLD (not the 120 s link watch at open, not the release at
 close) and no write; the radio fixture's session still holds the port with its link watch, and a mix of the two in one
 run keeps that. No radio: these run anywhere."""
+import contextlib
 import struct
 import types
 
@@ -445,14 +446,45 @@ def test_a_writer_only_run_whose_open_hold_is_lost_retries_before_it_writes(wire
     end(gr)
 
 
+@contextlib.contextmanager
+def writer_only_bench_skip():
+    """The radio fixture's contract when it opens the link itself (no observer before it) and its hold is not confirmed
+    (hil_plugin._radio_object, bringup_plugin.no_radio): a [bench] skip raised while the link's error is handled. A
+    start that goes through, another skip or a bare DebugLinkError fails the test"""
+    with pytest.raises(Skipped) as caught:
+        yield
+    e = caught.value
+    assert getattr(e, "kind", None) == "bench", e.msg
+    assert e.msg.startswith("[bench] radio not reachable: LINK_HOLD was not confirmed"), e.msg
+    assert isinstance(e.__context__, D.DebugLinkError) and "LINK_HOLD was not confirmed" in str(e.__context__)
+
+
+def recovers(monkeypatch, wired, build="watched"):
+    """The control after a failed start: with a radio that answers, the same fixture starts, holds and lets go"""
+    monkeypatch.setattr(H.Radio, "tx_gate", lambda self, on, confirm=False: True)     # no_writes() forbade them
+    monkeypatch.setattr(H.Radio, "auto_lock_off", lambda self: False)
+    if build == "plain":
+        watchless(monkeypatch, wired)
+    else:
+        serial_with(monkeypatch, wired, {})
+    n = len(wired)
+    gr, r = start(H.radio, Config())
+    assert len(wired) == n + 1 and r.link._held and not wired[n].closed
+    end(gr)
+    assert wired[n].closed and holds(wired[n])[-1] == HOLD_OFF, wired[n].sent
+
+
 def test_a_writer_only_run_that_never_gets_a_hold_answer_fails_and_closes(wired, monkeypatch):
     serial_with(monkeypatch, wired, {D.LINK_HOLD: ["lost"] * 4 + [D.ST_OK]})
     cfg = Config()
-    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
+    with writer_only_bench_skip():
         next(plain(H.radio)(cfg))
     s = wired[0]
-    assert s.closed and getattr(cfg, "_rfoundry_radio") is None
+    assert len(wired) == 1 and s.closed and getattr(cfg, "_rfoundry_radio", None) is None
+    # three tries, then the unanswered takes are handed back: the first release's answer is lost, the second's comes
+    assert holds(s) == [HOLD_ON] * 3 + [HOLD_OFF] * 2 and not s.answers[D.LINK_HOLD], s.sent
     assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}, s.sent
+    recovers(monkeypatch, wired)
 
 
 def test_firmware_without_link_hold_still_starts(wired, monkeypatch):
@@ -527,11 +559,14 @@ def test_a_lost_then_bad_argument_hold_is_released_when_the_writer_only_run_fail
     serial_with(monkeypatch, wired, {D.LINK_HOLD: ["lost", D.ST_BAD_ARG, D.ST_BAD_ARG, D.ST_BAD_ARG, D.ST_OK]})
     no_writes(monkeypatch)
     cfg = Config()
-    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
+    with writer_only_bench_skip():
         next(plain(H.radio)(cfg))
     s = wired[0]
-    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON] * 4 + [HOLD_OFF], s.sent
+    # three tries, then a release answered "bad argument" settles nothing and is asked again
+    assert holds(s) == [HOLD_ON] * 3 + [HOLD_OFF] * 2 and not s.answers[D.LINK_HOLD], s.sent
     assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}
+    assert s.closed and getattr(cfg, "_rfoundry_radio", None) is None
+    recovers(monkeypatch, wired)
 
 
 def test_an_unanswered_release_stays_possibly_held_after_a_failed_startup(wired, monkeypatch):
@@ -667,11 +702,13 @@ def test_a_plain_hold_that_fails_on_a_build_without_crash_log_blocks_every_write
     watchless(monkeypatch, wired, [[D.ST_BAD_ARG] * 8])
     no_writes(monkeypatch)
     cfg = Config()
-    with pytest.raises(D.DebugLinkError, match="LINK_HOLD was not confirmed"):
+    with writer_only_bench_skip():
         next(plain(H.radio)(cfg))
     s = wired[0]
-    assert s.closed and getattr(cfg, "_rfoundry_radio") is None
+    assert s.closed and getattr(cfg, "_rfoundry_radio", None) is None
     assert set(s.cmds()) <= READ_ONLY | {D.LINK_HOLD}, s.sent
+    assert holds(s) and all(p != HOLD_OFF for p in holds(s)), s.sent    # every take refused: nothing to hand back
+    recovers(monkeypatch, wired, "plain")
 
 
 def test_a_lost_plain_hold_is_retried_and_a_failed_one_is_let_go_of(wired, monkeypatch):
@@ -683,10 +720,13 @@ def test_a_lost_plain_hold_is_retried_and_a_failed_one_is_let_go_of(wired, monke
     wired.clear()
     watchless(monkeypatch, wired, [["lost"] * 4 + [D.ST_OK]])
     no_writes(monkeypatch)
-    with pytest.raises(D.DebugLinkError):
-        next(plain(H.radio)(Config()))
+    cfg = Config()
+    with writer_only_bench_skip():
+        next(plain(H.radio)(cfg))
     s = wired[0]
     assert holds(s)[-1] == HOLD_OFF and s.closed, s.sent
+    assert getattr(cfg, "_rfoundry_radio", None) is None
+    recovers(monkeypatch, wired, "plain")
 
 
 def test_the_observer_never_asks_for_a_hold_on_a_build_without_crash_log(wired, monkeypatch, clock):
@@ -899,11 +939,13 @@ def test_hold_lifecycle_matrix(wired, monkeypatch, clock, build, fault, stage):
     gr = go = None
     if stage == "startup":
         if fails:
-            with pytest.raises(D.DebugLinkError, match="not confirmed"):
+            with writer_only_bench_skip():
                 next(plain(H.radio)(cfg))
             p = wired[0]
-            assert p.closed and D.RADIO not in p.cmds() and p.sent[-1][1] in (HOLD_OFF, HOLD_ON, WATCHED, PLAIN)
-            assert any(x == HOLD_OFF for c, x in p.sent if c == D.LINK_HOLD)     # let go of before the close
+            assert p.closed and D.RADIO not in p.cmds() and getattr(cfg, "_rfoundry_radio", None) is None
+            # a refused take owes no handback; an unanswered one does, before the close
+            assert (HOLD_OFF in holds(p)) == (fault != "rejected_for_good"), p.sent
+            recovers(monkeypatch, wired, build)
             return
         gr, r = start(H.radio, cfg)
     elif stage == "promotion":
