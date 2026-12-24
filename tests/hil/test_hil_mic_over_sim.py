@@ -10,12 +10,14 @@ from _pytest.outcomes import Skipped
 
 import hil_config
 import rfoundry_debug as D
+import rfoundry_hil as H
 import test_hil_admission_sim as A
 import test_mic_uart_inject as M
 from test_hil_admission_sim import radio as admitted_radio, end, strict, clock, wired  # noqa: F401
 
 Link = D.DebugLink
 BURST = Link.MIC_BURST
+TX_GATE = H.Radio.tx_gate          # the real one: the admission sim's set-up stands a stub in for it
 
 
 class MicSerial(A.Strict):
@@ -131,6 +133,19 @@ def test_the_microphone_test_runs_through_the_bounded_over(keyed, monkeypatch, r
     assert_ended(r, s)
 
 
+def test_the_over_takes_its_proof_from_the_run_s_tx_gate(strict):           # noqa: F811
+    g, r = admitted_radio()
+    s = strict[0]
+    assert TX_GATE(r, True) is True             # the step the radio fixture takes for a test that may transmit
+    assert r.link._proof["txlim"] == "list" and s.limit == ("list", 1)
+    a_whole_over(r, s)
+    assert TX_GATE(r, False) is True
+    with pytest.raises((D.DebugLinkError, rfoundry_error()), match="transmit|TX|not sent"):
+        with r.link.mic_over():
+            raise AssertionError("the over opened on a blocked radio")
+    end(g)
+
+
 def test_the_opt_in_and_the_transport_come_first(keyed, monkeypatch, rig_run):
     r, s = keyed
     before = keys(s)
@@ -180,8 +195,7 @@ def test_no_over_without_a_current_transmit_list(keyed, monkeypatch, rig_run, ho
 
 
 def rfoundry_error():
-    import rfoundry_hil
-    return rfoundry_hil.RigError
+    return H.RigError
 
 
 @pytest.mark.parametrize("data", [BURST[:-1], BURST + b"\x55", b"\x00" * len(BURST), b"\x55", b"",
