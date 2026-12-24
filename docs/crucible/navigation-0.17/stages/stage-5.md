@@ -49,6 +49,9 @@ design. [Its core](../../navigation-0.17.md#the-core-of-the-design) has the rule
 
 **A value set by hand.** The set of values of [stage 1](stage-1.md), with the old plan also from Reply.
 
+**Copy to VFO.** The set of cases for each mode of [stage 1](stage-1.md), with the reply set by the Reply key, and the
+private one after OK. After a restart the VFO has the channel's own values.
+
 **The channel in use.** The set of cases of [stage 1](stage-1.md), with one more:
 
 | Then | Shown and sent |

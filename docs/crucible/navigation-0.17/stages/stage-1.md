@@ -54,7 +54,7 @@ each other, and without the chosen channel, *Talk here* has no defined plan.
 | A14 | 1 | Any | Bandwidth, squelch or a tone changed, also by Tone search | No change. The plan has the new tone or bandwidth | Dot on that value |
 | A15 | 1 | Any | Talkaround or Reverse starts or ends. Reverse not on DMR | The owner stays. Its plan is made again for the new frequency, tone, and direct or repeater use (section 5.2) | `Direct` or `Reverse` in the PTT row, with the new tone on FM. Rule 3 for your own key |
 | A16 | 1 | Any | The settings of P25, NXDN, YSF or M17 changed, for a channel that uses the radio's default | The owner stays. The channel's own value under it is the new one | As after any key press |
-| A17 | 1 | Any | The channel in use copied to the VFO | Own of the VFO, with the values of section 5.2. None and Picked: the target, timeslot and code in use, also those set by hand. Any other owner: nothing of it, and the channel's own values. **Changed from today** only after One call | No dots |
+| A17 | 1 | Any | The channel in use copied to the VFO | Own of the VFO, with the values of section 5.2. None and Picked: the target, timeslot and codes that the table there stores for the mode. Any other owner, in every mode: nothing of it, and the channel's own values. **Every transmit block goes with the copy.** A copy that is refused changes nothing. **Changed from today** in three cases: after One call, while a scan or Quick Watch listens on another channel, and on a listen-only satellite | No dots |
 | A18 | 1 | VFO, any | Frequency, transmit frequency, SFR role or mode changed, or A/B. In dual watch, A/B is A28 | The VFO's own | No dots |
 
 **Reply, Last heard and dual watch**
@@ -89,10 +89,10 @@ each other, and without the chosen channel, *Talk here* has no defined plan.
 | A36 | 1 | Scan held on a call, zone or VFO scan | Scan skip, and the skip is done | Own of the start channel | Rule 3 |
 | A37 | 1 | Scan | The operator stops it with the scan key or Back | Held: no change, and the radio stays on the held channel. **During a look at the priority channel it first tunes back to the held one, changed from today**, where it stays on the priority channel. Searching: own of the channel that the receiver is on, as today. In a VFO scan that frequency becomes the VFO's, with the VFO's own target | Home, with that channel. PTT waits for this picture and for the tuning |
 | A37a | 1 | Scan | OK in the scan's own list of channels heard opens Last heard (#604) | No change, and the scan goes on. Then a row there is A25 to A27d: a jump ends the scan, and a refused one changes nothing | Last heard |
-| A37b | 1 | Scan | A timeslot, code, tone, bandwidth or mode set by hand, Talkaround or Reverse | The scan ends, as today, on the channel in use, held or start. The change is made there: A10, A11 or A13 to A15. **Changed from today**, where it is made on the channel that the receiver is on | Home, with that channel and the change |
+| A37b | 1 | Scan | A timeslot, code, tone, bandwidth or mode set by hand, or Talkaround or Reverse turned on or off | **Accepted:** the scan ends on the channel in use, held or start. The change is made there: A10, A11 or A13 to A15. **Refused:** no change, and the scan goes on. **Changed from today**, where the change is made on the channel that the receiver is on, where a refused one ends the scan too, and where the *Talkaround* and *Reverse* keys are refused during a scan (`core/radio/radio_sm.c:14262`). Today only the combined *Talkaround/Rev* function ends it | Accepted: Home, with that channel and the change, and rule 3. Refused: the reason |
 | A38 | 1 | Scan | PTT, and the transmission starts | No change. The scan ends on the channel in use, held or start, and the plan that was shown is sent (section 5.1, rule 1) | The transmit screen |
 | A38a | 1 | Scan, dual watch, Quick Watch | PTT is refused | No change. The scan or watch goes on, and the press is used up | The reason |
-| A39 | 1 | Any | Quick Watch starts or ends | Starts: own of the marked slot, or refused when that slot is empty, deleted or cannot be tuned. With no slot filled: A39a. Ends: own of the channel that is then selected | Rule 3 if it ended by itself |
+| A39 | 1 | Any | Quick Watch starts or ends | Starts: own of the marked slot, or refused when that slot is empty, deleted or cannot be tuned. **Changed from today**, where PTT uses the first filled slot when the marked one is empty, and goes on with the channel that the receiver is on when the marked one cannot be tuned. With no slot filled: A39a. Ends: own of the channel that is then selected | Rule 3 if it ended by itself |
 | A39a | 1 | Quick Watch | No slot is filled any more | No channel in use, and a chosen channel ends too. PTT is refused until a slot is added (then own of it) or Quick Watch ends (A39) | The Empty view, `No slot: add a channel` |
 | A41 | 1 | Quick Watch | The marker is moved by hand: no group call heard on that slot, the newest one cannot be answered, or before #604's Stage 3 | Own of the marked slot, its stored values | The marked slot's PTT row |
 | A42 | 1 | Quick Watch | Auto moves the marker | Own of the marked slot, its stored values | Rule 3 |
@@ -110,10 +110,10 @@ each other, and without the chosen channel, *Talk here* has no defined plan.
 | A50 | 1 | Satellite | Doppler step | No change, and no new plan | The frequency |
 | A51a | 1 | Satellite, without dual watch before it | Tracking ends | Own of the channel from before | Drawn before PTT is allowed. If tracking ended by itself: rule 3 with its full second |
 | A51b | 1 | Satellite, with dual watch that waits | Tracking ends, or is refused at its start | Dual watch goes on. The side that was selected is in use again, with its kept record, so a picked target stays. The other side has its own | The same |
-| A51c | 1 | Satellite, any | You select another channel, or start a VFO scan | Tracking ends, and that action's own row counts: A1, or A32. In dual watch with another channel: A30, and the other side keeps its record. A VFO scan also ends a dual watch that waits. Both records end, and do not come back after the scan | As in that row |
+| A51c | 1 | Satellite, any | You select another channel, copy to the VFO, or start a VFO scan | Tracking ends, and that action's own row counts: A1, A17, or A32. In dual watch with another channel: A30, and the other side keeps its record. A VFO scan also ends a dual watch that waits. Both records end, and do not come back after the scan | As in that row |
 | A52 | 1 | None | Roaming settles on another site. A site that is only tried changes nothing. It does not search while a target or a value is set for now, as today | Own of the new channel | Rule 3 |
 | A53 | 1 | Any | Hotspot or the SFR repeater role starts | PTT is refused (section 5.1). A scan or Quick Watch ends, and no owner is kept | Its screen |
-| A54 | 1 | Hotspot or repeater | It ends | Own. If dual watch goes on, own on both sides. **Changed from today**, where a value for now stays | |
+| A54 | 1 | Hotspot or repeater | It ends | Own. If dual watch goes on, own on both sides. **Changed from today** for the hotspot, where a value for now stays. The end of the repeater role does not touch these values today | |
 | A55 | 1 | Any | APRS, a DMR data message, a WIRES-X command or a debug link detour uses the radio for a moment | No change. A record is used only on the channel it was made for. A command that has to end a scan or a watch does so as today, and the row of that end counts. A detour never brings back a record that has ended, and appendix E says what it may send. If another channel is then in use: own of that one. **Changed from today**, where APRS ends a picked target | |
 | A56 | 1 | Any | The operator's PTT starts a transmission | No change of the target, except A8a and A8b. A scan ends: A38. Other transmissions: A55 | |
 | A57 | 1 | Any | A transmission ends | No change. Only when it was the operator's own, to the talkgroup of Automatic, the time of Automatic starts again (section 5.5) | |
@@ -336,6 +336,58 @@ it again after a restart:
 | TG 93 picked, and then one call to TG 91 | TG 3100 TS2 CC1 |
 | Each of these, with low power and 12.5 kHz set for now | Those too |
 | FM with Reverse on and a tone set for now before it | The frequencies and tones that Reverse uses |
+| One call to TG 91, on a channel with timeslot 1 and color code 7 set by hand before | TG 3100 TS2 CC1 |
+| A scan that started on A searches, and the receiver is on C | A |
+| A scan is held on B and looks at the priority channel | B |
+| Quick Watch: A is in the marked slot, and the receiver is on C | A |
+
+**Copy to VFO, the transmit blocks** (stage 1). In each case PTT is refused on the channel, then in the VFO, then in the
+VFO after a restart, and then after the VFO was set to another mode and back:
+
+| Channel | PTT in the VFO |
+|---|---|
+| Conventional P25, marked encrypted, **receive-only not set** | Refused: encrypted. Nothing is sent |
+| NXDN whose system is missing, and NXDN whose system does not allow transmitting | Refused |
+| DMR with AES whose key is not in the radio | Refused. The VFO has the number of the key and not the key. With the key loaded: sent with AES, never in clear |
+| Receive-only, in FM, DMR, P25, NXDN, YSF and M17 | Refused: receive-only |
+| A listen-only satellite that is tracked. Here the last step is left out | Refused: receive-only, and tracking has ended |
+| Each of these, with a reply set or low power for now, and with a target picked where the mode allows it | Refused, as without it |
+
+**Copy to VFO in each mode** (stage 1). After each copy the test reads every field that section 5.2 lists for the mode,
+and reads them again after a restart. **A temporary reply is set through the owner record in stage 1. Stage 5 runs the
+same cases from the Reply key:**
+
+| Before the copy | Stored in the VFO |
+|---|---|
+| Stored P25 channel, TG 100, NAC 293. A reply to TG 200 on NAC 300. Then a private reply to unit 1234567 | TG 100, NAC 293, a group call. Both times |
+| Stored NXDN channel, group 100, RAN 1. A reply to group 200 on RAN 2. Then a private reply to unit 1234 | Group 100, RAN 1, a group call. Both times |
+| Stored YSF channel, DG-ID 12 in both directions. A reply on DG-ID 34 | 12 in both directions |
+| Stored M17 channel to `@ALL`, CAN 0. A reply to the caller `N0CALL` on CAN 5 | `@ALL`, CAN 0 |
+| DMR, TG 3100 TS2 CC1. A reply to TG 91 TS1 CC7. Then a private reply | TG 3100 TS2 CC1. Both times |
+| The same five with Row, Slot, Jump and Automatic, where the mode has them | The same |
+| YSF, DG-ID 34 set by hand, and voice mode VW set by hand | 34 in both directions, and VW |
+| M17 with the monitor open | Hear every CAN on. The CAN and the destination are the channel's own |
+| P25 and NXDN with the monitor open | The channel's own codes and group |
+| A channel with its mode changed to P25 or NXDN for now, and TG 200 picked. Then a unit picked | TG 200. Then that unit, a private call |
+| The same, and then a reply to TG 300 | The radio's own group for the mode. Not 200 and not 300 |
+| Stored P25, NXDN and M17 channel, with a code or a target set by hand for now | The channel's own |
+| A trunked channel, a frequency outside the bands, a mode or an NXDN rate that the radio cannot run, a copy in the VFO, during a transmission and in hotspot mode | Nothing. The VFO is as it was, and the scan or the owner is too |
+
+**A change during a scan, the set of cases** (A37b, stage 1). The scan started on A. Each line is run while it searches
+with the receiver on C, while it is held on B, and during a look at the priority channel in both cases:
+
+| Change | Result |
+|---|---|
+| The *Talkaround* key, turned on and later off, on an FM and on a DMR channel through a repeater | The scan ends. The change is on A, or on B. Nothing changes on C or on the priority channel |
+| The *Reverse* key, turned on and later off, on FM | The same |
+| The *Talkaround/Rev* function, through all its steps | The same |
+| Timeslot, color code, tone, bandwidth and mode | The same |
+| *Reverse* on DMR | Refused. The scan goes on, and no value and no owner changed |
+| *Talkaround*, *Reverse* and *Talkaround/Rev* where receive and transmit frequency are the same, on a receive-only channel, and on an SFR channel | Refused where they are refused today without a scan. The scan goes on |
+| A mode or a bandwidth that the channel cannot use | Refused. The scan goes on |
+| Each accepted change, with PTT pressed before the new picture | Nothing is sent until PTT is released and pressed again, or the picture is drawn (rule 3) |
+| Each accepted change, with PTT pressed after the new picture | The plan on the screen: A or B, with the change |
+| Each refused change, and then PTT | As without the change: A38 |
 
 **Satellite and the VFO, two more sets** (section 5.1, stage 1):
 
@@ -368,7 +420,7 @@ TG 91 is in use. Settings is open when its time ends. The times count from that 
 
 | Stage | Tests (in `tests/host`) |
 |---|---|
-| 1 | **Every row of appendix B that starts with 1, asserts the plan.** A call to TG 91 on a channel with TG 3100, reply window on: **the call screen that was drawn shows `PTT TG 3100 TS1 CC1` before the first PTT**, and `PTT replies` is nowhere. Then PTT during the call sends 3100 and no window follows. The same line in P25, NXDN, YSF and M17, on each display size, in large text, with the monitor open, with a scan stopped on the call, and in dual watch with the call on either side. The notice after a private call shows the line too. PTT after the call ended by itself sends 91 after the first second. After a private call: 3100. Last heard: OK on each kind of row (group, FM, private, all call, no target, code that differs, code not known, channel deleted, edited and moved, VFO changed) and *Reply privately*, **then PTT on Home**: A27a to A27d. Today's picker and each other list: a contact with no timeslot, with the same one and with another one, a caller with no contact, after a timeslot set by hand, after a jump, during the time after the call and when it ends, and in each other mode. **The later parts are not there yet**: no Reply key (*Call back* only), no private question, a marked slot of Quick Watch with stored values only when it is built without #604's Stage 3, one call from the picker, no shortcut list. Receive-only channel A with transmit channel B, both ways round, in dual watch, Quick Watch and scan. The marked slot empty, deleted, or not tunable. The dual side not tunable. PTT 1 ms before and after: a scan stops, a scan moves on, the marker moves by itself, talk back, the reply window ends, a row times out. The sets above for a value set by hand, *Talk here*, the channel in use, a held scan, Satellite, the VFO and a menu. The PA level guide, with its test armed: something ends the test while PTT is held, and nothing is sent until PTT is released and pressed again (`pa_wait_release`, `core/radio/radio_sm.c:14326`). FM with and without a transmit tone, and with Reverse and Talkaround: the frequency and tone on the screen are those sent. PTT refused while the scan searches and while it is stopped: busy, receive-only, and refused late by the transmitter. The scan goes on with the key held. It then stops on a free channel, and the second of rule 3 ends: nothing is sent until a new press. A digital start whose permit tone is delayed (P25, NXDN, YSF, M17 and DMR), and in that time the channel or frequency changes, or PTT is released: never the new channel, and no second try. The scan, Quick Watch and dual watch moving to another channel **while PTT waits**. The channel edited or deleted during a call |
+| 1 | **Every row of appendix B that starts with 1, asserts the plan.** A call to TG 91 on a channel with TG 3100, reply window on: **the call screen that was drawn shows `PTT TG 3100 TS1 CC1` before the first PTT**, and `PTT replies` is nowhere. Then PTT during the call sends 3100 and no window follows. The same line in P25, NXDN, YSF and M17, on each display size, in large text, with the monitor open, with a scan stopped on the call, and in dual watch with the call on either side. The notice after a private call shows the line too. PTT after the call ended by itself sends 91 after the first second. After a private call: 3100. Last heard: OK on each kind of row (group, FM, private, all call, no target, code that differs, code not known, channel deleted, edited and moved, VFO changed) and *Reply privately*, **then PTT on Home**: A27a to A27d. Today's picker and each other list: a contact with no timeslot, with the same one and with another one, a caller with no contact, after a timeslot set by hand, after a jump, during the time after the call and when it ends, and in each other mode. **The later parts are not there yet**: no Reply key (*Call back* only), no private question, a marked slot of Quick Watch with stored values only when it is built without #604's Stage 3, one call from the picker, no shortcut list. Receive-only channel A with transmit channel B, both ways round, in dual watch, Quick Watch and scan. The marked slot empty, deleted, or not tunable. The dual side not tunable. PTT 1 ms before and after: a scan stops, a scan moves on, the marker moves by itself, talk back, the reply window ends, a row times out. The sets above for a value set by hand, *Talk here*, the channel in use, a held scan, a change during a scan, Copy to VFO with its transmit blocks and its modes, Satellite, the VFO and a menu. The PA level guide, with its test armed: something ends the test while PTT is held, and nothing is sent until PTT is released and pressed again (`pa_wait_release`, `core/radio/radio_sm.c:14326`). FM with and without a transmit tone, and with Reverse and Talkaround: the frequency and tone on the screen are those sent. PTT refused while the scan searches and while it is stopped: busy, receive-only, and refused late by the transmitter. The scan goes on with the key held. It then stops on a free channel, and the second of rule 3 ends: nothing is sent until a new press. A digital start whose permit tone is delayed (P25, NXDN, YSF, M17 and DMR), and in that time the channel or frequency changes, or PTT is released: never the new channel, and no second try. The scan, Quick Watch and dual watch moving to another channel **while PTT waits**. The channel edited or deleted during a call |
 | 1, not the operator | **Every row of appendix E that is not the operator's PTT, asserts the plan**, with a target picked by the operator that must not appear in it. Hotspot: a host burst for each timeslot and mode, before, during and after a refused PTT key. Satellite: PTT on an uplink with CTCSS during a Doppler step, 1 ms before and after it, refused in no case. Satellite A tracked and B highlighted, on every satellite screen and size: the screen that was drawn names A with its uplink and tone, and PTT sends those, or PTT is refused. The arm burst sends 74.4 Hz, and the tone of the channel is back afterwards. A listen-only pass refuses PTT and the arm burst. SFR user and extended range: the values of section 5.6. Repeater role: PTT is refused, and the repeat goes on. A private call never opens the reply window |
 | 1, keys | `inputTest`, on FM and on each digital mode: a key and PTT in the same sample, in both orders of the key map. A key whose action still waits in the queue, and a full queue. A frame drawn with the plan before: PTT waits. The key accepted but no frame drawn: PTT waits. PTT released while it waits: nothing is sent. A DTMF key held past the end of the transmission: nothing. PTT just before and just after the hold time. PTT released before the number. A key down before DTMF is ready. A lost microphone link while a key is held, then PTT. Keys locked. Press and hold assigned to different jobs, and Reverse or Talkaround on either. The screen 100, 499 and 600 ms late. VOX, a computer, Bluetooth and the 1750 Hz key in each |
 | 1, owners | Every row of appendix A that starts with 1, and leaving channel A and coming back. Dual watch started on A with TG 91 picked: A keeps it, and B has its own. APRS sends while TG 91 is picked: it stays. A change to a zone that has the same channel first: no change. The hotspot starts and ends with TG 93 picked on the other side of dual watch: own on both sides. A waiting DMR data message at each change. WIRES-X |
@@ -386,5 +438,5 @@ TG 91 is in use. Settings is open when its time ends. The times count from that 
 - *Talk here*: a computer that empties one slot of several is not *Clear slot*, and the chosen channel stays. *Clear
   slot* ends it, and so does the end of the last filled slot.
 - A15 and A17: the tables for Talkaround, Reverse and Copy to VFO are in section 5.2 of the design. A2, A17, A33b, A37,
-  A37b, A48, A54 and A55 differ from today, and the reason is in the row.
+  A37b, A39, A48, A54 and A55 differ from today, and the reason is in the row.
 - Test both orders of merging with #604's Stage 3.
