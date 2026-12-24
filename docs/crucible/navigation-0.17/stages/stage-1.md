@@ -85,7 +85,7 @@ includes:
 - **for the separate work of decision 20, and marked as belonging to it:** each writer of the codeplug (USB programming,
   TFTP, and every save with several records), with the first moment when stored data can change, where it reports its
   end, and where it can fail after a part was changed. Also the time between a write and its reload, and what can read
-  from storage or transmit in it. Navigation changes nothing at these places, except for the open row below
+  from storage or transmit in it. At these places navigation adds only the five moves below
 - **the places where the carrier really comes on**, and not only the callers of `key_tx()`, with what each start sends
   and where each value comes from
 - emergency and trunking, in builds that have them: the request or control burst, and the voice after a grant, in rows
@@ -125,7 +125,8 @@ A place that needs no identity gets a row too, with the reason. This is also so 
 3. If the inventory shows more work than the estimate of stage 1 (1,725 to 3,800 bytes), building stops, and Dave gets
    the new size.
 4. The switch stays off until every row has a test that passes. The rows marked for the separate work of decision 20 are
-   the exception: stage 1 only writes them down.
+   the exception: stage 1 only writes them down. 0.17 is not released until that work is in and covers the five moves
+   below (decision 21).
 
 **Known rows to start with.** They come from the reviews. They are a start and not the whole list. *Where today's code
 does it another way*, below, has more of them with their lines.
@@ -135,19 +136,44 @@ does it another way*, below, has more of them with their lines.
 | The SO-50 arm and *Pass squelch* | `core/ui/ui_satellite.c:975`, `core/radio/radio_task.c:847`, `core/radio/radio_sm.c:10480` | The tracking session on the screen. The need for an arm is checked again before the carrier really starts | T21 |
 | The timer of the arm | `core/radio/radio_sm.c:15602` | That arm | T21 |
 | A contact that the channel uses | `core/radio/radio_sm.c:3113`, `:3214`, `reload()` at `:11857` | What the channel sends | T22 |
-| PTT and every other start from the first byte of a codeplug write to the end of its reload. **Belongs to the separate work** (decision 20) | The writers of the codeplug, and the conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | Written down as it is today. Navigation changes nothing here | None in stage 1 |
-| Five moves that the radio makes by itself, and that would read a channel from storage where today's radio does not (the table in section 5.2). They matter between a codeplug write and its reload, and after a write that was cut off. **Open: to be decided before 1a** | A scan or Quick Watch that cannot go on: `core/radio/radio_sm.c:6882` to `:6884`, and `scan_stop()` at `:6602`. The start channel: `scan_stop()` with `cancel`. A refused PTT: `:10321`. The end of tracking: `:1775` to `:1846`. Hotspot and bench: `:10899`, `:10997` and `hotspot_leave()` at `:10946`. The read is `channel_read()` (`:1150`) | The stored place, the start channel, or the channel where the receiver was. No rule is made for it here | To be named with the decision |
+| PTT and every other start from the first byte of a codeplug write to the end of its reload. **Belongs to the separate work** (decision 20) | The writers of the codeplug, and the conditions of the reload: `core/radio/radio_sm.c:15363` to `:15372` | Written down as it is today. Navigation adds only the five moves of the next row | None in stage 1 |
+| Five moves that go back and read a channel from storage where today's radio does not. They matter between a codeplug write and its reload, and after a write that was cut off. **Decided** (decision 21): they go back as designed, without an extra copy in memory | *The five moves*, below | The stored place, the start channel, or the channel where the receiver was | The moves: T19, and the rows A33a, A36, A39, A51a and A54. Their protection belongs to the separate work and has no test here |
 | PTT and WIRES-X after the slots of Quick Watch were edited, or during a scan | The separate fix for 0.16 (Orca item 186) makes both transmit only on the channel that the screen names. It is carried to 0.17 | The channel on the screen. **Stage 1 builds on that check, and does not add a second one beside it** | The tests of that fix, which must still pass |
 | A DMR message that waits | `core/dmr/dmrDataService.c`, `tx_target_edit()` of #603 (`core/radio/radio_sm.c:1660`). Which channel it goes to while dual watch, a scan or Quick Watch runs: `data_bind()` at `:8251`, `data_to_selected()` at `:8205` and `data_held()` at `:1648` of #603. Another selection while it waits: `dual_start()` at `:7551`. A stop just after sending: `scan_stop()` at `:6728` | The effective transmit frequency, mode, timeslot and code in use on the channel where PTT talks. 1c makes these functions and the check in the menu (`data_deny()` at `:4311`) use the channel in use of section 5.1 in every state, also when a scan is stopped just after sending: `scan_stop()` of #603 looks at the message first only when it goes back to the start | T23, with the rows marked 1c |
 | The outer ring of DMR data, before the data service takes an item | `dmrAirQueue.c:332` to `:410` of #603. A change of the values in use empties the service's own lists, but not this ring | To be written down: either the values in use when the item was put in the ring, or the rule that a late item is sent with the new values | T23, a change before the service takes the item and after it |
 | The permission to send DMR data, and the bursts that are ready but not on the air | `dmrDataService.c:2359` to `:2492` of #603 | The effective values at the time of the permission | T23, a change to other values and back before the first burst |
 | Registration (ARS): the values that it compares, and its waiting time | `core/radio/radio_sm.c:4862` to `:4893` and `dmrDataService.c:42` to `:49`, `:1676` of #603 | Receive **and** transmit frequency, timeslot and code. That is not the same as for a message | T23, a change of only the receive frequency |
-| DMR data that the radio sends by itself while dual watch, a scan or Quick Watch runs: position, registration, IP, APRS over DMR | `dmrDataService.c:1622`, `:1964`, `core/aprs/aprs.c:303` and `dmrAirQueue.c:332` of #603 | Nothing today: it uses the channel that the receiver is on (the table in section 5.6). Today's firmware does this too, and it is **open in #603**. Written down as it is, not changed or designed here | T23, the row for this data |
+| DMR data that the radio sends by itself while dual watch, a scan or Quick Watch runs: position, registration, IP, APRS over DMR | `dmrDataService.c:1622`, `:1964`, `core/aprs/aprs.c:303` and `dmrAirQueue.c:332` of #603 | Nothing today: it uses the channel that the receiver is on (the table in *DMR data, the starting list for 1c*). Today's firmware does this too, and it is **open in #603**. Written down as it is, not changed or designed here | T23, the row for this data |
 | The first receiver, when the second one fails and the radio goes on with one | `core/radio/radio_sm.c:6316` to `:6318` of #603 | The selected side. The receiver's channel becomes no side | T13, T23 |
 | A key that waits in the queue | `core/input/input_task.c:56` to `:69`, `:204`. The screen reads the state again before it handles the key: `core/ui/ui.c:241` to `:264` | The last completed picture at the press | *A key that waits* |
 | Satellite channels that a computer writes | `core/debuglink/debuglink_satellite.c:255`, `core/satellite/channels.c:90` to `:148`. The template is read again for every channel | One template and one list of satellites, from the request that was accepted | *Satellite channels from a computer* |
 | The list of passes is made again | `core/radio/radio_task.c:309` to `:324`, `core/satellite/service.c:216` to `:248` | It never stops tracking | T9, T19 |
 | The satellite that is stored as selected | `core/satellite/ui.c:92` to `:107`. Today it is stored before the request is made | Stored only when the core has accepted the start | T9, T14 |
+
+**The five moves** (section 5.2, decision 21). The read is `channel_read()` (`core/radio/radio_sm.c:1150`). Some of
+these moves are started by a key and not by the radio itself:
+
+| Move | Today | What to trace |
+|---|---|---|
+| a. A scan or Quick Watch cannot go on (A33a, A39) | It stays on the channel that it read last: `scan_stop(false)`, `:6819` to `:6860` and `:6882` to `:6884` | When the operator ends Quick Watch, it can already read its origin again (`:6560` to `:6602`) |
+| b. A zone scan moves on from a held call, by itself or after Scan skip (A33a, A36) | The start channel is read only when it is needed. PTT while the scan searches reads it already (`:6643`, `:10321`) | Going on already reads the candidates and the next channel (`:6081`, `:6868` to `:6895`). The plan of the start channel is one more read |
+| c. PTT or a DMR message is refused in a zone scan (section 5.1) | Voice: PTT can stop the scan before it is refused (`:10321` to `:10349`), and the receiver stays. In #603, a failed tuning stops the scan (`:8271`), but a refused permission holds the radio until the ten seconds are over (`:4862`) | Name which refusal is compared. The new way can read twice: to try, and to go back |
+| d. Tracking ends without a dual watch that waits (A51a) | The channel's own values come back from the memory of the session (`:1775` to `:1846`). After a scan or Quick Watch, that is the channel where it stopped | The read of the stored place |
+| e. Hotspot mode or the bench mode ends, and it was started from a scan or Quick Watch (A54) | The radio tunes to the channel where the scan or Quick Watch stopped, which it has in memory (`:10899`, `:10946` to `:10962`, `:10997`, `:11019`) | The read of the stored place, when that is another channel |
+
+The move cannot wait for the reload, because nothing tells the radio core that a computer is writing. It sees only that
+a write has ended. The frequency of a VFO is in memory, but a contact or a list that it uses can come from storage.
+
+**Other reads in the same time**, for the inventory to trace. They belong to the separate work too:
+
+- Already so today: the steps of dual watch, also to a channel in another zone (`:6128` to `:6145`, `:6177` to `:6215`,
+  `:6819` to `:6824`), the steps of Quick Watch (`:7051` to `:7061`, `:7143`), and the look at the priority channel and
+  the way back (`:6697` to `:6713`, `:6868` to `:6895`).
+- To check, because navigation can add a read: the return to the selected side when dual watch cannot go on (A31), where
+  today's radio stays in place. Also the resolved values of a chosen channel, the tuning for a DMR message, and the way
+  back after a refusal outside a zone scan.
+- A channel that is only partly written and an old contact can together make a plan that looks right and is not meant.
+  The full second does not show that a record is complete.
 
 ## Changes of owner (appendix A)
 
@@ -660,10 +686,26 @@ satellite:
 **The change in T22 counts from the reload that takes it over.** The time between the write and that reload is separate
 work (section 5.2, decision 20) and has no test here.
 
+**T22 with a chosen channel** (1a with a fixture, and again in 1e). Quick Watch runs. The chosen channel B is in no
+slot, and A is the marked slot. Each edit is made alone: first the record, then only the contact, so that the channel
+sends something else.
+
+| Edit | Result |
+|---|---|
+| A | Nothing changes for B: it stays in use with what was set for now, and Quick Watch goes on. A press of PTT and a message still go to B. When A comes into use later, its new values count |
+| B, its record | PTT is refused until a channel is selected (A47). It never uses A instead |
+| B, only what it sends | B stays in use, with its Own by the new values (A47a). A stays as it is |
+| A again, with no chosen channel | A is in use, so A47 or A47a counts for A |
+
+**T22 for channels that are not in use, and for late work.** An edit of the other side of dual watch, of a slot that is
+not marked and of the stored place during a scan. A save by the channel itself, and an edit by a computer just before
+its reload: only the result of the own save keeps the channel in use. Work that started before the values changed does
+nothing, also when they have changed back since.
+
 **DMR messages, more cases of T23.** The rows without a mark describe what #603 does at `13b3ab770`. That pull request
-is still in review. If it changes, they follow it. **The rows marked 1c are the rule of section 5.6 that stage 1 adds:**
-a message goes where PTT would go at the moment of sending, or is refused with the same reason. 1c tests them, and 1e
-runs them again with a press of PTT in the same state. Both then use the same channel, or both are refused. "A message"
+is still in review. If it changes, they follow it. **The rows marked 1c are what stage 1 adds**, by the rules of section
+5.6. 1c tests them, and 1e runs them again with a press of PTT in the same state. Both then use the same channel, or
+both are refused, except for reasons that count only for DMR data, such as a missing DMR ID. "A message"
 is a text, a call alert or a radio check. In each case the other channels have other effective transmit values, unless
 the row says something else.
 
@@ -687,13 +729,15 @@ the row says something else.
 | **1c.** The channel in use cannot be tuned when a message is sent: in a zone scan and a VFO scan that search or have stopped, in Quick Watch, and in dual watch | The message is refused as PTT is. It fails with `Channel not available`, is shown as failed, and nothing is sent on another channel. Nothing else changes: the receiver goes back to where it was, and the scan, dual watch or Quick Watch goes on with the same place, start channel, selected side and marker |
 | **1c.** The tuning fails only when the radio already stays on the channel for the message, for example when it follows to the other side of dual watch or to the new slot | The message fails and is shown as failed. The scan or the watch goes on as after a message that was delivered |
 | **1c.** The same, and the scan or the watch cannot go on either | It ends by the rule of section 5.2: a scan and Quick Watch go back to where they started, and dual watch ends on the selected side |
-| The channel refuses data for ten seconds without a break | The scan or the watch goes on, and the first change to other effective values ends the message. A message that is sent after that keeps the radio on the channel again |
+| **1c.** The channel refuses data for ten seconds without a break | The scan or the watch goes on. A message that is not sent yet fails then, is shown as failed, and is never sent later. The next message that is sent by hand keeps the radio on the channel again |
+| **1c.** Channels A and B have the same effective values. A is in use and refuses, and B permits. A message is sent on A, and more than ten seconds pass, so that the scan, dual watch or Quick Watch goes on and comes to B | Nothing is sent on B. The message has failed and is shown as failed. The next message that is sent by hand works |
+| **1c.** The ten seconds pass while a message is already on the air, or while the radio waits for its answer | Nothing changes for that message |
 | A scan is started while a message waits | It begins when the message is delivered or has failed |
 | **1c.** The radio listens to an analog channel, and then to a receive-only channel, when the menu is asked to send. The channel in use can send DMR data | The menu accepts the message, and it goes out on the channel in use |
 | **1c.** The other way round: the radio listens to a DMR channel, and the channel in use is analog, and then receive-only | The menu refuses and shows the reason. Nothing is sent. When the channel in use becomes such a channel only after the menu has accepted the message, the message fails and is shown as failed |
 | A message that has already been on the air, and the operator changes the effective values | It goes to its end. It is not tried again |
 | Two receivers | The second receiver goes on listening. When it fails and the first one does both: as with one receiver |
-| Position, registration, IP and APRS over DMR while dual watch, a scan or Quick Watch runs, and no message waits | They do not keep the radio there. The table in section 5.6 says what can get lost and what can go out on the other channel. That is open in #603, so this row follows its answer. While a message waits, they go out on its channel |
+| Position, registration, IP and APRS over DMR while dual watch, a scan or Quick Watch runs, and no message waits | They do not keep the radio there. The table in *DMR data, the starting list for 1c* says what can get lost and what can go out on the other channel. That is open in #603, so this row follows its answer. While a message waits, they go out on its channel |
 | The place changes before the data service takes the message from the outer ring, and after it | As the row of the inventory for the ring says |
 | Only the receive frequency changes | The message stays. The waiting time of a registration can start again |
 | A timeslot or a code by hand, a picked contact with its own timeslot, a save, and Back | It counts as a change only when the effective values are different afterwards |
@@ -725,6 +769,8 @@ after the check, and one before the write. A change is let in at each of them.
 | Every write counts as a change | T22, the second run. T19 |
 | DMR data uses the channel's stored timeslot, or a message takes the voice target | T23 |
 | A message goes out on the channel that the receiver is on, or dual watch, a scan or Quick Watch goes on while it waits | T23, the cases with dual watch |
+| An edit of the marked slot changes or ends the chosen channel, or an edit of the chosen channel is not seen | T22 with a chosen channel |
+| An unsent message is kept after the ten seconds, and goes out on another channel with the same values | T23, the rows about ten seconds |
 | A message goes to the marked slot although there is a chosen channel, to any channel when the marked slot is empty, or to the start channel during a look at the priority channel. After a failed tuning the scan or the watch stops, or goes back to where it started although it can go on. After the marker is moved, a waiting message is sent on the old slot, or the radio stays there until the message is done. The menu checks the channel that the receiver is on | T23, the rows marked 1c |
 | The identity of a key is taken when the key is handled | *A key that waits* |
 | A scan that cannot go on stays where the receiver is, or *Scan resume: Stop* goes back | T19 |
@@ -814,6 +860,76 @@ TG 91 is in use. Settings is open when its time ends. The times count from that 
 | 1, keys | `inputTest`, on FM and on each digital mode: a key and PTT in the same sample, in both orders of the key map. A key whose action still waits in the queue, and a full queue. A frame drawn with the plan before: PTT waits. The key accepted but no frame drawn: PTT waits. PTT released while it waits: nothing is sent. A DTMF key held past the end of the transmission: nothing. PTT just before and just after the hold time. PTT released before the number. A key down before DTMF is ready. A lost microphone link while a key is held, then PTT. Keys locked. Press and hold assigned to different jobs, and Reverse or Talkaround on either. The screen 100, 499 and 600 ms late. VOX, a computer, Bluetooth and the 1750 Hz key in each |
 | 1, owners | Every row of appendix A that starts with 1, and leaving channel A and coming back. Dual watch started on A with TG 91 picked: A keeps it, and B has its own. APRS sends while TG 91 is picked: it stays. A change to a zone that has the same channel first: no change. The hotspot starts and ends with TG 93 picked on the other side of dual watch: own on both sides. A DMR data message, new and waiting, at each change (T23). A contact that changes, and PTT after the reload (T22). WIRES-X |
 
+### DMR data, the starting list for 1c
+
+These are cases to check against the code of PR #603 as merged. **They are a starting list and not rules of the
+design.** The rules are in section 5.6. The cases of T23 above test them. Lines are of #603 at `13b3ab770`.
+
+**Which channel, and the order of things:**
+
+- The selected side of dual watch, the chosen channel or else the marked slot, the channel on which a scan has stopped,
+  also during a look at the priority channel, or the start channel of a scan that searches (section 5.1).
+- #603 first tunes to the channel, and only then takes the message (`data_bind()`, `core/radio/radio_sm.c:8251`). All
+  tries go out there, and the radio waits there for the answer.
+- A scan or a watch that is stopped before the radio has taken the message: the message still belongs to the channel
+  that was in use when it was sent. The stop then counts as any other change of place.
+- A message that waits while the operator selects the other side, puts another channel on the selected side, turns dual
+  watch on, or moves the marker. Test both orders in the queue, with and without a chosen channel, with the same and
+  with other values, and with one more move of the marker just before the first burst.
+- The menu checks the channel in use, and not the one that the receiver is on (`data_deny()`, `:4311`).
+
+**When a message ends:**
+
+- "Effective" values are those that the transmitter is set to at that moment. The same values written again are no
+  change. A change to other values and back is two changes.
+- After a reload the permission is needed again, also when the four values are the same.
+- The channel cannot be tuned when the message is sent: `Channel not available`, and the receiver goes back to where it
+  was. The scan keeps its timers and its list. If the way back fails too, use a safe state that is not available, and
+  send nothing.
+- The tuning fails later, while the radio stays there for the message: the scan or the watch goes on as after a message
+  that was delivered. A refusal at the start and a failure while the radio follows a later selection are two cases.
+- A message that has been on the air goes to its end when the values change. It is not tried again, and its answer is
+  accepted for one more waiting time (`dmrDataService.c:2412` to `:2443`).
+- The ten seconds: #603 marks `data_stuck`, and `data_held()` then no longer holds the radio
+  (`core/radio/radio_sm.c:1648`, `:4862` to `:4877`, `:7870` to `:7884`, `:8257` to `:8267`). The data service still
+  has the message, and asks for the permission of the channel that the receiver is on. So 1c has to end the message
+  there.
+- A Tier III grant (off in Crucible releases) is exempt: the system moves the message to the channel that it grants.
+
+**The other data, the ring and registration:**
+
+- `tx_target_edit()` and `dmr_configure()` (`core/radio/radio_sm.c`) and `tx_start_data()`
+  (`core/dmr/call/dmr_call.c`) already use the timeslot and code in use, so nothing is worked out a second time.
+- The outer ring keeps items that the service has not taken yet. A change of the values does not empty it.
+- Registration also looks at the receive frequency, and starts only when all values have stayed the same for about five
+  seconds (`core/radio/radio_sm.c:4879`). A new timeslot or code can start a new registration, because it can be another
+  network. It may not start while dual watch or a scan keeps changing the values.
+
+**What 1c adds to #603:** the chosen channel, the refusal for an empty slot, the held channel during a look at the
+priority channel, a waiting message that follows the marker, a scan that is stopped just after sending, the scan or
+watch that goes on when the channel cannot be tuned, the check in the menu, and the end of an unsent message after ten
+seconds.
+
+**The pull request says** which checks of PTT count only for voice, which busy states a message may wait for, and where
+the permission is checked for the last time before the first burst. *Refused means that everything goes on* in section
+5.2 is about checks that never tune. PTT and a message can also be refused after the radio has tuned (section 5.1,
+rule 2), and then the receiver goes back.
+
+**Position, registration, IP and APRS over DMR while no message keeps the radio on a channel.** On a radio with one
+receiver, dual watch, a scan or Quick Watch goes on. The data then uses the channel that the receiver is on at that
+moment, and a change to other effective values ends what waits. Radios with two receivers have this only in a scan and
+in Quick Watch, and in dual watch while the second receiver does not work. This is open in #603. Today's firmware does
+it too:
+
+| Data | Can it get lost? | Can it go out on a channel that is only listened to? |
+|---|---|---|
+| A position by APRS over DMR | Yes: when that channel is not DMR, when other data is being sent, or when the radio goes on before it is on the air. It is not sent again. The next one is the next beacon | Yes |
+| A location report that a server or a radio has asked for at intervals | Yes, that one report. The next one comes after the interval | Yes |
+| The answer to a request for the location | Yes, when it waits to be sent and the radio goes on | Yes, when the radio has gone on before it prepares the answer |
+| A registration | One that waits ends, and has used one of its six tries. The next try follows its schedule. After the last one there is none until something changes or the server asks | Yes, when the receiver stays there for about five seconds, for example during a call. The radio then registers with the values of that channel. Signing off goes out on the channel that the receiver is on |
+| IP packets | Yes: one that the data service has already taken. One that waits in the outer ring stays, until it is too old | Yes, one from the outer ring |
+| Acknowledgments and other answers of the radio | Yes, when the radio goes on before they are sent | No. They go out where the request was heard, or not at all |
+
 ## Starting point for the code
 
 **A help for whoever writes stage 1, and no rule.** The design says what must hold (section 5.2). How the code does it
@@ -844,7 +960,7 @@ is decided in the review of each pull request. Line numbers are those of the bas
 | A scan is told to stay on its channel | `scan_stop(…, false, …)`. *Two checks of the code* has the callers that stay |
 | A scan, dual watch or Quick Watch ends by itself where the receiver is | `core/radio/radio_sm.c:6821` to `:6883`, `:7511`, `:7528`, `:7623`, `:7646`. *Scan resume: Stop*: `:7919`, and `core/radio/scan.c:212` |
 | A codeplug is loaded | `reload()`, `core/radio/radio_sm.c:11857` to `:11937`. It runs after **every** write, also after the radio's own save, and it can wait for minutes. The conditions are at `:15363` to `:15372`. One of them is that no PTT is held, and `ptt_down()` (`:10258`) notes the key before the checks that can refuse it. So today a refused key that is held holds the reload back. Stage 1 changes none of this |
-| The stored codeplug has been written | `codeplug_serial()` goes up under the storage lock with each write. The radio core has the number of its last reload in `sm->codeplug_serial`. The same number means that nothing was written |
+| The stored codeplug has been written | `codeplug_serial()` goes up under the storage lock with each write. The radio core has the number of its last reload in `sm->codeplug_serial`. The same number means only that no finished write was reported. A write that is running or was cut off does not change it |
 | What is stored for the next start | `persist()`, `core/radio/radio_sm.c:11390` to `:11490`. Also `zone_settle.c:21`, `:83`, where the core has to have the last word |
 | The order when the stored channel is gone | `core/radio/radio_sm.c:11331` |
 | Holding OK, and its cleanup | `save_channel_job`, `core/ui/ui_svc_storage.c:2102` to `:2166`. `radio_req_clear_temporary()` at `:2143`. The squelch default at `:2133` |
@@ -908,8 +1024,8 @@ storage job of a save.
   result as a refusal: everything goes on.
 - The arm (1c): 1c checks the request, the session and the timer. 1e checks the tone and the uplink together with PTT.
 - DMR data needs PR #603 in the tree. If a statement of section 5.6 and that code differ when 1a starts, stop and ask.
-  Do not choose. The rows of T23 that are marked 1c are known differences and are decided: 1c changes the code to the
-  rule of section 5.6.
+  Do not choose. The rows of T23 that are marked 1c are known differences, and 1c changes the code to the rules of
+  section 5.6. The other details are a starting list, checked against the code of #603 as merged.
 - DMR data that the radio sends by itself (1a): that it can go out on a channel that is only listened to is open in
   #603. Today's firmware does it too. Stage 1 neither changes nor solves it.
 - *Talk here* (1e): Dave left it out of Last heard for 0.16 on 2026-12-24. In Quick Watch it is there today
@@ -927,6 +1043,20 @@ storage job of a save.
   rule from the inventory, because #603 does not empty it.
 - Two tests that look alike are different (1b, 1c, 1e): work from an old session or place against work from the same one
   (T1 to T21), and a change to something unrelated (the second run of T22).
+- The same carrier after a new press (1d): a new press while a transmission ends may use the carrier that is still on
+  only when that carrier already matches the checked plan and the protocol can begin a new transmission there. Otherwise
+  the old one finishes, and the new one starts by itself after a new check. On the HR_C7000, `tx()` can arm the RF task
+  before the modem's interrupt (`docs/spec/modem-hrc7000.md:550` to `:565`), and DMR can use `dmr_keyed` again
+  (`core/radio/radio_sm.c:4276` to `:4297`). Test another frequency, another tone and another digital destination, and
+  the same plan.
+- An own save (1a, 1b): its identity counts for the result of that save only. An edit by a computer before the reload
+  does not become an own save.
+- The release note about editing (1b, 1e): the new behavior starts when the radio has loaded the change.
+- Flash (1e): measure first, and drop only what Dave approved. The separate work adds 350 to 800 bytes, of 400 to 900 in
+  total, because 50 to 100 are already in stage 1.
+- Hand-over to later stages: stage 2 runs T22 again for a save with several records, only for the reload and the own
+  save. Stage 5 and #604's Stage 3 run T23 again with a real Reply, a marked slot with a heard call and a chosen
+  channel.
 - VOX (1d): it is held off only by a plan that has changed or is not on the screen yet. After an unrelated change it
   works, with its usual checks.
 - A step (next talkgroup, next channel) and a target (this talkgroup, this channel) are different kinds of waiting work
