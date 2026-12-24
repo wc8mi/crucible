@@ -97,6 +97,10 @@ On DMR the screen may first show WAITING (the radio waits for a free slot) or WA
 While it wakes the repeater, the red LED blinks once for each wake-up signal it sends, and lights steady once you are
 on the air.
 
+You cannot change the channel, the zone or the talk target while you hold **PTT**. The radio shows "Release PTT first".
+Release **PTT**, then press the key again. While the radio finishes a transmission after you release **PTT**, it shows
+"Transmitting, try again".
+
 The radio also transmits without PTT on DMR: registration (ARS), text messages, positions, call alerts and their
 answers, and packet data from a computer on USB or serial. While it does, the status line shows TX, the red LED
 lights and Home says SENDING. Data the radio receives shows RX on the status line.

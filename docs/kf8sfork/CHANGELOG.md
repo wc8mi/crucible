@@ -17,6 +17,12 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   tone burst, and before a start tone or talk permit has ended. A channel edited over USB is read at the press, so PTT
   sends without a wait. A WIRES-X room command in Quick Watch now goes to the marked slot instead of the channel the receiver
   was on. Host-tested; untested on a radio.
+- **No channel change while you transmit.** While PTT is held or the radio transmits, the channel and the talk target
+  stay as they are. This includes the start tone, the roger beep and the tail. Before, **Back**, the VFO swap, the dual
+  watch side and the Quick Watch marker could still change, so the screen could show another channel than the one in
+  use. The radio now shows "Release PTT first" or "Transmitting, try again", and the same key works afterward. An APRS
+  beacon on air is no longer cut short by a channel change. Rig control sends its latest frequency when the
+  transmission ends. Host-tested; untested on a radio.
 
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
