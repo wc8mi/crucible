@@ -70,7 +70,7 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
   3.1): while not keyed, the runner drops the bursts and the pending key-up from before or during a block, and leaves
   out a beacon that comes due in it. What is on the air goes on. A call still heard after the block is repeated from
   its next burst. A heard burst counts from the driver's report, not from when the task takes it. DMR_ABORT also
-  drops a host burst whose key-up the modem refused.
+  drops a host burst whose key-up the modem refused, and ends the host's call: the next header begins another one.
   An old burst has no priority either. A heard burst from before or during the block, taken after it, still goes up to
   the host, but doesn't hold back, preempt or end a host's call. The next heard call starts as a new one. Of two host
   calls in the queue, only the frames of the old one are dropped.

@@ -155,21 +155,27 @@ uint32_t hotspot_tx_mark(void);
 // Another mode is on the air (hotspot_alt_t.on_air); the DMR modem's is_transmitting doesn't cover all of them
 bool hotspot_on_air(void);
 
-// The call a stream of host frames belongs to: it goes on until its end frame, the header of another call or a quiet
-// HOTSPOT_CALL_GAP_MS, and counts from its first frame. Frames of a call from before go nowhere, not even as a late entry.
-// A host may repeat a call's header: the same one within HOTSPOT_HEADER_GAP_MS of the last frame is still that call
+// The call a stream of host frames belongs to: it goes on until its end frame, the header of another call or
+// HOTSPOT_CALL_GAP_MS without a frame, and counts from its first frame. Frames of a call from before go nowhere, not
+// even as a late entry. A host may repeat a call's header: the same one less than HOTSPOT_HEADER_GAP_MS after the last
+// frame is still that call, unless the host has aborted it
 #define HOTSPOT_CALL_GAP_MS	1000u
 #define HOTSPOT_HEADER_GAP_MS	180u
 typedef struct {
 	uint32_t mark, last_ms;
 	uint32_t header;		// its header's id, 0 before one
 	bool open;
+	bool aborted;
 } hotspot_call_t;
 // A header's id for hotspot_call_frame: never 0, the same for the same bytes
 uint32_t hotspot_header_id(const uint8_t *p, uint8_t len);
 // One more frame, which came at `mark` (header: its hotspot_header_id when it opens a call, else 0): returns its call's
 // mark
 uint32_t hotspot_call_frame(hotspot_call_t *c, uint32_t mark, uint32_t header, bool end, uint32_t now_ms);
+// The host's abort, or a retune: the next header begins another call, whatever it says and however soon it comes. Frames
+// without one are still the rest of the aborted call: it is no longer on the air, so they count for nothing (0) once
+// TX inhibit has been on since it began
+void hotspot_call_abort(hotspot_call_t *c);
 
 // The same for a stream of DMR bursts: a voice call, and packet data, whose lists have no end frame (hotspotData.h tells
 // where the next one begins). Apart, so a CSBK between a call's bursts leaves the call as it is
@@ -180,6 +186,7 @@ typedef struct {
 // kind: DMR_BURST_xxx; payload: a header's or data burst's info bytes
 uint32_t hotspot_dmr_call_frame(hotspot_dmr_call_t *c, uint32_t mark, uint8_t kind, const uint8_t *payload,
 				uint32_t now_ms);
+void hotspot_dmr_call_abort(hotspot_dmr_call_t *c);	// the call and the data list
 #if CONFIG_HOTSPOT_SPLIT
 // A second other mode ahead of the first (the split duplex roles, core/hotspot/hotspotSplit.c): while it is active it
 // gets everything above, and the first is stopped and not polled

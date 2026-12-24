@@ -2619,6 +2619,108 @@ static void test_inhibit_reads(void)
 	press = 1;
 }
 
+// The same LC again after TX inhibit, in both streams: the old call's repeated header under 180 ms, another call from
+// then on, or after its terminator, an abort of its slot or a retune. An abort of the other slot leaves it as it is
+static void test_inhibit_same_lc(void)
+{
+	static const uint32_t gaps[] = { 0, 179, 180, 181 };
+	uint8_t head[33], term[33], vf[33];
+	int32_t ph;
+	uint8_t fl, ts;
+	uint32_t c, t;
+
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, head);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, term);
+	for (int k = 0; k < 4 * 7 * 4; k++) {
+		uint32_t gap = gaps[k % 4];
+		int how = (k / 4) % 7;		// 1 terminator, 2 abort, 3 abort of both, 4 of the other slot, 5 idle, 6 retune
+		bool sched = (k / 28) & 1, under = (k / 28) & 2;
+
+		press = 1;
+		if (sched) {
+			start_sched(0);
+			CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+		} else {
+			session(&ssim_modem);
+			CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+		}
+		run_ms(100);
+		unsigned keyups = ssim.keyups;
+		uint32_t last = now_ms;
+
+		press = under ? 0 : 1;
+		voice_frame(0, 3, LC1, vf);
+		if (sched) {
+			epoch(&c, &t, &ts);
+			c = (c + 13u) & ~1u;
+			(void)sched_cmd(c, 1, 0x41, head);
+			(void)sched_cmd(c + 2u, 1, 0x20, vf);
+		} else {
+			net(MMDVM_DMR_DATA1, 0x41, head);
+			net(MMDVM_DMR_DATA1, 0x20, vf);
+		}
+		press = 0;
+		press = 2;
+		switch (how) {
+		case 1:
+			if (sched) {
+				(void)sched_cmd(c + 4u, 1, 0x42, term);
+			} else {
+				net(MMDVM_DMR_DATA1, 0x42, term);
+			}
+			break;
+		case 2: host(MMDVM_DMR_ABORT, (const uint8_t[]){ 1 }, 1); break;
+		case 3: host(MMDVM_DMR_ABORT, NULL, 0); break;
+		case 4: host(MMDVM_DMR_ABORT, (const uint8_t[]){ 2 }, 1); break;
+		case 5:
+			host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_IDLE }, 1);
+			host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_DMR }, 1);
+			break;
+		case 6: CHECK(hotspot_set_freq(438600000, 438600000, 255)); break;
+		default: break;
+		}
+		if (gap >= 100) {
+			run_ms(100);		// what was buffered goes
+		}
+		now_ms = last + gap;		// the host's frames come between two polls
+		(void)status();
+		if (sched) {
+			if (how == 6) {
+				run_ms(100);	// the slot clock starts again
+				CHECK(align_cmd(ssim.now_us + 7300u, 0, GRID_C, &ph, &fl) == 0);
+				run_ms(100);
+			}
+			epoch(&c, &t, &ts);
+			c = (c + 13u) & ~1u;
+			(void)sched_cmd(c, 1, 0x41, head);
+		} else {
+			net(MMDVM_DMR_DATA1, 0x41, head);
+		}
+		for (uint8_t i = 0; i < 6; i++) {
+			voice_frame(i, (uint8_t)(0x30 + i), LC1, vf);
+			if (sched) {
+				(void)sched_cmd(c + 2u + 2u * i, 1, i == 0 ? 0x20 : i, vf);
+			} else {
+				net(MMDVM_DMR_DATA1, i == 0 ? 0x20 : i, vf);
+			}
+		}
+		if (sched) {
+			(void)sched_cmd(c + 14u, 1, 0x42, term);
+		} else {
+			net(MMDVM_DMR_DATA1, 0x42, term);
+		}
+		run_ms(1200);
+
+		unsigned voice = 0;
+		for (unsigned i = 0; i < ssim.air_n; i++) {
+			voice += ssim.air[i].b.kind == DMR_BURST_VOICE;
+		}
+		bool fresh = (how != 0 && how != 4) || gap >= 180;
+		CHECK(ssim.keyups == keyups + (fresh ? 1u : 0u) && voice == (fresh ? 6u : 0u));
+	}
+	press = 1;
+}
+
 // A call from before TX inhibit, or made under it, with no end, then another one at once: that one alone goes out, whole.
 // In a scheduled stream it may ask for the very slots the old one holds. The same again with no reset between
 static void test_inhibit_mixed(void)
@@ -2706,6 +2808,7 @@ static void test_inhibit_mixed(void)
 
 int main(void)
 {
+	test_inhibit_same_lc();
 	test_inhibit_mixed();
 	test_inhibit_reads();
 	test_inhibit();

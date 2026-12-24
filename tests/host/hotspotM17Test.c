@@ -1504,7 +1504,6 @@ static bool inhibit_refused(void)
 
 int main(void)
 {
-	test_inhibit_mixed();
 	test_trace_frames();
 	test_setup();
 	test_net_call();
@@ -1522,6 +1521,7 @@ int main(void)
 	test_guard();
 	test_end();
 	test_host_raw_frame_fuzz();
+	test_inhibit_mixed();
 	if (failures == 0) {
 		printf("hotspotM17Test: all passed\n");
 	}

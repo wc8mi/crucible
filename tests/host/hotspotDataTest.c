@@ -125,9 +125,9 @@ static void testGap(void)
 	{
 		CHECK(queue(&p[i], 1000) == 0);
 	}
-	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS, true);
+	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS - 1, true);
 	CHECK(tx.starts == 0);
-	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS + 1, true);
+	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS, true);
 	CHECK(tx.starts == 1 && tx.count == 4);
 }
 
@@ -350,6 +350,75 @@ static void testInhibit(void)
 }
 
 // A list from before TX inhibit cut short: the next one goes out whole, right behind it, whatever is left of the old one
+// A list from before TX inhibit, or made under it, and the same one again after a gap, or after the host's abort. What
+// still comes of an aborted list goes nowhere
+static void testInhibitAgain(void)
+{
+	static const uint32_t gaps[] = { 0, 179, 180, 181 };
+	static const uint32_t froms[] = { 10000, 0u - 100u, 0u - 180u };
+	dmrBurst_t p[DMR_DATA_MAX_BURSTS];
+	int n = packet(p);
+
+	for (int k = 0; k < 4 * 3 * 16; k++)
+	{
+		uint32_t gap = gaps[k % 4], t = froms[(k / 4) % 3];
+		bool abort = (k / 12) & 1, under = (k / 12) & 2, rest = (k / 12) & 4, polled = (k / 12) & 8;
+
+		reset();
+		press_mark = under ? 0 : 1;
+		CHECK(queue(&p[0], t - 60) == 0);
+		CHECK(queue(&p[1], t) == 0);
+		press_mark = 0;
+		if (polled)
+		{
+			hotspotDataTick(t, true);
+		}
+		press_mark = 2;
+		if (abort)
+		{
+			hotspotDataAbort();
+			CHECK(!hotspotDataIsBusy() && hotspotDataSpace() == DMR_DATA_MAX_BURSTS);
+		}
+		if (rest)
+		{
+			CHECK(queue(&p[2], t) == 0);
+			hotspotDataTick(t, true);
+		}
+		t += gap;
+		hotspotDataTick(t, true);
+		CHECK(tx.starts == 0);
+		// A block alone: the old list's until the gap, then one of its own
+		if (!abort)
+		{
+			CHECK(queue(&p[3], t) == 0);
+			CHECK(hotspotDataIsBusy() == (gap >= 180));
+			continue;
+		}
+		for (int i = 0; i < n; i++)
+		{
+			CHECK(queue(&p[i], t) == 0);
+			hotspotDataTick(t, true);
+		}
+		CHECK(tx.starts == 1 && tx.count == n);
+		CHECK(tx.first.dataType == DMR_TYPE_DATA_HEADER);
+	}
+	press_mark = 1;
+
+	// Aborted once it was whole, or never begun: nothing of it is to come, so a block is not taken for its rest
+	reset();
+	hotspotDataAbort();
+	CHECK(queue(&p[1], 1000) == 0 && hotspotDataIsBusy());
+	reset();
+	tx.accept = false;
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 1000) == 0);
+	}
+	hotspotDataAbort();
+	CHECK(!hotspotDataIsBusy());
+	CHECK(queue(&p[1], 1000) == 0 && hotspotDataIsBusy());
+}
+
 static void testInhibitMixed(void)
 {
 	dmrBurst_t p[DMR_DATA_MAX_BURSTS], q[DMR_DATA_MAX_BURSTS];
@@ -448,6 +517,7 @@ static void testInhibitMixed(void)
 int main(void)
 {
 	testInhibitMixed();
+	testInhibitAgain();
 	testNetFrameControl();
 	testHeaderAfterShortPreambles(false);
 	testHeaderAfterShortPreambles(true);

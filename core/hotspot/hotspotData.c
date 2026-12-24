@@ -36,6 +36,17 @@ void hotspotDataReset(dmrBurst_t *storage)
 	clearList();
 }
 
+void hotspotDataAbort(void)
+{
+	bool more = list.stale || (list.track.seen < list.track.expected);
+	uint32_t lastMs = list.track.lastMs;
+
+	onAir = 0;
+	clearList();
+	list.stale = more;
+	list.track.lastMs = lastMs;
+}
+
 // Blocks announced by a data header (ETSI TS 102 361-1 9.3)
 static int headerBlocks(const uint8_t *h)
 {
@@ -64,7 +75,7 @@ bool hotspotDataTrackStarts(const hotspotDataTrack_t *t, uint8_t dataType, const
 	{
 		return false;// a block
 	}
-	if ((t->seen >= t->expected) || ((nowMs - t->lastMs) > HOTSPOT_DATA_GAP_MS))
+	if ((t->seen >= t->expected) || ((nowMs - t->lastMs) >= HOTSPOT_DATA_GAP_MS))
 	{
 		return true;
 	}
@@ -123,7 +134,7 @@ uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t mark, 
 	dmrBurst_t burst;
 	dmrDataFrameToBurst(dataType, frame, &burst);
 
-	if (list.stale && ((nowMs - list.track.lastMs) > HOTSPOT_DATA_GAP_MS))
+	if (list.stale && ((nowMs - list.track.lastMs) >= HOTSPOT_DATA_GAP_MS))
 	{
 		clearList();
 	}
@@ -193,7 +204,7 @@ void hotspotDataTick(uint32_t nowMs, bool canStart)
 
 	uint32_t idle = nowMs - list.track.lastMs;
 
-	if ((list.track.seen < list.track.expected) && (idle <= HOTSPOT_DATA_GAP_MS))
+	if ((list.track.seen < list.track.expected) && (idle < HOTSPOT_DATA_GAP_MS))
 	{
 		return;// more to come
 	}

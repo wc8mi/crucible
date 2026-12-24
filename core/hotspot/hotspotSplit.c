@@ -943,6 +943,13 @@ static uint32_t call_mark(int8_t ts, uint8_t r, const dmr_tx_burst_t *b, uint32_
 	return hotspot_dmr_call_frame(&sp.call[ts - 1], mark, b->kind, b->payload, now_ms);
 }
 
+// The host aborted the slot's call: what is buffered goes, and the next header begins another call
+static void drop_slot(int8_t ts)
+{
+	bsOutboundDrop(&sp.out, ts);
+	hotspot_dmr_call_abort(&sp.call[ts - 1]);
+}
+
 static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *frame, uint32_t now_ms)
 {
 	uint32_t mark = hotspot_press_mark();	// first: before anything that takes time
@@ -1297,7 +1304,8 @@ static void role_begin(uint8_t role)
 		sp.want_key = false;
 		sp.unkey_req = false;
 		sp.start_held = false;
-		memset(sp.call, 0, sizeof(sp.call));
+		hotspot_dmr_call_abort(&sp.call[0]);
+		hotspot_dmr_call_abort(&sp.call[1]);
 		sp.tx_overflow = false;
 		sp.al_set = false;	// the learned restart delay stays: it is the chip's
 		align_lost();
@@ -1444,6 +1452,8 @@ static void set_role(const uint8_t *p, uint8_t len, uint8_t *res)
 	} else {
 		if ((role == SPLIT_ROLE_TX) && (stream != sp.stream)) {
 			tx_unkey();		// the other stream starts clean
+			drop_slot(1);
+			drop_slot(2);
 			bsOutboundReset(&sp.out);
 			sched_clear();
 			sp.stream = stream;
@@ -1831,10 +1841,10 @@ static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t n
 			return true;
 		case MMDVM_DMR_ABORT:
 			if (len >= 1) {
-				bsOutboundDrop(&sp.out, (p[0] == 1) ? 1 : 2);
+				drop_slot((p[0] == 1) ? 1 : 2);
 			} else {
-				bsOutboundDrop(&sp.out, 1);
-				bsOutboundDrop(&sp.out, 2);
+				drop_slot(1);
+				drop_slot(2);
 			}
 			ack(command);
 			return true;
@@ -1989,8 +1999,8 @@ static void alt_net_abort(void)
 {
 	// SET_MODE idle, DMR_ABORT through hotspot.c: buffers dropped, keying ends after the burst on air
 	if (sp.role == SPLIT_ROLE_TX) {
-		bsOutboundDrop(&sp.out, 1);
-		bsOutboundDrop(&sp.out, 2);
+		drop_slot(1);
+		drop_slot(2);
 		tx_unkey();
 		bsOutboundReset(&sp.out);
 	}
@@ -2017,6 +2027,8 @@ static void alt_stopped(void)
 	// The modem is given back or retuned: the TX half's slot clock stops (restarted by the poll: a new epoch), the RX
 	// half's calls end; the role stays (the session's end comes through ext_end)
 	if (sp.role == SPLIT_ROLE_TX) {
+		drop_slot(1);
+		drop_slot(2);
 		tx_stop_clock();
 	} else if (sp.role == SPLIT_ROLE_RX) {
 		rx_reset();

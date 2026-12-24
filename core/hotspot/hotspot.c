@@ -479,7 +479,7 @@ void hotspot_set_radio(const hotspot_radio_ops_t *ops)
 	radio = ops;
 }
 
-static void reset_tx(void)
+static void clear_tx(void)
 {
 	ring_head = 0;
 	ring_count = 0;
@@ -490,7 +490,21 @@ static void reset_tx(void)
 	data_count = 0;
 	data_next = 0;
 	data_done = false;
+}
+
+static void reset_tx(void)
+{
+	clear_tx();
 	hotspotDataReset(data_store);
+}
+
+// The same for the host's abort or a retune, which end the call and the list the host is sending: what still comes of
+// them goes nowhere, and the next header begins another one
+static void abort_tx(void)
+{
+	clear_tx();
+	hotspotDataAbort();
+	hotspot_call_abort(&enq_call);
 }
 
 static void reset_uplink(void)
@@ -742,7 +756,7 @@ bool hotspot_set_freq(uint32_t rx, uint32_t tx, uint8_t level)
 		if ((tx_state != TX_IDLE) && !dmr_held) {
 			modem->tx_abort();
 		}
-		reset_tx();
+		abort_tx();
 		// The call being heard ends here for the host (it has no RF watchdog), before the ACK; what was heard on
 		// the old frequency and is still queued never goes up after it (docs/spec/mmdvm-protocol.md 2.7)
 		if (hotspotUplinkCallOpen(&up)) {
@@ -830,17 +844,24 @@ uint32_t hotspot_header_id(const uint8_t *p, uint8_t len)
 uint32_t hotspot_call_frame(hotspot_call_t *c, uint32_t mark, uint32_t header, bool end, uint32_t now_ms)
 {
 	uint32_t gap = now_ms - c->last_ms;
-	bool repeat = (header == c->header) && (gap <= HOTSPOT_HEADER_GAP_MS);
+	bool repeat = (header == c->header) && (gap < HOTSPOT_HEADER_GAP_MS);
 
-	if (!c->open || (gap > HOTSPOT_CALL_GAP_MS) || ((header != 0) && !repeat)) {
+	if (!c->open || (gap >= HOTSPOT_CALL_GAP_MS) || ((header != 0) && !repeat)) {
 		c->mark = mark;
+		c->aborted = false;
 	}
 	c->last_ms = now_ms;
 	if (header != 0) {
 		c->header = header;
 	}
 	c->open = !end;
-	return c->mark;
+	return (c->aborted && c->mark != mark) ? 0 : c->mark;
+}
+
+void hotspot_call_abort(hotspot_call_t *c)
+{
+	c->header = 0;
+	c->aborted = true;
 }
 
 #if CONFIG_HOTSPOT_SPLIT || CONFIG_SFR
@@ -863,6 +884,13 @@ uint32_t hotspot_dmr_call_frame(hotspot_dmr_call_t *c, uint32_t mark, uint8_t ki
 		hotspotDataTrackAdd(&c->track, kind, payload, now_ms);
 		return hotspot_call_frame(&c->data, mark, 0, false, now_ms);
 	}
+}
+
+void hotspot_dmr_call_abort(hotspot_dmr_call_t *c)
+{
+	hotspot_call_abort(&c->voice);
+	hotspot_call_abort(&c->data);
+	memset(&c->track, 0, sizeof(c->track));
 }
 #endif
 
@@ -1041,7 +1069,7 @@ void hotspot_net_abort(void)
 	if (running && (tx_state != TX_IDLE)) {
 		modem->tx_abort();
 	}
-	reset_tx();
+	abort_tx();
 }
 
 // SET_MODE idle (docs/spec/mmdvm-protocol.md 2.6): nothing new goes out; a call on air ends with its terminator after
@@ -1055,13 +1083,14 @@ void hotspot_net_idle(void)
 		return;
 	}
 	if (!running || (st == TX_IDLE)) {
-		reset_tx();		// buffering only: nothing on air yet
+		abort_tx();		// buffering only: nothing on air yet
 		return;
 	}
 	ring_head = 0;
 	ring_count = 0;
 	enq_open = false;
-	hotspotDataReset(data_store);
+	hotspotDataAbort();
+	hotspot_call_abort(&enq_call);
 	if (st == TX_VOICE) {
 		push_lc(DMR_BURST_TERMINATOR_LC, cur_lc);	// feed() queues it and ends the transmission
 	} else if (st == TX_DATA) {

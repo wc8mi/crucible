@@ -1845,8 +1845,64 @@ static void test_inhibit_ring_on_air(void)
 	press = 1;
 }
 
+// The same LC again after TX inhibit: a repeated header of the old call under 180 ms, another call from then on or
+// after its terminator, the host's abort, SET_MODE idle or a retune
+static void test_inhibit_same_lc(void)
+{
+	static const uint32_t gaps[] = { 0, 60, 179, 180, 181, 1000 };
+	static const uint32_t froms[] = { 5000, 0u - 100u, 0u - 180u };
+	uint32_t was = now;
+
+	for (unsigned how = 0; how < 5; how++) {
+		for (unsigned k = 0; k < 6 * 3 * 4; k++) {
+			uint32_t gap = gaps[k % 6];
+			bool polled = (k / 18) & 1, under = (k / 18) & 2;
+
+			now = froms[(k / 6) % 3] - 60;
+			reset_world();
+			press = 1;
+			configure(2);
+			set_freq(438800000, 438800000, 255);
+			press = under ? 0 : 1;
+			net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+			now += 60;
+			net_voice(0, 1);
+			press = 0;
+			if (polled) {
+				mmdvm_poll(now);
+			}
+			press = 2;
+			switch (how) {
+			case 1: net_lc(DMR_TYPE_TERMINATOR_LC, LC1); break;
+			case 2: host(MMDVM_DMR_ABORT, (const uint8_t[]){ 2 }, 1); break;
+			case 3:
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_IDLE }, 1);
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_DMR }, 1);
+				break;
+			case 4: set_freq(438900000, 438900000, 255); break;
+			default: break;
+			}
+			if (how >= 2) {
+				net_voice(1, 2);	// the rest of the aborted call
+			}
+			now += gap;
+			CHECK(m.begins == 0);
+			whole_call(LC1, 6);
+			CHECK(no_dmr_nak());
+			air_out();
+
+			bool fresh = how != 0 || gap >= 180;
+			CHECK(m.begins == (fresh ? 1 : 0) && m.ends == m.begins);
+			CHECK(logged(DMR_BURST_VOICE, NULL, 0) == (fresh ? 6 : 0));
+		}
+	}
+	now = was;
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_same_lc();
 	test_inhibit_ring();
 	test_inhibit_ring_on_air();
 	test_inhibit();

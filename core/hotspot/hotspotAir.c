@@ -493,6 +493,7 @@ static void alt_stopped(void)
 {
 	mem_t *m = held();
 
+	hotspot_call_abort(&net_call);	// what the ring has of it goes
 	if (m == NULL) {
 		return;
 	}
@@ -685,6 +686,7 @@ void hotspot_air_net_idle(void)
 {
 	mem_t *m = held();
 
+	hotspot_call_abort(&net_call);
 	if (m == NULL) {
 		return;
 	}

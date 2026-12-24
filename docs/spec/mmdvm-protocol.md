@@ -638,7 +638,7 @@ Command numbers live in `core/hotspot/mmdvm.h`. Host tools and tests take them b
 | Downlink | The host sends whole streams for the outbound slot as DMR_DATA2 (DMR_DATA1 when the outbound slot is TS1). The radio keys itself, frames them with its own sync / slot type / EMB, fills gaps with idle bursts and runs its own TX hang. Each frame is ACKed or NAKed. Idle bursts from the host: ACK and drop. Repeated terminators: ACK. |
 | NAKs for downlink frames | 6 RF busy: an inbound call is being repeated, and for the rest of a network stream an RF call cut into (until a new voice header, its terminator, or 1 s without it). 5 full. 4 a burst it can't use. 2 SFR not on. |
 | RF priority | When an RF call starts, what the host had queued is dropped. Busy ends once the inbound call's terminator has been repeated (or the call is lost and what was heard has been repeated), not at the end of the hang. Once the inbound terminator is queued, a new stream from the host is accepted and goes out after it. |
-| DMR_ABORT | Any slot: drops what the host had queued. ACK. |
+| DMR_ABORT | Any slot: drops what the host had queued and ends its call. The next header begins a new one, even the same header at once ([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1). ACK. |
 | DMR_START, DMR_SHORTLC | ACK and ignore (the radio owns its keying and has no CACH). |
 | GET_STATUS flag 01 | transmitting for any reason (the repeat, the host's traffic, the hang). |
 | GET_STATUS flag 80 | **inbound slot busy**: an RF call is being repeated, until its terminator has been repeated. |

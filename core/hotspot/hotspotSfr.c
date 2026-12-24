@@ -126,17 +126,23 @@ static void turn_on(void)
 	on = true;
 }
 
+static hotspot_dmr_call_t net_call;	// the host's stream
+
+static void stop_runner(void)
+{
+	sfrRunnerStop(&run);
+	hotspot_dmr_call_abort(&net_call);	// what was queued of it is gone
+}
+
 static void turn_off(void)
 {
 	if (on) {
-		sfrRunnerStop(&run);
+		stop_runner();
 		on = false;
 	}
 }
 
 // ---- hotspot_alt_t ----
-
-static hotspot_dmr_call_t net_call;	// the host's stream
 
 static bool keyed(void)
 {
@@ -239,6 +245,7 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 static void alt_net_abort(void)
 {
 	sfrRunnerNetAbort(&run);
+	hotspot_dmr_call_abort(&net_call);
 }
 
 static bool alt_transmitting(void)
@@ -354,7 +361,7 @@ static void ext_config_changed(bool simplex, uint32_t rx_hz, uint32_t tx_hz)
 		return;
 	}
 	if (on && (sfrRunnerConfig(&run)->inboundCC != hotspot_color_code())) {
-		sfrRunnerStop(&run);		// a new color code: start over
+		stop_runner();		// a new color code: start over
 		start_runner();
 	}
 	turn_on();

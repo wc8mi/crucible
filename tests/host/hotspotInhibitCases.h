@@ -157,11 +157,40 @@ static void test_inhibit_fresh_first(void)
 	}
 }
 
+// The same caller again at once: the old call was aborted by the host leaving the mode, or by a retune, so this one isn't
+// taken for more of it, though the header says the same
+static void test_inhibit_abort(void)
+{
+	for (int c = 0; c < 4; c++) {
+		uint32_t keyups;
+
+		inhibit_begin();
+		keyups = prov[0].keyups;
+		if (c & 1) {
+			inhibit_on();
+		}
+		(void)inhibit_make(0);
+		for (unsigned k = 0; k < 3; k++) {
+			inhibit_send(k);
+		}
+		inhibit_on();
+		inhibit_off();
+		if (c & 2) {
+			hotspot_net_abort();
+		} else {
+			hotspot_net_idle();
+		}
+		CHECK(prov[0].keyups == keyups);
+		inhibit_fresh(0);
+	}
+}
+
 static void test_inhibit_mixed(void)
 {
 	test_inhibit_prefill();
 	test_inhibit_stale_first();
 	test_inhibit_fresh_first();
+	test_inhibit_abort();
 	press = 1;
 }
 

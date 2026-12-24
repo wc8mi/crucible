@@ -34,7 +34,7 @@ typedef struct
 	uint32_t lastMs;
 } hotspotDataTrack_t;
 
-// The burst begins another list: the last one is complete or has paused HOTSPOT_DATA_GAP_MS, or the burst is a header or
+// The burst begins another list: the last one is complete, its last frame is HOTSPOT_DATA_GAP_MS ago, or it is a header or
 // CSBK that can't be part of it. A block never does. When in doubt the burst is taken as part of the last list
 bool hotspotDataTrackStarts(const hotspotDataTrack_t *t, uint8_t dataType, const uint8_t *payload, uint32_t nowMs);
 // Counts the burst; a list's first one after *t was zeroed
@@ -43,6 +43,10 @@ void hotspotDataTrackAdd(hotspotDataTrack_t *t, uint8_t dataType, const uint8_t 
 // No hardware dependencies, so it can be unit tested on a host (see tests/host).
 // storage: DMR_DATA_MAX_BURSTS bursts
 void hotspotDataReset(dmrBurst_t *storage);
+
+// The host's abort, or a retune: every list is dropped, the one on air too. If one wasn't complete, or was stale, what
+// still comes of it goes nowhere; a header or CSBK begins another list at once
+void hotspotDataAbort(void);
 
 // A 33 byte frame with data sync from the host. 0 if it was taken, else the MMDVM NAK reason
 // mark: hotspot_press_mark as the frame came. A list whose frames came under different ones, or under 0, is dropped, and

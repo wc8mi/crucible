@@ -1187,6 +1187,108 @@ static void test_inhibit_unended(void)
 	press = 1;
 }
 
+// The header a host sends again and the same LC as a new call. how: 0 nothing between, 1 its terminator, 2 the host's
+// abort, 3 SET_MODE idle, 4 a retune; `polled`: what came before TX inhibit has left the queue by then
+static void test_inhibit_same_lc(void)
+{
+	static const uint32_t gaps[] = { 0, 30, 179, 180, 181, 999, 1000, 1001 };
+	static const uint32_t froms[] = { 5000, 0u - 100u, 0u - 180u };	// the last frame just before the clock wraps too
+
+	for (unsigned how = 0; how < 5; how++) {
+		for (unsigned k = 0; k < 3 * 8 * 4; k++) {
+			uint32_t gap = gaps[k % 8], from = froms[(k / 8) % 3];
+			bool polled = (k / 24) & 1, under = (k / 24) & 2;
+
+			press = 1;
+			sfr_on();
+			now = from - 60;
+			mmdvm_poll(now);
+			press = under ? 0 : 1;
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+			now = from;
+			net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+			press = 0;
+			if (polled) {
+				mmdvm_poll(now);
+			}
+			press = 2;
+			out_count = 0;
+			switch (how) {
+			case 1: net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2); break;
+			case 2:
+				host(MMDVM_DMR_ABORT, (const uint8_t[]){ 2 }, 1);
+				CHECK(reply(MMDVM_ACK, MMDVM_DMR_ABORT, 0));
+				break;
+			case 3:
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_IDLE }, 1);
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_DMR }, 1);
+				break;
+			case 4:
+				set_freq(438600000, 438600000);
+				break;
+			default: break;
+			}
+			if (how >= 2) {
+				net_voice(MMDVM_DMR_DATA2, 1, 0x41);	// the rest of the aborted call
+			}
+			now += gap;
+			unsigned at = sim.air_count, begins = sim.tx_begins;
+
+			CHECK(begins == 0);
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+			for (uint8_t i = 0; i < 6; i++) {
+				net_voice(MMDVM_DMR_DATA2, i, i);
+				slot();
+			}
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+			slots(30);
+
+			bool fresh = how != 0 || gap >= 180;
+			CHECK(sim.tx_begins == (fresh ? 1u : 0u));
+			CHECK(air_count_kind(DMR_BURST_VOICE, at) == (fresh ? 6 : 0));
+			if (!fresh) {
+				fresh_call();
+			}
+		}
+	}
+	press = 1;
+}
+
+// The other order: a call the host makes after TX inhibit is aborted, then another with the same LC under the next one.
+// The second doesn't start, nor does what still comes of the first
+static void test_inhibit_abort_fresh_first(void)
+{
+	for (int c = 0; c < 4; c++) {
+		press = 2;
+		sfr_on();
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+		if (c & 1) {
+			slots(4);
+		}
+		unsigned begins = sim.tx_begins;
+
+		CHECK(begins == (unsigned)(c & 1));
+		host(MMDVM_DMR_ABORT, NULL, 0);
+		slots(4);
+		unsigned at = sim.air_count;
+
+		press = 0;
+		if (c & 2) {
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		}
+		press = 3;
+		for (uint8_t i = 1; i < 6; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, (uint8_t)(0x40 + i));
+		}
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		slots(60);			// its frames go nowhere, though the transmission may still be up
+		CHECK(sim.tx_begins == begins && air_count_kind(DMR_BURST_VOICE, at) == 0);
+		fresh_call();
+	}
+	press = 1;
+}
+
 // A call on the air as TX inhibit comes on goes on to its end, a CSBK in the middle or not, and what is heard then waits
 // for a call of its own
 static void test_inhibit_on_air(void)
@@ -1242,6 +1344,8 @@ int main(void)
 {
 	test_inhibit_heard_then_host();
 	test_inhibit_unended();
+	test_inhibit_same_lc();
+	test_inhibit_abort_fresh_first();
 	test_inhibit_on_air();
 	test_inhibit_event_queue();
 	test_inhibit_retry();
