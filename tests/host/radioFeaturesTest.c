@@ -6841,6 +6841,47 @@ static void test_vox(void)
 	req(RREQ_PTT, 0);
 }
 
+// A voice that began before or under a block does not key when it ends: quiet first, then a voice keys as always
+static void test_vox_block(void)
+{
+	start();
+	settings(set_vox_all);
+	hw.mic = 0;
+	run(200);
+	radio_sm_press_mark(0);
+	radio_sm_tx_block(true);
+	hw.mic = 90;
+	run(200);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT && hw.tx_calls == 0);
+	radio_sm_tx_block(false);
+	radio_sm_press_mark(77);
+	run(3000);
+	CHECK(sm.view.state == RS_TX_DENIED && hw.tx_calls == 0);	// still the same voice
+	hw.mic = 0;
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE);
+	hw.mic = 90;
+	run(200);
+	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_calls == 1);
+	hw.mic = 0;
+	run(3000);
+	CHECK(sm.view.state == RS_IDLE);
+	// The block over before the voice had lasted long enough to key
+	hw.mic = 90;
+	run(RADIO_POLL_MS);
+	radio_sm_press_mark(0);
+	radio_sm_press_mark(78);
+	run(3000);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == 1);
+	hw.mic = 0;
+	run(200);
+	hw.mic = 90;
+	run(200);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 2);
+	hw.mic = 0;
+	run(3000);
+}
+
 static void set_batt_off(radio_settings_t *s) { s->battery_off_s = 60; }
 
 static void test_battery(void)
@@ -9045,6 +9086,7 @@ int main(void)
 	test_tot_tones_and_clamps();
 	test_vox();
 	test_vox_burst();
+	test_vox_block();
 	test_battery();
 	test_no_battery();
 	test_supply_voltage();

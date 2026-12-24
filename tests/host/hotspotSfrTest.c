@@ -47,7 +47,10 @@ static const mmdvm_io_t io = { .write = io_write, .description = "RadioFoundry T
 static bool r_enter(uint32_t rx) { (void)rx; return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { (void)rx; (void)tx; return true; }
 static void r_leave(void) {}
-static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .leave = r_leave };
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static uint32_t r_press_mark(void) { return press; }
+static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .leave = r_leave,
+	.press_mark = r_press_mark };
 
 static uint32_t now = 1000;
 
@@ -924,8 +927,46 @@ static void test_rx_fec(void)
 	slots(60);
 }
 
+// A host stream from before TX inhibit, or made under it, never keys; the next one does. One on the air goes on
+static void test_inhibit(void)
+{
+	for (int c = 0; c < 3; c++) {
+		press = 1;
+		sfr_on();
+		press = c == 1 ? 0 : 1;
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+		if (c == 2) {
+			slots(4);
+			CHECK(sim.tx_begins == 1);
+		}
+		press = 0;
+		press = 2;
+		for (uint8_t i = 1; i < 6; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, (uint8_t)(0x40 + i));
+			slots(2);
+		}
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		slots(30);
+		CHECK(sim.tx_begins == (c == 2 ? 1u : 0u));
+		CHECK(air_count_kind(DMR_BURST_VOICE, 0) == (c == 2 ? 6 : 0));
+		unsigned at = sim.air_count;
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		for (uint8_t i = 0; i < 6; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, i);
+			slot();
+		}
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		slots(30);
+		CHECK(air_count_kind(DMR_BURST_VOICE, at) == 6);
+	}
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit();
 	test_trigger();
 	test_rf_call();
 	test_net_stream();

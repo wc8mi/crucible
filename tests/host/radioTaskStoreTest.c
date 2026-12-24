@@ -10,6 +10,7 @@
 #include "codeplug/codeplug_kv.h"
 #include "input/input.h"
 #include "settings/settings.h"
+#include "sim/dmr_sim_modem.h"
 #include "sim/sim_flash.h"
 #include "storage/storage.h"
 #include "ui/ui_svc.h"
@@ -44,9 +45,15 @@ static void run(uint32_t ms)
 // Another task that comes in while the radio task holds the lock needs it too: it runs as the lock is given back
 static int held;
 static void (*at_unlock)(void);
+static void (*before_lock)(void);	// other tasks' work while the next one to ask for the lock is stopped just before that
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &held; }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
 {
+	void (*fn)(void) = before_lock;
+	before_lock = NULL;
+	if (fn != NULL) {
+		fn();
+	}
 	CHECK(held == 0);
 	held++;
 	return pdTRUE;
@@ -134,14 +141,14 @@ UBaseType_t uxQueueMessagesWaiting(QueueHandle_t h) { return q_len; }
 UBaseType_t uxQueueSpacesAvailable(QueueHandle_t h) { return RADIO_QUEUE_LEN - q_len; }
 
 // ---- the radio's chips: nothing is received, and keying is counted and refused, or with tx_ok set accepted ----
-static unsigned tx_calls;
-static bool tx_ok;
+static unsigned tx_calls, tones;
+static bool tx_ok, pa_on;	// pa_on: keyed, or armed for the modem's bursts
 static void r_init(void) {}
 static void r_set_mode(radio_mode_t m) {}
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t) { return true; }
-static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t) { tx_calls++; return tx_ok; }
-static void r_tx_off(void) {}
-static bool r_tx_tone(uint16_t hz) { return true; }
+static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t) { tx_calls++; pa_on = tx_ok; return tx_ok; }
+static void r_tx_off(void) { pa_on = false; }
+static bool r_tx_tone(uint16_t hz) { tones += hz != 0; return true; }
 static void r_status(radio_status_t *st) { memset(st, 0, sizeof(*st)); st->rssi_dbm = -130; }
 static void r_audio(bool on) {}
 static const hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .tx_tone = r_tx_tone,
@@ -151,7 +158,7 @@ static const hal_power_t fake_power = { .led = p_led };
 static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true } };
 static const char *const power_names[] = { "Low", "High" };
 const board_t board = { .name = "test", .bands = bands, .band_count = 2, .power_count = 2, .power_names = power_names,
-			.radio = &fake_radio, .power = &fake_power, .flash = &sim_flash };
+			.radio = &fake_radio, .power = &fake_power, .flash = &sim_flash, .dmr = &sim_modem };
 
 // ---- an empty codeplug, and the tasks this test leaves out ----
 codeplug_source_t codeplug_source(void) { return CODEPLUG_BUILTIN; }
@@ -488,6 +495,9 @@ static void burst_up(void)
 {
 	radio_req_tone_burst(false, 0);
 	radio_req_tone_burst_key(false);
+	radio_req_ptt(false);
+	radio_req_ptt_host(false);
+	radio_req_ptt_remote(false);
 	run(1000);
 }
 static void (*const producers[])(void) = {
@@ -546,6 +556,225 @@ static void test_producers(void)
 		burst_up();
 	}
 	rest();
+}
+
+// The sender stopped before it asks for the lock, over a whole inhibit: what it brings is from before that, or from the
+// middle of it. With the changes taken in one by one, and both behind a full queue
+static bool one_by_one;
+static void on_and_off(void)
+{
+	if (!one_by_one) {
+		fill_queue();
+	}
+	set_inhibit(true);
+	if (one_by_one) {
+		run(4 * RADIO_POLL_MS);
+	}
+	set_inhibit(false);
+	run(20 * RADIO_POLL_MS);
+}
+
+static void only_off(void)
+{
+	set_inhibit(false);
+	run(20 * RADIO_POLL_MS);
+}
+
+static void test_stopped_before_lock(void)
+{
+	for (unsigned i = 0; i < sizeof(producers) / sizeof(producers[0]); i++) {
+		for (unsigned c = 0; c < 3; c++) {
+			one_by_one = c == 1;
+			burst_up();
+			rest();
+			if (c == 2) {
+				inhibited();
+			}
+			before_lock = c == 2 ? only_off : on_and_off;
+			producers[i]();
+			CHECK(before_lock == NULL && !sm.set.tx_inhibit);
+			run(500);
+			CHECK(tx_calls == 0);
+			producers[i]();		// sent again with no release: the same press
+			run(4 * RADIO_POLL_MS);
+			CHECK(tx_calls == 0);
+			burst_up();
+			tx_calls = 0;
+			producers[i]();		// a fresh one
+			run(RADIO_POLL_MS);
+			CHECK(tx_calls == 1);
+			burst_up();
+		}
+	}
+	rest();
+}
+
+// The queue had no room for a press for as long as its sender waits, and it is sent again without a release: it counts
+// from the first time. Without an inhibit in between, the second one keys
+static void test_sent_again(void)
+{
+	for (unsigned i = 0; i < sizeof(producers) / sizeof(producers[0]); i++) {
+		for (unsigned c = 0; c < 4; c++) {
+			burst_up();
+			rest();
+			if (c == 1) {
+				inhibited();	// pressed under it
+			}
+			fill_queue();
+			if (c == 2) {
+				set_inhibit(true);	// ... behind the full queue
+			}
+			uint32_t t = now;
+			producers[i]();
+			CHECK(now - t == 50 && q_len == RADIO_QUEUE_LEN);
+			if (c == 3) {
+				set_inhibit(true);	// pressed before it
+			}
+			set_inhibit(false);
+			run(4 * RADIO_POLL_MS);
+			CHECK(tx_calls == 0 && !sm.set.tx_inhibit);
+			producers[i]();
+			run(4 * RADIO_POLL_MS);
+			CHECK(tx_calls == (c == 0 ? 1u : 0u));
+			burst_up();
+			tx_calls = 0;
+			producers[i]();
+			run(RADIO_POLL_MS);
+			CHECK(tx_calls == 1);
+		}
+	}
+	burst_up();
+	rest();
+}
+
+// ---- hotspot mode ----
+#define HS_HZ	433500000u
+static void hs_send(uint8_t command, const uint8_t *b, uint8_t len)
+{
+	(void)command;
+	(void)b;
+	(void)len;
+}
+
+// The engine runs the mode, as under a host: the radio leaves a mode no engine holds
+static void hs_begin(void)
+{
+	rest();
+	tx_ok = true;
+	hotspot_init(&sim_modem, hs_send);
+	hotspot_set_radio(&radio_hs_ops);
+	CHECK(radio_hs_ops.press_mark == radio_press_mark);	// the engine tells calls from before a block by it
+	hotspot_config(1, true, 0);
+	hotspot_set_freq(HS_HZ, HS_HZ, 255);
+	(void)hotspot_start(hal_millis());
+	run(RADIO_POLL_MS);
+	CHECK(hotspot_start(hal_millis()) && radio_hs_ops.active());
+	run(4 * RADIO_POLL_MS);
+	CHECK(sm.hotspot && sm.dmr_keyed && pa_on);	// armed: the modem keys the bursts
+	tones = 0;
+}
+
+static void hs_end(void)
+{
+	sim.tx_active = false;
+	hotspot_stop();
+	run(4 * RADIO_POLL_MS);
+	CHECK(!sm.hotspot && !pa_on);
+	tx_ok = false;
+	rest();
+}
+
+// The armed keying behind a full queue, the inhibit set and cleared before the radio task takes either: disarmed on the
+// next pass, armed again once transmitting is allowed. A burst on the air ends first, and then it is disarmed
+static unsigned armed_passes;
+static void count_armed(void)
+{
+	receives++;
+	armed_passes += pa_on && tx_block;
+}
+
+static void test_armed(void)
+{
+	hs_begin();
+	fill_queue();
+	set_inhibit(true);
+	set_inhibit(false);
+	armed_passes = 0;
+	on_receive = count_armed;
+	run(RADIO_POLL_MS);
+	on_receive = NULL;
+	CHECK(receives >= RADIO_QUEUE_LEN && armed_passes <= 1);	// the hook of the first comes before the disarm
+	run(4 * RADIO_POLL_MS);
+	CHECK(!sm.set.tx_inhibit && sm.dmr_keyed && pa_on);
+	// The inhibit alone, and its clear
+	set_inhibit(true);
+	run(RADIO_POLL_MS);
+	CHECK(!sm.dmr_keyed && !pa_on);
+	set_inhibit(false);
+	run(4 * RADIO_POLL_MS);
+	CHECK(sm.dmr_keyed && pa_on);
+	// On the air
+	sim.tx_active = true;
+	fill_queue();
+	set_inhibit(true);
+	set_inhibit(false);
+	unsigned calls = tx_calls;
+	receives = armed_passes = 0;
+	on_receive = count_armed;
+	run(RADIO_POLL_MS);
+	on_receive = NULL;
+	CHECK(armed_passes >= RADIO_QUEUE_LEN - 1u && pa_on && tx_calls == calls);
+	sim.tx_active = false;
+	run(4 * RADIO_POLL_MS);
+	CHECK(sm.dmr_keyed && pa_on);
+	hs_end();
+}
+
+// The CW ID the host asked for before the inhibit or under it, held up before the lock, before the queue or in it: not
+// sent, and nothing waits for it any more. A fresh one is sent whole
+static void test_cw_id(void)
+{
+	for (unsigned c = 0; c < 6; c++) {
+		hs_begin();
+		one_by_one = false;
+		if (c == 4) {
+			set_inhibit(true);
+			run(RADIO_POLL_MS);
+		}
+		if (c == 0) {
+			before_lock = on_and_off;
+		} else if (c == 1 || c == 2 || c == 4) {
+			hold_next = true;
+		}
+		unsigned calls = tx_calls;
+		bool taken = radio_hs_ops.cw_id("W1AW", 4);
+		CHECK(taken && before_lock == NULL);
+		if (c == 1 || c == 3) {
+			one_by_one = c == 1;
+			on_and_off();
+		} else if (c == 2) {
+			on_and_off();
+		} else if (c == 4) {
+			only_off();
+		}
+		if (has_stopped) {
+			CHECK(radio_hs_ops.cw_busy());
+			admit();
+		}
+		run(500);
+		if (c < 5) {
+			CHECK(tones == 0 && !radio_hs_ops.cw_busy() && sm.dmr_keyed);
+		} else {
+			CHECK(tones > 0 && tx_calls > calls);
+		}
+		run(c < 5 ? 500 : 4000);
+		CHECK(!radio_hs_ops.cw_busy());
+		tones = 0;
+		CHECK(radio_hs_ops.cw_id("W1AW", 4));
+		run(4000);
+		CHECK(tones == 14 && !radio_hs_ops.cw_busy() && sm.dmr_keyed && pa_on);	// the set-up tone, then .-- .---- .- .--
+		hs_end();
+	}
 }
 
 // The inhibit changed several times behind waiting requests, with a press between any two of the changes and none taken in
@@ -637,7 +866,7 @@ static void test_on_air(void)
 		tx_calls = 0;
 		admit();
 		run(4 * RADIO_POLL_MS);
-		CHECK(c == 1 ? refused() : tx_calls == 1);	// made with transmitting allowed in the others
+		CHECK(c == 0 ? tx_calls == 1 : refused());	// the same press as the one before the inhibit
 		tx_ok = false;
 		rest();
 	}
@@ -736,6 +965,10 @@ int main(void)
 	test_inhibit_changes();
 	test_stopped_over_blocks();
 	test_on_air();
+	test_stopped_before_lock();
+	test_sent_again();
+	test_armed();
+	test_cw_id();
 	rest();
 
 	// Changes over several passes, the queue full at each: none lost, none put back

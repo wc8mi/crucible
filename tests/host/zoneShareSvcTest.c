@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Zone sharing's service (core/dmr/zoneShareSvc.c, docs/spec/zone-share.md) on the real air queue and a fake data
 // service: offers Off and Ask, one sender at a time, the pending offer kept as it is, expiry and the hourly limit,
 // malformed input, a send's fragments through the queue (confirmed to a radio, unconfirmed to a group), a failed
@@ -82,6 +83,7 @@ int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const ui
 }
 bool dmrDataServiceIpBusy(void) { return pending; }
 uint8_t dmrDataServiceIpResult(void) { return result; }
+uint32_t dmrDataServicePressMark(void) { return 1; }
 void dmrDataServiceLock(void) {}
 void dmrDataServiceUnlock(void) {}
 void dmrDataServicePostEvent(uint8_t kind, uint32_t id)

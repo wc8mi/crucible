@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Hamlib's network rig control protocol on TCP 4532 (docs/spec/tcp-services.md 6), from the rigctld(1) / rigctl(1)
 // manual pages: one command per line, a one-letter short form or a backslash long name, answers as value lines for
 // "get" commands and "RPRT <n>" (0, or a negative Hamlib error number) for the rest. A leading '+' asks for the
@@ -158,6 +159,7 @@ static int set_mode(const char *mode, const char *pb)
 static int set_ptt(int c, const char *arg)
 {
 	int32_t v;
+	uint32_t mark = radio_press_mark();	// before anything that can wait
 	uint32_t now = hal_millis();
 
 	if ((arg == NULL) || !parse_num(arg, &v) || (v < 0) || (v > 3)) {
@@ -175,7 +177,7 @@ static int set_ptt(int c, const char *arg)
 			ptt_ms = now;
 		}
 		ptt_owner = c;
-		radio_req_ptt_remote(true);
+		radio_req_press(RADIO_PRESS_NET, true, mark);
 	} else if (ptt_owner >= 0) {
 		ptt_owner = -1;
 		ptt_up_ms = now;

@@ -132,6 +132,7 @@ static void hs_changed(void)
 // SEND_CWID: the radio task keys it (FM, the board's TX tone); refused at once without hotspot mode
 static bool hs_cw_id(const char *callsign, uint8_t len)
 {
+	uint32_t mark = radio_press_mark();	// before anything else: the host asked for it now
 	if (!hs_active || cw_pending || len == 0) {
 		return false;
 	}
@@ -142,7 +143,7 @@ static bool hs_cw_id(const char *callsign, uint8_t len)
 	cw_len = len;
 	cw_pending = true;		// before the post: the radio task may take it at once
 	cw_stats.requests++;
-	if (!post(RREQ_HS_CWID, 0, 0, true)) {
+	if (!post(RREQ_HS_CWID, 0, mark, true)) {
 		cw_len = 0;		// the queue full: refused, nothing waits for a request that never comes
 		cw_pending = false;
 		cw_stats.refused++;
@@ -210,7 +211,7 @@ void radio_hs_cw_get_stats(radio_hs_cw_stats_t *out)
 const hotspot_radio_ops_t radio_hs_ops = {
 	.enter = hs_enter, .active = hs_is_active, .set_freq = hs_set_freq, .set_power = hs_set_power, .leave = hs_leave,
 	.carrier = hs_carrier_fn, .changed = hs_changed, .rssi_dbm = hs_rssi_fn,
-	.cw_id = hs_cw_id, .cw_busy = hs_cw_busy, .cw_abort = hs_cw_abort,	// keyed by the radio task (radio_sm.c cw_*), on boards with tx_tone
+	.cw_id = hs_cw_id, .cw_busy = hs_cw_busy, .cw_abort = hs_cw_abort, .press_mark = radio_press_mark,	// keyed by the radio task (radio_sm.c cw_*), on boards with tx_tone
 };
 
 #endif	// CONFIG_HOTSPOT

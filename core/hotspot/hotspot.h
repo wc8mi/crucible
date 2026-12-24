@@ -66,6 +66,9 @@ typedef struct {
 	// Optional, with cw_id: cut the ID short (non-blocking). cw_busy turns false once the DMR setup is fully back.
 	// False if the request could not be handed over (ask again)
 	bool (*cw_abort)(void);
+	// Optional: when a host's call came, as the radio core counts it (radio_press_mark): 0 while TX inhibit is on,
+	// another number after it. Any task, never waits. A call starts only while its number is still the current one
+	uint32_t (*press_mark)(void);
 } hotspot_radio_ops_t;
 
 #define HOTSPOT_ENTER_RETRY_MS	1000	// enter() refused: tried again at most this often
@@ -134,11 +137,38 @@ typedef struct {
 #if CONFIG_HOTSPOT_SPLIT
 	// Optional: event() with the event's arg (DMR_EV_BURST_RX: the slot counter it was heard in), called instead
 	void (*event_arg)(uint8_t kind, const dmr_burst_t *burst, uint32_t arg, uint32_t now_ms);
-	// Optional: keyed on the air now (a split TX half), for the transmit guard's duty bucket below
-	bool (*on_air)(void);
 #endif
+	// Optional: keyed on the air now, for the transmit guard's duty bucket below (a split TX half) and hotspot_on_air
+	bool (*on_air)(void);
+	// Optional: hotspot_tx_mark of its transmission
+	uint32_t (*tx_mark)(void);
 } hotspot_alt_t;
 void hotspot_set_alt(const hotspot_alt_t *alt);
+
+// ---- TX inhibit: a call the host sent before or under it doesn't start after it ----
+uint32_t hotspot_press_mark(void);	// the radio's press_mark now; 1 without that op
+// The mark of the transmission going out: the one that was current as it started. Radio task
+uint32_t hotspot_tx_mark(void);
+// Another mode is on the air (hotspot_alt_t.on_air); the DMR modem's is_transmitting doesn't cover all of them
+bool hotspot_on_air(void);
+
+// The call a stream of host frames belongs to: it goes on until its end frame or a quiet HOTSPOT_CALL_GAP_MS, and
+// counts from its first frame. Frames of a call from before go nowhere, not even as a late entry
+#define HOTSPOT_CALL_GAP_MS	1000u
+typedef struct {
+	uint32_t mark, last_ms;
+	bool open;
+} hotspot_call_t;
+// One more frame, which came at `mark`: returns its call's mark
+static inline uint32_t hotspot_call_frame(hotspot_call_t *c, uint32_t mark, bool end, uint32_t now_ms)
+{
+	if (!c->open || (uint32_t)(now_ms - c->last_ms) > HOTSPOT_CALL_GAP_MS) {
+		c->mark = mark;
+	}
+	c->last_ms = now_ms;
+	c->open = !end;
+	return c->mark;
+}
 #if CONFIG_HOTSPOT_SPLIT
 // A second other mode ahead of the first (the split duplex roles, core/hotspot/hotspotSplit.c): while it is active it
 // gets everything above, and the first is stopped and not polled

@@ -201,6 +201,10 @@ void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t no
 	note('S');
 }
 void radio_sm_tx_block(bool on) {}
+static volatile uint32_t press_mark = 1;
+void radio_sm_press_mark(uint32_t mark) { press_mark = mark; }
+uint32_t radio_press_mark(void) { return press_mark; }
+void radio_sm_tx_blocked(radio_sm_t *m) {}
 void radio_sm_tx_unblocked(radio_sm_t *m, uint32_t now_ms) { note('U'); }
 void radio_sm_poll(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_tick(radio_sm_t *m, uint32_t now_ms) {}

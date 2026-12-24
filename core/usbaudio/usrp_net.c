@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // USRP voice over UDP on the radio's network address (usrp_net.h)
 #include "config.h"
 #if CONFIG_NET_USRP	// the whole file
@@ -63,6 +64,7 @@ static void unkey(void)
 
 static void key(void)
 {
+	uint32_t mark = radio_press_mark();	// before anything that can wait
 	if (tx_on) {
 		return;
 	}
@@ -74,7 +76,7 @@ static void key(void)
 	}
 	tx_on = true;
 	st.ptt_downs++;
-	radio_req_ptt_host(true);
+	radio_req_press(RADIO_PRESS_AUDIO, true, mark);
 }
 
 static void event(usrp_event_t ev)

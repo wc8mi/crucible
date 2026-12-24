@@ -148,8 +148,11 @@ static bool r_cw_id(const char *c, uint8_t len)
 static bool r_cw_busy(void) { return r.cw_keyed; }
 static bool r_active(void) { return r.active; }
 
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static uint32_t r_press_mark(void) { return press; }
 static const hotspot_radio_ops_t radio_ops = {
 	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.press_mark = r_press_mark,
 };
 // With the optional active op (a radio whose handover finishes after enter returned)
 static const hotspot_radio_ops_t radio_ops_active = {
@@ -1671,8 +1674,66 @@ static void test_morse(void)
 	CHECK(mo.done && mo.units == 5);
 }
 
+// A host call from before TX inhibit, or made under it, never keys: not from what is queued, not from its later frames,
+// not from a header repeated in it. The next call does. A call on the air goes on to its end
+static void test_inhibit(void)
+{
+	for (int c = 0; c < 4; c++) {
+		reset_world();
+		press = 1;
+		configure(2);
+		set_freq(438800000, 438800000, 255);
+		if (c == 1) {
+			press = 0;		// made under it
+		}
+		net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+		for (int i = 0; i < 2; i++) {
+			net_voice((uint8_t)i, (uint8_t)i);
+		}
+		if (c == 3) {
+			poll_for(400);
+			CHECK(m.begins == 1);	// on the air
+		} else {
+			CHECK(m.begins == 0);
+		}
+		if (c != 1) {
+			press = 0;
+		}
+		if (c == 2) {
+			poll_for(60);
+		}
+		press = 2;
+		for (int i = 2; i < 12; i++) {
+			if (i == 6) {
+				net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);	// the same call says so again
+			}
+			net_voice((uint8_t)(i % 6), (uint8_t)i);
+			poll_for(60);
+			air();
+		}
+		CHECK(m.begins == (c == 3 ? 1 : 0));
+		net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+		poll_for(1000);
+		CHECK(m.begins == (c == 3 ? 1 : 0) && no_dmr_nak());
+		while (m.ends < m.begins) {
+			air();
+			poll_for(5);
+		}
+		poll_for(200);
+		int begins = m.begins;
+		net_lc(DMR_TYPE_VOICE_LC_HEADER, LC2);
+		for (int i = 0; i < 6; i++) {
+			net_voice((uint8_t)i, (uint8_t)i);
+			poll_for(60);
+		}
+		CHECK(c == 3 || m.begins == begins + 1);
+	}
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit();
 	test_framer();
 	test_version_status();
 	test_enter_finishes_later();

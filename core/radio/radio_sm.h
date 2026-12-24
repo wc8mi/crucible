@@ -687,6 +687,7 @@ typedef struct {
 #if CONFIG_VOX
 	bool vox_keyed;
 	uint8_t vox_count;		// polls in a row above (or below, while keyed) the threshold
+	uint32_t vox_mark;		// radio_press_mark when the microphone was last quiet
 	uint32_t vox_quiet_ms;		// keyed: when the voice stopped, 0 = still talking
 #endif
 #if CONFIG_BATTERY_SAVE
@@ -952,6 +953,11 @@ uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own);
 // TX inhibit while radio_task.c works out a change of it: nothing is keyed, whatever radio_settings_t.tx_inhibit says.
 // Called from any task
 void radio_sm_tx_block(bool on);
+// The number radio_press_mark answers with from now on (radio_task.c, under its lock)
+void radio_sm_press_mark(uint32_t mark);
+// A block began since the last pass, and may be over already: the hotspot's armed keying goes, after the transmission
+// that is on the air
+void radio_sm_tx_blocked(radio_sm_t *sm);
 // The block is off and transmitting allowed again. A press held since before doesn't key now: it is refused until it is
 // let go. The hotspot's keying is armed again
 void radio_sm_tx_unblocked(radio_sm_t *sm, uint32_t now_ms);

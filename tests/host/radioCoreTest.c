@@ -10822,6 +10822,18 @@ static void test_dmr_data_glue(void)
 	CHECK(air_count(n0, DMR_BURST_CSBK, 0xFF) >= 2 && !sm.dmr_keyed);
 	CHECK(sm.view.state == RS_IDLE && !sm.tx_no_ptt && !hw.led[LED_RED]);	// a failed data send leaves no TX or deny behind
 
+	// Asked for before transmitting was blocked for a moment (radio_press_mark): never sent. Asked for again, it is
+	n0 = sim.air_count;
+	CHECK(dmr_signal_radio_check(9995555));
+	uint32_t was = radio_press_mark();
+	radio_sm_press_mark(0);
+	radio_sm_press_mark(was + 1u);
+	run(30000);
+	CHECK(dmr_signal_state(&kind, &dst) == DMR_REQ_FAILED && sim.air_count == n0 && !sm.dmr_keyed);
+	CHECK(dmr_signal_radio_check(9995555));
+	run(30000);
+	CHECK(air_count(n0, DMR_BURST_CSBK, 0xFF) >= 2 && !sm.dmr_keyed);
+
 	// A call alert to us: alerted, and the ack goes out through the same glue
 	n0 = sim.air_count;
 	csbk_rx(DMR_CSBKO_CALL_ALERT, 9996543, 9999876, 2);

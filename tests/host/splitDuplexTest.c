@@ -648,8 +648,11 @@ static bool r_cw_id(const char *callsign, uint8_t len)
 	return true;
 }
 static bool r_cw_busy(void) { return cw.busy; }
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static uint32_t r_press_mark(void) { return press; }
 static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power,
-	.leave = r_leave, .cw_id = r_cw_id, .cw_busy = r_cw_busy, .cw_abort = r_cw_abort };
+	.leave = r_leave, .cw_id = r_cw_id, .cw_busy = r_cw_busy, .cw_abort = r_cw_abort,
+	.press_mark = r_press_mark };
 
 static uint32_t clock_base_us = 7000000u;	// modem clock = now_ms x 1000 + base
 
@@ -2467,8 +2470,75 @@ static void test_debuglink(void)
 	CHECK(debuglink_cmd_split((const uint8_t[]){ 1, 0, 0 }, 3, dl, sizeof(dl)) == 1 && dl[0] == DL_ST_OK);
 }
 
+// The key-up asked for before TX inhibit (DMR_START, a call, a scheduled burst) while it waits for the CW ID, or asked
+// for under it: never made, and not by the same request repeated. A new one is
+static void test_inhibit(void)
+{
+	uint8_t head[33], voice0[33], term[33];
+	int32_t ph;
+	uint8_t fl;
+
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, head);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, term);
+	voice_frame(0, 3, LC1, voice0);
+	for (int kind = 0; kind < 3; kind++) {
+		for (int under = 0; under < 2; under++) {
+			press = 1;
+			if (kind != 2) {
+				session(&ssim_modem);
+				CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+				run_ms(100);
+			} else {
+				start_sched(0);
+				CHECK(align_cmd(grid_t, 0, GRID_C, &ph, &fl) == 0);
+				run_ms(100);
+			}
+			press = under ? 0 : 1;
+			uint32_t c = 0, t;
+			uint8_t ts;
+			if (kind == 0) {
+				host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+			} else if (kind == 1) {
+				net(MMDVM_DMR_DATA1, 0x41, head);
+			} else {
+				epoch(&c, &t, &ts);
+				c = (c + 9u) & ~1u;
+				CHECK(sched_cmd(c, 1, 0x41, head) < 0xE0);
+			}
+			press = 0;
+			press = 2;
+			if (kind == 0) {
+				host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+			} else if (kind == 1) {
+				net(MMDVM_DMR_DATA1, 0x41, head);
+				net(MMDVM_DMR_DATA1, 0x20, voice0);
+			} else {
+				(void)sched_cmd(c + 2u, 1, 0x20, voice0);
+			}
+			run_ms(600);
+			CHECK(!ssim.keyed && ssim.keyups == 0);
+			if (kind == 0) {
+				host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+				host(MMDVM_DMR_START, (const uint8_t[]){ 1 }, 1);
+			} else if (kind == 1) {
+				net(MMDVM_DMR_DATA1, 0x42, term);
+				net(MMDVM_DMR_DATA1, 0x41, head);
+			} else {
+				run_ms(1100);		// a quiet second ends the call
+				epoch(&c, &t, &ts);
+				c = (c + 9u) & ~1u;
+				CHECK(sched_cmd(c, 1, 0x41, head) < 0xE0);
+			}
+			run_ms(600);
+			CHECK(ssim.keyups == 1);
+		}
+	}
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit();
 	test_tact();
 	test_hamming1712();
 	test_interleave();

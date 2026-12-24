@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Hotspot packet data from the host: MMDVM data frames collected into burst lists for the radio's data TX
  */
@@ -26,7 +27,9 @@
 void hotspotDataReset(dmrBurst_t *storage);
 
 // A 33 byte frame with data sync from the host. 0 if it was taken, else the MMDVM NAK reason
-uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t nowMs);
+// mark: hotspot_press_mark as the frame came. A list whose frames came under different ones, or under 0, is dropped, and
+// so is the rest of it, until HOTSPOT_DATA_GAP_MS without a frame
+uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t mark, uint32_t nowMs);
 
 // Starts a list that is ready, when canStart (the radio is idle on receive), and frees the one that has gone out
 void hotspotDataTick(uint32_t nowMs, bool canStart);
@@ -45,7 +48,8 @@ int hotspotDataSpace(void);
 uint8_t hotspotNetFrameControl(uint8_t control, const uint8_t *frame);
 
 // Provided by the user of the module
-bool hotspotDataTxStart(const dmrBurst_t *bursts, int count);	// false if the radio can't start now
+uint32_t hotspot_press_mark(void);	// the current one: a list of another never starts
+bool hotspotDataTxStart(const dmrBurst_t *bursts, int count, uint32_t mark);	// false if the radio can't start now
 bool hotspotDataTxDone(void);									// the transmission started is over, sent or failed
 
 #endif

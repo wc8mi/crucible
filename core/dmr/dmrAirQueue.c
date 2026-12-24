@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air queue (dmrAirQueue.h, docs/spec/dmr-data.md 12)
 #include "config.h"
 #if CONFIG_DMR_AIR_QUEUE	// the whole file
@@ -23,7 +24,7 @@ typedef struct
 	uint8_t  delivery;
 	uint8_t  group;
 	uint8_t  stamped;					// queuedAt is set (at the first tick after the put)
-	uint8_t  canceled;
+	uint8_t  canceled;					// 1: airqCancel, 2 (STALE): transmitting was blocked since the put
 	uint8_t  ttl;
 	uint32_t dst;
 	uint32_t tag;
@@ -52,6 +53,7 @@ static uint16_t usedBytes;				// their sizes, the unused end of a wrapped ring n
 static uint8_t inService;				// the oldest this many are IP packets the data service has (a chain)
 static bool headStamped;
 static uint32_t headSince;				// the oldest first offered to the service
+static uint32_t queueMark;				// the press mark (dmrDataServicePressMark) the records were put under
 static airqDoneFn doneFn[AIRQ_OWNERS];
 static airqStats_t stats;
 
@@ -130,8 +132,35 @@ static void updateDepth(void)
 	stats.capacity = RING_BYTES;
 }
 
+// Transmitting was blocked since the last look: what waits here was asked for before that, so it is given up, not sent
+// late (under the lock). What the service has is the service's
+#define STALE	2
+static uint32_t checkMark(void)
+{
+	uint32_t mark = dmrDataServicePressMark();
+
+	if (mark != queueMark)
+	{
+		uint16_t off = rd;
+
+		for (int i = 0; i < count; i++, off = nextOf(off))
+		{
+			record_t *r = recAt(off);
+
+			if ((i >= inService) && !r->canceled)
+			{
+				r->canceled = STALE;
+			}
+		}
+		queueMark = mark;
+	}
+	return mark;
+}
+
 bool airqPutBatch(const airqItem_t *items, int n)
 {
+	uint32_t mark = dmrDataServicePressMark();// before the lock: when it was asked for
+
 	if ((items == NULL) || (n <= 0))
 	{
 		return false;
@@ -147,6 +176,7 @@ bool airqPutBatch(const airqItem_t *items, int n)
 		}
 	}
 	dmrDataServiceLock();
+	uint8_t canceled = ((checkMark() != mark) || (mark == 0)) ? STALE : 0;
 	// Kept to go back to when the batch doesn't fit whole
 	uint16_t wr0 = wr, wrapEnd0 = wrapEnd, count0 = count, used0 = usedBytes, rd0 = rd;
 	bool wrapped0 = wrapped;
@@ -174,7 +204,7 @@ bool airqPutBatch(const airqItem_t *items, int n)
 		r->delivery = items[i].delivery;
 		r->group = items[i].group;
 		r->stamped = 0;
-		r->canceled = 0;
+		r->canceled = canceled;
 		r->dst = items[i].dst;
 		r->srcIp = items[i].srcIp;
 		r->dstIp = items[i].dstIp;
@@ -333,6 +363,7 @@ void airqTick(uint32_t ownId, uint32_t nowMs)
 {
 	// The age counts from the first tick that saw the packet (producers don't have the clock)
 	dmrDataServiceLock();
+	(void)checkMark();
 	int n = count;
 	uint16_t off = rd;
 
@@ -371,7 +402,7 @@ void airqTick(uint32_t ownId, uint32_t nowMs)
 		n--;
 		if (r->canceled)
 		{
-			finish(AIRQ_CANCELED);
+			finish((r->canceled == STALE) ? AIRQ_GAVE_UP : AIRQ_CANCELED);
 			continue;
 		}
 		if ((ownId & 0xFFFFFFu) == 0)

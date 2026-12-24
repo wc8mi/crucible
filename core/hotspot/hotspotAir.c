@@ -60,6 +60,9 @@ static bool open;
 static volatile bool uplink_on = true;
 static volatile bool rx_overflow;
 static bool tx_overflow;
+static hotspot_call_t net_call;	// the host's stream ...
+static uint32_t q_mark, tx_mark;	// ... the mark of the frames in the ring from q_from on; of the transmission
+static uint8_t q_from;
 static uint32_t first_ms;		// the first frame of a transmission to come was queued
 static uint32_t open_ms, now_cache;
 static bool open_tried;
@@ -253,6 +256,13 @@ static bool ring_has_end(mem_t *m)
 
 // Owner's task, every poll: the end of a transmission, the start of the next. A transmission keys up once enough is
 // buffered to ride out the network's jitter: prebuffer frames, its end frame, or prebuffer_ms
+static bool sending(const mem_t *m)
+{
+	air_tx_state_t st = air_session_tx_state(&m->s);
+
+	return open && st != AIR_TX_IDLE && st != AIR_TX_DONE;
+}
+
 static void tx_service(mem_t *m, uint32_t now_ms)
 {
 	air_tx_state_t st = air_session_tx_state(&m->s);
@@ -271,6 +281,13 @@ static void tx_service(mem_t *m, uint32_t now_ms)
 	}
 	if (hotspot_guard_cooling()) {
 		return;			// the transmit guard's cool-down (hotspot.h): no key-up until it ends
+	}
+	// Frames of a call from before TX inhibit was last on, or made under it, don't key up (nothing feeds now)
+	uint32_t mark = hotspot_press_mark();
+	if (mark == 0 || q_mark != mark) {
+		m->ring_out = m->ring_in;
+	} else if ((uint8_t)(m->ring_in - q_from) < ring_count(m)) {
+		m->ring_out = q_from;
 	}
 	uint8_t n = ring_count(m);
 
@@ -298,6 +315,7 @@ static void tx_service(mem_t *m, uint32_t now_ms)
 		return;
 	}
 	stats.tx_keyups++;
+	tx_mark = mark;
 	air_session_tx_go(&m->s);	// (false: AIR_TX_DONE already, cleared on the next poll)
 }
 
@@ -474,10 +492,17 @@ static void alt_stopped(void)
 	m->flush = false;
 }
 
+static bool alt_on_air(void);
+
+static uint32_t alt_tx_mark(void)
+{
+	return tx_mark;
+}
+
 static const hotspot_alt_t alt = {
 	.active = alt_active, .poll = poll, .event = alt_event, .net_frame = alt_net_frame,
 	.net_abort = hotspot_air_net_idle, .transmitting = hotspot_air_transmitting, .stopped = alt_stopped,
-	.view = alt_view,
+	.view = alt_view, .on_air = alt_on_air, .tx_mark = alt_tx_mark,
 };
 
 // ---- Public ----
@@ -564,6 +589,7 @@ void hotspot_air_set_uplink(bool on)
 // An entry of k slots (frame from the host, or the mode's net_put) into the ring. 0 if taken, else the NAK reason
 static uint8_t net_entry(const hotspot_air_mode_t *md, uint8_t cmd, const uint8_t *p, uint8_t len, uint32_t now_ms)
 {
+	uint32_t mark = hotspot_press_mark();	// before anything else: the frame came now
 	if (hotspot_guard_cooling()) {
 		return MMDVM_NAK_WRONG_MODE;	// the transmit guard's cool-down, as for DMR frames (hotspot.h)
 	}
@@ -594,6 +620,14 @@ static uint8_t net_entry(const hotspot_air_mode_t *md, uint8_t cmd, const uint8_
 	}
 	if (entry_slots(src) != k) {
 		return MMDVM_NAK_INVALID;	// the mode's two counts disagree: the ring's indexes would part
+	}
+	uint32_t of = hotspot_call_frame(&net_call, mark, md->is_end != NULL && md->is_end(src), now_ms);
+	if (of == 0 || (of != mark && !(sending(m) && of == tx_mark))) {
+		return 0;	// a call from before TX inhibit, or made under it, that is not on the air
+	}
+	if (of != q_mark || ring_count(m) == 0) {
+		q_mark = of;
+		q_from = m->ring_in;
 	}
 	if (ring_count(m) == 0 && (!open || air_session_tx_state(&m->s) == AIR_TX_IDLE)) {
 		first_ms = now_ms;
@@ -662,6 +696,13 @@ bool hotspot_air_transmitting(void)
 	mem_t *m = held();
 
 	return m != NULL && (ring_count(m) > 0 || (open && air_session_tx_state(&m->s) != AIR_TX_IDLE));
+}
+
+static bool alt_on_air(void)
+{
+	mem_t *m = held();
+
+	return m != NULL && sending(m);
 }
 
 bool hotspot_air_carrier(void)

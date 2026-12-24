@@ -105,8 +105,11 @@ static bool r_enter(uint32_t rx) { return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { return true; }
 static void r_set_power(uint8_t level) { }
 static void r_leave(void) { leaves++; }
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static uint32_t r_press_mark(void) { return press; }
 static const hotspot_radio_ops_t radio_ops = {
 	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.press_mark = r_press_mark,
 };
 
 // ---- Two providers: 0 the hotspot's, 1 the far radio's ----
@@ -1221,8 +1224,49 @@ static void test_end(void)
 	CHECK(hotspot_ysf_on() && prov[0].open && hotspot_running());
 }
 
+// A host call from before TX inhibit, or made under it, never keys, whatever of it comes later; the next call does. One
+// on the air goes on to its end
+static void test_inhibit(void)
+{
+	unsigned nf = make_call("N0CALL", "K7Q2Z", 7, 10);
+
+	for (int c = 0; c < 3; c++) {
+		press = 1;
+		start(MMDVM_MODE_BIT_YSF);
+		prov[0].keyups = 0;
+		press = c == 1 ? 0 : 1;
+		to_modem(frames[0]);
+		if (c == 2) {
+			for (unsigned k = 1; k < 5; k++) {
+				to_modem(frames[k]);
+				run(100);
+			}
+			CHECK(prov[0].keyups == 1);
+		}
+		press = 0;
+		press = 2;
+		for (unsigned k = c == 2 ? 5 : 1; k < nf; k++) {
+			to_modem(frames[k]);
+			run(100);
+		}
+		CHECK(!answered(MMDVM_YSF_DATA));
+		run(1500);
+		CHECK(prov[0].keyups == (c == 2 ? 1 : 0) && prov[0].underruns == 0);
+		CHECK(c != 2 || find(&prov[0], frames[nf - 1], YSF_FRAME_BYTES, 0) >= 0);	// whole
+		unsigned before = prov[0].keyups;
+		for (unsigned k = 0; k < nf; k++) {
+			to_modem(frames[k]);
+			run(100);
+		}
+		run(1500);
+		CHECK(prov[0].keyups == before + 1);
+	}
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit();
 	test_setup();
 	test_net_call();
 	test_uplink();

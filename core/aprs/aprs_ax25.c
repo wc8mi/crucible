@@ -16,6 +16,7 @@
 #include "mdc/mdc1200.h"
 #endif
 #include "board.h"
+#include "radio/radio.h"
 #if CONFIG_APRS_RX
 #include "usbaudio/audio_mux.h"
 #endif
@@ -35,7 +36,7 @@
 #define MSG_DUP_MS	30000u
 #define IDENT_CHECK_MS	5000u
 
-enum { K_BEACON, K_STATUS, K_MSG, K_ACK, K_HOST, K_GATE, K_DIGI };
+enum { K_BEACON, K_MANUAL, K_STATUS, K_MSG, K_ACK, K_HOST, K_GATE, K_DIGI };
 
 static uint8_t rf_block(void);
 
@@ -458,6 +459,29 @@ static bool queue_raw(uint8_t kind, const uint8_t *frame, size_t n)
 	return true;
 }
 
+void aprs_ax25_blocked(void)
+{
+	uint8_t keep = 0;
+	size_t rd = 0, wr = 0;
+	for (uint8_t i = 0; i < aprs_s.qn; i++) {
+		size_t sz = QUEUE_HDR + q_len(rd);
+		bool automatic = (aprs_s.q[rd + 2u] & 0x0Fu) == K_BEACON;
+		if (i < aprs_s.taken && !automatic) {
+			aprs_s.q[rd + 3u] = RF_TRIES;	// aprs_rf_done drops it, sent or not
+		}
+		if (i < aprs_s.taken || automatic) {
+			memmove(&aprs_s.q[wr], &aprs_s.q[rd], sz);
+			wr += sz;
+			keep++;
+		}
+		rd += sz;
+	}
+	aprs_s.q_used = (uint16_t)wr;
+	aprs_s.qn = keep;
+	aprs_s.out.active = false;
+	aprs_changed();
+}
+
 static void queue_drop(uint8_t count)
 {
 	if (count > aprs_s.qn) {
@@ -643,7 +667,7 @@ static void note_info(size_t n)
 	aprs_s.v.last_info[k] = '\0';
 }
 
-bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
+bool aprs_ax25_beacon(const position_fix_t *f, bool rf, bool manual)
 {
 	bool any = false;
 	size_t n = build_beacon(f);
@@ -651,7 +675,8 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
 		return false;
 	}
 	note_info(n);
-	if (rf && aprs_s.block == APRS_OK && queue_frame(K_BEACON, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+	if (rf && aprs_s.block == APRS_OK &&
+	    queue_frame(manual ? K_MANUAL : K_BEACON, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
 		any = true;
 	}
 	if (aprs_s.cfg.to_is && aprs_s.cfg.kiss && aprs_s.me_ok) {
@@ -1320,7 +1345,8 @@ bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms)
 {
 	LOCK();
 	aprs_s.now = now_ms;
-	if (!rf_ready()) {
+	job->mark = radio_press_mark();
+	if (!aprs_fresh(job->mark) || !rf_ready()) {
 		UNLOCK();
 		return false;
 	}
@@ -1422,8 +1448,9 @@ uint8_t aprs_tx_power(uint8_t current)
 
 bool aprs_send_status(const char *text)
 {
+	uint32_t mark = radio_press_mark();	// before the lock: when it was asked for
 	LOCK();
-	size_t n = aprs_build_status(text, aprs_s.info, sizeof(aprs_s.info));
+	size_t n = aprs_fresh(mark) ? aprs_build_status(text, aprs_s.info, sizeof(aprs_s.info)) : 0;
 	bool ok = n != 0 && aprs_s.block == APRS_OK && queue_frame(K_STATUS, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
 	if (n != 0) {
 		own_to_is(aprs_s.info, n);
@@ -1451,6 +1478,7 @@ static char *message_coord(char *p, int32_t value, bool lon)
 
 bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
 {
+	uint32_t mark = radio_press_mark();	// first: when it was asked for
 	if (to == NULL || text == NULL)
 		return false;
 	ax25_addr_t x;
@@ -1487,7 +1515,7 @@ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags)
 		xl += cn;
 	}
 	LOCK();
-	if (rf_block() != APRS_OK) {
+	if (!aprs_fresh(mark) || rf_block() != APRS_OK) {
 		UNLOCK();
 		return false;
 	}
@@ -1641,10 +1669,12 @@ bool aprs_msg_delete(uint8_t i)
 
 bool aprs_host_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 {
+	uint32_t mark = radio_press_mark();
 	ax25_frame_t f;
 	bool ok = ax25_decode(frame, n, &f) && f.control == AX25_CONTROL_UI;
 	LOCK();
 	aprs_s.v.host_in++;
+	ok = aprs_fresh(mark) && ok;
 	// Station identification: the source must be our callsign (any SSID); the APRS rules (amateur frequency,
 	// callsign) apply as to our own packets; a burst of HOST_BURST, then one per HOST_REFILL_MS
 	ok = ok && aprs_s.cfg.kiss && aprs_s.me_ok && strcmp(f.src.call, aprs_s.me.call) == 0 && aprs_s.host_tokens > 0 &&

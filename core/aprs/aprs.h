@@ -200,6 +200,7 @@ typedef struct {
 	uint8_t level;
 	const uint8_t *tones;
 	uint16_t nbits;
+	uint32_t mark;		// radio_press_mark when it was taken: another one before the key, and it isn't sent
 } aprs_rf_job_t;
 // The radio core starts it: fills job (tones stay valid until aprs_rf_done). False: nothing after all
 bool aprs_rf_take(aprs_rf_job_t *job, uint32_t now_ms);

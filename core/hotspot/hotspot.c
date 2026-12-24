@@ -63,6 +63,8 @@ static bool tx_is_data;
 static uint32_t first_frame_ms, last_net_ms;
 static bool enq_open;			// a call from the host is open on the queue side (no terminator yet)
 static uint8_t enq_lc[LC_LEN];
+static hotspot_call_t enq_call;
+static uint32_t tx_mark;		// hotspot_tx_mark, set before the modem starts
 static uint8_t enq_index;		// last voice burst index queued
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there
@@ -789,6 +791,36 @@ static bool ring_has_terminator(void)
 	return false;
 }
 
+uint32_t hotspot_press_mark(void)
+{
+	return (radio != NULL && radio->press_mark != NULL) ? radio->press_mark() : 1u;
+}
+
+uint32_t hotspot_tx_mark(void)
+{
+	if (alt_on()) {
+		return ALT->tx_mark != NULL ? ALT->tx_mark() : hotspot_press_mark();
+	}
+	return tx_state != TX_IDLE ? tx_mark : hotspot_press_mark();
+}
+
+bool hotspot_on_air(void)
+{
+	return alt_on() && ALT->on_air != NULL && ALT->on_air();
+}
+
+// A call or a data list made at `mark` may start now
+static bool may_start(uint32_t mark)
+{
+	uint32_t now = hotspot_press_mark();
+
+	if (now == 0 || mark != now) {
+		return false;
+	}
+	tx_mark = mark;
+	return true;
+}
+
 // Headers and terminators go to the modem as their 9-byte LC: the modem adds the RS(12,9) with the burst type's
 // mask (every DMR modem can; not all can send a host-made checksum)
 static void push_lc(uint8_t kind, const uint8_t *lc)
@@ -801,8 +833,16 @@ static void push_lc(uint8_t kind, const uint8_t *lc)
 	memcpy(it->payload, lc, LC_LEN);
 }
 
+// A header brings its call's mark after the LC (feed)
+static void push_header(const uint8_t *lc, uint32_t mark)
+{
+	push_lc(DMR_BURST_VOICE_LC_HEADER, lc);
+	memcpy(ring[(ring_head + ring_count - 1u) % VOICE_RING].payload + LC_LEN, &mark, sizeof(mark));
+}
+
 uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms)
 {
+	uint32_t mark = hotspot_press_mark();	// before anything else: the frame came now
 	uint8_t c = hotspotNetFrameControl(control, frame);
 	uint8_t index;
 
@@ -830,7 +870,10 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			if ((ring_count == 0) && (tx_state == TX_IDLE)) {
 				first_frame_ms = now_ms;
 			}
-			push_lc(DMR_BURST_VOICE_LC_HEADER, info);
+			if (memcmp(enq_lc, info, LC_LEN) != 0) {
+				enq_call.open = false;	// another call, whether the last one ended or not
+			}
+			push_header(info, hotspot_call_frame(&enq_call, mark, false, now_ms));
 			memcpy(enq_lc, info, LC_LEN);
 			enq_open = true;
 			enq_index = 5;	// burst A next
@@ -838,6 +881,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			return 0;
 		}
 		case DMR_TYPE_TERMINATOR_LC:
+			(void)hotspot_call_frame(&enq_call, mark, true, now_ms);
 			if (!enq_open) {
 				return 0;	// the second and third terminators of a call, or one without a call
 			}
@@ -853,7 +897,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 		case DMR_TYPE_IDLE:
 			return 0;		// taken and dropped: the radio makes its own (gotchas 8.2)
 		default: {
-			uint8_t r = hotspotDataQueue(dt, frame, now_ms);
+			uint8_t r = hotspotDataQueue(dt, frame, mark, now_ms);
 
 			if (r == HOTSPOT_DATA_NAK_FULL) {
 				tx_overflow = true;
@@ -871,6 +915,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 		index = (uint8_t)((enq_index + 1) % 6);	// control byte 0: B-F follow in order
 	}
 
+	(void)hotspot_call_frame(&enq_call, mark, false, now_ms);
 	if (!enq_open) {
 		stats.net_dropped++;	// voice without its header: nothing to key up with
 		return 0;
@@ -977,12 +1022,12 @@ static bool queue_item(const tx_item_t *it)
 }
 
 // The data list (hotspotData.c) going out: bursts with their info bits as the host made them, CRCs included
-bool hotspotDataTxStart(const dmrBurst_t *bursts, int count)
+bool hotspotDataTxStart(const dmrBurst_t *bursts, int count, uint32_t mark)
 {
 	if (!running || (tx_state != TX_IDLE) || (ring_count > 0)) {
 		return false;
 	}
-	if (!modem->tx_begin(DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE)) {
+	if (!may_start(mark) || !modem->tx_begin(DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE)) {
 		stats.tx_rejected++;
 		return false;
 	}
@@ -1037,8 +1082,10 @@ static void feed(uint32_t now_ms)
 			return;		// buffering
 		}
 		memcpy(cur_lc, ring[ring_head].payload, LC_LEN);
+		uint32_t mark;
+		memcpy(&mark, ring[ring_head].payload + LC_LEN, sizeof(mark));
 		modem->set_embedded_lc(cur_lc);
-		if (!modem->tx_begin(DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE)) {
+		if (!may_start(mark) || !modem->tx_begin(DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE)) {
 			stats.tx_rejected++;
 			drop_call();
 			return;

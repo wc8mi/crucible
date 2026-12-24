@@ -135,6 +135,20 @@ static void turn_off(void)
 
 // ---- hotspot_alt_t ----
 
+static hotspot_call_t net_call;		// the host's stream
+static uint32_t net_mark;		// ... the mark of what it has queued
+static uint32_t key_mark;		// hotspot_tx_mark: what was current as the runner keyed
+
+static bool keyed(void)
+{
+	return (run.state == SFR_RUN_KEYED) || (run.state == SFR_RUN_ENDING);
+}
+
+static uint32_t alt_tx_mark(void)
+{
+	return key_mark;
+}
+
 static bool alt_active(void)
 {
 	return on;
@@ -146,6 +160,15 @@ static void alt_poll(uint32_t now_ms)
 		turn_on();
 	}
 	if (on) {
+		uint32_t mark = hotspot_press_mark();
+
+		if (net_mark != 0 && net_mark != mark && !(keyed() && net_mark == key_mark)) {
+			sfrRunnerNetAbort(&run);	// queued before TX inhibit was last on: not on the air
+			net_mark = 0;
+		}
+		if (!keyed()) {
+			key_mark = mark;
+		}
 		sfrRunnerPoll(&run, now_ms);
 	}
 }
@@ -157,6 +180,7 @@ static void alt_event(uint8_t kind, const dmr_burst_t *burst, uint32_t now_ms)
 
 static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *frame, uint32_t now_ms)
 {
+	uint32_t mark = hotspot_press_mark();	// before anything else: the frame came now
 	sfrBurst_t b;
 	uint8_t c = hotspot_frame_control(control, frame);
 
@@ -205,10 +229,18 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 		net_index = index;
 	}
 
+	bool end = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
+	uint32_t of = hotspot_call_frame(&net_call, mark, end, now_ms);
+
+	if (of == 0 || (of != mark && !(keyed() && of == key_mark))) {
+		net_last_term = end;
+		return 0;	// a call from before TX inhibit, or made under it, that is not on the air
+	}
+	net_mark = of;
 	uint8_t r = sfrRunnerNetBurst(&run, &b, now_ms);
 
 	if (r == 0) {
-		net_last_term = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
+		net_last_term = end;
 	}
 	return r;
 }
@@ -231,6 +263,7 @@ static void alt_stopped(void)
 static const hotspot_alt_t alt = {
 	.active = alt_active, .poll = alt_poll, .event = alt_event, .net_frame = alt_net_frame,
 	.net_abort = alt_net_abort, .transmitting = alt_transmitting, .stopped = alt_stopped,
+	.tx_mark = alt_tx_mark,
 };
 
 // ---- mmdvm_ext_t ----

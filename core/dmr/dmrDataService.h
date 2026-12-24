@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service: text messages (ETSI IP text, ETSI defined short data and, with CONFIG_DMR_TMS, Motorola TMS)
  * with their ACKs, ETSI responses to
@@ -141,6 +142,9 @@ typedef struct
 	// The modem can't send rate 3/4 blocks a receiver decodes (hal_dmr_modem_t.tx_rate34_bad): confirmed IP packets
 	// go at rate 1/2
 	bool noRate34;
+	// When transmitting was last allowed (radio.h radio_press_mark; any task, may be NULL: always). 0 while it is
+	// blocked, another number after each block: a request from before the block is not sent after it
+	uint32_t (*pressMark)(void);
 	void *ctx;
 } dmrDataEnv_t;
 
@@ -262,6 +266,8 @@ void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs);
 // The list given to txStart is over: err 0 = sent whole, else the dmr_tx_error_t
 void dmrDataServiceTxDone(uint8_t err);
 bool dmrDataServiceIsBusy(void);
+// The host's pressMark now (any task; 1 without one)
+uint32_t dmrDataServicePressMark(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)
 bool dmrDataServicePowerOff(void);
 void dmrDataServicePowerOffCanceled(void);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Hotspot packet data from the host: MMDVM data frames collected into burst lists for the radio's data TX
  *
@@ -19,6 +20,8 @@ static struct
 	int expected;					// bursts this list should hold, from what it has so far
 	bool hasHeader;					// a data header has set expected, the preambles no longer count
 	uint32_t lastFrameMs;
+	uint32_t mark;
+	bool stale;						// its frames go nowhere until the host pauses
 } list;
 
 static void clearList(void)
@@ -33,6 +36,7 @@ void hotspotDataReset(dmrBurst_t *storage)
 	bursts = storage;
 	onAir = 0;
 	clearList();
+	list.stale = false;
 }
 
 // Blocks announced by a data header (ETSI TS 102 361-1 9.3)
@@ -50,11 +54,29 @@ static int headerBlocks(const uint8_t *h)
 	}
 }
 
-uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t nowMs)
+uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t mark, uint32_t nowMs)
 {
 	if ((dataType < DMR_TYPE_CSBK) || (dataType > DMR_TYPE_RATE_1) || (dataType == DMR_TYPE_IDLE))
 	{
 		return HOTSPOT_DATA_NAK_UNSUPPORTED;// PI header, Idle, USBD
+	}
+
+	if (list.stale && ((nowMs - list.lastFrameMs) > HOTSPOT_DATA_GAP_MS))
+	{
+		list.stale = false;
+	}
+
+	if (list.count == 0)
+	{
+		list.mark = mark;
+	}
+
+	if (list.stale || (mark == 0) || (mark != list.mark))
+	{
+		clearList();
+		list.stale = true;
+		list.lastFrameMs = nowMs;
+		return 0;
 	}
 
 	if ((onAir + list.count) >= DMR_DATA_MAX_BURSTS)
@@ -106,6 +128,15 @@ void hotspotDataTick(uint32_t nowMs, bool canStart)
 		return;
 	}
 
+	if (list.mark != hotspot_press_mark())
+	{
+		bool more = list.count < list.expected;// the rest of it goes nowhere either
+
+		clearList();
+		list.stale = more;
+		return;
+	}
+
 	uint32_t idle = nowMs - list.lastFrameMs;
 
 	if ((list.count < list.expected) && (idle <= HOTSPOT_DATA_GAP_MS))
@@ -113,7 +144,7 @@ void hotspotDataTick(uint32_t nowMs, bool canStart)
 		return;// more to come
 	}
 
-	if (canStart && hotspotDataTxStart(bursts, list.count))
+	if (canStart && hotspotDataTxStart(bursts, list.count, list.mark))
 	{
 		onAir = list.count;
 		clearList();

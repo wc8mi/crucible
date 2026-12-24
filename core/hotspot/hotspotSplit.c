@@ -38,6 +38,7 @@ typedef struct {
 	bool burst;			// b goes out (else an idle burst that only carries cach)
 	bool cach_valid;		// the host's CACH for the slot, sent as given
 	uint32_t cach;			// ... first bit on air in bit 23
+	uint32_t mark;			// of the host's call (hotspot_call_frame)
 } sched_t;
 
 static struct {
@@ -55,6 +56,10 @@ static struct {
 	bool bs_running;
 	bool want_key;			// DMR_START 01 / DMR_DATA asked for it
 	bool keyed;			// bs_key(true) done
+	uint32_t want_mark, key_mark;	// hotspot_press_mark when the host asked for the key-up, and as it keyed
+	uint32_t start_mark;		// ... at the DMR_START 01 that has had no 00 yet
+	bool start_held;
+	hotspot_call_t call[2];		// the host's calls per slot
 	bool unkey_req;			// DMR_START 00: unkey once drained
 	bool cw;			// a CW ID in the role: the slot clock stopped until the radio has it back in DMR
 	bool cw_cut_req;		// the ID is to be cut (cw_cut): asked of the radio until it takes the request
@@ -675,6 +680,44 @@ static int32_t sched_first_us(void)
 	return best;
 }
 
+// What the host sent at `mark` may go out: made under the present permission, or part of what is on the air
+static bool mark_live(uint32_t mark)
+{
+	uint32_t now = hotspot_press_mark();
+
+	return (now != 0 && mark == now) || (sp.keyed && mark == sp.key_mark);
+}
+
+// The host asks for the transmitter
+static void want_key(uint32_t mark)
+{
+	if (sp.keyed || !mark_live(mark)) {
+		return;
+	}
+	if (sp.want_key && sp.want_mark != mark) {
+		bsOutboundReset(&sp.out);	// what waited there is from before TX inhibit
+	}
+	sp.want_key = true;
+	sp.want_mark = mark;
+}
+
+// TX inhibit since the host asked: a key-up that waits and the bursts for it are dropped
+static void drop_stale(void)
+{
+	for (int i = 0; i < SPLIT_SCHED_N; i++) {
+		if (sp.sched[i].used && !mark_live(sp.sched[i].mark)) {
+			sp.sched[i].used = false;
+			sp.sch_refused++;
+		}
+	}
+	if (sp.want_key && !sp.keyed && !mark_live(sp.want_mark)) {
+		sp.want_key = false;
+		sp.sched_key = false;
+		sp.unkey_req = false;
+		bsOutboundReset(&sp.out);
+	}
+}
+
 static void sched_clear(void)
 {
 	for (int i = 0; i < SPLIT_SCHED_N; i++) {
@@ -689,6 +732,10 @@ static void tx_poll(uint32_t now_ms)
 	if (sp.cooldown && ((int32_t)(now_ms - sp.cooldown_ms) >= 0)) {
 		sp.cooldown = false;
 	}
+	if ((uint32_t)(now_ms - sp.last_host_ms) >= SPLIT_HOST_SILENT_MS) {
+		sp.start_held = false;	// the host went away: its next DMR_START is a new one
+	}
+	drop_stale();
 	if (!sp.bs_running) {
 		if (!tx_start_clock()) {
 			return;
@@ -714,6 +761,7 @@ static void tx_poll(uint32_t now_ms)
 		}
 		if (!sp.keyed && !sp.want_key && !sp.cooldown && !hotspot_guard_cooling() && (sched_first_us() < SPLIT_SCHED_KEY_US)) {
 			sp.want_key = true;	// a queued burst keys up in time for its slot (a TS1 slot first)
+			sp.want_mark = hotspot_press_mark();	// theirs: drop_stale left no others
 			sp.sched_key = true;
 			sp.sched_last_ms = now_ms;
 		}
@@ -729,8 +777,13 @@ static void tx_poll(uint32_t now_ms)
 		if (sp.stream == SPLIT_STREAM_BUFFER) {
 			tx_feed(now_ms);	// two bursts ahead per slot, then key
 		}
+		if (hotspot_press_mark() != sp.want_mark) {
+			drop_stale();		// TX inhibit came on in this poll
+			return;
+		}
 		m->bs_key(true);
 		sp.keyed = true;
+		sp.key_mark = sp.want_mark;
 		sp.key_ms = now_ms;
 		sp.commit_valid = false;
 	}
@@ -872,8 +925,18 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, uint3
 	return 0;
 }
 
+// The mark of the call a host burst belongs to (r: what net_burst said of it). An idle is nobody's call
+static uint32_t call_mark(int8_t ts, uint8_t r, const dmr_tx_burst_t *b, uint32_t mark, uint32_t now_ms)
+{
+	if (r != 0) {
+		return mark;
+	}
+	return hotspot_call_frame(&sp.call[ts - 1], mark, b->kind == DMR_BURST_TERMINATOR_LC, now_ms);
+}
+
 static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *frame, uint32_t now_ms)
 {
+	uint32_t mark = hotspot_press_mark();	// first: before anything that takes time
 	int8_t ts = (command == MMDVM_DMR_DATA1) ? 1 : 2;
 	dmr_tx_burst_t b;
 	const uint8_t *lc;
@@ -893,13 +956,15 @@ static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *fra
 	if (r != 0) {
 		return r;
 	}
+	mark = call_mark(ts, r, &b, mark, now_ms);
+	if (!mark_live(mark)) {
+		return 0;	// a call from before TX inhibit, or made under it: taken from the host, sent nowhere
+	}
+	want_key(mark);		// the first frame keys up too; before the push: it can drop what waited
 	r = bsOutboundPush(&sp.out, ts, &b, lc, now_ms);
 	if (r != 0) {
 		sp.tx_overflow = true;
 		return r;
-	}
-	if (!sp.keyed) {
-		sp.want_key = true;	// the first frame keys up too
 	}
 	sp.unkey_req = false;
 	return 0;
@@ -1222,6 +1287,8 @@ static void role_begin(uint8_t role)
 		sp.keyed = false;
 		sp.want_key = false;
 		sp.unkey_req = false;
+		sp.start_held = false;
+		memset(sp.call, 0, sizeof(sp.call));
 		sp.tx_overflow = false;
 		sp.al_set = false;	// the learned restart delay stays: it is the chip's
 		align_lost();
@@ -1464,6 +1531,7 @@ static uint8_t align(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *res)
 // TX_SCHED (spec 3.9)
 static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *res, uint32_t now_ms)
 {
+	uint32_t mark = hotspot_press_mark();	// first: before anything that takes time
 	uint32_t c, t;
 	int8_t ts;
 
@@ -1524,7 +1592,8 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
 		sched_t *e = &sp.sched[g % SPLIT_SCHED_N];
 		bool same = e->used && (e->counter == g);
 
-		if (e->used && !same) {
+		mark = call_mark(ts_of_counter(g), r, &b, mark, now_ms);
+		if ((e->used && !same) || !mark_live(mark)) {	// taken, or a call from before TX inhibit or under it
 			outcome = SPLIT_SCHED_FULL;
 			sp.sch_refused++;
 		} else if ((r == NET_SKIP) && !has_cach) {
@@ -1534,6 +1603,7 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
 			// A burst, or an idle that carries the slot's CACH: the slot is the host's
 			e->used = true;
 			e->counter = g;
+			e->mark = mark;
 			e->burst = r != NET_SKIP;
 			e->cach_valid = has_cach;
 			e->cach = host_cach;
@@ -1690,6 +1760,7 @@ static void tx_cw_poll(uint32_t now_ms)
 
 static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t now_ms)
 {
+	uint32_t mark = hotspot_press_mark();
 	const hal_dmr_modem_t *m = modem();
 	uint32_t t_rx = ((m != NULL) && (m->now_us != NULL)) ? m->now_us() : 0;	// first: TIME's receive stamp
 
@@ -1716,11 +1787,20 @@ static bool ext_frame(uint8_t command, const uint8_t *p, uint8_t len, uint32_t n
 		}
 		case MMDVM_DMR_START:
 			if ((len >= 1) && (p[0] != 0)) {
+				// Repeated with no 00 between them, it is still the first one
+				if (!sp.start_held) {
+					sp.start_held = true;
+					sp.start_mark = mark;
+				}
 				if (!cooling()) {
-					sp.want_key = true;	// during a CW ID: remembered, keyed after it
+					want_key(sp.start_mark);	// during a CW ID: remembered, keyed after it
 					sp.unkey_req = false;
 				}
-			} else if (sp.cw && !sp.keyed) {
+				ack(command);
+				return true;
+			}
+			sp.start_held = false;
+			if (sp.cw && !sp.keyed) {
 				sp.want_key = false;	// during a CW ID: the remembered start is dropped, not keyed briefly
 				sp.unkey_req = false;
 			} else if (sp.keyed || sp.want_key) {
@@ -1914,6 +1994,11 @@ static bool alt_transmitting(void)
 	return (sp.role == SPLIT_ROLE_TX) && (sp.keyed || sp.want_key || bsOutboundBusy(&sp.out));
 }
 
+static uint32_t alt_tx_mark(void)
+{
+	return sp.keyed ? sp.key_mark : hotspot_press_mark();
+}
+
 static void alt_stopped(void)
 {
 	// The modem is given back or retuned: the TX half's slot clock stops (restarted by the poll: a new epoch), the RX
@@ -1928,7 +2013,7 @@ static void alt_stopped(void)
 static const hotspot_alt_t alt = {
 	.active = alt_active, .poll = alt_poll, .event = alt_event, .net_frame = alt_net_frame,
 	.net_abort = alt_net_abort, .transmitting = alt_transmitting, .stopped = alt_stopped, .on_air = alt_on_air,
-	.event_arg = alt_event_arg,
+	.event_arg = alt_event_arg, .tx_mark = alt_tx_mark,
 };
 
 // ---- Public ----
