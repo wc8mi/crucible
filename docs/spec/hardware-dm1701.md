@@ -1093,11 +1093,11 @@ stays), the task stacks view (`CONFIG_TASK_STACKS`), or both. Measured 2026-12-2
 
 | Image | Left out | Flash | Free |
 |---|---|---|---|
-| Default | Task stacks view | 736,728 B | 552 B |
-| Maximal | Both | 737,108 B | 172 B |
-| Hotspot | Nothing | 565,016 B | 172,264 B |
-| CI `debuglink-dmrip` | Both | 736,312 B | 968 B |
-| CI `bench-diag` | Crash log screen | 734,548 B | 2,732 B |
+| Default | Task stacks view | 736,832 B | 448 B |
+| Maximal | Both | 737,212 B | 68 B |
+| Hotspot | Nothing | 565,748 B | 171,532 B |
+| CI `debuglink-dmrip` | Both | 736,464 B | 816 B |
+| CI `bench-diag` | Crash log screen | 734,684 B | 2,596 B |
 
 Host-tested; untested on a radio.
 Host-tested; untested on a radio. Spec: [radio-features.md](radio-features.md) 2.2a.

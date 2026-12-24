@@ -572,43 +572,43 @@ off.
 
 ### Stage 1, measured
 
-2026-12-23, Arm GCC 15.2 on a Mac and C-SKY GCC 15.2, no warnings. "Change" includes the drops. The sizes are from a tree with
-uncommitted changes; a clean tree is 20 to 40 bytes smaller.
+2026-12-23, Arm GCC 15.2 on a Mac and C-SKY GCC 15.2, no warnings. "Change" includes the drops. The sizes
+are after the review of the first build, from a clean tree.
 
 | Board | Image | Baseline | Stage 1 | Change | Free | Drop |
 |---|---|---|---|---|---|---|
-| DM-1701 | default | 733,376 | 736,728 | +3,352 | 552 | Task stacks view |
-|  | hotspot | 559,872 | 565,016 | +5,144 | 172,264 | None |
-|  | maximal | 737,176 | 737,108 | -68 | 172 | Both |
-|  | extra: DMR IP debug link | 736,616 | 736,312 | -304 | 968 | Both |
-|  | extra: bench diagnostics | 733,660 | 734,548 | +888 | 2,732 | Crash log screen |
-|  | Chinese | 722,280 | 726,384 | +4,104 | 10,896 | Task stacks view, from the default image |
-| MD-UV380 | default | 735,044 | 735,824 | +780 | 1,456 | Crash log screen |
-|  | 10 W | 735,088 | 735,868 | +780 | 1,412 | Crash log screen |
-|  | hotspot | 561,212 | 566,356 | +5,144 | 170,924 | None |
-|  | maximal | 735,048 | 735,824 | +776 | 1,456 | Crash log screen |
-|  | Chinese | 723,924 | 724,848 | +924 | 12,432 | Crash log screen, from the default image |
-| MD-9600 | default | 717,828 | 720,964 | +3,136 | 16,316 | None |
-|  | hotspot | 537,200 | 541,648 | +4,448 | 195,632 | None |
-|  | maximal | 711,944 | 714,568 | +2,624 | 22,712 | None |
-|  | extra: no transmit | 704,672 | 707,792 | +3,120 | 29,488 | None |
-|  | extra: V5 only | 717,252 | 720,388 | +3,136 | 16,892 | None |
-| DM-32UV | default | 834,216 | 837,728 | +3,512 | 63,392 | None |
-|  | hotspot | 597,216 | 602,280 | +5,064 | 298,840 | None |
-|  | maximal | 854,336 | 857,820 | +3,484 | 43,300 | None |
-| DM-36 | default | 822,640 | 826,252 | +3,612 | 74,868 | None |
-|  | hotspot | 588,268 | 593,300 | +5,032 | 307,820 | None |
-|  | maximal | 842,200 | 845,616 | +3,416 | 55,504 | None |
-| DB25-D PRO | default | 791,668 | 796,816 | +5,148 | 100,208 | None |
-|  | hotspot | 543,944 | 548,936 | +4,992 | 348,088 | None |
-|  | maximal | 820,112 | 825,788 | +5,676 | 71,236 | None |
+| DM-1701 | default | 733,376 | 736,832 | +3,456 | 448 | Task stacks view |
+|  | hotspot | 559,872 | 565,748 | +5,876 | 171,532 | None |
+|  | maximal | 737,176 | 737,212 | +36 | 68 | Both |
+|  | extra: DMR IP debug link | 736,616 | 736,464 | -152 | 816 | Both |
+|  | extra: bench diagnostics | 733,660 | 734,684 | +1,024 | 2,596 | Crash log screen |
+|  | Chinese | 722,280 | 726,624 | +4,344 | 10,656 | Task stacks view, from the default image |
+| MD-UV380 | default | 735,044 | 735,916 | +872 | 1,364 | Crash log screen |
+|  | 10 W | 735,088 | 735,956 | +868 | 1,324 | Crash log screen |
+|  | hotspot | 561,212 | 567,072 | +5,860 | 170,208 | None |
+|  | maximal | 735,048 | 735,916 | +868 | 1,364 | Crash log screen |
+|  | Chinese | 723,924 | 725,088 | +1,164 | 12,192 | Crash log screen, from the default image |
+| MD-9600 | default | 717,828 | 721,136 | +3,308 | 16,144 | None |
+|  | hotspot | 537,200 | 541,900 | +4,700 | 195,380 | None |
+|  | maximal | 711,944 | 714,812 | +2,868 | 22,468 | None |
+|  | extra: no transmit | 704,672 | 707,932 | +3,260 | 29,348 | None |
+|  | extra: V5 only | 717,252 | 720,560 | +3,308 | 16,720 | None |
+| DM-32UV | default | 834,216 | 838,084 | +3,868 | 63,036 | None |
+|  | hotspot | 597,216 | 603,488 | +6,272 | 297,632 | None |
+|  | maximal | 854,336 | 858,300 | +3,964 | 42,820 | None |
+| DM-36 | default | 822,640 | 826,800 | +4,160 | 74,320 | None |
+|  | hotspot | 588,268 | 593,724 | +5,456 | 307,396 | None |
+|  | maximal | 842,200 | 846,068 | +3,868 | 55,052 | None |
+| DB25-D PRO | default | 791,668 | 797,236 | +5,568 | 99,788 | None |
+|  | hotspot | 543,944 | 549,368 | +5,424 | 347,656 | None |
+|  | maximal | 820,112 | 826,296 | +6,184 | 70,728 | None |
 
-- Without a drop, the DM-1701 default is over by 364 bytes, the DM-1701 bench diagnostics image by 1,092, the MD-UV380
+- Measured on the first build: without a drop, the DM-1701 default is over by 364 bytes, the DM-1701 bench diagnostics image by 1,092, the MD-UV380
   default by 1,956 and the 10 W image by 1,984. On the MD-UV380 the task stacks view alone is not enough. On the DM-1701
   maximal image the crash log screen alone is not enough.
 - The AnyTone boards have the switch off. Shared code adds 84 to 216 bytes to them (default and maximal images).
 - RAM grows by 144 bytes on the DM-1701 default image, 160 on the MD-9600 and about 1,120 on the DM-32UV and DM-36.
-- Q10 does not arise: both DM-1701 images fit. Stage 2 has 552 bytes on the DM-1701 default image and 172 on its
+- Q10 does not arise: both DM-1701 images fit. Stage 2 has 448 bytes on the DM-1701 default image and 68 on its
   maximal image, so it needs more room there. Its first step is to measure.
 
 Stage 1 differs from this plan in these points: a satellite session records no calls, and an FM call with the squelch held

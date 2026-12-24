@@ -196,8 +196,8 @@ The Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,212 B 
 
 The radio-wide Last heard list (`CONFIG_LAST_HEARD`, [radio-features.md](radio-features.md) 2.2b) is on in every image of
 this board. The default, 10 W and maximal images leave out the crash log screen to fit (`CONFIG_CRASH_SCREEN`; the
-crash log stays). Measured 2026-12-23 with Arm GCC 15.2 on a Mac: default and maximal 735,824 B / 1,456 B free, 10 W
-735,868 B / 1,412 B free, hotspot 566,356 B / 170,924 B free. Host-tested; untested on a radio.
+crash log stays). Measured 2026-12-23 with Arm GCC 15.2 on a Mac: default and maximal 735,916 B / 1,364 B free, 10 W
+735,956 B / 1,324 B free, hotspot 567,072 B / 170,208 B free. Host-tested; untested on a radio.
 
 ---
 
