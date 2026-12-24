@@ -53,11 +53,15 @@ bool last_heard_same(const last_heard_t *a, const last_heard_t *b);
 // color code after its caller, or lose them for a moment: o takes from e what it doesn't know
 bool last_heard_continues(const last_heard_t *e, last_heard_t *o);
 
+// o is a call from the caller of e, or to its target when both are group calls (FM: on its channel)
+bool last_heard_answers(const last_heard_t *e, const last_heard_t *o);
+
 // The observation o becomes the newest entry, or refreshes the entry of the same key, which moves to the top with its
 // serial. continuing: the same call as before (its alias, played mark and time stay); once its slot is known, it takes
 // the place of an older entry of the same key, with that one's serial. A new entry in a full list drops the oldest.
-// *next_serial counts the serials given. Returns the entry's serial; *changed: something shown changed
-uint32_t last_heard_note(last_heard_t list[LAST_HEARD_MAX], const last_heard_t *o, bool continuing, uint32_t now_ms,
+// *next_serial counts the serials given. o is left as the entry it became. Returns the entry's serial; *changed:
+// something shown changed
+uint32_t last_heard_note(last_heard_t list[LAST_HEARD_MAX], last_heard_t *o, bool continuing, uint32_t now_ms,
 			 uint32_t *next_serial, bool *changed);
 
 // The call of the entry ended now. False: no such entry, or it had ended

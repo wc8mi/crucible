@@ -42,6 +42,12 @@ static int lh_place(uint32_t serial)
 	return -1;
 }
 
+// The place of the highlighted entry, -1 none
+static __attribute__((noinline)) int lh_at(void)
+{
+	return sel != 0 ? lh_place(sel) : -1;
+}
+
 bool ui_lh_entry(uint32_t serial, last_heard_t *out)
 {
 	if (lh_place(serial) < 0)
@@ -105,9 +111,15 @@ bool ui_lh_tick(const radio_view_t *v)
 	return changed;
 }
 
-bool ui_lh_key(const input_event_t *ev)
+// A transmission or its tail: the highlight stays as it is
+static __attribute__((noinline)) bool lh_transmitting(void)
 {
 	const radio_view_t *v = ui_view();
+	return v->state == RS_TX || v->tx_released || v->roger;
+}
+
+bool ui_lh_key(const input_event_t *ev)
+{
 	int dir;
 	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN) {
 		if (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT)
@@ -120,12 +132,12 @@ bool ui_lh_key(const input_event_t *ev)
 	} else {
 		return false;
 	}
-	if (v->state == RS_TX || v->tx_released || v->roger)
-		return true;	// the highlight stays as it is while transmitting
+	if (lh_transmitting())
+		return true;
 	unsigned n = ui_lh_count();
 	if (n == 0)
 		return true;
-	int at = sel != 0 ? lh_place(sel) : -1;
+	int at = lh_at();
 	if (at < 0)
 		at = 0;		// the first key highlights the newest
 	else if (at + dir >= 0 && at + dir < (int)n)
@@ -198,8 +210,7 @@ static void lh_details(const last_heard_t *e, char *out, size_t cap)
 	sbuf_t b;
 	sb_init(&b, out, cap);
 	sb_str(&b, ui_mode_name(e->mode));
-	switch (e->mode) {
-	case RADIO_MODE_FM: {
+	if (e->mode == RADIO_MODE_FM) {
 		subtone_t t = { .type = e->ts, .value = e->code };
 		if (t.type != TONE_NONE) {
 			sb_chr(&b, ' ');
@@ -209,43 +220,40 @@ static void lh_details(const last_heard_t *e, char *out, size_t cap)
 		}
 		return;
 	}
-	case RADIO_MODE_YSF:
-		lh_code(&b, "DG-ID ", e->code);
-		return;
-	case RADIO_MODE_M17:
-		if (e->to[0] != '\0') {
-			sb_str(&b, " > ");
-			sb_str(&b, e->to);
-		}
-		lh_code(&b, "CAN ", e->code);
-		return;
-	default:
-		break;
-	}
-	if (e->dst != 0 || (e->flags & LAST_HEARD_PRIVATE)) {
+	if (e->mode == RADIO_MODE_M17 && e->to[0] != '\0') {
+		sb_str(&b, " > ");
+		sb_str(&b, e->to);
+	} else if (e->dst != 0 || (e->flags & LAST_HEARD_PRIVATE)) {
 		char tg[16];
 		ui_lh_group(e, tg, sizeof tg);
 		sb_chr(&b, ' ');
 		sb_str(&b, tg);
 	}
-#if CONFIG_DMR
-	if (e->mode == RADIO_MODE_DMR) {
-		if (e->ts != 0)
-			lh_code(&b, "TS", e->ts);
-		if (e->code != LAST_HEARD_NO_CODE)
-			lh_code(&b, "CC", e->code);
-	}
-#endif
+	const char *name = "CC";
+	switch (e->mode) {
 #if CONFIG_P25
-	if (e->mode == RADIO_MODE_P25) {
+	case RADIO_MODE_P25:
 		sb_str(&b, " NAC ");
 		ui_sb_nac(&b, e->code);
+		return;
+#endif
+	case RADIO_MODE_YSF:
+		name = "DG-ID ";
+		break;
+	case RADIO_MODE_M17:
+		name = "CAN ";
+		break;
+	case RADIO_MODE_NXDN:
+		name = "RAN ";
+		break;
+	default:	// DMR
+		if (e->ts != 0)
+			lh_code(&b, "TS", e->ts);
+		if (e->code == LAST_HEARD_NO_CODE)
+			return;
+		break;
 	}
-#endif
-#if CONFIG_NXDN
-	if (e->mode == RADIO_MODE_NXDN)
-		lh_code(&b, "RAN ", e->code);
-#endif
+	lh_code(&b, name, e->code);
 }
 
 // The channel's place in its zone, as the channel list numbers it
@@ -285,6 +293,23 @@ const char *ui_lh_why_text(uint8_t why)
 
 // --- Rows ---
 
+// Text that ends at right. Returns where the next one, left of it, ends
+static __attribute__((noinline)) int lh_text_left_of(int right, int y, const char *text, color_t col)
+{
+	const font_t *t = ui_layout.tiny;
+	right -= gfx_text_width(t, text);
+	gfx_text(t, right, y, text, col);
+	return right - t->w;
+}
+
+// Text from x on, its end cut to fit w
+static __attribute__((noinline)) void lh_text_fit(const font_t *f, int x, int y, int w, const char *text, color_t col)
+{
+	char fit[48];
+	gfx_text_fit_end(f, text, w, fit, sizeof fit);
+	gfx_text(f, x, y, fit, col);
+}
+
 // The entry in row at y, rh high
 static void __attribute__((noinline)) lh_draw_row(int y, int rh, int w, bool two)
 {
@@ -294,40 +319,28 @@ static void __attribute__((noinline)) lh_draw_row(int y, int rh, int w, bool two
 		gfx_fill(0, y, w, rh, ui_col.focus);
 		fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
 	}
-	char text[48], fit[48];
+	char text[48];
 	sbuf_t b;
 	int ty = y + (f->h - t->h) / 2;
-	int right = w - 1;
 	// The age, then the encryption mark, from the right: only the name is ever cut
 	sb_init(&b, text, sizeof text);
 	sb_age_short(&b, last_heard_age(&row, ui_st.now_ms));
-	right -= gfx_text_width(t, text);
-	gfx_text(t, right, ty, text, sub);
-	right -= t->w;
-	if (row.flags & LAST_HEARD_ENC) {
-		right -= gfx_text_width(t, "ENC");
-		gfx_text(t, right, ty, "ENC", gfx_bpp() == 1 || fg != ui_col.fg ? fg : ui_col.warn);
-		right -= t->w;
-	}
+	int right = lh_text_left_of(w - 1, ty, text, sub);
+	if (row.flags & LAST_HEARD_ENC)
+		right = lh_text_left_of(right, ty, "ENC", gfx_bpp() == 1 || fg != ui_col.fg ? fg : ui_col.warn);
 	if (!two) {
 		ui_lh_group(&row, text, sizeof text);
-		int gw = gfx_text_width(t, text);
-		if (row.mode != RADIO_MODE_FM && right - gw > w / 3) {
-			right -= gw;
-			gfx_text(t, right, ty, text, sub);
-			right -= t->w;
-		}
+		if (row.mode != RADIO_MODE_FM && right - gfx_text_width(t, text) > w / 3)
+			right = lh_text_left_of(right, ty, text, sub);
 	}
 	lh_number(&row, text, sizeof text);
 	int x = gfx_text(t, 1, ty, text, sub) + t->w;
 	ui_lh_who(&row, text, sizeof text);
-	gfx_text_fit_end(f, text, right - x, fit, sizeof fit);
-	gfx_text(f, x, y, fit, fg);
+	lh_text_fit(f, x, y, right - x, text, fg);
 	if (two) {
 		lh_details(&row, text, sizeof text);
 		const font_t *d = gfx_text_width(f, text) <= w - 2 ? f : t;
-		gfx_text_fit_end(d, text, w - 2, fit, sizeof fit);
-		gfx_text(d, 1, y + f->h + (f->h - d->h) / 2, fit, sub);
+		lh_text_fit(d, 1, y + f->h + (f->h - d->h) / 2, w - 2, text, sub);
 	}
 }
 
@@ -340,7 +353,7 @@ void ui_lh_draw_rows(int y, int bottom, bool all)
 	if (rows <= 0)
 		return;
 	int n = (int)ui_lh_count();
-	int at = sel != 0 ? lh_place(sel) : -1;
+	int at = lh_at();
 	int first = at >= rows ? at - rows + 1 : 0;	// the highlight stays in view
 	int w = gfx_width();
 	if (all && n > rows) {
@@ -389,7 +402,7 @@ static void lh_draw(void)
 	char place[8] = "", zone[CODEPLUG_NAME_LEN + 1];
 	const char *title = TR(SCAN_LABEL_LAST_HEARD, "Last heard");
 	int n = (int)ui_lh_count();
-	int at = sel != 0 ? lh_place(sel) : -1;
+	int at = lh_at();
 	if (at >= 0) {
 		// The highlighted entry's place in the list, and its zone in the title's place: both fit no display
 		sbuf_t b;
@@ -424,9 +437,7 @@ static bool lh_key(const input_event_t *ev)
 		ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG && !ui_has_action(ACT_CONTEXT);
 	if (actions) {
 #if CONFIG_QUICK_WATCH
-		const radio_view_t *v = ui_view();
-		if (sel != 0 && v->state != RS_TX && !v->tx_released && !v->roger && lh_place(sel) >= 0 &&
-		    (row.flags & LAST_HEARD_VFO) == 0)
+		if (!lh_transmitting() && lh_at() >= 0 && (row.flags & LAST_HEARD_VFO) == 0)
 			ui_push(SCR_QUICKWATCH_LH, 0);
 #endif
 		return true;

@@ -10457,18 +10457,24 @@ static void lh_row_publish(radio_sm_t *sm)
 	}
 }
 
-static void lh_row_clear(radio_sm_t *sm)
+// gone_ms: the time (not 0) when the radio core ends the highlight, not the operator. A press meant for it is refused
+// for a moment more
+static __attribute__((noinline)) void lh_row_end(radio_sm_t *sm, uint32_t gone_ms)
 {
 	sm->lh_row.serial = 0;
-	sm->lh_gone_ms = 0;
+	sm->lh_gone_ms = gone_ms;
 	lh_row_publish(sm);
 }
 
-// The radio core ends the highlight, not the operator: a press meant for it is refused for a moment more
-static void lh_row_end(radio_sm_t *sm, uint32_t now_ms)
+static void lh_row_clear(radio_sm_t *sm)
 {
-	lh_row_clear(sm);
-	sm->lh_gone_ms = now_ms | 1u;
+	lh_row_end(sm, 0);
+}
+
+static __attribute__((noinline)) void lh_row_check(radio_sm_t *sm)
+{
+	sm->lh_row_cp = codeplug_serial();
+	sm->lh_row_ok = lh_row_valid(sm);
 }
 
 // Answered in every case: view.lh_row with view.lh_ack is what the UI shows as highlighted
@@ -10491,35 +10497,16 @@ static void lh_row_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_
 	}
 	int i = last_heard_find(sm->lh, serial);
 	if (i < 0) {
-		lh_row_end(sm, now_ms);
+		lh_row_end(sm, now_ms | 1u);
 		return;
 	}
 	if (serial != sm->lh_row.serial) {
 		sm->lh_row = sm->lh[i];		// kept as shown now, whatever a new call changes in the entry
-		sm->lh_row_ok = lh_row_valid(sm);
-		sm->lh_row_cp = codeplug_serial();
+		lh_row_check(sm);
 	}
 	sm->lh_row_ms = now_ms;
 	sm->lh_gone_ms = 0;
 	lh_row_publish(sm);
-}
-
-// A call being received from the highlighted caller, or to its target
-static bool lh_row_active(const radio_sm_t *sm)
-{
-	const last_heard_t *e = &sm->lh_row, *c = &sm->lh[0];
-	if (sm->lh_live == 0 || c->mode != e->mode) {
-		return false;
-	}
-	if (e->mode == RADIO_MODE_FM) {
-		return c->serial == e->serial;
-	}
-	if (e->id != 0 ? c->id == e->id : strcmp(c->call, e->call) == 0) {
-		return true;
-	}
-	return ((c->flags | e->flags) & LAST_HEARD_PRIVATE) == 0 && c->dst == e->dst && strcmp(c->to, e->to) == 0 &&
-	       (c->ts == 0 || e->ts == 0 || c->ts == e->ts) &&
-	       (e->mode != RADIO_MODE_YSF || c->code == e->code);
 }
 
 // Why a press is refused now, or RADIO_PTTR_NONE
@@ -10557,16 +10544,15 @@ static __attribute__((noinline)) void lh_row_tick(radio_sm_t *sm, uint32_t now_m
 	if (sm->lh_row.serial == 0) {
 		return;
 	}
-	if (sm->ptt || lh_row_active(sm)) {
+	if (sm->ptt || (sm->lh_live != 0 && last_heard_answers(&sm->lh_row, &sm->lh[0]))) {
 		sm->lh_row_ms = now_ms;
 	}
 	if (last_heard_find(sm->lh, sm->lh_row.serial) < 0 || (int32_t)(now_ms - sm->lh_row_ms) >= (int32_t)RADIO_LH_ROW_MS) {
-		lh_row_end(sm, now_ms);
+		lh_row_end(sm, now_ms | 1u);
 		return;
 	}
 	if (sm->lh_row_cp != codeplug_serial() || (sm->lh_row.flags & LAST_HEARD_VFO) != 0) {
-		sm->lh_row_cp = codeplug_serial();
-		sm->lh_row_ok = lh_row_valid(sm);
+		lh_row_check(sm);
 	}
 	lh_row_publish(sm);
 }
@@ -15779,7 +15765,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 #define LH_RADIO_NAME(sm)	((const char *)NULL)
 #endif
 
-static void lh_text(char *out, size_t len, const char *text)
+static __attribute__((noinline)) void lh_text(char *out, size_t len, const char *text)
 {
 	size_t n = 0;
 	while (n < len - 1u && text[n] != '\0' && text[n] != ' ') {
@@ -15793,6 +15779,8 @@ static void lh_text(char *out, size_t len, const char *text)
 static bool lh_observe(const radio_sm_t *sm, last_heard_t *o)
 {
 	const radio_view_t *v = &sm->view;
+	uint8_t flags = 0;
+	bool known = false;
 	memset(o, 0, sizeof *o);
 	if (sm->hotspot || v->state == RS_TX || mode_searching(sm) || dual_peeking(sm) || v->sat_session) {
 		return false;
@@ -15813,9 +15801,9 @@ static bool lh_observe(const radio_sm_t *sm, last_heard_t *o)
 	o->mode = v->ch.mode;
 	o->rx_hz = v->ch.rx_hz;
 	if (v->vfo) {
-		o->flags = LAST_HEARD_VFO;
+		flags = LAST_HEARD_VFO;
 #if CONFIG_DUAL_WATCH
-		o->flags |= sm->vfo_idx != 0 ? LAST_HEARD_VFO_B : 0;
+		flags |= sm->vfo_idx != 0 ? LAST_HEARD_VFO_B : 0;
 #endif
 	} else {
 		o->number = v->channel_number;
@@ -15831,7 +15819,7 @@ static bool lh_observe(const radio_sm_t *sm, last_heard_t *o)
 		}
 		o->ts = v->ch.tx_tone.type;
 		o->code = v->ch.tx_tone.value;
-		o->flags |= LAST_HEARD_PLAYED;
+		o->flags = flags | LAST_HEARD_PLAYED;
 		return true;
 	}
 #if CONFIG_DMR
@@ -15846,7 +15834,7 @@ static bool lh_observe(const radio_sm_t *sm, last_heard_t *o)
 		// Only what the call gave: a late entry has the caller first, and the channel's slot or code may not be its
 		o->ts = v->dmr.rx_ts;
 		o->code = v->dmr.rx_cc_known ? v->dmr.rx_cc : LAST_HEARD_NO_CODE;
-		o->flags |= (c->group ? 0 : LAST_HEARD_PRIVATE) | (c->encrypted ? LAST_HEARD_ENC : 0) |
+		o->flags = flags | (c->group ? 0 : LAST_HEARD_PRIVATE) | (c->encrypted ? LAST_HEARD_ENC : 0) |
 			    (v->dmr.state == RDMR_RX ? LAST_HEARD_PLAYED : 0);
 		lh_text(o->call, sizeof o->call, v->dmr.alias);
 		return true;
@@ -15857,31 +15845,34 @@ static bool lh_observe(const radio_sm_t *sm, last_heard_t *o)
 	if (heard != AIR_HEARD_PLAYED && heard != AIR_HEARD_OTHER) {
 		return false;
 	}
-	o->flags |= heard == AIR_HEARD_PLAYED ? LAST_HEARD_PLAYED : 0;
+	flags |= heard == AIR_HEARD_PLAYED ? LAST_HEARD_PLAYED : 0;
 	switch (v->ch.mode) {
 #if CONFIG_P25
 	case RADIO_MODE_P25:
 		o->id = v->p25.src;
 		o->dst = v->p25.dst;
 		o->code = v->p25.nac;
-		o->flags |= ((v->p25.flags & RADIO_P25_UNIT) != 0 ? LAST_HEARD_PRIVATE : 0) |
+		flags |= ((v->p25.flags & RADIO_P25_UNIT) != 0 ? LAST_HEARD_PRIVATE : 0) |
 			    ((v->p25.flags & RADIO_P25_ENC) != 0 ? LAST_HEARD_ENC : 0);
-		return o->id != 0 && o->id < 0xFFFFFCu;
+		known = o->id != 0 && o->id < 0xFFFFFCu;
+		break;
 #endif
 #if CONFIG_NXDN
 	case RADIO_MODE_NXDN:
 		o->id = v->nxdn.src;
 		o->dst = v->nxdn.dst;
 		o->code = v->nxdn.ran;
-		o->flags |= ((v->nxdn.flags & RADIO_NXDN_UNIT) != 0 ? LAST_HEARD_PRIVATE : 0) |
+		flags |= ((v->nxdn.flags & RADIO_NXDN_UNIT) != 0 ? LAST_HEARD_PRIVATE : 0) |
 			    ((v->nxdn.flags & RADIO_NXDN_ENC) != 0 ? LAST_HEARD_ENC : 0);
-		return o->id != 0 && o->id <= RADIO_NXDN_UNIT_MAX;
+		known = o->id != 0 && o->id <= RADIO_NXDN_UNIT_MAX;
+		break;
 #endif
 #if CONFIG_YSF
 	case RADIO_MODE_YSF:
 		o->code = v->ysf.dgid;
 		lh_text(o->call, sizeof o->call, v->ysf.src);
-		return (v->ysf.flags & RADIO_YSF_DATA) == 0 && o->call[0] != '\0';
+		known = (v->ysf.flags & RADIO_YSF_DATA) == 0 && o->call[0] != '\0';
+		break;
 #endif
 #if CONFIG_M17
 	case RADIO_MODE_M17:
@@ -15892,23 +15883,26 @@ static bool lh_observe(const radio_sm_t *sm, last_heard_t *o)
 		lh_text(o->call, sizeof o->call, v->m17.src);
 		lh_text(o->to, sizeof o->to, v->m17.dst);
 		// A callsign the channel itself calls is its group (a reflector); another one is a call to that station
-		o->flags |= (o->to[0] != '\0' && o->to[0] != '@' && o->to[0] != '#' &&
+		flags |= (o->to[0] != '\0' && o->to[0] != '@' && o->to[0] != '#' &&
 			     strcmp(o->to, v->m17.run_dst) != 0
 				     ? LAST_HEARD_PRIVATE
 				     : 0) |
 			    (v->m17.deny == M17_DENY_ENC ? LAST_HEARD_ENC : 0);
-		return o->call[0] != '\0' && o->call[0] != '@' && o->call[0] != '#';
+		known = o->call[0] != '\0' && o->call[0] != '@' && o->call[0] != '#';
+		break;
 #endif
 	default:
 		break;
 	}
+	o->flags = flags;
 #endif
-	return false;
+	return known;
 }
 
 // The caller is this radio (its own call back from a repeater or a hotspot)
 static bool lh_own(const radio_sm_t *sm, const last_heard_t *o)
 {
+	char own[LAST_HEARD_CALL_LEN + 1] = "";
 	switch (o->mode) {
 #if CONFIG_DMR
 	case RADIO_MODE_DMR: return o->id == sm->own_id || o->id == sm->view.dmr.own_id;
@@ -15928,21 +15922,14 @@ static bool lh_own(const radio_sm_t *sm, const last_heard_t *o)
 	}
 #endif
 #if CONFIG_YSF
-	case RADIO_MODE_YSF: {
-		char own[RADIO_YSF_CALL_LEN + 1];
-		radio_ysf_callsign(LH_RADIO_NAME(sm), own);
-		return strcmp(o->call, own) == 0;
-	}
+	case RADIO_MODE_YSF: radio_ysf_callsign(LH_RADIO_NAME(sm), own); break;
 #endif
 #if CONFIG_M17
-	case RADIO_MODE_M17: {
-		char own[M17_CP_CALL_LEN + 1];
-		m17_callsign(LH_RADIO_NAME(sm), own);
-		return strcmp(o->call, own) == 0;
-	}
+	case RADIO_MODE_M17: m17_callsign(LH_RADIO_NAME(sm), own); break;
 #endif
-	default: return false;
+	default: return false;	// FM
 	}
+	return strcmp(o->call, own) == 0;
 }
 
 // After every poll and tick, and before a scan retunes (which discards the call). The same call again changes nothing

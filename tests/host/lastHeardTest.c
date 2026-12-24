@@ -37,9 +37,18 @@ static last_heard_t dmr(uint32_t id, uint32_t tg, uint8_t ts)
 	return e;
 }
 
+// e as the receiver gives it: last_heard_note writes in the one it gets
+static uint32_t put(const last_heard_t *e, bool continuing, uint32_t now)
+{
+	last_heard_t o = *e;
+	uint32_t s = last_heard_note(list, &o, continuing, now, &next_serial, &changed);
+	CHECK(o.serial == s && memcmp(&o, &list[0], sizeof o) == 0);
+	return s;
+}
+
 static uint32_t note(const last_heard_t *e, uint32_t now)
 {
-	uint32_t s = last_heard_note(list, e, false, now, &next_serial, &changed);
+	uint32_t s = put(e, false, now);
 	(void)last_heard_end(list, s, now);
 	return s;
 }
@@ -147,19 +156,19 @@ static void test_call(void)
 {
 	reset();
 	last_heard_t e = dmr(3112345, 91, 1);
-	uint32_t s = last_heard_note(list, &e, false, 1000, &next_serial, &changed);
+	uint32_t s = put(&e, false, 1000);
 	CHECK(changed && (list[0].flags & LAST_HEARD_LIVE) != 0);
 	CHECK(last_heard_age(&list[0], 9000) == 0);
 
 	// nothing new: no change, however long the call lasts
-	CHECK(last_heard_note(list, &e, true, 2000, &next_serial, &changed) == s && !changed);
+	CHECK(put(&e, true, 2000) == s && !changed);
 	e.flags = LAST_HEARD_PLAYED;
-	CHECK(last_heard_note(list, &e, true, 2000, &next_serial, &changed) == s && changed);
+	CHECK(put(&e, true, 2000) == s && changed);
 	strcpy(e.call, "N0CALL");
-	CHECK(last_heard_note(list, &e, true, 3000, &next_serial, &changed) == s && changed);
+	CHECK(put(&e, true, 3000) == s && changed);
 	e.flags = 0;
 	e.call[0] = '\0';
-	CHECK(last_heard_note(list, &e, true, 3500, &next_serial, &changed) == s && !changed);	// both stay
+	CHECK(put(&e, true, 3500) == s && !changed);	// both stay
 
 	CHECK(last_heard_end(list, s, 5000));
 	CHECK(!last_heard_end(list, s, 6000));
@@ -167,7 +176,7 @@ static void test_call(void)
 	CHECK(last_heard_age(&list[0], 7000) == 2000);
 
 	// the next call of the same caller that isn't played: the mark is that call's
-	(void)last_heard_note(list, &e, false, 8000, &next_serial, &changed);
+	(void)put(&e, false, 8000);
 	CHECK(changed && (list[0].flags & LAST_HEARD_PLAYED) == 0 && strcmp(list[0].call, "N0CALL") == 0);
 }
 
@@ -200,14 +209,14 @@ static void test_late_slot(void)
 	uint32_t s = note(&known, 1000), s2 = note(&other, 2000);
 	late.ts = 0;
 	late.code = LAST_HEARD_NO_CODE;
-	uint32_t live = last_heard_note(list, &late, false, 3000, &next_serial, &changed);
+	uint32_t live = put(&late, false, 3000);
 	CHECK(live != s && last_heard_count(list) == 3 && list[0].ts == 0 && list[0].code == LAST_HEARD_NO_CODE);
 
 	o = late;
 	CHECK(last_heard_continues(&list[0], &o) && o.ts == 0 && o.code == LAST_HEARD_NO_CODE);
 	o.ts = 2; o.code = 7;
 	CHECK(last_heard_continues(&list[0], &o) && o.ts == 2 && o.code == 7);
-	uint32_t now_live = last_heard_note(list, &o, true, 3100, &next_serial, &changed);
+	uint32_t now_live = put(&o, true, 3100);
 	CHECK(changed && now_live == s && last_heard_count(list) == 2);		// the older entry, not a second one
 	CHECK(list[0].serial == s && list[0].ts == 2 && list[0].code == 7 && strcmp(list[0].call, "N0CALL") == 0);
 	CHECK((list[0].flags & LAST_HEARD_LIVE) != 0 && list[1].serial == s2 && list[2].serial == 0);
@@ -215,7 +224,7 @@ static void test_late_slot(void)
 	// Not known for a moment: still the same call, and nothing is lost
 	o = late;
 	CHECK(last_heard_continues(&list[0], &o) && o.ts == 2 && o.code == 7);
-	CHECK(last_heard_note(list, &o, true, 3200, &next_serial, &changed) == s && !changed);
+	CHECK(put(&o, true, 3200) == s && !changed);
 	// Another slot, caller or frequency is another call, and o stays as it was
 	o = late; o.ts = 1;
 	CHECK(!last_heard_continues(&list[0], &o) && o.ts == 1 && o.code == LAST_HEARD_NO_CODE);
@@ -229,9 +238,9 @@ static void test_late_slot(void)
 		last_heard_t e = dmr(100u + i, 91, 1);
 		(void)note(&e, 1000 + i);
 	}
-	live = last_heard_note(list, &late, false, 3000, &next_serial, &changed);
+	live = put(&late, false, 3000);
 	o = late; o.ts = 1; o.code = 1;
-	CHECK(last_heard_note(list, &o, true, 3100, &next_serial, &changed) == live && changed);
+	CHECK(put(&o, true, 3100) == live && changed);
 	CHECK(last_heard_count(list) == LAST_HEARD_MAX && list[0].ts == 1);
 }
 
