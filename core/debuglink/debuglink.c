@@ -588,18 +588,12 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
 	case DL_OP_USB_NETWORK:
-		if ((a[0] != 0) && radio_pa_menu_wanted()) {
-			return status_only(out, DL_ST_BUSY);
-		}
 		if (!hostlink_request_usb_network(a[0] != 0)) {
 			return status_only(out, DL_ST_UNAVAILABLE);
 		}
 		break;
 #if CONFIG_NET_PPP
 	case DL_OP_PPP:
-		if ((a[0] != 0) && radio_pa_menu_wanted()) {
-			return status_only(out, DL_ST_BUSY);
-		}
 		hostlink_request_ppp(a[0] != 0);
 		break;
 #endif
@@ -827,21 +821,80 @@ static uint32_t link_watch_cause(uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_PA_LEVEL_GUIDE && CONFIG_PA_LEVEL_MENU
+// What the debug link still does during a calibration (radio_pa_menu_wanted), which is exclusive and ends in a restart:
+// reading, and letting go. Anything not named here waits, so a new command or operation is refused until it is added
+static bool calibration_allows(uint8_t cmd, const uint8_t *req, uint16_t len)
+{
+	uint8_t op = (len != 0u) ? req[0] : 0u;
+
+	switch (cmd) {
+	case DL_CMD_PING:
+	case DL_CMD_VERSION:
+	case DL_CMD_GET_DIAG:
+	case DL_CMD_RESET_COUNTERS:
+	case DL_CMD_SCREENSHOT:
+	case DL_CMD_GET_LOG:
+	case DL_CMD_GET_VIEW:
+	case DL_CMD_INFO_CHIP:
+	case DL_CMD_READ_MEM:
+	case DL_CMD_SUPPORT:
+	case DL_CMD_KEY:	// the screen decides, as for the radio's own keys
+	case DL_CMD_PTT:	// not the PTT key: it tests nothing and keys nothing (input_task.c)
+	case DL_CMD_REBOOT:
+	case DL_CMD_CODEPLUG:	// CPS Fast and the update loader ask radio_pa_menu_wanted themselves, and answer with their
+	case DL_CMD_STUB:	// own statuses
+		return true;
+	case DL_CMD_LINK_HOLD:
+		return op == 0u;
+	case DL_CMD_RADIO:
+		return op == DL_OP_HOTSPOT_EXIT || ((op == DL_OP_USB_NETWORK || op == DL_OP_PPP) && len >= 2u && req[1] == 0u);
+	case DL_CMD_CPKV:
+		return op == DL_CPKV_GET;
+	case DL_CMD_PATUNE:	// the retired operations answer alike in every state
+		return op == DL_PATUNE_OP_INFO || op == DL_PATUNE_OP_GET || op == DL_PATUNE_OP_GUIDED_GET ||
+		       op == DL_PATUNE_OP_LEVEL_INFO || op == DL_PATUNE_OP_SLOT_LIST || DL_PATUNE_REMOVED(op);
+	case DL_CMD_SATELLITE:
+		return op == DL_SAT_OP_INFO || op == DL_SAT_OP_LIST || op == DL_SAT_OP_ABORT || op == DL_SAT_OP_PROFILE_GET ||
+		       op == DL_SAT_OP_PROFILE_VALUES_GET || op == DL_SAT_OP_SYNC_CHANNELS_STATUS;
+	case DL_CMD_STORAGE:
+		return op == DL_STORAGE_OP_INFO || op == DL_STORAGE_OP_READ;
+	case DL_CMD_HWOPT:
+		return op == DL_HWOPT_OP_LIST;
+	case DL_CMD_AUDIO_PROBE:
+		return op == DL_PROBE_OP_STATUS || op == DL_PROBE_OP_REG_READ;
+	case DL_CMD_DMR_DATA:
+		return op == DL_DATA_OP_INBOX;
+	case DL_CMD_RX2:
+		return op == DL_RX2_OP_INFO;
+	case DL_CMD_AIR:
+		return op == DL_AIR_OP_STATUS || op == DL_AIR_OP_CLOSE || op == DL_AIR_OP_TX_ABORT;
+#if CONFIG_DEBUGLINK_DMRIP
+	case DL_CMD_DMRIP:
+		return op == DL_DMRIP_OP_STATUS;
+#endif
+	default:
+		return false;
+	}
+}
+#endif
+
 // A command from either transport: the host port's frames (handle) or over the air (debuglink_dispatch)
 static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	uint32_t frame_ms = hal_millis();
 
+#if CONFIG_PA_LEVEL_GUIDE && CONFIG_PA_LEVEL_MENU
+	if (radio_pa_menu_wanted() && !calibration_allows(cmd, req, len)) {
+		return status_only(out, DL_ST_BUSY);
+	}
+#endif
 	switch (cmd) {
 	case DL_CMD_LINK_HOLD: {
 		uint32_t watch_s = (len == 3) ? ((uint32_t)req[1] | ((uint32_t)req[2] << 8)) : 0u;
 
 		if (((len != 1) && (len != 3)) || ((watch_s != 0u) && (watch_s < LINK_WATCH_MIN_S))) {
 			out[0] = DL_ST_BAD_ARG;
-			return 1;
-		}
-		if ((req[0] != 0) && radio_pa_menu_wanted()) {	// a hold is a session (hostlink_computer_session)
-			out[0] = DL_ST_BUSY;
 			return 1;
 		}
 #if LINK_WATCH

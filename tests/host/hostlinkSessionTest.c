@@ -282,7 +282,7 @@ static uint8_t sat_abort(uint16_t id)
 
 static const uint8_t sat_ops[] = { DL_SAT_OP_BEGIN, DL_SAT_OP_REPLACE_BEGIN };
 
-// The transfer first: the menu, which asks hostlink_computer_session, stays closed until it is over
+// The transfer first (the menu first: debuglinkMenuTest). The menu, which asks hostlink_computer_session, stays closed until it is over
 static void test_satellite_first(void)
 {
 	const uint8_t info = DL_SAT_OP_INFO;
@@ -330,26 +330,6 @@ static void test_satellite_first(void)
 	CHECK(sat_begin(DL_SAT_OP_BEGIN) == DL_ST_OK && sat(set, sizeof(set)) == DL_ST_REFUSED);
 	now += SATELLITE_STORE_TRANSFER_IDLE_MS;
 	CHECK(sat(set, sizeof(set)) == DL_ST_OK && !hostlink_computer_session());
-}
-
-// The menu first: no transfer starts and nothing in the store changes; reading stays
-static void test_satellite_menu_first(void)
-{
-	static uint8_t before[0x3000];
-	static const uint8_t list[3] = { DL_SAT_OP_LIST, 0, 0 };
-	static const uint8_t set[6] = { DL_SAT_OP_PROFILE_SET, 1, 0xBB, 0x6B, 0, 0 };
-	static const uint8_t chunk[8] = { DL_SAT_OP_PROFILE_SET_CHUNK, 1, 0, 1, 0xBB, 0x6B, 0, 0 };
-	const uint8_t info = DL_SAT_OP_INFO;
-
-	memcpy(before, sim_flash_data + map.satellite_addr, sizeof(before));
-	menu = true;
-	for (unsigned i = 0; i < sizeof(sat_ops); i++)
-		CHECK(sat_begin(sat_ops[i]) == DL_ST_BUSY && !hostlink_computer_session());
-	CHECK(sat(set, sizeof(set)) == DL_ST_BUSY && sat(chunk, sizeof(chunk)) == DL_ST_BUSY);
-	CHECK(memcmp(before, sim_flash_data + map.satellite_addr, sizeof(before)) == 0);
-	CHECK(sat(&info, 1) == DL_ST_OK && sat(list, sizeof(list)) == DL_ST_OK && rep[1] == 1);
-	menu = false;
-	CHECK(sat_begin(DL_SAT_OP_REPLACE_BEGIN) == DL_ST_OK && sat_abort(sat_id()) == DL_ST_OK);
 }
 
 static void test_port(void)
@@ -423,7 +403,6 @@ int main(void)
 	hostlink_set_tnc(&tnc_ops);
 	test_fast();
 	test_satellite_first();
-	test_satellite_menu_first();
 	test_port();
 	test_asked_for();
 	printf("hostlinkSessionTest: %d checks, %d failed\n", checks, failures);

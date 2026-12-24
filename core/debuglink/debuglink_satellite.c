@@ -8,7 +8,6 @@
 #include "debuglink/debuglink_proto.h"
 #include "hal_time.h"
 #include "clock/clock.h"
-#include "radio/radio.h"
 #include "satellite/channels.h"
 #include "satellite/store.h"
 
@@ -188,11 +187,6 @@ size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, s
 	}
 	if (!satellite_store_available())
 		return status(out, DL_ST_UNAVAILABLE);
-	// The calibration menu ends in a restart: no transfer and no other write starts under it. An open transfer is a
-	// session that keeps the menu from opening (hostlink_computer_session), so the rest of one is never refused here
-	if ((req[0] == DL_SAT_OP_BEGIN || req[0] == DL_SAT_OP_REPLACE_BEGIN || req[0] == DL_SAT_OP_PROFILE_SET ||
-	     req[0] == DL_SAT_OP_PROFILE_SET_CHUNK) && radio_pa_menu_wanted())
-		return status(out, DL_ST_BUSY);
 	switch (req[0]) {
 	case DL_SAT_OP_INFO: {
 		if (len != 1u || cap < 7u)
