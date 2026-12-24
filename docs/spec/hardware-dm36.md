@@ -114,11 +114,11 @@ The factory calibration is in the page pool below 0xC9000. The owner's handset h
 
 The DM-36 uses the [16 MiB data flash layout](platform-hrc7000.md#data-flash-layout). Its open-firmware region ends at 0xE00000. The next MiB stays reserved before the native codeplug at 0xF00000; with `CONFIG_VOICE_PROMPTS` it holds the voice prompt pack ([voice-prompts.md](voice-prompts.md) 7).
 
-The sector at `0x71F000` stores power tuning overrides. A backup restore preserves this sector. **Back to factory**
-clears the overrides and resumes using the factory calibration at its original location.
+The sector at `0x71F000` stores power tuning overrides. A backup restore preserves this sector. `patune clear` in
+`tools/rfoundry_debug.py` clears the overrides and resumes using the factory calibration at its original location.
 Guided calibration uses one VHF profile and two independent UHF profiles. Each profile stores five drive steps
 at a frequency selected by the operator. The radio estimates drive on other channels in the same range from the
-local factory High drive. [Guided calibration in the Codeplug Editor](../../site/crucible/docs/channels.md#guided-calibration)
+local factory High drive. The commands are in [debuglink.md](debuglink.md) 3.31.
 
 ## 11. Bring-up checks
 

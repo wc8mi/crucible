@@ -444,8 +444,9 @@ undone." The focus starts on "No, keep settings". Focus "Yes, reset" and press *
 <img src="../ux/screens/160x120i5/factory_reset.png" width="200" alt="Factory reset confirmation">
 
 The reset restores the default brightness, radio settings, basic privacy key, channel position, and other
-preferences. It erases RadioFoundry's own data area and restarts the radio. The codeplug, calibration, AES counter,
-and AES recovery state are retained.
+preferences. It erases RadioFoundry's own data area and restarts the radio. The codeplug, factory calibration, AES
+counter, and AES recovery state are retained. Transmit power values saved for exact frequencies are removed
+([Saved transmit power values](16-battery-and-power.md#saved-transmit-power-values)).
 
 ## Crash log
 

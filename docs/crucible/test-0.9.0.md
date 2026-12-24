@@ -32,7 +32,7 @@ Start with factory defaults.
 | # | Do | Expect | Mark |
 |---|---|---|---|
 | 1 | In simplex FM, measure -L, L, M, H, and H+ at 146.000, 436.000, and 446.000 MHz | Record the baseline. By default -L matches L, H+ matches H, and L, M, and H use the factory rows | TX-load |
-| 2 | Follow [Guided calibration](../../site/crucible/docs/channels.md#guided-calibration) in each range. After preparing a test, record the first transmission. Key again before preparing another test | The second transmission uses the radio's selected power level. After saving, the five levels in that range reproduce the measured outputs | TX-load |
+| 2 | Follow **Guided calibration** (removed from the website after v0.16.1) in each range. After preparing a test, record the first transmission. Key again before preparing another test | The second transmission uses the radio's selected power level. After saving, the five levels in that range reproduce the measured outputs | TX-load |
 | 3 | Remove one range's calibration. Then open the Advanced power table and select **Back to factory** | Removing one calibration restores the underlying settings in that range. Back to factory restores the baseline across all three ranges | TX-load |
 
 ## DM-32 and DM-36 microphone input (u155)

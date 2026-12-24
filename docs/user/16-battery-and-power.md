@@ -64,23 +64,12 @@ one or two levels, Quick Power uses those levels. The channel editor still offer
 
 Power levels use the radio's calibration. Use the lowest power that reaches the other station.
 
-### Guided power calibration
+### Saved transmit power values
 
-With supported firmware, open **Power tuning** in the Codeplug Editor's **Radio** tab. When the editor lists
-the three slots, choose a saved frequency to adjust it or choose an empty slot. You can replace an occupied slot
-by choosing a different frequency. Older firmware uses the slot for the tuned frequency or the first empty slot.
-
-Connect a wattmeter and dummy load. On the radio, select the test frequency in simplex FM without a transmit
-tone. Select **Verify radio frequency** in the editor. Choose **One level** or **All available levels**.
-Enter the desired watts if you want the editor to suggest a different drive after a reading. Choose **Prepare for
-manual PTT**, key the radio, and enter the watts on the meter. If you miss the reading, choose **Repeat missed
-reading** and prepare another test. On supported radios you can also confirm the load and start a short timed
-transmission in the editor.
-
-Review the frequency and levels before you save. To replace a slot, confirm that the editor will remove its
-old settings and save the new frequency. The other slots stay as they were. Use **Undo last save** to review and
-restore the previous slot. Each preset applies at its exact transmit frequency. You can restore the radio's
-original calibration for one level or all levels at that frequency.
+The Codeplug Editor no longer has **Power tuning**. A radio with values saved there keeps using them, and a firmware
+update does not remove them. A factory reset ([Settings](17-settings.md)) removes the values saved for exact
+frequencies, along with the other settings. `tools/rfoundry_debug.py patune clear` removes the values of the power
+table and the guided profiles of older firmware. Neither one removes both kinds.
 
 ## Backlight
 
