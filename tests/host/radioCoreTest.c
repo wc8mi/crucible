@@ -16751,6 +16751,110 @@ static void test_ysf_wx_quickwatch(void)
 }
 #endif
 
+#if CONFIG_SCAN && (CONFIG_QUICK_WATCH || CONFIG_DUAL_WATCH)
+// A YSF transmission still ending, and the codeplug changed before the radio read it: PTT goes on unless the change is
+// to the channel on the air, then it is refused and the next press works
+static void test_ysf_ptt_ending_codeplug(void)
+{
+	enum { ALL, OTHER_NAME, NAME, RELOAD, WRITE, OTHER_NAME_WRITE, KEEPS, HZ = KEEPS, GONE, CASES };
+
+	setup_codeplug();
+	for (uint16_t c = 1; c <= 3; c++) {
+		add(c, "YSF", 446000000u + 100000u * c, RADIO_MODE_DMR, false, 2);
+		chans[c].kind = CODEPLUG_KIND_YSF;
+		chans[c].system = 0xFF;
+		stored_ysf[c] = (ysf_chan_t){ 0 };
+	}
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	for (int quick = 0; quick < 2; quick++) {
+		const uint8_t kind = quick ? SCAN_QUICK : SCAN_DUAL;
+		if (quick ? !CONFIG_QUICK_WATCH : !CONFIG_DUAL_WATCH) {
+			continue;
+		}
+		for (int how = 0; how < CASES; how++) {
+#if CONFIG_QUICK_WATCH
+			if (quick) {
+				qw_channels();
+				qw_req(RQW_MARKER | 1 << 9, 0);
+			}
+#endif
+#if CONFIG_DUAL_WATCH
+			if (!quick) {
+				const radio_dual_ref_t pair[2] = { { false, 0, 0 }, { false, 0, 1 } };
+				start();
+				radio_req_dual(pair, 0);
+			}
+#endif
+			yfar_begin(0);
+			req(RREQ_PTT, 1);
+			run(700);
+			CHECK(sm.view.state == RS_TX && sm.air_tx && sm.view.scan == kind && sm.view.channel_number == 1);
+			req(RREQ_PTT, 0);
+			run(10);
+			CHECK(sm.view.state == RS_TX && !sm.ptt);
+			int tx = hw.tx_calls;
+			switch (how) {
+			case ALL: break;
+			case OTHER_NAME: strcpy(chans[3].name, "New"); cp_serial++; break;
+			case NAME: strcpy(chans[1].name, "New"); cp_serial++; break;
+			case RELOAD: req(RREQ_RELOAD, 0); break;
+			case OTHER_NAME_WRITE: strcpy(chans[3].name, "New"); // fall through
+			case WRITE: zone_shift_busy(true); cp_serial++; break;
+			case HZ: chans[1].rx_hz = chans[1].tx_hz = 446500000; cp_serial++; break;
+			default: used[1] = false; cp_serial++; break;
+			}
+			req(RREQ_PTT, 1);
+			CHECK(sm.ptt == (how < KEEPS) && sm.view.state == RS_TX);
+			run(1200);	// longer than what was left to send
+			// The next call follows on the same channel, as it does with nothing changed
+			CHECK((sm.view.state == RS_TX) == (how < KEEPS) && hw.tx_calls == tx + (how < KEEPS));
+			CHECK(sm.view.channel_number == 1 || how == GONE);
+			req(RREQ_PTT, 0);
+			for (int i = 0; i < 300 && sm.view.state == RS_TX; i++)
+				run(10);
+			zone_shift_busy(false);
+			run(100);
+			CHECK(sm.view.state != RS_TX && !hw.keyed && !sm.ptt);
+			CHECK(sm.codeplug_serial == cp_serial && !sm.reload_pending);
+			// The next press: on the channel shown. With that gone it is refused, and the one after works
+			uint32_t hz = chans[1].tx_hz;
+			if (how == GONE) {
+				tx = hw.tx_calls;
+				req(RREQ_PTT, 1);
+				run(300);
+				CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == tx);
+				req(RREQ_PTT, 0);
+				run(100);
+#if CONFIG_QUICK_WATCH
+				if (quick) {
+					qw_req(RQW_MARKER, 1);
+				}
+#endif
+				if (!quick) {
+					req(RREQ_DUAL, 0);
+				}
+				hz = chans[2].tx_hz;
+			}
+			tx = hw.tx_calls;
+			req(RREQ_PTT, 1);
+			run(300);
+			CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_calls == tx + 1 && sm.view.ch.tx_hz == hz);
+			req(RREQ_PTT, 0);
+			for (int i = 0; i < 300 && sm.view.state == RS_TX; i++)
+				run(10);
+			CHECK(sm.view.state != RS_TX);
+			req(RREQ_SCAN, RSCAN_STOP);
+			req(RREQ_DUAL, 0);
+			used[1] = true;
+			chans[1].rx_hz = chans[1].tx_hz = 446100000;
+			cp_serial++;
+		}
+	}
+	yfar_stop();
+}
+#endif
+
 #if !RCT_HRC_AIR
 // The WIRES-X retry from hard decisions (ysf.md 9.3, CONFIG_YSF_WX_RETRY). Damage that only the soft decode fails on:
 // every symbol of a part keeps its sign and size but almost no margin, and one in wxr_every is sent wrong with full
@@ -23170,6 +23274,9 @@ int main(void)
 	test_ysf_wx();
 #if CONFIG_QUICK_WATCH
 	test_ysf_wx_quickwatch();
+#endif
+#if CONFIG_SCAN && (CONFIG_QUICK_WATCH || CONFIG_DUAL_WATCH)
+	test_ysf_ptt_ending_codeplug();
 #endif
 #if !RCT_HRC_AIR
 	test_ysf_wx_retry();

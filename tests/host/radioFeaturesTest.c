@@ -8706,6 +8706,239 @@ static void test_dual_ptt_resume(void)
 }
 #endif
 
+#if CONFIG_SCAN && (CONFIG_QUICK_WATCH || CONFIG_DUAL_WATCH)
+// The codeplug changes while a transmission ends, and PTT is pressed again before the radio has read it. What leaves
+// the channel on the air as it was lets the transmission go on; an edit of that channel doesn't
+enum {
+	KEEP_ALL, KEEP_OTHER_NAME, KEEP_OTHER_HZ, KEEP_NAME, KEEP_RELOAD, KEEP_ZONE, KEEP_WRITE, KEEP_TEMP, KEEPS,
+	EDIT_HZ = KEEPS, EDIT_TONE, EDIT_POWER, EDIT_CONTACT, EDIT_GONE, EDITS
+};
+
+static void ending_touch(int what, uint16_t number)
+{
+	switch (what) {
+	case KEEP_ALL: return;		// nothing changed: what the others are compared with
+	case KEEP_OTHER_NAME: strcpy(chans[3].name, "New"); break;
+	case KEEP_OTHER_HZ: chans[3].rx_hz = chans[3].tx_hz = NEW_HZ; break;
+	case KEEP_NAME: strcpy(chans[number].name, "New"); break;
+	case KEEP_RELOAD: req(RREQ_RELOAD, 0); return;		// a setting that is read with the codeplug
+	case KEEP_ZONE: zone_remove_first(); return;
+	case KEEP_WRITE:
+#if CONFIG_ZONE_WRITE
+		zone_shift_busy(true);
+#endif
+		break;
+	case KEEP_TEMP: strcpy(chans[3].name, "New"); break;	// the channel had its power changed for now
+	case EDIT_HZ: chans[number].rx_hz = chans[number].tx_hz = NEW_HZ + (number == 6 ? 292000000u : 0); break;
+	case EDIT_TONE: chans[number].tx_tone = (subtone_t){ TONE_CTCSS, 1318 }; break;
+	case EDIT_POWER: chans[number].power = 2; break;
+	case EDIT_CONTACT: chans[number].contact = 0; break;
+	default: used[number] = false; break;
+	}
+	cp_serial++;
+}
+
+// Quick Watch marked on this channel, or dual watch with it selected; channel 5 is the other one
+static void watch_begin(bool quick, uint16_t number)
+{
+#if CONFIG_QUICK_WATCH
+	if (quick) {
+		qw_start(number, 5);
+	}
+#endif
+#if CONFIG_DUAL_WATCH
+	if (!quick) {
+		const radio_dual_ref_t a = { false, 0, (uint16_t)(number - 1u) }, b = { false, 0, 4 };
+		start();
+		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+	}
+#endif
+}
+
+// One transmission on that channel, keyed by PTT and still ending. Returns the channel
+static uint16_t ending_begin(bool quick, bool dmr, int end, bool temp)
+{
+	uint16_t number = dmr ? 6 : 2;
+	watch_begin(quick, number);
+	if (temp) {
+		req(RREQ_POWER, 1);
+		CHECK(sm.view.temp != 0);
+	}
+	if (!dmr) {
+		ending_set(end);
+	}
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.view.state == RS_TX && sm.view.channel_number == number && hw.tx_hz == chans[number].tx_hz);
+	if (dmr) {
+		req(RREQ_PTT, 0);
+		run(10);
+		CHECK(sm.view.state == RS_TX && !sm.ptt);
+	} else {
+		ending_reach(end);
+	}
+	return number;
+}
+
+static void watch_end(bool quick)
+{
+#if CONFIG_QUICK_WATCH
+	if (quick) {
+		qw_end();
+	}
+#endif
+	if (!quick) {
+		req2(RREQ_DUAL, 0, 0);
+	}
+}
+
+static void test_ptt_ending_codeplug(bool quick)
+{
+	const uint8_t kind = quick ? SCAN_QUICK : SCAN_DUAL;
+	for (int end = 0; end <= ENDS; end++) {		// ENDS: a DMR channel
+		const bool dmr = end == ENDS;
+		for (int what = 0; what < EDITS; what++) {
+			if ((what == EDIT_TONE && dmr) || (what == EDIT_CONTACT && !dmr) ||
+			    (what == KEEP_WRITE && !CONFIG_ZONE_WRITE)) {
+				continue;
+			}
+			uint16_t number = ending_begin(quick, dmr, end, what == KEEP_TEMP);
+			const int tx = hw.tx_calls, off = hw.tx_off_calls;
+			const unsigned begins = sim.tx_begins;
+			ending_touch(what, number);
+			const uint32_t hz = chans[number].tx_hz;
+			req(RREQ_PTT, 1);
+			if (what < KEEPS) {
+				// The same transmission, twice over: the carrier stays, nothing retuned. A digital one starts
+				// its next call on it, as it does with nothing changed
+				CHECK(sm.ptt && !sm.deny_led);
+				run(1000);
+				CHECK(sm.ptt && sm.view.state == RS_TX && sm.view.channel_number == number);
+				CHECK(hw.tx_calls == tx && hw.tx_off_calls == off && sim.tx_begins == begins + dmr);
+				if (dmr) {
+					req(RREQ_PTT, 0);
+					run(10);
+				} else {
+					ending_reach(end);
+				}
+				req(RREQ_PTT, 1);
+				run(1000);
+				CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_hz == hz && sm.view.scan == kind);
+				CHECK(hw.tx_calls == tx && hw.tx_off_calls == off && sim.tx_begins == begins + 2u * dmr);
+				CHECK((what == KEEP_TEMP) == (sm.view.temp != 0));
+			} else if (dmr) {
+				CHECK(!sm.ptt && sm.deny_led && sm.view.state == RS_TX && hw.tx_calls == tx);
+			} else if (what == EDIT_GONE) {
+				CHECK(!sm.ptt && sm.deny_led && hw.tx_calls == tx && hw.tx_off_calls == off + 1);
+			} else {
+				run(100);
+				CHECK(sm.ptt && sm.view.state == RS_TX && sm.view.channel_number == number);
+				CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off + 1 && hw.tx_hz == hz);
+			}
+			req(RREQ_PTT, 0);
+			run(1000);
+			CHECK(sm.view.state != RS_TX && !sm.ptt && !hw.tail_on);
+#if CONFIG_ZONE_WRITE
+			if (what == KEEP_WRITE) {
+				CHECK(sm.codeplug_serial != cp_serial);
+				zone_shift_busy(false);
+				run(100);
+			}
+#endif
+			// Off the air the codeplug is read
+			CHECK(sm.codeplug_serial == cp_serial && !sm.reload_pending);
+			// The next press talks on the channel shown, or is refused with its slot's channel gone
+#if CONFIG_DUAL_WATCH
+			if (what == KEEP_ZONE && !quick) {
+				CHECK(ptt_sends(0) && sm.view.scan == kind);
+				const radio_dual_ref_t a = { false, 0, (uint16_t)(number - 2u) }, b = { false, 0, 3 };
+				req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+			}
+#endif
+			if (what == EDIT_GONE && !quick) {	// the watch ended with its channel: a plain press on the one shown
+				CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number != number);
+				CHECK(ptt_sends(chans[sm.view.channel_number].tx_hz));
+			} else {
+				CHECK(sm.view.scan == kind && ptt_sends(what == EDIT_GONE ? 0 : hz) && sm.view.scan == kind);
+			}
+			run(900);
+			watch_end(quick);
+		}
+	}
+}
+
+// The same for a transmission VOX or a tone burst keyed: PTT takes it over
+static void test_ptt_takeover_codeplug(bool quick)
+{
+	for (int burst = 0; burst < 2; burst++) {
+		for (int what = 0; what < KEEP_TEMP; what++) {
+			if (what == KEEP_WRITE && !CONFIG_ZONE_WRITE) {
+				continue;
+			}
+			const uint16_t number = 2;
+			watch_begin(quick, number);
+			const uint32_t hz = chans[number].tx_hz;
+			int tx = hw.tx_calls, off = hw.tx_off_calls;
+			if (burst) {
+				req(RREQ_TONE_BURST, 1);
+			} else {
+				settings(set_vox_on);
+				hw.mic = 90;
+			}
+			run(200);
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && (burst ? sm.burst_keyed : sm.view.vox_keyed));
+			ending_touch(what, number);
+			hw.mic = 0;
+			req(RREQ_PTT, 1);
+			CHECK(sm.ptt && !sm.burst_keyed && !sm.view.vox_keyed);
+			if (burst) {
+				req(RREQ_TONE_BURST, 0);
+			}
+			run(1500);
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off && hw.tx_hz == hz);
+			req(RREQ_PTT, 0);
+			run(500);
+			CHECK(sm.view.state != RS_TX);
+#if CONFIG_ZONE_WRITE
+			zone_shift_busy(false);
+#endif
+			if (what != KEEP_ZONE || quick) {	// dual watch: the UI sends the pair again first
+				CHECK(ptt_sends(hz));
+			}
+			watch_end(quick);
+		}
+	}
+}
+
+// A scan held on a call ends at the first press, and stays on that channel: the second one goes on there too
+static void test_scan_ptt_ending_codeplug(void)
+{
+	for (int what = 0; what < KEEP_ZONE; what++) {
+		start();
+		ending_set(END_TAIL);
+		signal_on(0, 145500000, 30, no_tone);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		for (int i = 0; i < 400 && !(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+			run(10);
+		}
+		CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
+		hw.sig[0].hz = 0;
+		int tx = hw.tx_calls, off = hw.tx_off_calls;
+		req(RREQ_PTT, 1);
+		run(500);
+		CHECK(hw.tx_calls == tx + 1 && hw.tx_hz == 145500000);
+		ending_reach(END_TAIL);
+		ending_touch(what, 5);
+		req(RREQ_PTT, 1);
+		run(500);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_off_calls == off && hw.tx_hz == 145500000);
+		req(RREQ_PTT, 0);
+		run(900);
+		CHECK(sm.view.state != RS_TX && sm.view.channel_number == 5 && ptt_sends(145500000));
+	}
+}
+#endif
+
 static void test_dmr_permit_before_key(void)
 {
 	beep_stats_t b0, b1;
@@ -10118,13 +10351,18 @@ int main(void)
 	test_quickwatch_ptt_digital_ending();
 	test_quickwatch_ptt_prekey();
 	test_quickwatch_ptt_codeplug_read();
+	test_ptt_ending_codeplug(true);
+	test_ptt_takeover_codeplug(true);
 	test_quickwatch_at_follows();
 	test_quickwatch_on_air();
 #endif
 	test_scan_ptt_origin_gone();
+	test_scan_ptt_ending_codeplug();
 #if CONFIG_DUAL_WATCH
 	test_dual_ptt_selected_gone();
 	test_dual_ptt_resume();
+	test_ptt_ending_codeplug(false);
+	test_ptt_takeover_codeplug(false);
 #endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();

@@ -2048,9 +2048,20 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch);
 static void t3_off(radio_sm_t *sm);
 #endif
 
+#if CONFIG_SCAN
+// What the codeplug says of a channel, its name left out. The same sum: the same channel
+static uint32_t channel_sum(const channel_t *ch)
+{
+	return storage_crc32(0, &ch->rx_hz, sizeof(*ch) - offsetof(channel_t, rx_hz));
+}
+#endif
+
 // A channel's own settings into the view, temporary changes dropped (P7)
 static void load_channel(radio_sm_t *sm, const channel_t *ch)
 {
+#if CONFIG_SCAN
+	sm->channel_sum = channel_sum(ch);
+#endif
 	sm->view.ch = *ch;
 	sm->view.ch.name[CODEPLUG_NAME_LEN] = '\0';
 #if !CONFIG_SUBTONE
@@ -7566,7 +7577,8 @@ static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms)
 	scan_publish(sm);
 }
 
-static radio_dual_ref_t dual_ref(uint32_t a)
+// noinline: flash, it has two callers
+static __attribute__((noinline)) radio_dual_ref_t dual_ref(uint32_t a)
 {
 	radio_dual_ref_t r = { false, 0, 0 };
 	if ((a & RADIO_DUAL_VFO) != 0) {
@@ -10369,7 +10381,9 @@ static bool talk_same(const radio_sm_t *sm)
 	if (!scan_on(&sm->scan)) {
 		return true;
 	}
-	if (codeplug_serial() != sm->codeplug_serial) {
+	// A changed codeplug alone says nothing about this channel: it is read, and compared with the one loaded
+	channel_t ch;
+	if (!sm->view.vfo && (!channel_read(sm->view.channel_number, &ch) || channel_sum(&ch) != sm->channel_sum)) {
 		return false;
 	}
 #if CONFIG_DUAL_WATCH
@@ -10389,7 +10403,7 @@ static bool talk_same(const radio_sm_t *sm)
 // and a beep for a press of the radio's own PTT: VOX would hear it and key again)
 static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
-	if (!scan_on(&sm->scan) || ((sm->view.state != RS_TX || talk_same(sm)) && talk_find(sm, now_ms))) {
+	if (!scan_on(&sm->scan) || (sm->view.state == RS_TX ? talk_same(sm) : talk_find(sm, now_ms))) {
 		return true;
 	}
 	if (HOT_MIC()) {
