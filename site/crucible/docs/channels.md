@@ -261,6 +261,10 @@ The menu does not open while a computer uses the radio. The radio then shows **N
 Close the program on the computer. Wait one minute, and open the menu again. While the menu is open, a computer
 cannot write to the radio.
 
+The menu does not open while the radio scans, transmits, sends data or saves something. The radio then shows
+**Not now: the radio is busy**. Stop the scan, or wait. Then open the menu again. While the menu is open, the radio does
+nothing else.
+
 When you close the menu, the radio starts again. Then the saved values apply. If you did not save, the radio keeps the
 previous values.
 

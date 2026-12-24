@@ -16,6 +16,8 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   open: no PTT from rigctld, the network or the debug link, and no tone burst. The radio restarts when you leave the
   menu: with **Save slot** the new values apply after the restart, otherwise the values from before. The menu
   does not open while a computer is connected to the radio, and a computer cannot start a write while it is open.
+  It also does not open while the radio scans, transmits, sends data, registers with ARS or saves something. While it
+  is open, all of that waits until the radio has restarted.
   Host-tested; untested on a radio.
 - **The Codeplug Editor no longer calibrates the transmit power.** The Power tuning page and the debug link operations
   that tested and stored levels for it are gone. Calibration is done on the radio. A radio without the menu has no way

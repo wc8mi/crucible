@@ -576,10 +576,33 @@ computer session exists, so the restart on leaving never cuts one off. `hostlink
 | An open CPS Fast write session, direct or staged, or a commit still copying ([cps-fast.md](cps-fast.md) 3.4) | |
 | An open satellite data transfer, from its begin until its commit, abort or 10 s without an operation ([satellite.md](satellite.md) 6) | |
 
-While the screen is open, and from leaving it until the restart, the same sessions can't start: CPS Fast BEGIN is refused
-(STATE), LINK_HOLD, the switches to USB network and PPP, STUB and CPKV writes, and the satellite operations that begin a
-transfer or write the profiles answer busy, and bytes that would open CPS, hotspot, TNC or PPP are dropped as noise. The
-screen takes the radio first and checks again, so a session that starts as it opens also stops it.
+The screen takes the radio first and checks again, so a session that starts as it opens also stops it.
+
+**Exclusive.** Calibration runs alone. `radio_pa_menu_wanted()` (`core/radio/radio.h`) is the one answer to "is a
+calibration open?". It is true from the moment the screen asks for the radio until the restart. Each way in asks it once
+for everything behind it, so a source has no check of its own:
+
+| Way in | Where | While calibration is open |
+|---|---|---|
+| Debug link, cable and over the air | `calibration_allows` in `core/debuglink/debuglink.c` | Reading and letting go are served; all else answers busy ([debuglink.md](debuglink.md) 3.5) |
+| CPS Fast and the update loader | `core/cps/cps_fast.c`, `core/stubentry/stub_entry.c` | A write session is refused (STATE), the loader answers busy |
+| Host port | `core/hostlink/hostlink.c` | Bytes that would open CPS, hotspot, TNC or PPP are dropped as noise |
+| Requests to the radio | `pa_menu_request` in `radio_sm.c` | Scan, tone burst, hotspot, satellite tracking and the others are dropped |
+| What the radio does by itself: beacons, DMR data, ARS, emergency, trunking, CW ID | `radio_sm_tick`, `radio_sm_poll` | Doesn't run |
+| Any key-up | `key_tx_on` | Only the menu's own test |
+
+The other way round, OK on the row shows "Not now: the radio is busy" while one of these is active, and leaves it
+running (`pa_menu_blocked` in `radio_sm.c`, and `ui_svc_pacal_writing` for the storage task):
+
+- a transmission, a PTT held by a host, a tone burst or a CW ID
+- a scan or dual watch
+- a text, a call alert, a radio check or other DMR data not finished, the waits between tries too
+- an ARS registration sent less than 30 s ago and not answered
+- an emergency, a trunked system in use, the hotspot, a satellite pass, the mic tester or a bench hold
+- a write on the storage task
+
+A roaming search and a beacon that still listens for a clear channel are canceled instead: nothing is on the air, and
+both start again after the restart.
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock on
 their own. The radio's own PTT key is the test key:

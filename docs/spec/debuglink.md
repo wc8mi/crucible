@@ -341,6 +341,18 @@ time-out, hotspot mode). The PTT slot is separate from KEY's, so KEY presses wor
 While the radio's calibration menu is open, an injected PTT does nothing: only the radio's own PTT key tests a level
 ([ui.md](ui.md) 2.8).
 
+**While the power calibration menu is open** (`CONFIG_PA_LEVEL_MENU`, [ui.md](ui.md) 2.8), the link reads and lets go,
+and every other command answers BUSY (3) and changes nothing, over the cable and over the air. `calibration_allows` in
+`core/debuglink/debuglink.c`, asked first in `serve`, is the one list. A command or operation that isn't on it is
+refused, so a new one waits until it is added.
+
+| Still served | Which |
+|---|---|
+| Commands | PING, VERSION, GET_DIAG, RESET_COUNTERS, SCREENSHOT, GET_LOG, GET_VIEW, INFO_CHIP, READ_MEM, SUPPORT, KEY, PTT (keys nothing), REBOOT |
+| Read operations | CPKV GET; PATUNE INFO, GET, GUIDED_GET, LEVEL_INFO, SLOT_LIST; SATELLITE INFO, LIST, PROFILE_GET, PROFILE_VALUES_GET, SYNC_CHANNELS_STATUS; STORAGE INFO, READ; HWOPT LIST; AUDIO_PROBE STATUS, REG_READ; DMR_DATA INBOX; RX2 INFO; AIR STATUS; DMRIP STATUS |
+| Operations that let go | LINK_HOLD off; RADIO hotspot exit, USB network off, PPP off; SATELLITE ABORT; AIR CLOSE, TX_ABORT |
+| CODEPLUG, STUB | They ask the same question and answer in their own statuses ([cps-fast.md](cps-fast.md) 3.4, 3.18) |
+
 ### 3.6 GET_LOG
 
 Firmware code logs with `dlog(fmt, ...)` (`core/debuglink/dlog.h`: `%d %i %u %x %X %s %c`, width, `0` flag; no
@@ -1144,8 +1156,8 @@ dmr-trunking.md 6), `unverified` (1 while the last PDU taken failed it: listen-o
 
 A key of the codeplug settings area ([codeplug-settings.md](codeplug-settings.md)) read, written or removed, as a
 codeplug tool would. Every op starts with the op u8 and the key u16. Writes go through `codeplug_kv_set` and
-`codeplug_kv_remove`: one journaled sector rewrite each, BUSY when the area can't be written (3) or the power
-calibration menu is open ([ui.md](ui.md) 2.8). Little endian.
+`codeplug_kv_remove`: one journaled sector rewrite each, BUSY (3) when the area can't be written or the power
+calibration menu is open (3.5). Little endian.
 
 | Op | Name | Arguments | Reply |
 |---|---|---|---|
@@ -1238,8 +1250,8 @@ capacity and atomic commit behavior are specified in [satellite.md](satellite.md
 `DL_ST_UNAVAILABLE` when the feature or usable area is absent. Operation `CLOCK_SET` (protocol v9) sets the UTC clock
 ([clock.md](clock.md)) and works without the satellite area.
 
-An open transfer keeps the power calibration menu from opening. While that menu is open, `BEGIN`, `REPLACE_BEGIN`,
-`PROFILE_SET` and `PROFILE_SET_CHUNK` answer busy (3) and change nothing ([ui.md](ui.md) 2.8).
+An open transfer keeps the power calibration menu from opening. While that menu is open, every operation that writes
+or sets the clock answers busy (3) and changes nothing (3.5, [ui.md](ui.md) 2.8).
 
 ### 3.31 PATUNE
 
@@ -1286,8 +1298,9 @@ not fall (`<=`) against their effective neighbors. A level whose tunable bounds 
 `base` (with `min=0` and `max=0`) and any `saved` value. The firmware checks the calibrated limits and the order again
 at key-up, and clears the override when FM or digital transmit ends.
 
-While the radio's calibration menu holds the transmitter, RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8) answer
-REFUSED: the menu chose the drive its tests key. The radio's own PTT key is the test key. Nothing sent over this link
+While the radio's calibration menu is open, RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8) and the PATUNE writes answer
+BUSY (3.5). A drive sweep or run that began before it is REFUSED its next drive: the menu chose the drive its tests
+key. The radio's own PTT key is the test key. Nothing sent over this link
 starts a test: an injected PTT (3.5) and a tone burst (RADIO op 23) key nothing there.
 The radio restarts when the menu is left ([ui.md](ui.md) 2.8), so the link drops then.
 
