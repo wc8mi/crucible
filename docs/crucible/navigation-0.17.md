@@ -5,9 +5,9 @@
 
 | | |
 |---|---|
-| Status | Design study. Dave answered every question about how it works on 2026-12-23 (section 12). No question for Dave is open. Nothing is built, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-23, thirteenth revision, after Dave's answers and ten independent reviews |
-| Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still under review |
+| Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
+| Date | 2026-12-23, fourteenth revision, with Dave's approval. The last independent review, round 13, accepted the thirteenth with no blockers |
+| Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610) |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
 **How to read the claims.** *Verified* means read in the code, in the guide, or seen in the UI simulator. *Inferred*
@@ -17,8 +17,9 @@ the summary alone.
 
 ## Summary for Dave
 
-**This summary is enough to decide.** The rest is for whoever builds and reviews it. Your approval builds nothing yet:
-each stage below is reviewed on its own, with its tests and its measured size.
+**You approved this design on 2026-12-23.** This summary has what you approved. The rest is for whoever builds and
+reviews it. Nothing is built yet: stage 1 waits until the first two stages of Last heard are in `releases/0.17`. Each
+stage below is still reviewed on its own, with its tests and its measured size.
 
 **Most of the parts are there already, under other names.** Crucible can step through a channel's talkgroups, call back
 the last talkgroup, open the digital monitor and show another talkgroup in inverse colors. But these are DMR only, or
@@ -207,9 +208,12 @@ You decided all of this on 2026-12-23. Section 12 has the exact words.
 - If you go back to an older firmware and save a setting there, a mix of the Listen defaults may be lost. All three are
   then on match, or all open if you turned the old monitor default on there. That is acceptable.
 - The detailed PTT tables are in the build stages, as a starting draft for each one.
+- *Copy to VFO* on a satellite that you can only listen to makes a VFO that can transmit today. This gets no fix of its
+  own in 0.16. Stage 1 fixes it in 0.17: the copy is receive-only.
 
-**No question is open.** The quick wins' stages above are a proposal. Whether the images fit is known only when they are
-built.
+**One small case is still open**, found after your approval: which VFO a copy uses when dual watch waits for Satellite
+and its other side is a VFO. It needs an answer before stage 1 is built. The quick wins' stages above are a proposal.
+Whether the images fit is known only when they are built.
 
 ### Good to know
 
@@ -809,7 +813,7 @@ different: it waits, and the record of each side and the selected side are kept.
 |---|---|
 | **Without dual watch**, tracking ends, by you or by itself | Own of the channel from before |
 | **With dual watch that waits**, tracking ends, by you or by itself, or its start is refused | Dual watch goes on. The side that was selected is in use again with its kept record, so a picked target stays. The other side keeps its own record |
-| **You select another channel, copy to the VFO, or start a VFO scan**, with or without dual watch | That action sets the plan directly, and nothing is restored first. A copy: section 5.2. A channel: its Own. In dual watch it is the new channel of the selected side, and the other side keeps its record. A VFO scan: Own of its start channel. It also ends a dual watch that waits, with both records, and they do not come back after the scan |
+| **You select another channel, copy to the VFO, or start a VFO scan**, with or without dual watch | That action sets the plan directly, and nothing is restored first. A copy: section 5.2. A channel: its Own. In dual watch it is the new channel of the selected side, and the other side keeps its record. A copy in dual watch: the selected side is the VFO with the copied values, as its Own. The other side, on a memory channel, keeps its channel and its record, and dual watch goes on, as today. When the other side is a VFO: not decided yet (notes of the stage 1 file). A VFO scan: Own of its start channel. It also ends a dual watch that waits, with both records, and they do not come back after the scan |
 
 In the third case there is no plan in between that PTT could send or that a screen could show. In all three, rule 3
 applies to the final plan only: it is drawn before PTT is allowed, and if tracking ended by itself, the full second
@@ -1011,14 +1015,16 @@ Bandwidth, power, tones and mode have no owner, so they are copied in each case.
 - **During *One call*.** Today the copy does not store the call's target either. But it stores a talkgroup that was
   picked before the call. It also stores the channel's timeslot when the channel's own contact has another one, unless a
   timeslot was set by hand: that one is stored (`core/radio/radio_sm.c:2380`), and a color code that was set by hand
-  too. From 0.17 the target, the timeslot and the color code are the channel's own. The copy after an automatic reply is
-  the same as today.
+  too. From 0.17 the target, the timeslot and the color code are the channel's own. An automatic reply adds nothing of
+  its own to the copy, as today. A timeslot or a code that is set by hand is stored, and no automatic reply starts while
+  it is set. If that change had ended before the automatic reply, nothing of it is stored.
 - **While a scan or Quick Watch listens on another channel.** The copy ends a scan or Quick Watch, as today. It takes
   the channel in use (section 5.1). Today it takes the channel that the receiver is on at that moment. In dual watch
   nothing changes: the copy takes the selected side, as today.
 - **On a listen-only satellite.** Today the copy makes the receive frequency the transmit frequency too
   (`core/radio/radio_sm.c:2371`), so the VFO could transmit on the satellite's downlink. From 0.17 the copy is
-  receive-only. On other satellites the copy takes the frequencies and the tone in use, as today. Tracking ends.
+  receive-only, whether the channel from before could transmit or not (decision 13). On other satellites the copy takes
+  the frequencies and the tone in use, as today. Tracking ends.
 
 **The dot** is a middle dot before the value, on Home, in the Quick Menu and in lists. It and the value are in the
 theme's warning color. The channel's name also gets a dot when anything has changed. The dot is a shape, so it works in
@@ -1763,12 +1769,12 @@ Reply (stage 5) and the dots (stage 2) add no place: a reply is shown in the row
 **The names can ship alone at any time:** the words on the radio, in the editor and in the docs, and the new CSV
 column names that the import accepts. They change no behavior and need no other stage.
 
-**A check of the space comes before the first code.** When #604 is merged, build every image of appendix D, also the
-MD-UV380 10 W and MD-9600 images that are not measured yet, and write the free bytes into that table. An image that is
-over its limit at that point gets the first approved drop, then the second, and is measured again. Stage 1 starts only
-when every image fits. The same check comes before each later stage, and a stage is merged only when every image still
-fits. A drop is made only when a measured build does not fit, never on an estimate. #605 (Quick Watch rows) also changes
-the space on the MD-UV380.
+**A check of the space comes before the first code.** When the first two stages of #604 are in `releases/0.17`, build
+every image of appendix D, also the MD-UV380 10 W and MD-9600 images that are not measured yet, and write the free bytes
+into that table. An image that is over its limit at that point gets the first approved drop, then the second, and is
+measured again. Stage 1 starts only when every image fits. The same check comes before each later stage, and a stage is
+merged only when every image still fits. A drop is made only when a measured build does not fit, never on an estimate.
+#605 (Quick Watch rows) also changes the space on the MD-UV380.
 
 ### 10.3 Host tests
 
@@ -1845,7 +1851,8 @@ which.
 
 ## 12. Decisions
 
-Dave, 2026-12-23:
+**Dave approved the design on 2026-12-23**, with the words "Approve and build". Building starts with stage 1, when the
+first two stages of Last heard are in `releases/0.17`. The decisions of the same day:
 
 | No. | Subject | Decision |
 |---|---|---|
@@ -1862,11 +1869,14 @@ Dave, 2026-12-23:
 | 10 | *Talk here* in Quick Watch | PTT uses the chosen channel, also when it is in no slot. This ends when you move the marker, select *Release hold* or *Clear slot*, use *Talk here* on another row or leave Quick Watch, and when no slot is filled any more. Section 5.8 has the whole rule |
 | 11 | Going back to an older firmware | A mix of the three Listen defaults may be lost, but only when a setting is saved there. After that all three are on Match, or all open if the old monitor setting was turned on there. PTT is not affected (section 10.5) |
 | 12 | The detailed PTT tables | They move to the build stages, one file for each. The core of the design stays here |
+| 13 | *Copy to VFO* on a listen-only satellite | The error of today, a VFO that can transmit on the downlink, gets no separate fix in 0.16. Stage 1 fixes it in 0.17 with the receive-only copy (section 5.2), and has a test for it |
 
 Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
 The second revision had this wrong.
 
-No question is open. Stage 1 turns on as a whole, also if its code is reviewed as two pull requests (section 10.2).
+One small case is open: *Copy to VFO* while dual watch waits for Satellite and its other side is a VFO (notes of the
+[stage 1 file](navigation-0.17/stages/stage-1.md)). It is answered before stage 1 is built. Stage 1 turns on as a whole,
+also if its code is reviewed as two pull requests (section 10.2).
 
 ## Appendix A. Changes of owner
 

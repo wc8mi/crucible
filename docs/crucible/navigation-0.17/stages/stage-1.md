@@ -110,7 +110,7 @@ each other, and without the chosen channel, *Talk here* has no defined plan.
 | A50 | 1 | Satellite | Doppler step | No change, and no new plan | The frequency |
 | A51a | 1 | Satellite, without dual watch before it | Tracking ends | Own of the channel from before | Drawn before PTT is allowed. If tracking ended by itself: rule 3 with its full second |
 | A51b | 1 | Satellite, with dual watch that waits | Tracking ends, or is refused at its start | Dual watch goes on. The side that was selected is in use again, with its kept record, so a picked target stays. The other side has its own | The same |
-| A51c | 1 | Satellite, any | You select another channel, copy to the VFO, or start a VFO scan | Tracking ends, and that action's own row counts: A1, A17, or A32. In dual watch with another channel: A30, and the other side keeps its record. A VFO scan also ends a dual watch that waits. Both records end, and do not come back after the scan | As in that row |
+| A51c | 1 | Satellite, any | You select another channel, copy to the VFO, or start a VFO scan | Tracking ends, and that action's own row counts: A1, A17, or A32. In dual watch with another channel: A30, and the other side keeps its record. In dual watch with a copy: the selected side is the VFO, with the Own of A17, the other side, on a memory channel, keeps its channel and its record, and dual watch goes on. When the other side is a VFO: not decided, see the notes below. A VFO scan also ends a dual watch that waits. Both records end, and do not come back after the scan | As in that row |
 | A52 | 1 | None | Roaming settles on another site. A site that is only tried changes nothing. It does not search while a target or a value is set for now, as today | Own of the new channel | Rule 3 |
 | A53 | 1 | Any | Hotspot or the SFR repeater role starts | PTT is refused (section 5.1). A scan or Quick Watch ends, and no owner is kept | Its screen |
 | A54 | 1 | Hotspot or repeater | It ends | Own. If dual watch goes on, own on both sides. **Changed from today** for the hotspot, where a value for now stays. The end of the repeater role does not touch these values today | |
@@ -340,6 +340,8 @@ it again after a restart:
 | A scan that started on A searches, and the receiver is on C | A |
 | A scan is held on B and looks at the priority channel | B |
 | Quick Watch: A is in the marked slot, and the receiver is on C | A |
+| Timeslot 1 and color code 7 by hand. Then a group call to TG 91 ends, with automatic reply on | TG 3100 TS1 CC7. No automatic reply starts |
+| Timeslot 1 and color code 7 by hand, and undone with Back. Then an automatic reply to TG 91 is in use | TG 3100 TS2 CC1 |
 
 **Copy to VFO, the transmit blocks** (stage 1). In each case PTT is refused on the channel, then in the VFO, then in the
 VFO after a restart, and then after the VFO was set to another mode and back:
@@ -350,8 +352,43 @@ VFO after a restart, and then after the VFO was set to another mode and back:
 | NXDN whose system is missing, and NXDN whose system does not allow transmitting | Refused |
 | DMR with AES whose key is not in the radio | Refused. The VFO has the number of the key and not the key. With the key loaded: sent with AES, never in clear |
 | Receive-only, in FM, DMR, P25, NXDN, YSF and M17 | Refused: receive-only |
-| A listen-only satellite that is tracked. Here the last step is left out | Refused: receive-only, and tracking has ended |
+| A listen-only satellite that is tracked. The set of cases below has the steps | Refused: receive-only, and tracking has ended |
 | Each of these, with a reply set or low power for now, and with a target picked where the mode allows it | Refused, as without it |
+
+**Copy to VFO on a listen-only satellite** (decision 13, stage 1). Today this makes a VFO that can transmit on the
+downlink. The test uses the real *Copy to VFO* action, from its Quick Menu tile and from a key that is assigned to it,
+and not a direct call of the copy function:
+
+1. Select a memory channel that can transmit. PTT there is allowed.
+2. Track a satellite with no uplink. PTT is refused.
+3. Use *Copy to VFO*. Home shows the VFO in FM on the downlink frequency that was tuned, receive-only. Tracking has
+   ended, also after the request to end it that comes with going Home.
+4. Press PTT, before and after the new picture and after the first second: refused each time, and the transmitter is
+   never keyed.
+5. Restart the radio. The VFO is still receive-only, and PTT is refused.
+6. Set the VFO to DMR and back to FM. It is receive-only in both modes, and PTT is refused in both. Then restart again:
+   the same.
+
+Run it again from a memory channel that is receive-only already, with the same results from step 2 on. For comparison, a
+satellite with an uplink, from the first channel: the VFO has the uplink and the tone in use, and is not receive-only.
+
+**Copy to VFO that is refused** (A17, stage 1). In each case the VFO is as it was, also after a restart. The radio says
+why, and `Copied to VFO` is never shown:
+
+| Case | Result |
+|---|---|
+| Quick Watch: the channel of the marked slot was deleted or cannot be tuned, and the receiver is on channel C, which could be copied | Refused. Quick Watch goes on. C is not copied |
+| The same with a marked slot that is empty | The same |
+| Satellite: the copy was allowed when the key was pressed, but not any more when the radio core takes the request, for example because a transmission has started | Refused. Tracking goes on, and the PTT row is still the satellite's. The channel from before is not copied |
+
+**Copy to VFO while dual watch waits for Satellite** (A51c, stage 1). Side A is selected, with TG 91 picked. Side B is a
+memory channel with TG 3120 as its own and TG 93 picked. Tracking starts, and then *Copy to VFO* is used:
+
+- Side A is the VFO with the satellite's values, and PTT there uses them. On a listen-only satellite it is refused. TG
+  91 is not in use any more.
+- Dual watch goes on, with A selected. Side B has its channel, and PTT after a change to B sends TG 93.
+- No PTT is sent before the new picture is drawn, and no plan of side A's old channel is made in between.
+- The same with B selected.
 
 **Copy to VFO in each mode** (stage 1). After each copy the test reads every field that section 5.2 lists for the mode,
 and reads them again after a restart. **A temporary reply is set through the owner record in stage 1. Stage 5 runs the
@@ -432,6 +469,11 @@ TG 91 is in use. Settings is open when its time ends. The times count from that 
 - Satellite: test the end by the operator and by a timeout, a refused start, and a new channel and a VFO scan while dual
   watch waits. Press PTT just before and just after the first picture of the new plan, also with a key that is held
   already. After the VFO scan has stopped, the records of the dual watch that waited must not come back.
+- **Not decided:** *Copy to VFO* while dual watch waits for Satellite and the **other side is a VFO**. A copy in running
+  dual watch goes to the VFO that the other side is not on (`core/radio/radio_sm.c:14441`). While dual watch waits,
+  today that check is not made. The copy goes to the VFO that was used last, and that can be the other side's. Then it
+  replaces that side's frequency, and that side becomes the selected one (`core/ui/ui_dual.c:1049`). Ask before this
+  case is built. In both cases PTT uses only the copied values, after they are drawn.
 - A start that is refused without dual watch keeps the owner. If it stopped a scan, A37 counts.
 - A33b: during the look at the priority channel, the plan of the held channel is on the screen. PTT tunes back to
   exactly that channel before the busy check. If that fails, PTT is refused and uses no other channel.
