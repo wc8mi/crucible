@@ -820,7 +820,8 @@ The same page carries the second notice to unplug the cable. One OK serves both.
 ### Q2. The gap between the last check and the reset
 
 **Answer: a short restarting gate that refuses transmit, host and flash entry.**
-[Section 6](#6-checks-before-the-restart) has its rules. The gate closes before the last checks, covers work taken earlier, and is asked under one lock.
+[Section 6](#6-checks-before-the-restart) has its rules. The gate closes before the last checks, covers work
+taken earlier, and is asked under one lock.
 
 It protects this restart only. Other restarts, such as the debug link's, stay as they are.
 
