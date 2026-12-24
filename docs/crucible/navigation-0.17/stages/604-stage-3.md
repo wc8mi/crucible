@@ -55,4 +55,5 @@ later stage.
 - Check H11 and S14 of #604 with and without a chosen channel that is in no slot.
 - Test both orders of merging with stage 1.
 - T23 of stage 1 again with a marked slot that has a heard call: a DMR message uses the resolved timeslot and code of
-  that call while the slot is in use, and the channel's own afterwards.
+  that call while the slot is in use, and the channel's own afterwards. The radio stays on that slot until the message
+  is delivered or has failed.

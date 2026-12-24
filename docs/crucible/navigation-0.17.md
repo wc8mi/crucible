@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-24, twenty-first revision, with Dave's approval and decisions 1 to 19. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. Since then stage 1 starts with an inventory made from the code (decision 19). Rounds 17 and 18 were about one subject: what the radio may transmit while the codeplug changes under it. This revision replaces the cases with one rule of six points (section 5.2), and makes it a pull request of its own in stage 1 |
-| Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610) |
+| Date | 2026-12-24, twenty-second revision, with Dave's approval and decisions 1 to 19. Review round 13 accepted the thirteenth with no blockers. The later rounds are about the additions of decisions 15 and 16. Round 15 found three blockers in the seventeenth, and round 16 three more in the eighteenth with the same cause. Since then stage 1 starts with an inventory made from the code (decision 19). Rounds 17 and 18 were about one subject: what the radio may transmit while the codeplug changes under it. The twenty-first replaced the cases with one rule of six points (section 5.2), and made it a pull request of its own in stage 1. This revision changes only DMR data (section 5.6): it follows PR #603, which now keeps the radio on the channel where PTT talks while a message waits |
+| Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610). [PR #603](https://github.com/wc8mi/crucible/pull/603) (DMR data) at `aff8cdbc5`, still in review |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
 **How to read the claims.** *Verified* means read in the code, in the guide, or seen in the UI simulator. *Inferred*
@@ -283,9 +283,8 @@ You decided all of this on 2026-12-23, and the last two points on 2026-12-24. Se
   IP data and APRS over DMR do the same.
 - **The complete list of places where the rule of stage 1 counts comes from the code**, as the first work of stage 1.
 
-**No question for you is open.** One point is open with [PR #603](https://github.com/wc8mi/crucible/pull/603): DMR
-messages while dual watch, a scan or Quick Watch runs (below). The quick wins' stages above are a proposal. Whether the
-images fit is known only when they are built.
+**No question for you is open.** The quick wins' stages above are a proposal. Whether the images fit is known only when
+they are built.
 
 ### Good to know
 
@@ -305,9 +304,14 @@ images fit is known only when they are built.
 - **If the cable comes loose while a computer writes the codeplug, load the codeplug again.** Until then the radio does
   not transmit on a channel that it cannot check. After a restart it shows and sends what is stored, and that can be a
   mix of old and new channels.
-- **A DMR message can fail while dual watch, a scan or Quick Watch runs on a radio with one receiver**, also when you
-  change nothing. The message is then shown as failed, and you can send it again. This comes from [PR
-  #603](https://github.com/wc8mi/crucible/pull/603) and is raised there as an open point (section 5.6).
+- **A DMR message keeps the radio on the channel where you talk.** You send a text, a call alert or a radio check while
+  dual watch, a scan or Quick Watch runs. The radio then goes to the channel that PTT uses, and stays there until the
+  message is delivered or has failed. After that it goes on. Until then you can miss calls on the other channels. The
+  message goes out on the side that is selected when it is sent, not on the one where you began to write. You decided
+  this in [PR #603](https://github.com/wc8mi/crucible/pull/603), which is still in review (section 5.6).
+- **Position reports, registration, IP data and APRS over DMR do not keep the radio there.** On a radio with one
+  receiver, while dual watch, a scan or Quick Watch runs, they can get lost, and they can go out on a channel that the
+  radio is only listening to. This design does not change that. Section 5.6 has a table.
 - **`*` no longer closes the Quick Menu.** It shows the other page, and Back closes. *Copy to VFO* moves from `* 4` to
   `* * 2`. In the VFO, Mode moves from `* 4` to `* * 1`, and TX freq from `* 5` to `* * 3`.
 - **Your own DB25-D PRO keeps Repeater reverse on P6 and Talkaround on P7** until you clear those two assignments. Until
@@ -694,8 +698,10 @@ user who never assigned it. A key that the user did assign does not change. Both
 >
 > **DMR messages:** A message is sent in the timeslot and with the color code that the radio is using, also after you
 > change the timeslot by hand. If the transmit frequency, mode, timeslot or color code changes while a message waits,
-> the message is not sent and is shown as failed. Send it again. On a radio with one receiver, this can also happen
-> while dual watch, a scan or Quick Watch is running.
+> the message is not sent and is shown as failed. Send it again. While dual watch, a scan or Quick Watch is
+> running, the radio sends a text, a call alert or a radio check on the channel that PTT uses. The radio stays on that
+> channel until the message is delivered or has failed, and then continues. While the radio is listening to an analog or
+> receive-only channel, the menu can refuse to send. Try again a moment later.
 
 ### 3.3 The MD-9600 microphone
 
@@ -1289,7 +1295,7 @@ owner of the target:
 | Satellite: tracking, its updates, its stop and its lists | The tracking session, and the satellite itself, not its position in the list | A late update or stop does nothing. Looking at a list never ends tracking |
 | The SO-50 arm, its 2 s timer, and *Pass squelch* | The tracking session on the screen when the key went down | Another session, or a satellite that needs no arm: nothing is sent and nothing changes, `Satellite changed`. The timer ends only its own arm |
 | A press of PTT, or any other start, that is accepted and not on the air yet | The plan of the press, with what the codeplug held for it | It sends that plan, or nothing. After a codeplug write has begun it is checked again just before the carrier (the six rules below) |
-| A DMR message that waits | The effective transmit frequency, mode, timeslot and color code that were in use when it was made | It is not sent when one of them has changed, or when it may no longer be sent there. It is shown as failed (section 5.6) |
+| A DMR message that waits | The effective transmit frequency, mode, timeslot and color code in use on the channel where it is sent. While dual watch, a scan or Quick Watch runs, a text, a call alert or a radio check first brings the radio to the channel where PTT talks (section 5.6) | It is not sent when one of them has changed, or when it may no longer be sent there. It is shown as failed (section 5.6) |
 | The screens of dual watch and Quick Watch | Nothing of their own | They show the core's sides, marker and state. They never take a side from the receiver, and never start a watch again by themselves |
 | A row of a list that names a channel, and a slot of Quick Watch | That row or slot, as it was on the screen, with what it would send | That channel, or `Channel changed`. The list is then drawn with the new values, and the next press works |
 | What is stored for the next start | The stored place | A channel that a scan or a watch is passing is never stored. A flag is stored only after the core has accepted the change |
@@ -1950,23 +1956,49 @@ time.
   transmit cannot be checked, nothing is sent. After the reload the permission is still needed: a finished reload alone
   never allows a waiting message to go. If the channel may no longer transmit, the message ends, also when the four
   values are the same. The same counts for the other DMR data.
-- **On a radio with one receiver, dual watch, a scan or Quick Watch can end a waiting message within a fraction of a
-  second**, although the side that you talk on never changed. The radio tunes to the other channel to listen there, and
-  that can change the effective transmit values. It happens only when these values differ between the two channels. With
-  dual watch on a quiet channel, the radio changes over about every 150 ms (`core/radio/radio_sm.h:126`). A message that
-  gets on the air before that is sent, but it is not tried again after the change. A radio with two receivers does not
-  have to change over, except when the second receiver fails. **This is what #603 does today, and it is an open point of
-  #603.** This design has no fix for it. If #603 changes, this section follows it.
-- **A message that has already been on the air** goes to its end, is not tried again, and still accepts its answer for
-  one more waiting time.
+- **A text, a call alert or a radio check keeps the radio on the channel where PTT talks.** Decided (Dave, 2026-12-24,
+  in #603). While dual watch, a scan or Quick Watch runs, the radio first tunes to that channel, and only then takes the
+  message. It is the selected side of dual watch, the marked slot of Quick Watch, the channel on which a scan has
+  stopped, or the start channel of a scan that searches. The message waits there, all its tries go out there, and the
+  radio waits there for the answer. When the message is delivered or has failed, dual watch, the scan or Quick Watch
+  goes on. Until then, calls on the other channels can be missed. A second receiver goes on listening.
+- **A message goes out on the side that is selected when it is sent**, not on the channel where writing it began. If you
+  select the other side of dual watch while a message waits, the radio goes there. The message then ends when the
+  effective values are different, by the rule above.
+- **What ends this early.** If the radio cannot tune to that channel, the message fails, and the scan or the watch
+  stops. If the channel refuses data for ten seconds without a break, for example because transmitting is turned off,
+  the scan or the watch goes on. The message then ends with the first change to other effective values, so it never goes
+  out with the values of another channel. Stopping the scan and changing the channel work as usual. A scan that you
+  start while a message waits begins after the message.
+- **The menu can still refuse to send** while the radio listens to an analog or receive-only channel, because its check
+  looks at the channel that the receiver is on. If it is the other way round, and the channel where PTT talks cannot
+  send DMR data, the message fails and is shown as failed.
+- **This is what #603 does at `aff8cdbc5`.** The pull request is still in review: its independent review and its gate
+  are to come, and it was not tried on a radio. If #603 changes, this section follows it.
+- **A message that has already been on the air when these values change** goes to its end, is not tried again, and still
+  accepts its answer for one more waiting time.
 - **On a Tier III system** (off in Crucible releases) a change of channel by the system is exempt: the system moves the
   message to the channel that it grants.
-- **Position, registration, IP and APRS over DMR** go the same way as messages, so they use the same timeslot and code
-  (Dave, 2026-12-24, decision 18: "Yes, same as messages"). APRS on FM keeps its own frequency. Position and
-  registration ask again by their own schedule. When a registration server is set, a new timeslot or code can also start
-  a new registration, because it can be another network. Registration also looks at the receive frequency, and starts
-  only when all these values have stayed the same for about five seconds. So it may not start while dual watch or a scan
-  keeps changing them.
+- **Position, registration, IP and APRS over DMR** use the same timeslot and code as messages (Dave, 2026-12-24,
+  decision 18: "Yes, same as messages"). APRS on FM keeps its own frequency. When a registration server is set, a new
+  timeslot or code can also start a new registration, because it can be another network. Registration also looks at the
+  receive frequency, and starts only when all these values have stayed the same for about five seconds. So it may not
+  start while dual watch or a scan keeps changing them.
+
+**This other data does not keep the radio on a channel.** While a text, a call alert or a radio check does, everything
+goes out on that channel. At any other time, on a radio with one receiver, dual watch, a scan or Quick Watch goes on.
+The data then uses the channel that the receiver is on at that moment, also one that is only listened to, and a change
+to other effective values ends what waits. Radios with two receivers have this only in a scan and in Quick Watch, and in
+dual watch while the second receiver does not work. #603 leaves it so, and this design does not change it:
+
+| Data | Can it get lost? | Can it go out on a channel that is only listened to? |
+|---|---|---|
+| A position by APRS over DMR | Yes: when that channel is not DMR, when other data is being sent, or when the radio goes on before it is on the air. It is not sent again. The next one is the next beacon | Yes |
+| A location report that a server or a radio has asked for at intervals | Yes, that one report. The next one comes after the interval | Yes |
+| The answer to a request for the location | Yes, when it waits to be sent and the radio goes on | Yes, when the radio has gone on before it prepares the answer |
+| A registration | One that waits ends, and has used one of its six tries. The next try follows its schedule. After the last one there is none until something changes or the server asks | Yes, when the receiver stays there for about five seconds, for example during a call. The radio then registers with the values of that channel. Signing off goes out on the channel that the receiver is on |
+| IP packets | Yes: one that the data service has already taken. One that waits in the outer ring stays, until it is too old | Yes, one from the outer ring |
+| Acknowledgments and other answers of the radio | Yes, when the radio goes on before they are sent | No. They go out where the request was heard, or not at all |
 
 ### 5.7 Where this meets PR #604
 
@@ -2581,11 +2613,12 @@ limit.
 | RadioFoundry's quick-win features | Found by name in its code, not read line by line |
 | OpenGD77 itself | Only the guide was read. No radio with it was used |
 | Presses "after" | Counted on the design, not in a build |
+| DMR messages with dual watch, a scan and Quick Watch, and the table of the other DMR data (section 5.6) | Read in the code of #603 at `aff8cdbc5`. Not tried on a radio, and #603 is still in review |
 | Texts at the longest translation | Not checked. English is the only language in Crucible's releases |
 
 Open pull requests that touch the same places: #604, #591 (dual watch saves), #590 (FM Quick Monitor), #588 (Quick Menu
-Tone), #602 (PTT), #603 (DMR data when the target changes), #605 (Quick Watch rows). Section 10.2 says which stage needs
-which.
+Tone), #602 (PTT), #603 (DMR data when the target changes, and while dual watch, a scan or Quick Watch runs), #605
+(Quick Watch rows). Section 10.2 says which stage needs which.
 
 ## 12. Decisions
 
@@ -2612,15 +2645,15 @@ first two stages of Last heard are in `releases/0.17`. Numbers 1 to 17 are of th
 | 15 | VFO A and VFO B | "i wonder if we should have a VFO A and VFO B like most radios ? right now its a pseudo zone", then "Yes, as suggested". Named VFO A and VFO B, and out of the zones. Hold Back on Home: channel, VFO A, VFO B, and back to the channel. A separate key can still be assigned. Dual watch keeps hold Back for its other side, and its sides are 1 and 2. The AT-D578UV keeps its keys and stays exactly as today (decision 17). TONE does this on the DB25-D PRO. In stage 5. The key's job is named *VFO A/B* in Settings and in the editor, because "A/B" alone no longer means the sides of dual watch. That name is Crucci's choice, told to Dave. Then: "we'll need a way to switch between VFO mode and MEM mode", as a key that can be assigned, in dual watch, and on the Quick Menu. That is VFO/MEM, and tile 4 goes both ways (section 3.5) |
 | 16 | Quick Menu pages | "i think i like that * to toggle page and back to exit out.. allows people to use numbers to access things * * 5 easy to tell someone (random example)". Two pages with fixed numbers (section 2.2). Page 2: 1 Mode, 2 Copy to VFO, 3 TX freq, 4 Talkaround, 5 Repeater reverse, 6 Scan, 7 Quick Watch, 8 Satellite, 9 Brightness (item 187). Mic gain is left out: "not sure i want mic gain as AGC is usually default and doesn't need manual adjustment". On the DB25-D PRO, the numbers of page 2 act at once, because nobody reaches page 2 by letting go of P4 too early. This, and that Brightness also stays on page 1, are Crucci's choices, told to Dave |
 | 17 | The AT-D578UV | It stays as it is today: no VFO A and B, no two Quick Menu pages, and all new switches of 0.17 off, also the one of stage 1. Its P4 and the A/B key of its microphone keep what they do today. Only the new name *Talkgroup List* appears there |
-| 18 | DMR messages and other DMR data | A DMR message uses the timeslot that was set by hand, the same as voice, until the channel is left. The color code comes from the same place, as PR #603 does. The destination of a message is always its own. Then, for position, registration, IP and APRS over DMR: "Yes, same as messages". Section 5.6 has the rule |
+| 18 | DMR messages and other DMR data | A DMR message uses the timeslot that was set by hand, the same as voice, until the channel is left. The color code comes from the same place, as PR #603 does. The destination of a message is always its own. Then, for position, registration, IP and APRS over DMR: "Yes, same as messages". Then, in PR #603: a text, a call alert or a radio check keeps the radio on the channel that is selected for PTT until it is delivered or times out, and after that dual watch or the scan goes on. Section 5.6 has the rule |
 | 19 | Where the rule of section 5.2 counts | The rule stays. The three cases of review round 16 are fixed in the design. The complete list of places is no longer the job of this document: it is made from the code, as the first work of stage 1, with its own review. If it finds more work than the estimate, building stops and Dave gets the new size (section 10.2) |
 
 Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
 The second revision had this wrong.
 
 Stage 1 turns on as a whole. After the inventory, its code is reviewed as six pull requests, and the last one turns the
-switch on (section 10.2). **No question for Dave is open** in this design. One point is open with PR #603: DMR messages
-and listening hops (section 5.6).
+switch on (section 10.2). **No question for Dave is open** in this design. Section 5.6 follows PR #603, which is still
+in review.
 
 **The plan for the flash.** By the worst estimate, and with both approved drops, seven images do not fit after all eight
 stages. With VFO A and B, the Quick Menu's pages and the one step of section 5.2, they include the default and the bench
@@ -2837,7 +2870,7 @@ in [stage 1](navigation-0.17/stages/stage-1.md#the-codeplug-write-1w).
 | SFR repeater, the repeat and the idle beacon | The channel's frequency, the outbound slot and code | `sfr_rpt_begin()`, `radio_sm.c:3523` | The write check, on the repeater's channel |
 | CW identification of the hotspot and the repeater | Their frequency | `cw_begin()`, `radio_sm.c:10760` | The repeater's: the write check. The hotspot's belongs to the host's session, as in the first row |
 | Satellite, the SO-50 arm burst | The uplink of the satellite that was on the screen when OK was held, 74.4 Hz, 2 s | `satellite_arm()`, `radio_sm.c:10480` | It carries its tracking session, which is checked again just before keying, with the need for an arm. Its timer ends only that arm (section 5.1). Once accepted it starts at once, as today. It cannot be a shortcut |
-| DMR data: messages, acknowledgments, position, registration, IP, APRS over DMR | **Its own destination**, never the operator's target. The effective DMR transmit frequency that the radio is tuned to, and **the timeslot and color code in use**, also when set by hand (section 5.6, decision 18) | `data_send()`, `radio_sm.c:4276` | Beyond #603 only the write check, on the four values below, the own ID and the permission to transmit. With #603: a change of the effective transmit frequency, mode, timeslot or color code in use ends a waiting one. The same values again change nothing. A Tier III grant is exempt |
+| DMR data: messages, acknowledgments, position, registration, IP, APRS over DMR | **Its own destination**, never the operator's target. The effective DMR transmit frequency that the radio is tuned to, and **the timeslot and color code in use**, also when set by hand (section 5.6, decision 18) | `data_send()`, `radio_sm.c:4276` | Beyond #603 only the write check, on the four values below, the own ID and the permission to transmit. With #603: a change of the effective transmit frequency, mode, timeslot or color code in use ends a waiting one. The same values again change nothing. A text, a call alert or a radio check keeps a scan, dual watch and Quick Watch on the channel where PTT talks until it is delivered or has failed. The other data does not, so it can go out on a channel that is only listened to (the table in section 5.6). A Tier III grant is exempt |
 | Roaming probe | The site that is tested | `roam_probe()`, `radio_sm.c:8359` | The write check, on the channel of the site that is tested |
 | APRS on FM | Its own frequency, then back | `aprs_rf_service()`, `radio_sm.c:8677` | The write check, on the APRS values that the waiting job has copied: frequency, tone, path, own callsign and the permission. A change of the voice channel alone does not stop it |
 | WIRES-X command | The channel's own DG-ID | `ysf_wx_request()`, `radio_sm.c:13887` | Refused while a row is highlighted (#604). The write check |
