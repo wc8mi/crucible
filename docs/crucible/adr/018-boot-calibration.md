@@ -6,13 +6,14 @@
 | | |
 |---|---|
 | Status | Proposed; targets 0.18. No code written, nothing built or tested for this record |
-| Date | 2026-12-24, revision 5: an incomplete codeplug or database write is discarded (owner, e6614). Revision 4 made the corrections of the third and later reviews. Revision 3 added the owner's answers to Q1 to Q8 |
+| Date | 2026-12-24, revision 6: every codeplug write, staged or direct, goes to a second area and one small flash write switches to it (owner, e6623). Revision 5: an incomplete codeplug or database write is discarded (owner, e6614). Revision 4 made the corrections of the third and later reviews. Revision 3 added the owner's answers to Q1 to Q8 |
 | Decides | How the radio enters, runs and leaves power calibration. Item 134 |
 | Amends | ADR 017 (power calibration on the radio): how its menu opens, its radio phases, and D8's rule that only the DM-32UV has four slots and block matching ([Q6](#q6-the-fourth-slot)). Its steps, bounds and JSON file backup stay, except the parts cut on the MD-UV380 |
 
 "Owner" marks a decision by the owner. Everything else is this record's proposal. The owner has answered questions Q1
-to Q8 ([The owner's answers](#the-owners-answers)). [Finding 14](#finding-14-tftp-and-restart-admission) lists what
-its codeplug write proposal does not cover yet.
+to Q8 ([The owner's answers](#the-owners-answers)) and decided how a codeplug is written.
+[Finding 14](#finding-14-tftp-and-restart-admission) has that decision, and lists what is still to be designed and
+measured for it.
 
 Code references are to PR 599's head, `e4ce11bcd`, which this branch contains. Line numbers will move.
 [Not checked](#not-checked) lists what this record takes from a report or has not verified.
@@ -64,6 +65,7 @@ The review of this record's first draft found the direction sound but asked for 
 | What a saved slot covers | Its whole 10 MHz block, on every 0.18 radio, as on the DM-32UV ([Q6](#q6-the-fourth-slot)) | e6580 |
 | Idle USB | The check uses sessions, plus the USB connected signal where there is one ([Q7](#q7-an-idle-usb-connection)) | e6572 |
 | Incomplete codeplug or database write | Discarded on any reset, and the active codeplug stays. No resume, no unresolved state, no recovery record ([finding 14](#finding-14-tftp-and-restart-admission)) | e6614 |
+| How a codeplug is written | Every write, staged or direct, goes to a second area and is checked there. One small flash write then switches to it ([finding 14](#finding-14-tftp-and-restart-admission)) | e6623 |
 
 **One conflict, settled by the exception above.** The study's six parts include Undo. Cutting all six means the
 MD-UV380 has Save and Clear but no Undo, so on that radio a Save or a Clear can't be taken back.
@@ -272,7 +274,7 @@ restart and that a computer must be unplugged. OK there runs the checks:
 | Order | Check | Asked of | If not |
 |---|---|---|---|
 | 1 | No computer session, and no program on the USB port (Owner) | `hostlink_computer_session` (`core/hostlink/hostlink.c:203-226`), and on a USB host port also its connected signal (`drivers/usb/usb_device.c:364-372`) | "Not now: a computer is connected" |
-| 2 | No write waiting or running, and no TFTP or CPS Fast write open or being finished | The storage job queue, and a new TFTP question ([finding 14](#finding-14-tftp-and-restart-admission)) | "Not now: the radio is busy" |
+| 2 | No write waiting or running, and no TFTP, CPS Fast or CPS write open or being finished | The storage job queue, and a new TFTP question ([finding 14](#finding-14-tftp-and-restart-admission)) | "Not now: the radio is busy" |
 | 3 | Not transmitting, not switching off, and none of the work on the radio core's list | The radio core, with the existing list (`radio_sm.c:12635-12686`) | "Not now: the radio is busy" |
 | 4 | Battery not critical | **New in the entry check.** Transmit paths ask today; the calibration entry does not | "Not now: the battery is low" |
 | 5 | MD-UV380: the channel or VFO has a valid transmit frequency | The checks ADR 017 makes for a typed one | "The radio can't transmit there" |
@@ -391,9 +393,10 @@ frequency across the restart ([Q8](#q8-the-frequency-on-the-md-uv380), Owner). T
 without the flags. That is not the saving in the chosen build, and it does not include the code that stores the
 frequency.
 
-**The room is not all spare.** None of these figures include the boot mode, the fourth slot in images without the menu,
-or code that 0.18 has added since that base. The DM-1701 has 1,976 bytes for all of it. If it does not fit, the choice
-goes back to the owner; the size alone does not permit a cut.
+**The room is not all spare.** None of these figures include the boot mode, the fourth slot in images without the
+menu, the codeplug write change of [finding 14](#finding-14-tftp-and-restart-admission), or code that 0.18 has added
+since that base. The DM-1701 has 1,976 bytes for all of it. If it does not fit, the choice goes back to the owner; the
+size alone does not permit a cut.
 
 The MD-UV380 figures are for the 10 W build. The study reports no figure for its other power option with all six cuts,
 so that build has to be measured too.
@@ -432,8 +435,9 @@ limits and its own bench check first (ADR 017).
 | Host, `settingsTest.c`, shared blocks | One slot in the block: it serves the whole block. Two and three old slots in one block: each serves its exact frequency, and any other frequency there gets the normal drive. After one Clear of three, the two left still serve exact frequencies only. After the next, the last one serves the block |
 | Host, gate test | For transmit, host and flash entry: work queued before the gate, work that arrives as it closes, and work after it. Nothing is running at the reset, and the gate is open again after each refusal and after a restart that returns |
 | Host, network tests | For both TFTP files, over PPP and USB network: the link ends before, during and after the last step, with the results of finding 14. The entry is refused while a write is open or being finished, and free once it ends |
-| Host, network and start-up tests, reset during a codeplug write | For TFTP and staged CPS Fast: a reset at every flash write from the first data to the switch, the switch itself included. The next start uses the old codeplug, byte for byte, or the whole new one if the switch was complete. It is never a mix. The start copies nothing, shows no message and does not refuse calibration |
-| Host, network tests, upload after a reset | After each of those resets, a new TFTP upload and a new CPS Fast staged session open at once and finish. The same with a commit record that older firmware left in the staging area: it is ignored, and it blocks nothing |
+| Host, network and start-up tests, reset during a codeplug write | For TFTP, staged CPS Fast, direct CPS Fast and CPS, the last two also on the DM-32UV's and DM-36's flash maps: a reset at every flash write from the first data to the switch, the switch itself included. The next start uses the old codeplug, byte for byte, or the whole new one if the switch was complete. It is never a mix. The start copies nothing, shows no message and does not refuse calibration |
+| Host, CPS and CPS Fast tests, end of a direct write | A completed session switches once, before any reboot. An abort, a time-out, a lost link or a failed check does not switch, and the active codeplug is unchanged, byte for byte. A session that only reads writes nothing. Reads in an open write session return the new data |
+| Host, network tests, upload after a reset | After each of those resets, a new TFTP upload, a new CPS Fast session (staged and direct) and a new CPS session open at once and finish. The same with a commit record that older firmware left in the staging area: it is ignored, and it blocks nothing |
 | Host, network and start-up tests, reset during a contact database write | The next start has no contact database, never part of one. The active codeplug is unchanged, and a new database upload opens at once |
 | Host, `uiFlowTest.c` | Each refusal in section 6 leaves the radio as it was. The first page's OK. Save, Clear, Undo, and the MD-UV380's menu without its six parts. "Keep the radio on" shows until the readback. Leaving waits for the write and its result, in the queued, running and result-ready states, and always restarts. **With the event queue full,** a write that succeeds and one that fails each show their result once, "Keep the radio on" goes away, and leaving works after it; the failed one keeps the page open. A failed settings save. A restart that returns. MD-UV380 entry with no transmit frequency, and with each row of Q8's table of slots |
 | Builds | Each radio in scope, default, maximal and hotspot image, menu on and off: zero warnings, stack check, and the exact sizes with commit and toolchain, recorded here |
@@ -502,7 +506,7 @@ it. "Not re-verified" means taken from a review or the size study.
 | 11 | Boot loops, stale mark | Gap | Resolved, with a failed take-back |
 | 12 | Failed calibration boot | Gap | Resolved in the design; needs new result interfaces |
 | 13 | Power loss in a write | Gap | Resolved; Q4 answered |
-| 14 | TFTP, restart admission | Gap | Entry resolved in the design; Q2 and Q3 answered. The discard rule is decided (e6614), and its last step is a proposal with open points |
+| 14 | TFTP, restart admission | Gap | Entry resolved in the design; Q2 and Q3 answered. The discard rule (e6614) and the second area with one switch (e6623) are decided. The flash layout and the sizes are not measured |
 | 15 | Cable and PTT | Gap | Resolved, with the quiet-low limit; Q5 and Q7 answered |
 | 16 | Radios over budget | Gap | Resolved by the owner's choices; Q6 answered |
 
@@ -762,7 +766,7 @@ Requirements:
 
 | Requirement | Why |
 |---|---|
-| One TFTP question, "is a write open or being finished", for both files and any link. CPS Fast has its own (`cps_fast_busy()`) | Check 2 asks both |
+| One TFTP question, "is a write open or being finished", for both files and any link. CPS Fast has its own (`cps_fast_busy()`), and CPS needs one for its check and switch | Check 2 asks all three |
 | The end of a link, PPP or USB network, ends its transfer, as the table below says. The time-out also counts while a send is failing | Else a lost link refuses calibration until the radio is turned off |
 | The last check asks "is another job waiting", not `storage_job_busy()` | The restart runs as a storage job, so that function is always true there (`core/storage/storage.c:705-714`) |
 
@@ -775,17 +779,31 @@ earlier revisions built on them:
 | A reset before a contact database write is complete | The write is discarded. The active codeplug stays. The old database is gone, because the write erases it first, so the radio has no database until it is sent again |
 | The next start | A normal start or a calibration start, as if there had been no write. Nothing is resumed or repaired, and there is no message |
 | A new upload | Always starts from the beginning. No record exists, so nothing left over can block it. A write that is running now still does |
-| A commit record from older firmware | Ignored. The next staged write erases it |
+| A commit record from older firmware | Ignored. The next codeplug write erases it |
 
-**The rule needs a new last step for a codeplug write.** Today's copy goes over the active codeplug in place. Without a
-record, a reset during that copy would leave a mix of old and new. The active codeplug can stay only if nothing changes
-it before the write is complete. Proposed:
+**Every codeplug write goes to a second area, and one small flash write switches to it** (Owner, e6623). This holds
+for staged and direct writes: TFTP, CPS Fast and CPS, on every radio, the DM-32UV and DM-36 included. No codeplug
+write from a host changes the active codeplug. Today's code does: the staged copy, direct CPS Fast and CPS all write
+over it, so a reset in the middle leaves a mix of old and new. The decision matches item 195. Voice packs, themes and
+the contact database are not part of the codeplug and keep their own areas and rules.
 
 | Step | What happens |
 |---|---|
-| 1. Receive | The data goes to a second area. For CPS Fast, which sends only the changed blocks, the rest is copied from the active codeplug |
-| 2. Check | The whole new codeplug is read back and checked there |
+| 1. Receive | The data goes to the second area. A host that sends only part of the codeplug, as CPS Fast and CPS can, gets the rest copied there from the active codeplug |
+| 2. Check | The whole new codeplug is read back and checked there. If the check fails, the write is discarded |
 | 3. Switch | **One small flash write, with its own check value, makes the new area the active one.** Before it is complete, the old codeplug is active. After it, the new one is |
+
+A direct write has no staging step, so its session has to say when the write is complete. Proposed:
+
+| Path | Complete: check, then switch | Not complete: discarded |
+|---|---|---|
+| TFTP | The last block has arrived | The link ends, a time-out, an error |
+| CPS Fast, staged and direct | COMMIT | ABORT, the session time-out, the link ends |
+| CPS | The tool closes the session (`C 5`), or asks for the reboot (`C 6 0`, `C 6 1`). The switch comes before the reboot | The 10 s time-out without a close (`docs/spec/cps-protocol.md`), the link ends |
+
+Until the switch, reads in the same session return the new data, so a tool can still verify what it wrote. The rest of
+the radio uses the active codeplug. CPS has no message that says "this is everything": a tool that closes the session
+after only part of its data is taken as complete, if the check passes.
 
 The mark that step 3 writes says which area is active. It is not a recovery record: it never describes unfinished work,
 and a torn mark counts as not written. If the marks can't be read, the codeplug's result is "read error"
@@ -794,20 +812,22 @@ and a torn mark counts as not written. If the marks can't be read, the codeplug'
 A codeplug write that completes ends "Use anyway", as today. A reset right after the switch must not lose that, so the
 choice has to belong to the codeplug it was made for.
 
-**What this proposal does not cover yet:**
+**Still to be designed and measured.** None of these points changes the decision:
 
 | Open point | State |
 |---|---|
-| Room for two areas | The staging area holds 244 or 256 KB, and a TFTP codeplug write stages about 127 KB. Every reader and editor of the codeplug has to follow the active area. Flash use and code size are not measured |
-| Radios without a staging area, the DM-32UV and DM-36 among them | They refuse a TFTP codeplug write. CPS Fast writes them directly, block by block, into the active codeplug (`docs/spec/cps-fast.md` 7.1) |
-| Direct CPS and CPS Fast writes on every radio | **They don't meet the rule.** A reset in the middle leaves some blocks new and some old. They need a second area too, or a decision that the rule covers staged writes only |
+| Where the second area goes on the DM-32UV and DM-36 | Their flash maps have no staging area today (`boards/dm32/board.c:168-197`, `boards/dm36/board.c:28-46`). The room has to come from another range, such as the contact database's or the one reserved for the native codeplug. Not chosen |
+| Room on the other radios | The staging area holds 244 or 256 KB, and a TFTP codeplug write stages about 127 KB. Whether both areas fit there for every kind of write is not checked |
+| Code size | Not measured, on any radio. It is in every image, so it also takes from the DM-1701's 1,976 bytes, together with the boot mode ([Cost](#7-flash)) |
+| Readers and editors of the codeplug | Each one has to follow the active area. An edit on the radio while a host write is open must be refused, or the switch would lose it |
+| Older firmware | It knows only the first area. After a downgrade it would show an old codeplug if the second area was active. Not solved |
 
 The sector journal stays (`core/storage/storage.c:253-285`). It protects the rewrite of a single sector, for settings
-and codeplug edits, and it does not resume an upload.
+and codeplug edits, and it does not resume an upload. A setting or an edit made on the radio still uses it.
 
 **What the end of a link does.** Today's abort callback leaves the write open once the commit record is written, and
 nothing carries it on (`core/net/tftp_codeplug.c:476-481`). With no copy into the active codeplug, a transfer can end at
-any point:
+any point. The table holds for TFTP, CPS Fast and CPS, staged and direct:
 
 | Transfer, when its link ends | Result | The calibration entry |
 |---|---|---|
@@ -887,8 +907,8 @@ exact match in `releases/0.16`, and the switches. Not re-verified: each board's 
 ## The owner's answers
 
 The owner answered Q1 to Q8 on 2026-12-24 (item 134, e6567 for Q1, Q2, Q3, Q5 and Q8, e6572 for Q4, Q6 and Q7, and
-e6580 for what a slot covers in Q6). A later decision, e6614, is in finding 14. Each entry gives the answer, what it
-does not cover, and the options not taken.
+e6580 for what a slot covers in Q6). Two later decisions, e6614 and e6623, are in finding 14. Each entry gives
+the answer, what it does not cover, and the options not taken.
 
 ### Q1. The handoff: what may start calibration?
 
@@ -1090,7 +1110,7 @@ It costs another kept word. The implementation has to check that both platforms 
 | That all six radios can hold the menu | A target. No image with the boot mode has been built |
 | Size of the boot mode, of four slots in images without the menu, of the stored frequency, and of 0.18's code since the study's base | Not measured |
 | v0.16.1 image sizes and hotspot free space | The second review checked the archived files. Not read again here |
-| Size and flash layout of the codeplug switch in finding 14 | Not measured or designed in detail |
+| Size and flash layout of the second area and the switch in finding 14 | Not measured or designed in detail. On the DM-32UV and DM-36, the place in the flash is not chosen |
 | Timing, stack use and audio with the compiler flags | Needs a check on each radio that gets them |
 | A transmission stops at once on a restart | Both platforms' code switches the transmitter off first. The time is a bench check |
 | `core/app/watchdog.c`, `dmrDataService.c`, the codeplug migration, and the STM32F4 boards' PTT inputs | From the second review, not read again here |
