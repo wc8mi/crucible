@@ -12665,9 +12665,12 @@ static bool pa_menu_blocked(const radio_sm_t *sm, uint32_t now_ms)
 	if (sm->t3_on)
 		return true;
 #endif
-#if CONFIG_DMR
-	if (dmr_emergency_in_progress() || dmrDataServiceIsBusy() || dmrDataServiceIpBusy() ||
-	    dmrDataServiceArsInProgress(now_ms))
+#if CONFIG_DMR_EMERGENCY
+	if (dmr_emergency_in_progress())
+		return true;
+#endif
+#if CONFIG_DMR_DATA_CORE
+	if (dmrDataServiceIsBusy() || dmrDataServiceIpBusy() || dmrDataServiceArsInProgress(now_ms))
 		return true;
 #if DMR_DATA_UDP_API
 	const dmr_req_state_t udp = dmr_data_udp_state();
