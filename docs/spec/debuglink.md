@@ -1328,7 +1328,8 @@ With watch seconds (5 or more; 0 or absent is off), the radio restarts if no val
 that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). The time counts from the end of
 the last request's command, so a slow one (a flash write) never trips the watch. Requests over the air (7) don't
 count: the hold and the watch follow the cable only. On = 0, or a hold without a watch, stops it. A build
-without `CONFIG_CRASH_LOG` answers unavailable to a watch.
+without `CONFIG_CRASH_LOG` answers unavailable to a watch and takes no hold. The host tool then asks for the hold
+without a watch ([8](#8-host-send-cutoffs-and-hold-tracking)).
 
 ## 4. Safety
 
@@ -1544,3 +1545,64 @@ USB network mode routes `12.0.0.0/8`), and `--port dmrip:ID@HOST[:PORT]` sends t
 datagram to the DMR ID in its header and returns the replies. `--dmrip-key HEX` or `$RFOUNDRY_DMRIP_KEY` give the key
 instead. Each datagram is sent up to 4 times, 4 s apart; `view --section S --prefix P` reads a section in 200 byte
 pages.
+
+## 8. Host send cutoffs and hold tracking
+
+This is the behavior of `DebugLink` in `tools/rfoundry_debug.py`, for tools and tests that must not act late. The
+radio and the protocol are unchanged.
+
+A cutoff is a `time.monotonic()` value. From that time on, no request frame or datagram is sent. A call whose request
+did not go raises `SendCutoff`; a refused DMRIP resend or recovery is a lost answer instead. The check is made at the
+send itself (serial write, UDP send, DMRIP datagram), so preparation time counts, and no caller code runs between the
+check and the send. Without a cutoff, nothing changes.
+
+| Cutoff | Bounds |
+|---|---|
+| `request(until=)`, `ping(until=)` | Every send of that request, including a DMRIP HELLO, resend and recovery |
+| `with link.bounded(t):` | Every send inside the scope. A scope or request inside can only make the cutoff earlier |
+| `exchange_until` | Every request on the link, and every hold take |
+| `retry_until` | BUSY retransmissions only |
+| `hold_until` | The first hold take, including its fallback without a watch. A take made with `request()` counts too |
+| `hold_retry_until` | Later takes (renewal after 20 s, retake) |
+
+- A bounded request also sends no BUSY retransmission after its `busy_wait`. Without a bound, one more
+  retransmission can go after the wait, as before.
+- A cutoff stops sends only. An answer to a frame that already went is still taken.
+- A hold renewal inside a request keeps the request's cutoff. A refused renewal does not stop the request by itself.
+- Giving back a hold (`hold(False)`, `close()`) is cleanup: no cutoff applies. `with link.cleanup():` does the same
+  for other cleanup, such as releasing PTT.
+
+**Refused or lost.** A refused send did not go. A frame that went and got no answer may have taken effect.
+`request(sent=)` runs once for each frame of the request that went, after its answer or time-out. An error that
+`sent` raises reaches the caller unchanged.
+
+| Case | Meaning for the caller |
+|---|---|
+| `sent` was not called | The radio never got the request: account nothing |
+| `sent` was called, then an error without a status | The request may have taken effect. This includes a DMRIP resend or recovery refused at the cutoff, and a port driver's failure during the send |
+| `sent` was called, then an error with a status | The radio's answer |
+| `sent` was called, then `SendCutoff` | The radio answered busy, and no retransmission went |
+
+The link tracks its own hold the same way, for `hold()` and for a `LINK_HOLD` sent with `request()`:
+
+| `LINK_HOLD` frame | Take | Release |
+|---|---|---|
+| Not sent | Owes nothing | Still owed |
+| Answered OK | Held | Nothing owed |
+| Refused by the radio | Adds nothing | Still owed, unless the radio does not have the command. This includes "unavailable" to a release that asks for a watch |
+| No answer | May be held | Still owed |
+
+A renewal repeats the watch of the last take that was not refused, whoever made it: a take without a watch stays
+without one. If the radio refuses the watch, that renewal takes the hold without it, and the watch is asked for again
+next time. A plain take that is then refused at its cutoff leaves the earlier renewal as it was.
+
+A renewal is due 20 s after the last take that went and was not refused. One refused by the radio or at its cutoff stays
+due, so the next request tries again.
+
+`close()` hands back a hold that is held or may be held. A test of the link watch that must leave its hold behind
+clears `_held` and `_hold_maybe`.
+
+The HIL TX guard records a Tier III system staged through a link (3.26) by the same rule, frame by frame in the order
+sent, from the bytes sent and before `sent` runs. An error from `sent` does not change the record. A refused request
+changes nothing. An unanswered one only adds to what the guard checks: listen only is not believed, and no control channel
+is dropped.
