@@ -8,14 +8,13 @@ slots, a slot's levels and one level's adjust page, where Up moves a step unless
 without saving, so the stored slots don't change, and sends no PTT. The radio's transmit and receive frequency are
 back afterwards.
 
-test_pa_level_menu_injected_keys (--allow-rf, since a firmware fault would transmit): on the adjust page neither an
-injected PTT nor an injected OK transmits: PTT is off on the screen, and the test key is the keypad's own OK. A test
-with that key is a manual step of the feature (features.toml)."""
+test_pa_level_menu_injected_ptt (--allow-rf, since a firmware fault would transmit): on the adjust page an injected
+PTT doesn't key. A test with the radio's own PTT key is a manual step of the feature (features.toml)."""
 import time
 
 import pytest
 
-from rfoundry_hil import LONG, PRESS, skip
+from rfoundry_hil import skip
 
 ROW = "Power calibration"
 
@@ -102,25 +101,17 @@ def test_pa_level_menu_pages(radio):
 @pytest.mark.radio_tx
 @pytest.mark.feature("pa_level_menu")
 @pytest.mark.needs_switch("PA_LEVEL_MENU")
-def test_pa_level_menu_injected_keys(radio):
+def test_pa_level_menu_injected_ptt(radio):
     _need(radio)
     try:
         _to_adjust(radio)
-
-        def silent():
+        try:
+            radio.link.ptt(True, 500)
             end = time.monotonic() + 0.6
             while time.monotonic() < end:
                 assert radio.core().get("state") != "tx"
                 assert radio.view(["link"]).get("pacal.test") == "0"
-
-        try:
-            radio.link.ptt(True, 500)
-            silent()
         finally:
             radio.link.ptt(False)
-        for gesture in (PRESS, LONG):
-            radio.press("ok", gesture, settle=0)
-            silent()
-            _page(radio, "adjust")
     finally:
         radio.go_home()

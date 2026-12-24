@@ -3488,6 +3488,8 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 #if CONFIG_PA_LEVEL_MENU
 	// The calibration menu holds the radio: its screen takes every key, and no side key, Emergency or lock acts
 	if (stack[sp].scr == SCR_PACAL) {
+		if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)
+			ui_svc_beep(UI_BEEP_KEY);
 		ui_pacal_key(ev);
 		return;
 	}
@@ -4395,7 +4397,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	}
 	if (ui_st.auto_lock_s != 0 && has_unlock_key && !board_no_key_lock() && !ui_st.locked && v->state != RS_TX &&
 #if CONFIG_PA_LEVEL_MENU
-			stack[sp].scr != SCR_PACAL &&	// a lock would end the test while the user reads the wattmeter
+			stack[sp].scr != SCR_PACAL &&	// a lock would block PTT while the user reads the wattmeter
 #endif
 			now - last_key_ms >= (uint32_t)ui_st.auto_lock_s * 1000u) {
 		set_locked(true);

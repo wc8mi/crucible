@@ -934,9 +934,9 @@ uint32_t radio_pa_carrier(void);
 #if CONFIG_PA_LEVEL_GUIDE
 #if CONFIG_PA_LEVEL_MENU
 // The calibration menu (core/ui/ui_pacal.c, docs/spec/ui.md 2.8). While it is open the
-// radio holds its receiver: muted, FM, simplex, no tone, no scan. PTT is off. Only the menu's own test transmits
-// (radio_req_pa_menu_test), on the held frequency, at the level and drive the menu chose, until the test key's release
-// or RADIO_PA_ARM_MS (or the time-out timer)
+// radio holds its receiver: muted, FM, simplex, no tone, no scan. The radio's own PTT (radio_req_ptt_key) keys the
+// menu's test, on the held frequency, at the level and drive the menu chose, until its release or RADIO_PA_ARM_MS (or
+// the time-out timer). Nothing else transmits: no host's PTT, no tone burst, nothing by itself
 #define RADIO_PA_ARM_MS 30000u
 typedef enum {
 	RADIO_PA_MENU_OFF,
@@ -950,9 +950,6 @@ void radio_req_pa_menu_hold(uint32_t hz);	// opens the menu, or moves it; 0: no 
 // staged: every level as the screen has it (0 the reference), the neighbors drive's bounds are taken against; NULL
 // none staged
 void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *staged);
-// The test key: true starts one test, false ends it. The radio also ends it when the physical key is up
-// (input_key_down), so a UI task that hangs can't hold the carrier
-void radio_req_pa_menu_test(bool on);
 void radio_req_pa_menu_close(void);
 // The menu holds the transmitter: the drive is the menu's alone (the debug link refuses its own drive writes). Any task
 bool radio_pa_menu_owns(void);
@@ -967,6 +964,8 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
 #endif
 void radio_req_ptt(bool down);
+// PTT from the radio's own keys (input_forward.c): as above, and the calibration menu's test key while it is open
+void radio_req_ptt_key(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone
 // (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c).
 void radio_req_ptt_host(bool down);

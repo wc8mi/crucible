@@ -12730,8 +12730,8 @@ static uint8_t pa_menu_rx_deny(const radio_sm_t *sm, uint32_t hz)
 	return carrier_heard(sm->view.squelch, st.noise) ? TXDENY_BUSY : TXDENY_NONE;
 }
 
-// The test key went down (radio_sm_pa_menu_want): key the drive, or say why not. PTT has no part in it, so sm->ptt stays
-// as it is and the first press after the menu closes is the channel's
+// The radio's own PTT went down (pa_menu_request): key the drive, or say why not. Without a drive (no level on the
+// screen) nothing happens. sm->ptt is the channel's and stays as it is
 static void pa_menu_test_start(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->view.pa_menu != RADIO_PA_MENU_OPEN || sm->pa_menu_drive == 0u)
@@ -12771,13 +12771,8 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		// What the menu holds comes from the screen's state (radio_sm_pa_menu_want); this only wakes the task
 		return true;
 	}
-	if (!sm->pa_menu) {
-		if (req->type != RREQ_PTT || !sm->pa_menu_press)
-			return false;
-		// Still held since before the screen opened: nothing keys until a release
-		sm->pa_menu_press = req->arg != 0;
-		return sm->pa_menu_press;
-	}
+	if (!sm->pa_menu)
+		return false;
 	switch (req->type) {
 	case RREQ_POWER_OFF:
 #if CONFIG_RADIO_DETOUR
@@ -12786,10 +12781,11 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		pa_menu_close(sm, now_ms);
 		return false;
 	case RREQ_PTT:
-		// A press the senders let through before the screen opened (radio_pa_menu_ptt_refused refuses the rest).
-		// It neither tests nor ends a test
-		sm->pa_menu_press = req->arg != 0;
-		return true;
+		if (req->arg == RADIO_PTT_KEY)
+			pa_menu_test_start(sm, now_ms);
+		else if (req->arg == RADIO_PTT_UP)
+			pa_menu_unkey(sm);
+		return true;	// a host's press does nothing
 	case RREQ_MONITOR:
 		if (req->arg != 1 && sm->view.monitor) {
 			sm->view.monitor = false;
@@ -12811,17 +12807,13 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #if CONFIG_PA_LEVEL_MENU
 void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32_t now_ms)
 {
-	// A press is this read's or none's: one read while the menu can't test starts nothing later
-	bool pressed = w->test != sm->pa_menu_test;
-	sm->pa_menu_test = w->test;
 	pa_menu_guard(sm, now_ms);
 	if (sm->pa_menu && w->session != sm->pa_menu_session)
 		pa_menu_close(sm, now_ms);	// the screen closed (or closed and opened again since)
 	// A session the radio ended (a power-off, a detour) stays ended: the screen says so and closes
 	if (w->session == 0u || w->session == sm->pa_menu_ended)
 		return;
-	// The key is up, or down again since the last read: that test is over
-	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED && (!w->testing || pressed || w->hz != sm->view.pa_menu_hz))
+	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED && w->hz != sm->view.pa_menu_hz)
 		pa_menu_unkey(sm);
 	if (!sm->pa_menu || (sm->view.pa_menu != RADIO_PA_MENU_KEYED && w->hz != sm->view.pa_menu_hz)) {
 		pa_menu_hold(sm, w->hz, now_ms);
@@ -12830,8 +12822,6 @@ void radio_sm_pa_menu_want(radio_sm_t *sm, const radio_pa_menu_want_t *w, uint32
 		sm->pa_menu_session = w->session;
 	}
 	pa_menu_level(sm, w);
-	if (pressed && w->testing)
-		pa_menu_test_start(sm, now_ms);
 }
 
 void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
@@ -12855,15 +12845,6 @@ void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bo
 	else
 		memset(w->staged, 0, sizeof w->staged);
 	w->drive = drive;
-	if (!open || hold || drive == 0u)
-		w->testing = false;
-}
-
-void radio_pa_menu_put_test(radio_pa_menu_want_t *w, bool on)
-{
-	w->testing = on && w->session != 0u && w->hz != 0u && w->drive != 0u;
-	if (w->testing)
-		w->test++;
 }
 
 void radio_sm_pa_menu_source(radio_sm_t *sm, radio_pa_menu_read_t read)
@@ -13094,7 +13075,7 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		return;
 	}
 	if (!sm->ptt) {
-		sm->host_audio = req->arg == 2;	// a transmission keeps the source it started with
+		sm->host_audio = req->arg == RADIO_PTT_HOST_AUDIO;	// a transmission keeps the source it started with
 #if CONFIG_NET_USRP
 		sm->host_pushes = audio_mux_host_pushes();
 		sm->host_push_ms = now_ms;

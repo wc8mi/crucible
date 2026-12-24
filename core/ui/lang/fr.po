@@ -6500,18 +6500,18 @@ msgstr "depuis l'usine (stocké)"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_OVER_KEYED"
-msgid "Above factory High. Release OK to stop."
-msgstr "Au-dessus du High d'usine. Relâchez OK."
+msgid "Above factory High. Release PTT to stop."
+msgstr "Au-dessus du High d'usine. Relâchez PTT."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_READ"
-msgid "Read the wattmeter. Release OK to stop."
-msgstr "Lisez le wattmètre. Relâchez OK."
+msgid "Read the wattmeter. Release PTT to stop."
+msgstr "Lisez le wattmètre. Relâchez le PTT."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_RELEASE"
-msgid "Release OK to stop."
-msgstr "Relâchez OK."
+msgid "Release PTT to stop."
+msgstr "Relâchez le PTT."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_OVER"
@@ -6520,13 +6520,13 @@ msgstr "Au-dessus du High d'usine. Risque de dégâts."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_TESTED"
-msgid "Tested. Hold OK to test again, or press Back to keep it."
-msgstr "Testé. Maintenez OK pour refaire ou Retour pour garder."
+msgid "Tested. Hold PTT to test again, or press OK to keep it."
+msgstr "Testé. Maintenez PTT pour refaire ou OK pour garder."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_WATCH"
-msgid "Hold OK to test. Watch the wattmeter."
-msgstr "Maintenez OK pour tester. Surveillez le wattmètre."
+msgid "Hold PTT to test. Watch the wattmeter."
+msgstr "Maintenez PTT pour tester. Surveillez le wattmètre."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_STEPS"
@@ -6540,8 +6540,8 @@ msgstr "Haut Bas : régler"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_ADJUST"
-msgid "Up Down adjust  Back done"
-msgstr "Haut Bas  Retour fini"
+msgid "Up Down adjust  OK done"
+msgstr "Haut Bas  OK fini"
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_TITLE"
@@ -6554,14 +6554,19 @@ msgid "Connect a dummy load and a wattmeter."
 msgstr "Branchez une charge fictive et un wattmètre."
 
 #: core/ui/ui_pacal.c
-msgctxt "PACAL_BODY_INTRO_TEST"
-msgid "The radio sends a carrier only while you hold OK on a level, for 30 seconds at most. PTT is off on this screen."
-msgstr "La radio émet une porteuse seulement tant que vous maintenez OK sur un niveau, 30 secondes au plus. Le PTT est désactivé sur cet écran."
+msgctxt "PACAL_BODY_INTRO_PTT"
+msgid "The radio sends a carrier only while you hold PTT, for 30 seconds at most."
+msgstr "La radio émet une porteuse seulement tant que le PTT est enfoncé, 30 secondes au plus."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_BODY_INTRO_WHERE"
 msgid "Calibrate in a place where you may transmit."
 msgstr "Calibrez là où vous pouvez émettre."
+
+#: core/ui/ui_pacal.c
+msgctxt "PACAL_BODY_INTRO_CABLE"
+msgid "Unplug the programming cable."
+msgstr "Débranchez le câble de programmation."
 
 #: core/ui/ui_pacal.c
 msgctxt "PACAL_HINT_INTRO"

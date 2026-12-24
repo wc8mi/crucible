@@ -71,21 +71,22 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 
 **Caution:** Measure with a dummy load, in a place where you may transmit. Too much power can damage the radio.
 
-1. Connect the wattmeter and the dummy load. Open **Power calibration** and press **OK**.
+1. Connect the wattmeter and the dummy load, and unplug the programming cable. Open **Power calibration** and press
+   **OK**.
 2. Choose one of the four slots. For an empty slot, type the frequency and press **OK**.
 3. Choose a power level.
-4. Hold **OK** to transmit, and read the wattmeter. Release **OK** to stop. The radio also stops by itself after
+4. Hold **PTT** to transmit, and read the wattmeter. Release **PTT** to stop. The radio also stops by itself after
    30 seconds or at the transmit time-out.
-5. Press **Up** or **Down** to change the power, and hold **OK** again to measure it. Press **Back** to keep the value,
+5. Press **Up** or **Down** to change the power, and hold **PTT** again to measure it. Press **OK** to keep the value,
    then set the other levels.
 6. Choose **Save slot**, check the list and the 10 MHz block it names, and press **OK**.
 
-**PTT** does not transmit while **Power calibration** is open. It works as usual again once you leave the menu. **OK**
-starts a test only on the page of a power level. If you press **Back** during a test, the test stops and the page
-stays open.
+In **Power calibration**, **PTT** transmits only on the page of a power level, on the frequency and at the power the
+screen shows. You cannot leave the page while the radio transmits, so release **PTT** first. Once you leave the menu,
+**PTT** works as usual again.
 
 With Busy Channel Lockout on, the radio refuses a test on a busy channel, as it refuses any transmission there. Wait
-for the channel to clear, then release **OK** and hold it again.
+for the channel to clear, then release **PTT** and hold it again.
 
 The screen shows the change and the stored value, such as **+3 (68)**: three steps above the radio's own value,
 stored as 68. On most radios a level stops at the radio's limits and never passes the level above or below it, and the

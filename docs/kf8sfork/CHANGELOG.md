@@ -11,9 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-- **Power calibration: hold OK to transmit.** On a radio with the **Power calibration** menu, holding **OK** on a power
-  level transmits the test, and **Back** keeps the value. **PTT** does not transmit while the menu is open, from the
-  key, rigctld or the network. It works as usual once the menu is closed. Host-tested; untested on a radio.
+- **Power calibration: only the radio's PTT transmits.** On a radio with the **Power calibration** menu, holding **PTT**
+  on a power level transmits the test, and **OK** or **Back** keeps the value. Nothing else transmits while the menu is
+  open: no PTT from rigctld, the network or the debug link, and no tone burst. PTT works as usual once the menu is
+  closed. Host-tested; untested on a radio.
 - **The Codeplug Editor no longer calibrates the transmit power.** The Power tuning page and the debug link operations
   that tested and stored levels for it are gone. Calibration is done on the radio. A radio without the menu has no way
   to calibrate its levels until it gets the menu. Values already stored in a radio still apply.

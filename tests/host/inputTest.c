@@ -390,51 +390,6 @@ static void test_inject_late_scans(void)
 	CHECK(count(ACT_SELECT, GESTURE_PRESS) == 2);
 }
 
-// The physical keys' held level (input_key_down), which the calibration test runs on
-static void test_level(void)
-{
-	static const keymap_entry_t map[] = {
-		{ .bit = 3, .short_action = ACT_SELECT, .long_action = ACT_BACK },
-		{ .bit = 4, .short_action = ACT_NAV_UP, .long_action = ACT_SELECT },
-	};
-	const uint32_t ok = 1u << 3, up = 1u << 4;
-	input_level_t l = { 0 };
-	input_level_step(&l, 0);
-	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));
-	input_level_step(&l, ok);
-	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));	// one scan is a bounce
-	input_level_step(&l, ok);
-	CHECK(input_level_action(&l, map, 2, ACT_SELECT) && !input_level_action(&l, map, 2, ACT_NAV_UP));
-	for (int i = 0; i < 500; i++)	// held for as long as the key is, past the long press
-		input_level_step(&l, ok);
-	CHECK(input_level_action(&l, map, 2, ACT_SELECT));
-	input_level_step(&l, 0);
-	CHECK(input_level_action(&l, map, 2, ACT_SELECT));	// a dropout of one scan doesn't release it
-	input_level_step(&l, ok);
-	CHECK(input_level_action(&l, map, 2, ACT_SELECT));
-	input_level_step(&l, ok | up);	// another key bouncing at the same time
-	input_level_step(&l, ok);
-	CHECK(input_level_action(&l, map, 2, ACT_SELECT) && !input_level_action(&l, map, 2, ACT_NAV_UP));
-	input_level_step(&l, 0);
-	input_level_step(&l, 0);
-	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));
-	// A key's long action is not its short one: only the key that is OK counts
-	input_level_step(&l, up);
-	input_level_step(&l, up);
-	CHECK(input_level_action(&l, map, 2, ACT_NAV_UP) && !input_level_action(&l, map, 2, ACT_SELECT));
-
-	// Held since the start: not held until it has been released
-	l = (input_level_t){ 0 };
-	for (int i = 0; i < 5; i++)
-		input_level_step(&l, ok);
-	CHECK(!input_level_action(&l, map, 2, ACT_SELECT));
-	input_level_step(&l, 0);
-	input_level_step(&l, 0);
-	input_level_step(&l, ok);
-	input_level_step(&l, ok);
-	CHECK(input_level_action(&l, map, 2, ACT_SELECT));
-}
-
 int main(void)
 {
 	test_press();
@@ -450,7 +405,6 @@ int main(void)
 	test_dtmf();
 	test_dtmf_nav_keys();
 	test_inject_late_scans();
-	test_level();
 	printf("# inputTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

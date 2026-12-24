@@ -13,13 +13,9 @@ static radio_pa_menu_want_t test_pa_want;
 static uint8_t test_pa_sessions;
 static uint16_t test_pa_staged[RADIO_PA_MENU_LEVELS];
 
-static bool test_pa_key_up;	// the physical test key reads up (radio_task.c's input_key_down)
-
 static bool test_pa_read(radio_pa_menu_want_t *w)
 {
 	*w = test_pa_want;
-	if (test_pa_key_up)
-		w->testing = false;
 	return w->session != 0u;
 }
 
@@ -48,13 +44,6 @@ static inline void test_pa_stage(radio_sm_t *sm, const uint16_t staged[RADIO_PA_
 {
 	test_pa_source(sm);
 	memcpy(test_pa_staged, staged, sizeof test_pa_staged);
-}
-
-// The test key went down or up (radio_req_pa_menu_test)
-static inline void test_pa_test(radio_sm_t *sm, bool on)
-{
-	test_pa_source(sm);
-	radio_pa_menu_put_test(&test_pa_want, on);
 }
 
 static void test_pa_wake(radio_sm_t *sm, uint32_t now_ms)

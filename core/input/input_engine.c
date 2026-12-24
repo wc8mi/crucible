@@ -115,26 +115,3 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 		send(emit, ctx, ACT_ENC_STEP, GESTURE_DOWN, enc);
 	}
 }
-
-void input_level_step(input_level_t *l, uint32_t raw)
-{
-	if (!l->started) {
-		l->started = true;
-		l->prev = l->ignore = raw;
-		return;
-	}
-	uint32_t same = ~(raw ^ l->prev);
-	l->prev = raw;
-	uint32_t held = (l->held & ~same) | (raw & same);
-	l->ignore &= ~(same & ~raw);
-	l->held = held & ~l->ignore;
-}
-
-bool input_level_action(const input_level_t *l, const keymap_entry_t *map, uint8_t len, uint8_t action)
-{
-	for (uint8_t i = 0; i < len; i++) {
-		if (map[i].short_action == action && map[i].bit < 32u && (l->held & (1u << map[i].bit)) != 0u)
-			return true;
-	}
-	return false;
-}

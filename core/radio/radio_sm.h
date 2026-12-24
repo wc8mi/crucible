@@ -216,10 +216,6 @@ enum { RADIO_PA_MENU_REQ_WAKE };	// RREQ_PA_MENU's arg
 typedef struct {
 	uint32_t hz;		// the frequency to hold, 0 none yet (nothing keys)
 	uint16_t drive;		// what a test keys on hz, 0 nothing
-	// Counts the test key's presses. Each starts one test at most: one that ended or was refused never starts again
-	// by itself, and a press the radio reads late, after the key's release, starts none
-	uint8_t test;
-	bool testing;		// the test key is held: false ends the test. A hold, a close or a drive of 0 clears it
 	// Every level as the screen has it staged (0: the reference), what the drive's bounds are taken against: a
 	// neighbor staged past the slot saved at hz moves the limit with it (pa_presets.h)
 	uint16_t staged[RADIO_PA_MENU_LEVELS];
@@ -233,16 +229,15 @@ typedef bool (*radio_pa_menu_read_t)(radio_pa_menu_want_t *w);
 // nothing staged
 void radio_pa_menu_put(radio_pa_menu_want_t *w, uint8_t *sessions, bool open, bool hold, uint32_t hz, uint8_t level,
 		       uint16_t drive, const uint16_t *staged);
-// The test key went down (on) or up: only in an open session, with a drive to test
-void radio_pa_menu_put_test(radio_pa_menu_want_t *w, bool on);
-// PTT is off while the screen is open (session): a press is refused where it is made (radio_task.c post_ptt), from
-// every source: the key, rigctld, a network client, the debug link. It is never queued, so no press made on the screen
-// keys the channel after the screen closed, and the next press then does. A release always passes
-static inline bool radio_pa_menu_ptt_refused(bool down, uint8_t session)
-{
-	return down && session != 0u;
-}
 #endif
+
+// RREQ_PTT's arg: up, or who holds PTT
+enum {
+	RADIO_PTT_UP,
+	RADIO_PTT_DOWN,		// a host (rigctld)
+	RADIO_PTT_HOST_AUDIO,	// ... that sends its own audio (USRP)
+	RADIO_PTT_KEY,		// the radio's own keys: the one that keys the calibration menu's test
+};
 
 typedef enum {
 	RREQ_CH_STEP,		// arg: direction
@@ -251,7 +246,7 @@ typedef enum {
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
-	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up
+	RREQ_PTT,		// arg: RADIO_PTT_*
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
@@ -449,16 +444,12 @@ typedef struct {
 	volatile uint32_t heard_seq;	// seqlock for radio_get_scan_heard (even = stable); avoids a second BSS copy
 #endif
 #if CONFIG_PA_LEVEL_MENU
-	bool pa_menu;		// the calibration menu holds the radio
+	bool pa_menu;		// the calibration menu holds the radio: nothing but its own test keys (key_tx_on)
 	bool pa_menu_start;	// the menu's own key-up is running (pa_menu_test_start): nothing else keys
-	// A PTT press queued before the screen opened, read after: swallowed. Set until a release, so it keys nothing
-	// after the close either
-	bool pa_menu_press;
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
 	uint16_t pa_menu_drive;	// 0: nothing to test
 	uint16_t pa_menu_staged[RADIO_PA_MENU_LEVELS];	// radio_pa_menu_want_t.staged: the bounds of pa_menu_drive
-	uint8_t pa_menu_test;	// the want's test count last seen
 	radio_pa_menu_read_t pa_menu_read;	// radio_sm_pa_menu_source
 	uint32_t pa_menu_deadline;
 	bool pa_menu_rx_ok;	// the receiver tuned pa_menu_hz itself (pa_menu_hold): its readings are that frequency's

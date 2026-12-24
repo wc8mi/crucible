@@ -9,9 +9,6 @@
 #include "radio/radio.h"
 #include "radio/radio_deadline.h"
 #include "radio/radio_sm.h"
-#if CONFIG_PA_LEVEL_MENU
-#include "input/input.h"
-#endif
 #include "board.h"
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
@@ -889,9 +886,9 @@ void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz
 #if CONFIG_PA_LEVEL_MENU
 // The calibration menu's screen state (radio_sm.h radio_pa_menu_want_t): the UI task writes it under view_lock, this
 // task's radio core reads it at each request, poll and tick (pa_menu_read). A queued request could be lost to a full queue, and a lost
-// stop or close would leave a test keyed
+// close would leave the menu holding the radio
 static radio_pa_menu_want_t pa_want;
-// pa_want.session, read without the lock: to skip the copy when closed, and for the PTT senders (post_ptt)
+// pa_want.session, read without the lock to skip the copy when closed
 static volatile uint8_t pa_want_session;
 static uint8_t pa_sessions;
 
@@ -920,15 +917,6 @@ void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *stag
 	pa_menu_write(true, false, 0, level, drive, staged);
 }
 void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0, NULL); }
-void radio_req_pa_menu_test(bool on)
-{
-	if (view_lock == NULL)
-		return;
-	xSemaphoreTake(view_lock, portMAX_DELAY);
-	radio_pa_menu_put_test(&pa_want, on);
-	xSemaphoreGive(view_lock);
-	pa_menu_wake();
-}
 
 // radio_sm_pa_menu_source: the radio core reads the screen's state at each request, poll and tick
 static bool pa_menu_read(radio_pa_menu_want_t *w)
@@ -940,27 +928,14 @@ static bool pa_menu_read(radio_pa_menu_want_t *w)
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	*w = pa_want;
 	xSemaphoreGive(view_lock);
-	// The key itself, whatever the UI task does: this can only end or prevent a test
-	if (w->testing && !input_key_down(ACT_SELECT))
-		w->testing = false;
 	return w->session != 0u;
 }
 #endif
 
-// Every PTT edge is sent here, and here alone a press is refused for the calibration menu, from every source
-// (radio_pa_menu_ptt_refused). PTT and monitor edges must not be lost (a lost release would keep transmitting until
-// the time-out)
-static void post_ptt(int32_t edge)
-{
-#if CONFIG_PA_LEVEL_MENU
-	if (radio_pa_menu_ptt_refused(edge != 0, pa_want_session))
-		return;
-#endif
-	post(RREQ_PTT, edge, pdMS_TO_TICKS(50));
-}
-
-void radio_req_ptt(bool down) { post_ptt(down); }
-void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0); }
+// PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
+void radio_req_ptt(bool down) { post(RREQ_PTT, down ? RADIO_PTT_DOWN : RADIO_PTT_UP, pdMS_TO_TICKS(50)); }
+void radio_req_ptt_key(bool down) { post(RREQ_PTT, down ? RADIO_PTT_KEY : RADIO_PTT_UP, pdMS_TO_TICKS(50)); }
+void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? RADIO_PTT_HOST_AUDIO : RADIO_PTT_UP, pdMS_TO_TICKS(50)); }
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }

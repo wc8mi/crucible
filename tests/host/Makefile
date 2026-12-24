@@ -579,10 +579,11 @@ TESTS   += radioCorePaLevelTest
 radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) -lm $(CRC16)
-# The radio core's task itself (radio_task.c, its queue and loop) on the same fake radio, with a stand-in RTOS
-RTASK := radio_task_wrap.c $(CORE)/input/input_forward.c
+# The radio core's task itself (radio_task.c, its queue and loop) on the same fake radio, with a stand-in RTOS and the
+# input task that sends it the keys
+RTASK := radio_task_wrap.c input_task_wrap.c $(CORE)/input/input_forward.c $(CORE)/input/input_engine.c
 TESTS   += radioTaskTest
-radioTaskTest: $(RCORE) $(RTASK) $(CORE)/radio/radio_task.c radio_task_cases.h $(wildcard stubs/radio_rtos/*.h) $(wildcard $(CORE)/radio/*.h)
+radioTaskTest: $(RCORE) $(RTASK) $(CORE)/radio/radio_task.c $(CORE)/input/input_task.c $(wildcard $(CORE)/input/*.h) radio_task_cases.h $(wildcard stubs/radio_rtos/*.h) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/radio_rtos -DRCT_RADIO_TASK=1 -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 \
 		-DCONFIG_APRS=0 -DCONFIG_PA_LEVEL_GUIDE=1 -DCONFIG_PA_LEVEL_MENU=1 -o $@ $(RCORE) $(RTASK) -lm $(CRC16)
 

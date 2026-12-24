@@ -565,26 +565,23 @@ Levels are calibrated on the radio only: no page of the site and no debug link o
 preset ([debuglink.md](debuglink.md) 3.31).
 
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock on
-their own. Two keys matter to the transmitter:
+their own. The radio's own PTT key is the test key:
 
-| Key | Screen open | Screen closed |
-|---|---|---|
-| PTT, from any source | Refused on every page, a test running or not | Keys the channel |
-| OK, held | On the adjust page: a test, from the press to the release. On another page: chooses, at the release | As on every screen |
+| Start of a transmission | Adjust page | Any other page | Screen closed |
+|---|---|---|---|
+| The radio's PTT key | A test, on the slot's frequency at the level and drive shown | Nothing | Keys the channel |
+| PTT from rigctld, a network client or the debug link, a tone burst, anything by itself | Nothing | Nothing | As usual |
 
-**PTT is refused when it is made**, in one place for every source: the key, rigctld, a network client, the debug link
-(`post_ptt` in `radio_task.c`, `radio_pa_menu_ptt_refused`). A refused press is never queued, so it keys nothing after
-the screen closes, and nothing waits for its release: the next press after the close keys the channel. A release always
-passes. A press queued before the screen opened, and read once the radio holds the menu, neither keys nor ends a test,
-and has to be released before a press keys the channel. Every PTT source goes through that place, so a new one is
-refused too.
+**One check, at the key-up** (`key_tx_on` in `radio_sm.c`): while the menu holds the radio, only its own test keys. The
+radio's keys post PTT as `RADIO_PTT_KEY` (`radio_req_ptt_key`), a host as another value, so a host's press starts no
+test. The input task drops an injected PTT while the menu is open (`take_injected`). There is no state after the
+screen closes: PTT keys the channel again, and a press that is debounced or queued while the screen closes may key it.
 
-**OK is the test key** because its press comes from the keypad alone. The screen follows the key's level
-(`input_key_down`), not its events, which come at the release and at the long press. It looks every 20 ms while the
-adjust page shows (`KEY_WATCH_MS`). A test starts only when OK was seen up on the page first, so the OK that opened the
-page, lit a dark screen or was down through a write tests nothing. Neither an event injected over the debug link nor a
-locked keypad starts one. A test ends at the release of OK, at Back (which stays on the page), after 30 s or at the TX
-time-out, whichever is first. The next one needs OK released.
+A test ends at the release of PTT (a host's release too), after 30 s or at the TX time-out, whichever is first. The
+next one needs another press. OK and Back do nothing during a test, so the screen can't be left while the radio
+transmits. A power-off ends the test. Where the PTT pin is also the programming cable's serial line, a line held low
+reads as the PTT key, so the first page says to unplug the cable. The board's own filter of that line
+(`drivers/input/sharedptt`) is the only one: the menu adds none.
 
 Anything that retunes the radio ends the hold, and the screen closes with "Calibration stopped". Opening the screen also
 ends an APRS beacon still listening for a clear channel, and a roaming search. A session the radio ended stays ended:
@@ -592,17 +589,16 @@ the screen has to open a new one.
 
 The radio's request queue can be full, so what the radio has to hold is not a request. The screen writes it to a
 mailbox (`radio_task.c`, `radio_pa_menu_want_t`): open or closed, the slot's frequency, the level and drive a test
-keys, every level as the screen has it staged, whether the test key is down, and a count of its presses. The radio task
-reads the mailbox before each request, poll and tick, and a queued wake only makes it read sooner, so a lost request
-can't leave a test keyed after its release or a close. Each press counted starts one test at most: one that ended, was
-refused or was released before the radio read it starts nothing later. The radio task also reads the key itself, so a
-test ends when OK is up even if the UI task does not run. The intro takes OK only once the radio holds.
+keys (0: nothing to test), and every level as the screen has it staged. The radio task reads the mailbox before each
+request, poll and tick, and a queued wake only makes it read sooner, so a lost request can't leave the radio held after
+a close. The PTT key goes from the input task to the radio task, so a test ends at its release even if the UI task does
+not run. The intro takes OK only once the radio holds.
 
 While a slot is being written, the keys do nothing but long Back. The result comes as a UI event, which a full
 event queue drops, so half a second after the write has ended without one, the screen reads the slot instead.
 
 A test is refused, with the reason on the adjust page, where ordinary PTT would be: the radio's transmit checks,
-a synthesizer without lock, and Busy Channel Lockout. To try again, release OK and hold it again. The receiver's
+a synthesizer without lock, and Busy Channel Lockout. To try again, release PTT and hold it again. The receiver's
 readings count only once the radio tuned the held
 frequency itself and the tune succeeded. With `CONFIG_SYNTH_LOCK`, a test is refused while a fresh status reading
 says the synthesizer has no lock there, with lockout on or off, and also after a tune that failed, whose lock bit is
@@ -625,12 +621,12 @@ frequency in no slot's block uses the factory drive, in any band.
 
 | Page | Shows | Keys |
 |---|---|---|
-| intro | the load and wattmeter warnings, and what holding OK does | OK continues, Back exits |
+| intro | the load, wattmeter and programming cable warnings, and what holding PTT does | OK continues, Back exits |
 | slots | the four slots, each with its frequency or "Empty" | OK opens: a used slot's levels, an empty slot's frequency page |
 | empty | New frequency, Undo last save (an empty slot with something to undo) | OK chooses |
 | freq | the frequency, first the channel's TX frequency | digits type MHz, Back deletes a digit, OK checks it: it must be in a TX band, not in another slot, and pass the radio's transmit checks |
 | levels | each level that has its own drive ("Factory", "Table", "Saved", "Changed" or "Not used"), then Save slot, Undo last save and Clear slot | OK opens a level or runs a row, digits pick a row, Back leaves. Back and Undo ask first when something changed |
-| adjust | "+3 (68)", a bar from the lowest to the highest drive the level may take, and why a step doesn't move | Up / Down or the knob move one step, Left / Right ten (where the radio has the keys), OK held tests, Back during a test ends it, else keeps the value and leaves |
+| adjust | "+3 (68)", a bar from the lowest to the highest drive the level may take, and why a step doesn't move | Up / Down or the knob move one step, Left / Right ten (where the radio has the keys), PTT held tests, OK or Back keeps the value and leaves (not during a test) |
 | save | every level's value | OK saves, Back cancels |
 | discard, clear | the question | OK chooses |
 
@@ -644,7 +640,7 @@ frequency in no slot's block uses the factory drive, in any band.
   screen, not the slot saved at the frequency: with 700 and 700 saved and level 1 staged at 750, level 0 goes up to 750.
   The radio checks a test's drive against the same staged values, sent with the drive in the mailbox. Levels that
   share a physical drive are listed once.
-- Up / Down also work while OK is held, where the keypad reads the two keys together, and the drive follows where the board can change it while keyed
+- Up / Down also work while PTT is held, and the drive follows where the board can change it while keyed
   (`tx_drive_now`).
 - Save writes the slot with one settings commit. The save page names what the slot covers: "All
   channels in this 10 MHz block use these levels:" and the block's range. Where an older firmware left two slots in one

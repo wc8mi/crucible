@@ -121,16 +121,4 @@ void input_engine_set_timing(input_engine_t *e, uint16_t long_ms, uint16_t repea
 void input_engine_set_dtmf(input_engine_t *e, input_dtmf_t cb, void *ctx);
 void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now_ms, input_emit_t emit, void *ctx);
 
-// The physical keys' debounced level (input_key_down), apart from the injected ones the gestures run on
-typedef struct {
-	uint32_t prev;		// the last scan
-	uint32_t ignore;	// held at start-up, ignored until released
-	uint32_t held;
-	bool started;
-} input_level_t;
-// One scan of the physical keys: a bit changes once two scans agree
-void input_level_step(input_level_t *l, uint32_t raw);
-// Whether a key whose short action is action is held
-bool input_level_action(const input_level_t *l, const keymap_entry_t *map, uint8_t len, uint8_t action);
-
 #endif

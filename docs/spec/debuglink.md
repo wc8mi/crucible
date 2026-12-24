@@ -338,6 +338,8 @@ the input task: the PTT is released when it expires even if the host never sends
 cable was pulled). Sending `down` = 1 again while held re-arms the time-out. The reply carries the time-out applied.
 PTT goes through the radio core like the real key, so every transmit check applies (band, RX-only channel, TX
 time-out, hotspot mode). The PTT slot is separate from KEY's, so KEY presses work while PTT is held.
+While the radio's calibration menu is open, an injected PTT does nothing: only the radio's own PTT key tests a level
+([ui.md](ui.md) 2.8).
 
 ### 3.6 GET_LOG
 
@@ -1280,7 +1282,8 @@ not fall (`<=`) against their effective neighbors. A level whose tunable bounds 
 at key-up, and clears the override when FM or digital transmit ends.
 
 While the radio's calibration menu holds the transmitter, RADIO's TX_DRIVE, PA_SWEEP and PA_KEYRUN (3.8) answer
-REFUSED: the menu chose the drive its tests key.
+REFUSED: the menu chose the drive its tests key. The radio's own PTT key is the test key. Nothing sent over this link
+starts a test: an injected PTT (3.5) and a tone burst (RADIO op 23) key nothing there.
 
 A band's table is larger than a request (64 bytes; a UHF band of 4 rows x 9 points is 72 bytes of values), so a SET
 is one ROW for each of the band's rows, then COMMIT. The radio holds the rows of one band: a ROW for another band

@@ -32,10 +32,6 @@ static keymap_entry_t keymap_live[INPUT_KEYS_MAX], keymap_next[INPUT_KEYS_MAX];
 static volatile bool keymap_pending;
 static QueueHandle_t events;
 static volatile uint32_t raw_keys;
-#if CONFIG_PA_LEVEL_MENU
-static input_level_t level;		// the physical keys' level, input task only
-static volatile uint32_t level_actions[(ACT_COUNT + 31u) / 32u];	// the actions held in it (input_key_down)
-#endif
 static volatile int32_t enc_total;
 static int16_t enc_carry;		// detents the full queue couldn't take: sent with the next scan (input task only)
 static volatile uint32_t enc_deferred;	// how often that happened
@@ -95,17 +91,43 @@ static bool due(uint32_t now, uint32_t t)
 	return (int32_t)(now - t) >= 0;
 }
 
+#if CONFIG_PA_LEVEL_MENU
+// The PTT keys of the live key map
+static uint32_t ptt_key_mask(void)
+{
+	uint32_t mask = 0;
+	for (uint8_t i = 0; i < engine.keymap_len; i++) {
+		const keymap_entry_t *m = &keymap_live[i];
+		if (m->short_action == ACT_PTT && m->raw_edges && m->bit < 32)
+			mask |= 1u << m->bit;
+	}
+	return mask;
+}
+#endif
+
 // The injected keys for this scan (expired holds released) and the injected encoder detents
 static uint32_t take_injected(uint32_t now, int8_t *enc)
 {
 	bool ptt_expired = false;
+#if CONFIG_PA_LEVEL_MENU
+	// Only the radio's own PTT tests a level, so an injected one ends while the calibration menu is open
+	bool menu = radio_pa_menu_owns();
+#endif
 
 	taskENTER_CRITICAL();
 	if (ptt_held && due(now, ptt_until)) {
 		ptt_held = false;
 		ptt_expired = true;
 	}
+#if CONFIG_PA_LEVEL_MENU
+	if (menu)
+		ptt_held = false;
+#endif
 	uint32_t m = input_inj_scan(&inj, now) | (ptt_held ? ptt_mask : 0);
+#if CONFIG_PA_LEVEL_MENU
+	if (menu)
+		m &= ~ptt_key_mask();
+#endif
 	*enc = inj_enc;
 	inj_enc = 0;
 	taskEXIT_CRITICAL();
@@ -138,27 +160,6 @@ static void switch_poll(uint32_t now)
 		radio_req_zone_pos((uint16_t)pos);
 	}
 }
-
-#if CONFIG_PA_LEVEL_MENU
-// After the gesture engine's step: an event the UI reads is never newer than the level it reads with it
-static void level_publish(uint32_t keys)
-{
-	uint32_t held[(ACT_COUNT + 31u) / 32u] = { 0 };
-	input_level_step(&level, keys);
-	for (uint8_t i = 0; i < engine.keymap_len; i++) {
-		uint8_t a = keymap_live[i].short_action;
-		if (a < ACT_COUNT && input_level_action(&level, &keymap_live[i], 1, a))
-			held[a / 32u] |= 1u << (a % 32u);
-	}
-	for (unsigned i = 0; i < sizeof held / sizeof held[0]; i++)
-		level_actions[i] = held[i];
-}
-
-bool input_key_down(uint8_t action)
-{
-	return action < ACT_COUNT && (level_actions[action / 32u] >> (action % 32u) & 1u) != 0u;
-}
-#endif
 
 static void input_task(void *arg)
 {
@@ -195,9 +196,6 @@ static void input_task(void *arg)
 			taskEXIT_CRITICAL();
 		}
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
-#if CONFIG_PA_LEVEL_MENU
-		level_publish(keys);
-#endif
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));
 	}
 }

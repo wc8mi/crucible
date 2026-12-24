@@ -2441,14 +2441,6 @@ void radio_req_split(uint8_t split)
 }
 void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until = 0; default_target(); changed(); }
 
-// OK's level (tokens okdown and okup), apart from the "ok" token's press event: when it went down, 0 up
-static uint32_t sim_ok_ms;
-static bool sim_ok, sim_ok_long;
-#if CONFIG_PA_LEVEL_MENU
-bool input_key_down(uint8_t action) { return action == ACT_SELECT && sim_ok; }
-bool input_pending(void) { return false; }
-#endif
-
 #if CONFIG_PA_LEVEL_MENU
 // Power calibration on the radio (core/ui/ui_pacal.c), with the "pacal" token: a five-level radio shaped like one whose
 // lowest two and highest two levels share a factory drive, so most levels move one way only. The presets live here, a
@@ -2459,8 +2451,8 @@ static const uint16_t pacal_ref[] = { 1040, 1040, 1400, 2600, 2600 };
 static bool pacal_free;	// "pacalfree": the levels are the user's choice, 16..4080
 static bool pacal_radio, pacal_fail, pacal_busy, pacal_noresult, pacal_mute;	// pacal_mute: the radio task doesn't run
 // The screen's state as radio_task.c keeps it (radio_pa_menu_want_t), applied as the radio core does unless muted
-static struct { uint32_t hz; uint16_t drive; uint8_t level, session, test; bool testing; } pacal_want;
-static uint8_t pacal_sessions, pacal_session, pacal_ended, pacal_test;
+static struct { uint32_t hz; uint16_t drive; uint8_t level, session; } pacal_want;
+static uint8_t pacal_sessions, pacal_session, pacal_ended;
 static bool pacal_refuse;	// "pacalrefuse", the channel is busy at each press
 static uint32_t pacal_slow_ms, pacal_due_ms;	// how long a write takes, and when the pending one ends
 static uint8_t pacal_deny, pacal_level, pacal_job;	// pacal_job: 0 none, 1 ends well, 2 fails
@@ -2473,7 +2465,7 @@ static void pacal_reset(void)
 {
 	pacal_free = pacal_radio = pacal_fail = pacal_busy = pacal_noresult = pacal_mute = pacal_refuse = false;
 	memset(&pacal_want, 0, sizeof pacal_want);
-	pacal_sessions = pacal_session = pacal_ended = pacal_test = 0;
+	pacal_sessions = pacal_session = pacal_ended = 0;
 	pacal_slow_ms = pacal_due_ms = 0;
 	pacal_deny = TXDENY_NONE;
 	pacal_level = pacal_job = 0;
@@ -2530,7 +2522,7 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 // radio_sm_pa_menu_want's model
 static void pacal_apply(void)
 {
-	__typeof__(pacal_want) *w = &pacal_want;
+	const __typeof__(pacal_want) *w = &pacal_want;
 	if (pacal_mute)
 		return;
 	if (view.pa_menu != RADIO_PA_MENU_OFF && w->session != pacal_session) {
@@ -2550,10 +2542,7 @@ static void pacal_apply(void)
 		view.pa_menu_hz = ~w->hz;	// set below
 		pacal_session = w->session;
 	}
-	bool testing = w->testing && sim_ok;	// the radio reads the key itself (radio_task.c pa_menu_read)
-	bool pressed = w->test != pacal_test;
-	pacal_test = w->test;
-	if (view.pa_menu == RADIO_PA_MENU_KEYED && (!testing || pressed || w->hz != view.pa_menu_hz)) {
+	if (view.pa_menu == RADIO_PA_MENU_KEYED && (w->hz != view.pa_menu_hz || w->drive == 0u)) {
 		view.pa_menu = RADIO_PA_MENU_OPEN;
 		view.state = RS_IDLE;
 		changed();
@@ -2566,16 +2555,29 @@ static void pacal_apply(void)
 	}
 	pacal_level = w->level;
 	pacal_drive = w->hz != 0u ? w->drive : 0u;
-	if (!pressed || !testing || view.pa_menu != RADIO_PA_MENU_OPEN || pacal_drive == 0u)
-		return;
-	view.pa_menu_deny = pacal_refuse ? TXDENY_BUSY : TXDENY_NONE;
-	if (!pacal_refuse) {
-		view.pa_menu = RADIO_PA_MENU_KEYED;
-		view.state = RS_TX;
-		view.tx_elapsed_ms = 0;
-		sim_rec.tx_id = view.pa_menu_hz;
-		sim_rec.tx_private = false;
-		sim_rec.tx_count++;
+}
+
+// Every PTT edge while the menu is open: only the radio's own press keys, and only a level's drive
+static void pacal_ptt(bool down, bool key)
+{
+	pacal_apply();	// the radio task applies the screen's state before each request
+	if (!down) {
+		if (view.pa_menu != RADIO_PA_MENU_KEYED)
+			return;
+		view.pa_menu = RADIO_PA_MENU_OPEN;
+		view.state = RS_IDLE;
+	} else {
+		if (!key || view.pa_menu != RADIO_PA_MENU_OPEN || pacal_drive == 0u)
+			return;
+		view.pa_menu_deny = pacal_refuse ? TXDENY_BUSY : TXDENY_NONE;
+		if (!pacal_refuse) {
+			view.pa_menu = RADIO_PA_MENU_KEYED;
+			view.state = RS_TX;
+			view.tx_elapsed_ms = 0;
+			sim_rec.tx_id = view.pa_menu_hz;
+			sim_rec.tx_private = false;
+			sim_rec.tx_count++;
+		}
 	}
 	changed();
 }
@@ -2586,7 +2588,6 @@ void radio_req_pa_menu_hold(uint32_t hz)
 		pacal_want.session = ++pacal_sessions;
 	pacal_want.hz = hz;
 	pacal_want.drive = 0;
-	pacal_want.testing = false;
 	pacal_apply();
 }
 void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *staged)
@@ -2594,15 +2595,6 @@ void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *stag
 	(void)staged;	// the sim keys any drive: its bounds are the radio core's (radioCoreTest)
 	pacal_want.level = level;
 	pacal_want.drive = drive;
-	if (drive == 0u)
-		pacal_want.testing = false;
-	pacal_apply();
-}
-void radio_req_pa_menu_test(bool on)
-{
-	pacal_want.testing = on && pacal_want.session != 0u && pacal_want.hz != 0u && pacal_want.drive != 0u;
-	if (pacal_want.testing)
-		pacal_want.test++;
 	pacal_apply();
 }
 void radio_req_pa_menu_close(void)
@@ -2610,7 +2602,6 @@ void radio_req_pa_menu_close(void)
 	pacal_want.session = 0;
 	pacal_want.hz = 0;
 	pacal_want.drive = 0;
-	pacal_want.testing = false;
 	pacal_apply();
 }
 
@@ -2688,11 +2679,15 @@ static void pacal_step(void)
 }
 #endif
 
-static void ptt(bool down)
+static void ptt_from(bool down, bool key)
 {
 #if CONFIG_PA_LEVEL_MENU
-	if (down && pacal_want.session != 0u)
-		return;		// radio_task.c post_ptt refuses it while the screen is open
+	if (view.pa_menu != RADIO_PA_MENU_OFF) {
+		pacal_ptt(down, key);
+		return;
+	}
+#else
+	(void)key;
 #endif
 	if (down) {
 #if CONFIG_QUICK_WATCH
@@ -2755,7 +2750,9 @@ static void ptt(bool down)
 	}
 	changed();
 }
-void radio_req_ptt(bool down) { ptt(down); }
+static void ptt(bool down) { ptt_from(down, true); }	// the radio's own PTT
+void radio_req_ptt(bool down) { ptt_from(down, false); }
+void radio_req_ptt_key(bool down) { ptt(down); }
 
 #if CONFIG_SCAN
 // Shared zone-scan / Quick Watch last-heard store for the UI sim (callers are under CONFIG_SCAN)
@@ -4291,7 +4288,6 @@ static void sim_backlight_step(void)
 		.dim_s = dim_s,
 		.off_s = off_s,
 		.batt_level = view.battery,
-		.any_key_held = sim_ok,
 		.view_holds = sim_view_wakes(&view),
 		.ui_holds = ui_app_rssi_graph_open(),
 		.ui_wake = w,
@@ -4316,7 +4312,7 @@ static void sim_key_ev(const input_event_t *ev)
 	held_by_test = ui_app_backlight_hold() >= 0;
 #endif
 	if (ui_backlight_on_key(&sim_bl, ui_app_key_while_dark(ev), ev->gesture == GESTURE_UP,
-				held_by_test, sim_ok, false))
+				held_by_test, false, false))
 		ui_app_key(ev);
 	sim_backlight_step();
 }
@@ -4324,11 +4320,6 @@ static void sim_key_ev(const input_event_t *ev)
 static void step(void)
 {
 	now_ms += TICK_MS;
-	if (sim_ok && !sim_ok_long && now_ms - sim_ok_ms >= LONG_MS) {
-		sim_ok_long = true;
-		input_event_t ev = { ACT_SELECT, GESTURE_LONG, 0 };
-		sim_key_ev(&ev);
-	}
 	if (view.state == RS_TX)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
@@ -4372,9 +4363,6 @@ static void step(void)
 #if CONFIG_PA_LEVEL_MENU
 	pacal_apply();	// the radio task's poll
 	pacal_step();
-#endif
-#if CONFIG_PA_LEVEL_MENU
-	ui_pacal_dark(sim_bl.pct == 0 || sim_bl.wake_swallow);	// as ui.c
 #endif
 	if (ui_app_tick(&view, now_ms))
 		ui_app_draw();
@@ -4673,7 +4661,6 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	disp.set_backlight_keep = NULL;
 	sim_bl_keep = false;
 	ref_trim = false;
-	sim_ok = sim_ok_long = false;
 #if CONFIG_PA_LEVEL_MENU
 	pacal_reset();
 #endif
@@ -5122,7 +5109,6 @@ static bool check(const char *kv, char *err, size_t len)
 		else if (strcmp(key, "pacallevel") == 0) snprintf(got, sizeof got, "%s", p.level);
 		else if (strcmp(key, "pacalsteps") == 0) snprintf(got, sizeof got, "%d", p.steps);
 		else if (strcmp(key, "pacaltest") == 0) snprintf(got, sizeof got, "%u", p.test);
-		else if (strcmp(key, "pacalasked") == 0) snprintf(got, sizeof got, "%d", pacal_want.testing);
 		else if (strcmp(key, "pacaldrive") == 0) snprintf(got, sizeof got, "%u", pacal_drive);
 		else if (strcmp(key, "pacalstored") == 0) snprintf(got, sizeof got, "%u", pacal_slots[0].drive[1]);
 		else if (strcmp(key, "pacalradio") == 0) snprintf(got, sizeof got, "%u", view.pa_menu);
@@ -5440,25 +5426,6 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		snprintf(err, len, "unknown key %s", arg != NULL ? arg : "");
 		return false;
-	}
-	// OK held: its level at once, a long press after LONG_MS, and okup's press only if it was shorter
-	if (strcmp(t, "okdown") == 0) {
-		presses++;
-		sim_ok = true;
-		sim_ok_long = false;
-		sim_ok_ms = sim_act_ms = now_ms;
-		sim_act_seq++;
-		advance(PRESS_MS);
-		return true;
-	}
-	if (strcmp(t, "okup") == 0) {
-		bool tap = sim_ok && !sim_ok_long;
-		sim_ok = false;
-		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0 };
-		if (tap)
-			sim_key_ev(&ev);
-		advance(PRESS_MS);
-		return true;
 	}
 	if (strcmp(t, "ptt") == 0) {
 		uint32_t ms = arg != NULL ? (uint32_t)atoi(arg) : 1000u;

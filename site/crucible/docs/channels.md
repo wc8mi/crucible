@@ -244,21 +244,22 @@ continue to apply.
 The radio keeps up to four calibrations (slots). A slot sets the power of all channels in its 10 MHz block. Each
 block has one slot. The user never types a power number.
 
-1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
+1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter. Disconnect the programming cable.
 2. On the radio, open **Settings > Advanced > Power calibration**. Push **OK**.
 3. Select a slot. For an empty slot, type the frequency. Push **OK**.
 4. Select a power level.
-5. Hold **OK** to transmit. Read the wattmeter.
-6. Release **OK** to stop. The radio also stops after 30 seconds or at the transmit time limit.
-7. Push **Up** or **Down** to change the power. Then hold **OK** again.
-8. Push **Back** to keep the value. Set the other levels in the same way.
+5. Hold **PTT** to transmit. Read the wattmeter.
+6. Release **PTT** to stop. The radio also stops after 30 seconds or at the transmit time limit.
+7. Push **Up** or **Down** to change the power. Then hold **PTT** again.
+8. Push **OK** to keep the value. Set the other levels in the same way.
 9. Select **Save slot**. Read the list and the 10 MHz block. Push **OK**.
 
-**PTT** does not transmit while the **Power calibration** menu is open. After you close the menu, **PTT** operates as
-usual. If you push **Back** during a test, the test stops and the page of the level stays open.
+In the **Power calibration** menu, **PTT** transmits only on the page of a power level. It uses the frequency and the
+power on the screen. You cannot close the page while the radio transmits. After you close the menu, **PTT** operates as
+usual.
 
 When **Busy Channel Lockout** is on, the radio does not transmit on a busy channel. When the channel is clear,
-release **OK** and hold it again.
+release **PTT** and hold it again.
 
 The screen shows the change and the stored value. For example, **+3 (68)** is three steps above the radio's own
 value, and the radio stores 68. The radio tells you when a level reaches its limit. On most radios, a level cannot
