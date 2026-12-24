@@ -30,10 +30,18 @@ bool sim_flash_is_cut(void);
 // any bits in either state. NULL: the default again
 void sim_flash_torn_erase(void (*fn)(uint8_t sector[SIM_FLASH_SECTOR]));
 // One fault, n calls from now (0: the next). SIM_FAIL counts every call: a read fails, a write programs half its bytes
-// and an erase does half the sector, and both report it. The others count writes and erases only. SIM_SILENT: the same
-// halves, reported as done. SIM_CUT: the same halves, then the power is off. Any other fault is replaced
-typedef enum { SIM_NO_FAULT, SIM_FAIL, SIM_SILENT, SIM_CUT } sim_fault_t;
+// (of a single byte, half its bits) and an erase does half the sector, and both report it. The others count writes and erases only. SIM_SILENT: the same
+// halves, reported as done. SIM_CUT: the same halves, then the power is off. SIM_WEAK: the power goes and leaves the
+// cells of the page or sector on their way: what they read as is drawn at each sim_flash_power_on (sim_flash_draw),
+// until they are programmed or erased to the end. Any other fault is replaced
+typedef enum { SIM_NO_FAULT, SIM_FAIL, SIM_SILENT, SIM_CUT, SIM_WEAK } sim_fault_t;
 void sim_flash_fault(sim_fault_t kind, uint32_t n);
+// What the weak cells read as from the next power on: as before the call, as after it, or each bit by chance. Before
+// the first SIM_WEAK
+typedef enum { SIM_READ_OLD, SIM_READ_NEW, SIM_READ_MIXED, SIM_DRAWS } sim_draw_t;
+void sim_flash_draw(sim_draw_t draw, uint32_t seed);
+// Forget the weak cells, for a test that restores the flash itself
+void sim_flash_sure(void);
 // Whether the armed fault has happened
 bool sim_flash_faulted(void);
 void sim_flash_power_on(void);
