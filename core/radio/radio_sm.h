@@ -363,7 +363,14 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 typedef struct {
 	uint8_t type;		// radio_req_type_t
 #if CONFIG_PA_LEVEL_GUIDE
-	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
+	union {	// fills padding before arg
+		uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue
+#if CONFIG_PA_LEVEL_MENU
+		// RREQ_PTT: the calibration menu's session open when the edge was sent (radio_pa_menu_want_t session), 0 none.
+		// A down sent under a session keys nothing once the radio no longer holds that session
+		uint8_t pa_session;
+#endif
+	};
 #endif
 	int32_t arg;
 	uint32_t arg2;
@@ -466,6 +473,7 @@ typedef struct {
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio
 	bool pa_menu_refused;	// the last test was refused: nothing is armed until pa_menu_arm changes
+	bool pa_menu_press;	// a PTT press the menu took or refused may still be down: nothing keys until a release
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
 	uint16_t pa_menu_drive;	// 0: PTT keys nothing

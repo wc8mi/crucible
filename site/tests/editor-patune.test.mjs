@@ -1855,8 +1855,11 @@ async function radioTabOn(from) {
 		c, seen, state, draw, settle, wait,
 		busy: (on) => runInNewContext(`radioBusy = ${on}`, ctx),
 		leave: () => { S.tab = "channels"; },
-		connect: async () => { await runInNewContext("exclusive(() => askPatune(S.conn))", ctx); },
-		swap: async (to) => { online = to; await runInNewContext("exclusive(() => onLine(S.conn))", ctx); },
+		connect: async () => { await settle(); await runInNewContext("exclusive(() => askPatune(S.conn))", ctx); },
+		// another radio on the same open cable, noticed by a codeplug operation
+		swap: async (to) => { await settle(); online = to; await runInNewContext("exclusive(() => onLine(S.conn))", ctx); },
+		// another radio on the same open cable, and nothing else done
+		plug: (to) => { online = to; },
 	};
 }
 
@@ -1879,6 +1882,28 @@ test("Power tuning: the Radio tab is drawn again for the radio on the line after
 	await tab.swap(menuOnly);
 	await tab.settle();
 	assert.equal(tab.seen.draws.at(-1), false);
+
+	// the same swap with the tab open and nothing else done: the tab asks the cable's radio again, and its new UID gets
+	// its own INFO and the button, within one retry window
+	tab = await radioTabOn(menuOnly);
+	await tab.connect();
+	tab.draw();
+	await tab.settle();
+	assert.equal(tab.seen.draws.at(-1), false);
+	const asked = tab.seen.asked.length;
+	tab.plug(tuning);
+	await tab.wait(5000);
+	assert.deepEqual(tab.seen.asked.slice(asked), ["uid-B"]);
+	assert.equal(tab.seen.draws.at(-1), true);
+	assert.equal(tab.c.uid, "uid-B");
+	// and back to the menu radio: the button goes at the next window
+	tab.plug(menuOnly);
+	await tab.wait(5000);
+	assert.equal(tab.seen.draws.at(-1), false);
+	// the same radio stays: its INFO is not asked again
+	const kept = tab.seen.asked.length;
+	await tab.wait(5000);
+	assert.equal(tab.seen.asked.length, kept);
 
 	// INFO timed out at the connection: the tab asks again itself, and draws the button with the answer
 	tab = await radioTabOn(tuning);
@@ -1988,7 +2013,7 @@ test("Power tuning: the Radio tab's button and the page decide from the same PAT
 	assert.match(app, /const info = await connPatune\(c, \(\) => c\.transport\.link\.patuneInfo\(\)/);
 	// no answer of its own is cached for a failed read
 	assert.doesNotMatch(app, /patuneInfo\(\)\.catch\(/);
-	assert.match(app, /if \(!offersPowerTuning\(c\.patune\)\) return \[\];/);
+	assert.match(app, /if \(!patuneKnown\(c\) \|\| !offersPowerTuning\(c\.patune\)\) return \[\];/);
 	assert.match(app, /if \(!offersPowerTuning\(info\)\) return say\(t\("editor\.patune\.menu_radio"/);
 	// never from VERSION's features, which a menu build before the flag doesn't carry
 	assert.doesNotMatch(app, /offersPowerTuning\(p\?\.features\)|includes\("PA_LEVEL_MENU"\)\) .*patune/);

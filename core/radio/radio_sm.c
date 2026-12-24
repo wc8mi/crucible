@@ -13002,8 +13002,8 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 	case RREQ_PTT:
 		// The key itself, not a host or the debug link. Where the PTT pin is the cable's serial line, a line held
 		// low reads as the key (drivers/input/sharedptt), so the menu says to unplug the cable
-		if (req->arg2 == RADIO_PTT_CAL_KEY)
-			pa_menu_ptt(sm, req->arg != 0, now_ms);
+		if (req->arg2 == RADIO_PTT_CAL_KEY && (req->arg == 0 || req->pa_session == sm->pa_menu_session))
+			pa_menu_ptt(sm, req->arg != 0, now_ms);	// a test only from a press sent under this session
 		else if (req->arg == 0)	// any release ends a test, should the key's own be lost; only the key's arms again
 			pa_menu_unkey(sm);
 		return true;
@@ -14837,7 +14837,20 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);
 #if CONFIG_PA_LEVEL_MENU
+	if (req->type == RREQ_PTT && req->arg == 0)
+		sm->pa_menu_press = false;	// any release, from before the exit too, ends the wait
 	pa_menu_sync(sm, now_ms);	// the screen's latest state first: a lost request can't leave an old one
+	if (req->type == RREQ_PTT && req->arg != 0) {
+		// A press sent while calibration was armed belongs to that session: read after the session ended (Back or a
+		// reopen read first, or the radio never held it), it keys nothing. A press the menu took, or refused, keys
+		// nothing after the exit until a release: a press held through the exit needs a fresh one
+		bool stale = req->pa_session != 0u && !(sm->pa_menu && sm->pa_menu_session == req->pa_session);
+		if (stale || (!sm->pa_menu && sm->pa_menu_press)) {
+			sm->pa_menu_press = true;
+			return;
+		}
+		sm->pa_menu_press = sm->pa_menu;
+	}
 	if (pa_menu_request(sm, req, now_ms))
 		return;
 #endif

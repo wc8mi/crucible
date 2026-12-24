@@ -883,13 +883,9 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
-static bool ptt_refused(int32_t edge);
+static bool post_ptt(int32_t edge, radio_ptt_source_t source);
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
-void radio_req_ptt(bool down)
-{
-	if (!ptt_refused(down))
-		post(RREQ_PTT, down, pdMS_TO_TICKS(50));
-}
+void radio_req_ptt(bool down) { post_ptt(down, RADIO_PTT_DIRECT); }
 #if CONFIG_PA_LEVEL_GUIDE
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
@@ -1012,7 +1008,10 @@ static bool post_ptt(int32_t edge, radio_ptt_source_t source)
 {
 	if (ptt_refused(edge))
 		return true;
-	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
+	radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
+#if CONFIG_PA_LEVEL_MENU
+	r.pa_session = pa_want_session;	// a press made while calibration is armed is that session's
+#endif
 	return requests != NULL && send(&r, pdMS_TO_TICKS(50));
 }
 

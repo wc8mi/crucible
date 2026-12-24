@@ -1832,7 +1832,12 @@ static void menu_level(uint8_t level, uint16_t drive)
 	test_pa_wake(&sm, now);
 }
 static void menu_close(void) { test_pa_write(&sm, false, false, 0, 0, 0); test_pa_wake(&sm, now); }
-static void menu_key(bool down) { pa_ptt(down, RADIO_PTT_CAL_KEY); }
+// The key's own edge as radio_task.c sends it: stamped with the screen's session at the time
+static void menu_key(bool down)
+{
+	const radio_req_t r = { .type = RREQ_PTT, .pa_session = test_pa_want.session, .arg = down, .arg2 = RADIO_PTT_CAL_KEY };
+	radio_sm_request(&sm, &r, now);
+}
 
 // The calibration menu's hold on the radio (docs/spec/ui.md 2.8): only the physical PTT keys, on the held frequency at the chosen
 // level and drive, and every end of a test leaves the transmitter off
@@ -2267,6 +2272,7 @@ static const char *const ptt_names[PTT_SOURCES] = { "key", "rigctld", "network" 
 static struct {
 	int32_t edge;
 	radio_ptt_source_t source;
+	uint8_t session;	// radio_req_t pa_session, the screen's session when the edge was sent
 } ptt_queue[8];
 static int ptt_queued;
 
@@ -2284,6 +2290,7 @@ static void ptt_send(int32_t edge, radio_ptt_source_t from)
 		return;
 	CHECK(ptt_queued < (int)(sizeof ptt_queue / sizeof ptt_queue[0]));
 	ptt_queue[ptt_queued].edge = edge;
+	ptt_queue[ptt_queued].session = test_pa_want.session;
 	ptt_queue[ptt_queued++].source = from;
 }
 
@@ -2301,9 +2308,23 @@ static void ptt_from(int from, bool down)
 
 static void ptt_drain(void)
 {
-	for (int i = 0; i < ptt_queued; i++)
-		pa_ptt(ptt_queue[i].edge, ptt_queue[i].source);
+	for (int i = 0; i < ptt_queued; i++) {
+		const radio_req_t r = { .type = RREQ_PTT, .pa_session = ptt_queue[i].session, .arg = ptt_queue[i].edge,
+					.arg2 = ptt_queue[i].source };
+		radio_sm_request(&sm, &r, now);
+	}
 	ptt_queued = 0;
+}
+
+// What the radio task has taken from the queue and not yet handled: the queue's edges, in order
+static int ptt_take(radio_req_t *out)
+{
+	int n = ptt_queued;
+	for (int i = 0; i < n; i++)
+		out[i] = (radio_req_t){ .type = RREQ_PTT, .pa_session = ptt_queue[i].session, .arg = ptt_queue[i].edge,
+					.arg2 = ptt_queue[i].source };
+	ptt_queued = 0;
+	return n;
 }
 
 static bool ptt_nothing_keyed(void)
@@ -2407,11 +2428,137 @@ static void test_pa_menu_ptt_around_back(void)
 	pa_menu_ptt_teardown();
 }
 
+// A press sent while Adjust was armed, then Back before the radio read it: the press is that session's, so once the
+// close is read first it keys nothing (no carrier, no channel, no board trial, nothing waiting), and the next press
+// keys the channel. Back read before the press was sent: the press is the channel's
+static void test_pa_menu_armed_press_after_close(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	pa_menu_ptt_setup(uhf);
+
+	for (int from = 0; from < PTT_SOURCES; from++) {
+		menu_hold(slot);
+		menu_level(0, 650);	// Adjust, armed
+		ptt_from(from, true);	// sent, not yet read
+		test_pa_write(&sm, false, false, 0, 0, 0);	// Back, its wake behind the press
+		ptt_drain();
+		test_pa_wake(&sm, now);
+		radio_sm_tick(&sm, ++now);
+		ptt_check(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf,
+			  "armed press read after Back", from);
+		ptt_from(from, false);
+		ptt_drain();
+		ptt_keys_channel(from, uhf);
+
+		// The close sent and read before the press: the channel's
+		menu_hold(slot);
+		menu_level(0, 650);
+		test_pa_write(&sm, false, false, 0, 0, 0);
+		ptt_from(from, true);
+		test_pa_wake(&sm, now);
+		ptt_drain();
+		ptt_check(hw.keyed && hw.tx_hz == uhf, "Back then press", from);
+		ptt_from(from, false);
+		ptt_drain();
+		CHECK(ptt_nothing_keyed());
+	}
+	// Armed and still open, the key's press tests on the slot
+	menu_hold(slot);
+	menu_level(0, 650);
+	ptt_from(PTT_KEY, true);
+	ptt_drain();
+	CHECK(hw.keyed && hw.tx_hz == slot);
+	ptt_from(PTT_KEY, false);
+	ptt_drain();
+	menu_close();
+	pa_menu_ptt_teardown();
+}
+
+// Every exit of the menu (Back, or a reopen, which is a new session) cancels the old session's pending presses, from
+// every source: no channel transmission and no calibration test from them. A press the menu took or refused needs a
+// release and a fresh press, a release from before the exit still ends that wait, and a new press after it keys
+static void test_pa_menu_exit_cancels_press(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	pa_menu_ptt_setup(uhf);
+	radio_req_t taken[4];
+
+	for (int from = 0; from < PTT_SOURCES; from++) {
+		// Taken from the queue before Back, handled after it
+		menu_hold(slot);
+		menu_level(0, 650);
+		ptt_from(from, true);
+		int n = ptt_take(taken);
+		test_pa_write(&sm, false, false, 0, 0, 0);
+		for (int i = 0; i < n; i++)
+			radio_sm_request(&sm, &taken[i], now);
+		ptt_check(!hw.keyed && sm.view.state != RS_TX && sm.view.pa_menu == RADIO_PA_MENU_OFF, "taken, then Back", from);
+		// held through the exit: the same press's down again, no release between, keys nothing
+		ptt_from(from, true);
+		ptt_drain();
+		ptt_check(!hw.keyed && sm.view.state != RS_TX, "taken, then Back: down again", from);
+		ptt_from(from, false);
+		ptt_drain();
+		ptt_keys_channel(from, uhf);
+
+		// Back and a reopen, then the old session's press: nothing, the new session's own press tests (the key only)
+		menu_hold(slot);
+		menu_level(0, 650);
+		ptt_from(from, true);
+		test_pa_write(&sm, false, false, 0, 0, 0);
+		test_pa_write(&sm, true, true, slot, 0, 0);
+		test_pa_write(&sm, true, false, 0, 0, 650);
+		ptt_drain();
+		ptt_check(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OPEN && sm.pa_menu_session == test_pa_want.session,
+			  "old press after a reopen", from);
+		ptt_from(from, false);
+		ptt_drain();
+		ptt_from(from, true);
+		ptt_drain();
+		ptt_check(hw.keyed == (from == PTT_KEY) && (from != PTT_KEY || hw.tx_hz == slot), "new session's press", from);
+		ptt_from(from, false);
+		ptt_drain();
+		CHECK(!hw.keyed);
+		menu_close();
+
+		// Held through the exit: the menu took the press (the key tests), then Back. Its down again keys nothing; a
+		// release and a fresh press key the channel
+		menu_hold(slot);
+		menu_level(0, 650);
+		ptt_from(from, true);
+		ptt_drain();
+		CHECK(hw.keyed == (from == PTT_KEY));
+		menu_close();
+		CHECK(!hw.keyed && sm.view.state != RS_TX);
+		ptt_from(from, true);
+		ptt_drain();
+		radio_sm_tick(&sm, ++now);
+		ptt_check(!hw.keyed && sm.view.state != RS_TX, "held through the exit", from);
+		ptt_from(from, false);
+		ptt_drain();
+		ptt_keys_channel(from, uhf);
+
+		// A release queued before Back, handled after it, still ends the wait: the next press keys at once
+		menu_hold(slot);
+		menu_level(0, 650);
+		ptt_from(from, true);
+		ptt_drain();
+		ptt_from(from, false);	// queued
+		test_pa_write(&sm, false, false, 0, 0, 0);
+		ptt_drain();
+		test_pa_wake(&sm, now);
+		ptt_check(ptt_nothing_keyed() && !sm.pa_menu_press && sm.view.pa_menu == RADIO_PA_MENU_OFF,
+			  "release from before the exit", from);
+		ptt_keys_channel(from, uhf);
+	}
+	pa_menu_ptt_teardown();
+}
+
 // A press queued before the screen opened, read after the radio took the menu: refused there too, and it leaves
 // nothing behind once the menu closes
 static void test_pa_menu_ptt_queued_before_open(void)
 {
-	const uint32_t uhf = 446000000u;
+	const uint32_t uhf = 446000000u, slot = 446500000u;
 	pa_menu_ptt_setup(uhf);
 
 	for (int from = 0; from < PTT_SOURCES; from++) {
@@ -2425,6 +2572,19 @@ static void test_pa_menu_ptt_queued_before_open(void)
 		CHECK(ptt_nothing_keyed() && sm.view.pa_menu == RADIO_PA_MENU_OFF && hw.rx_hz == uhf);
 		ptt_from(from, false);
 		ptt_drain();
+		ptt_keys_channel(from, uhf);
+	}
+	// Sent with the screen closed, read after the screen opened and armed a test: no test either, as the press is
+	// no session's
+	for (int from = 0; from < PTT_SOURCES; from++) {
+		ptt_from(from, true);
+		test_pa_write(&sm, true, true, slot, 0, 0);
+		test_pa_write(&sm, true, false, 0, 0, 650);
+		ptt_drain();
+		ptt_check(!hw.keyed && sm.view.state != RS_TX && sm.view.pa_menu == RADIO_PA_MENU_OPEN, "queued, then armed", from);
+		ptt_from(from, false);
+		ptt_drain();
+		menu_close();
 		ptt_keys_channel(from, uhf);
 	}
 	pa_menu_ptt_teardown();
@@ -2788,6 +2948,9 @@ static void test_pa_level_free(void)
 	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 1017, 10) == 1168 && pa_presets_step_grid(800, 16, 16, 4080, 1017, -10) == 864);
 	CHECK(pa_presets_step(800, 16, 16, 4080, 1017, 1) == 1024 && pa_presets_step(800, 16, 16, 4080, 1017, -1) == 1008);
 	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3030, -1) == 0);	// 189 shows the reference
+	// Just under the reference: Down goes below it, never up to the reference; Up passes it
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3025, -1) == 3024);
+	CHECK(pa_presets_step_grid(3027, 16, 16, 4080, 3025, 1) == 3040);
 	// Both ends
 	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, -1000) == 16 && pa_presets_step_grid(800, 16, 16, 4080, 16, -1) == 16);
 	CHECK(pa_presets_step_grid(800, 16, 16, 4080, 0, 1000) == 4080 &&
@@ -24049,6 +24212,8 @@ int main(void)
 	test_pa_menu_unarmed_refuses_ptt();
 	test_pa_menu_ptt_around_back();
 	test_pa_menu_ptt_queued_before_open();
+	test_pa_menu_armed_press_after_close();
+	test_pa_menu_exit_cancels_press();
 	test_pa_menu_busy_refused();
 	test_pa_ext_lock();
 #if CONFIG_PA_TUNE

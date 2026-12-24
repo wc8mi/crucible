@@ -790,35 +790,36 @@ function radioTab() {
 const radioTabSays = (c) => JSON.stringify([c?.radio?.name ?? null, c?.probe?.git ?? null, patuneKnown(c) && offersPowerTuning(c.patune)]);
 let radioTabShown = radioTabSays(null);
 // The Radio tab's transmit power tuning, only where the PATUNE INFO of the radio on the line now offers it
-// (patune.js). Without that answer (a radio swapped on an open cable, a read at the connection that timed out), the
-// tab asks again itself (askPatunePart), and askPatune draws the tab again with the answer
+// (patune.js). Without that answer (a read at the connection that timed out), or on a programming cable, where one
+// radio can be swapped for the next while the cable stays open, the tab asks again itself (askPatunePart), and
+// askPatune draws the tab again with the answer
 function powerTuningPart() {
 	const c = S.conn;
 	radioTabShown = radioTabSays(c);
-	if (!patuneKnown(c)) {
-		askPatunePart(c);
-		return [];
-	}
-	if (!offersPowerTuning(c.patune)) return [];
+	if (patuneWanted(c)) askPatunePart(c);
+	if (!patuneKnown(c) || !offersPowerTuning(c.patune)) return [];
 	return [h("h3", {}, t("editor.patune.title")), h("p", { class: "small muted" }, t("editor.patune.offer")),
 		h("p", {}, button(t("editor.patune.open"), openPowerTuning))];
 }
 
-// The Radio tab's own ask for c's PATUNE INFO: at most once every PATUNE_RETRY_MS for each radio, never while an
-// operation has the radio, and again on a timer while the tab stays shown without an answer
+// The Radio tab's own ask: c's PATUNE INFO while there is no answer, and on a cable the radio on the line again
+// (onLine), so a swapped radio's UID gets its own INFO. At most once every PATUNE_RETRY_MS for each connection, never
+// while an operation has the radio, and again on a timer while the tab stays shown
 const PATUNE_RETRY_MS = 5000;
-let patuneRetry = { key: null, at: 0 }, patuneTimer = null;
+const patuneWanted = (c) => !c.transport.lost && (!patuneKnown(c) || !!c.cable);
+let patuneRetry = { conn: null, at: 0 }, patuneTimer = null;
 function askPatunePart(c) {
-	const key = patuneKey(c), now = Date.now();
-	const wait = patuneRetry.key === key ? patuneRetry.at + PATUNE_RETRY_MS - now : 0;
-	if (wait <= 0 && !radioBusy && !c.transport.lost) {
-		patuneRetry = { key, at: now };
-		exclusive(() => askPatune(c)).catch((e) => diag.note("radio tab not drawn again", { error: e?.message || String(e) }));
+	const now = Date.now();
+	const wait = patuneRetry.conn === c ? patuneRetry.at + PATUNE_RETRY_MS - now : 0;
+	if (wait <= 0 && !radioBusy) {
+		patuneRetry = { conn: c, at: now };
+		exclusive(() => (c.cable ? onLine(c) : askPatune(c)))
+			.catch((e) => diag.note("radio tab: radio not asked again", { error: e?.message || String(e) }));
 	}
 	clearTimeout(patuneTimer);
 	patuneTimer = setTimeout(() => {
 		patuneTimer = null;
-		if (S.conn === c && S.tab === "radio" && !patuneKnown(c) && !c.transport.lost) askPatunePart(c);
+		if (S.conn === c && S.tab === "radio" && patuneWanted(c)) askPatunePart(c);
 	}, wait > 0 ? wait : PATUNE_RETRY_MS);
 }
 
@@ -1285,8 +1286,11 @@ async function onLine(c) {
 		c.cacheUid = uid;
 		if (c.cache) diag.note("radio image from an earlier session", { bytes: bytes.length });
 	}
+	// another radio's answer is not this one's (patune.js connPatune): a new UID on the line is asked again, also where
+	// the rest of the key is the same
+	if (uid !== c.uid) c.patune = undefined;
 	c.uid = uid;
-	await askPatune(c);	// another radio's answer is not this one's (patune.js connPatune)
+	await askPatune(c);
 }
 
 // The radio's bytes as now known kept for the next session; the ID database's from the cache when this session

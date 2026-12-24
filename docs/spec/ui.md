@@ -574,9 +574,14 @@ first, and the next test needs PTT released. While nothing is armed (the intro, 
 page), every PTT press is refused when it is made, from every source: the key, rigctld and a network client
 (`radio_pa_menu_ptt_refused`, `radio_task.c`). A refused press is never queued, so it keys nothing after Back's close,
 and nothing waits for its release: the next press after the close keys the channel. A press queued before the screen
-opened, and read once the radio holds the menu, is refused there the same way. Anything that retunes the radio ends the
-hold, and the screen closes with "Calibration stopped". Opening the screen also ends an APRS beacon still listening for
-a clear channel, and a roaming search. A session the radio ended stays ended: the screen has to open a new one.
+opened, and read once the radio holds the menu, keys nothing there either. Every PTT edge carries the session open when
+it was sent (`radio_req_t` `pa_session`), and only a press sent under the session the radio holds tests. Leaving the
+menu (Back, or a reopen, which is a new session) cancels the old session's presses still queued or already taken from
+the queue: they key neither the channel nor a test. A press the menu took or refused keys nothing after the exit until a
+release, from any source and from before the exit too, so a press held through the exit needs a fresh one; the next
+press after that release keys the channel. Anything that retunes the radio ends the hold, and the screen closes with
+"Calibration stopped". Opening the screen also ends an APRS beacon still listening for a clear channel, and a roaming
+search. A session the radio ended stays ended: the screen has to open a new one.
 
 The radio's request queue can be full, so what the radio has to hold is not a request. The screen writes it to a
 mailbox (`radio_task.c`, `radio_pa_menu_want_t`): open or closed, the slot's frequency, the level and drive armed for
@@ -662,6 +667,8 @@ frequency in no slot's block uses the factory drive, in any band.
   highest drive, no floor and no order between levels. A step goes to the next whole unit, so the number in
   parentheses is the stored drive / unit; the number that shows the reference stores 0. A stored value between whole
   units (from a file) goes to the next whole unit in the direction pressed: 1017 goes up to 1024 and down to 1008.
+  A step lands on the reference only where the reference lies that way: with a reference of 3027, Down from 3025 goes
+  to 3024.
   Over the board's factory top the value is shown in the warning color and the page says "Above factory High".
 - A stored value that the limits no longer allow is ignored by the radio. The list shows the level as "Not used", and
   the next save of the slot drops the value.
