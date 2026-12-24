@@ -54,3 +54,5 @@ later stage.
 - A46a is in this file. Its part for Reply is in [the file for both](stage-5-and-604-stage-3.md).
 - Check H11 and S14 of #604 with and without a chosen channel that is in no slot.
 - Test both orders of merging with stage 1.
+- T23 of stage 1 again with a marked slot that has a heard call: a DMR message uses the resolved timeslot and code of
+  that call while the slot is in use, and the channel's own afterwards.

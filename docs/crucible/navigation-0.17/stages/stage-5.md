@@ -82,8 +82,8 @@ with the lines that need the question of a private reply, in both orders where t
   question on the same channel (T4, T17, T18).
 - Test the number of each entry of Tools and its key in the same case as the label on the screen: *VFO/MEM* on 9, page
   2's number 1 as today, 8 empty without Quick Watch, and the last row of the list variant with no number.
-- T23 of stage 1 again with Reply: a DMR message uses the timeslot and code of the reply while it is in use, and the
-  channel's own afterwards.
+- T23 of stage 1 again with a real Reply, not a fixture: a DMR message uses the resolved timeslot and code of the reply
+  while it is in use, and the channel's own afterwards.
 
 ## VFO A and B, and the Quick Menu pages
 

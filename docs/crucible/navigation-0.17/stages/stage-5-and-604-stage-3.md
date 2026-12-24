@@ -64,3 +64,5 @@ frequency, and that nothing of A is in the plan:**
 - The part of A46a for Reply is in this file. The rest is in [#604's Stage 3](604-stage-3.md).
 - *Release hold* is tested here and in that file on purpose, with and without a reply.
 - Check H11 and S14 of #604 with and without a chosen channel that is in no slot, in both orders of merging.
+- T23 of stage 1 again with a reply in Quick Watch, with and without a chosen channel: a DMR message uses the resolved
+  timeslot and code of the reply.
