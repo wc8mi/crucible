@@ -564,6 +564,22 @@ page ends the same way: the radio restarts. The row is Settings > Advanced > Pow
 Levels are calibrated on the radio only: no page of the site and no debug link operation tests a level or stores a
 preset ([debuglink.md](debuglink.md) 3.31).
 
+**Not with a computer connected.** OK on the row shows "Not now: a computer is connected" and opens nothing while a
+computer session exists, so the restart on leaving never cuts one off. `hostlink_computer_session()`
+(`core/hostlink/hostlink.c`) reads the state the firmware already keeps:
+
+| Counts as connected | Doesn't count |
+|---|---|
+| The host port in CPS, hotspot or TNC mode, until its idle time-out | A cable with nothing talking on it: the radio can't see one |
+| The USB network personality, or PPP, in use or requested | Single debug link frames, block reads and an idle Codeplug Editor page: nothing stays open between them |
+| A debug link client's hold on the port ([debuglink.md](debuglink.md) 3.32) | |
+| An open CPS Fast write session, direct or staged, or a commit still copying ([cps-fast.md](cps-fast.md) 3.4) | |
+
+While the screen is open, and from leaving it until the restart, the same sessions can't start: CPS Fast BEGIN is refused
+(STATE), LINK_HOLD, the switches to USB network and PPP, STUB and CPKV writes answer busy, and bytes that would open CPS,
+hotspot, TNC or PPP are dropped as noise. The screen takes the radio first and checks again, so a session that starts
+as it opens also stops it.
+
 While the screen is open the radio holds its receiver: muted, FM, simplex, no tone, no scan, and the keys never lock on
 their own. The radio's own PTT key is the test key:
 
@@ -579,7 +595,9 @@ test. The input task drops an injected PTT while the menu is open (`take_injecte
 **A press belongs to the test it was read for.** Each time a level gets its drive (the adjust page opens, or shows
 another level) the screen's state takes a new number (`radio_pa_menu_want_t.arm`), and `radio_req_ptt_key` sends the
 number in force when the key was read. The radio core starts a test only when it is still the current one. A press read
-on another page and handled after the adjust page opened keys nothing. Stepping the drive keeps the number.
+on another page and handled after the adjust page opened keys nothing. Stepping the drive keeps the number. The number
+is taken at the first scan that reads the key down, after the board's own filter, and kept through the debounce
+(`radio_ptt_key_sample`). A press that is gone before the debounce ends gives it up.
 
 **Leaving restarts the radio.** Back, long Back, a session the radio ended and the discard page all go through the
 screen's `leave`. From there until the restart the radio stays held with nothing to test, so no source can key it. The
@@ -590,7 +608,7 @@ storage task after the settings are written, and the start reads the settings an
 |---|---|
 | A write (Save, Clear, Undo) is in progress | Long Back waits for its result. After a success the radio restarts; after a failure the menu stays open with the changes |
 | The storage task is busy with another job | The screen asks again on each tick |
-| The radio is switching off | It switches off. It restarts only if switching off fails |
+| The radio is switching off | It switches off. It restarts only if switching off fails. The menu lets go of the radio, and nothing transmits from then until the power is gone, the radio restarts or the switch-off is cancelled (`pa_menu_off` in `radio_sm.c`) |
 | The radio was busy and never took the menu | The menu closes without a restart |
 | The board can't restart, or the restart fails | The radio returns to its channel, with a codeplug written meanwhile loaded first |
 

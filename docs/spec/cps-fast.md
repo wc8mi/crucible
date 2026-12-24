@@ -145,6 +145,8 @@ COMMIT                              staged: the copy starts, poll STATUS; direct
 ```
 
 - BEGIN opens a write session. Only one at a time: a second BEGIN is refused (reason 6), busy while a commit runs.
+  Refused (reason 6) while the power calibration menu is open, which restarts the radio when it closes. An open session
+  or a running commit keeps that menu from opening ([ui.md](ui.md) 2.8).
   Staged mode needs a staging area (reason 3 without), one nobody else holds (reason 5, section 7.3).
 - BLOCK names the next block: format, stream length (1 to 4128 for LZ4, 0 for blank) and the CRC-32 of the decoded
   4096 bytes. It takes the storage sector buffer (busy while someone else has it). A BLOCK while another block is
@@ -313,7 +315,7 @@ a count outside its range, an offset past a stream), 3 busy (the storage sector 
 | 3 | NO_STAGING | BEGIN staged on a radio without a staging area |
 | 4 | STAGE_FULL | a new block when the session already holds stage_max blocks |
 | 5 | STAGE_BUSY | BEGIN staged while a TFTP write holds the staging area, or a commit record waits for the next boot |
-| 6 | STATE | an operation out of order: BLOCK, DATA or END outside a session, END without BLOCK, BEGIN in a session, COMMIT with a block open |
+| 6 | STATE | an operation out of order: BLOCK, DATA or END outside a session, END without BLOCK, BEGIN in a session or with the power calibration menu open, COMMIT with a block open |
 | 7 | CRC | the block decoded, but its CRC-32 is not the one BLOCK gave |
 | 8 | STREAM | a corrupt LZ4 stream, a gap in the offsets, a stream that doesn't decode to 4096 bytes |
 | 9 | FLASH | a flash erase, program or read-back failed, or a patch's base couldn't be read |

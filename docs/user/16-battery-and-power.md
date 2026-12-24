@@ -72,7 +72,8 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 **Caution:** Measure with a dummy load, in a place where you may transmit. Too much power can damage the radio.
 
 1. Connect the wattmeter and the dummy load, and unplug the programming cable. Open **Power calibration** and press
-   **OK**.
+   **OK**. If the radio says **Not now: a computer is connected**, close the program that uses the radio, wait a
+   minute and try again.
 2. Choose one of the four slots. For an empty slot, type the frequency and press **OK**.
 3. Choose a power level.
 4. Hold **PTT** to transmit, and read the wattmeter. Release **PTT** to stop. The radio also stops by itself after
@@ -83,6 +84,8 @@ power of each level on a frequency you choose, and you do not need a computer. Y
 
 In **Power calibration**, **PTT** transmits only on the page of a power level, on the frequency and at the power the
 screen shows. You cannot leave the page while the radio transmits, so release **PTT** first.
+
+A computer cannot write to the radio while the menu is open. Leave the menu before you use the Codeplug Editor.
 
 The radio restarts when you leave the menu. The values you saved apply after the restart. If you leave without saving,
 the radio keeps the values from before. If you hold **Back** while the radio is saving, it finishes saving first and then

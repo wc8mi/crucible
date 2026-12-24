@@ -257,6 +257,10 @@ block has one slot. The user never types a power number.
 In the **Power calibration** menu, **PTT** transmits only on the page of a power level. It uses the frequency and the
 power on the screen. You cannot close the page while the radio transmits.
 
+The menu does not open while a computer uses the radio. The radio then shows **Not now: a computer is connected**.
+Close the program on the computer. Wait one minute, and open the menu again. While the menu is open, a computer
+cannot write to the radio.
+
 When you close the menu, the radio starts again. Then the saved values apply. If you did not save, the radio keeps the
 previous values.
 

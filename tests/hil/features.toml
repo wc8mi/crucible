@@ -708,9 +708,10 @@ spec = "docs/spec/debuglink.md"
 [feature.pa_level_menu]
 switch = "PA_LEVEL_MENU"
 spec = "docs/spec/ui.md"
-source = ["core/ui/ui_pacal.c", "core/radio/radio_sm.c", "core/radio/pa_presets.c", "core/settings"]
+source = ["core/ui/ui_pacal.c", "core/radio/radio_sm.c", "core/radio/pa_presets.c", "core/hostlink/hostlink.c", "core/settings"]
 manual = ["With a wattmeter and dummy load: Settings > Advanced > Power calibration, pick an empty slot, enter a frequency, unplug the programming cable, open a level and hold PTT. It transmits only while PTT is held and stops by itself after 30 s. OK and Back do nothing during a test. PTT does nothing on the menu's other pages. Leaving the menu restarts the radio, and PTT then keys the channel normally. Up and Down change the meter's reading while keyed; the screen's limits are the neighbors' values.",
           "Save the slot, leave the menu, let the radio restart, check the level's power on that frequency only, then Undo last save and check it again. A factory reset keeps the slot.",
+          "With a codeplug write running from the Codeplug page, open Power calibration: the radio says Not now: a computer is connected. After the write, open it, then start a write from the page: it is refused.",
           "Back up the slots from the Codeplug page, clear one on the radio, restore the file: the radio shows Calibration Restored and the slot is back."]
 
 [feature.fault_trace]

@@ -23,6 +23,8 @@ def _need(radio):
     radio.go_home()
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
+    if radio.port.startswith("udp:"):
+        skip("state", "the menu doesn't open while the radio's network is in use")
     if radio.view(["link"]).get("pacal.screen") is None:
         skip("not_built", "firmware without the power calibration menu (CONFIG_PA_LEVEL_MENU)")
 
@@ -38,6 +40,7 @@ def _open(radio):
     else:
         radio.go_home()
         skip("state", f"no '{ROW}' row in Advanced (a translated UI?)")
+    radio.link.hold(False)  # the menu doesn't open while a client holds the port; reconnect takes the hold again
     radio.press("ok")
 
 
