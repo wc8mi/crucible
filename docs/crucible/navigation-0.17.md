@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Status | **Approved by Dave on 2026-12-23** (section 12). Building starts with stage 1, when the first two stages of Last heard are in `releases/0.17`. Nothing is built yet, and no firmware, codeplug, web or test code is changed. |
-| Date | 2026-12-23, fourteenth revision, with Dave's approval. The last independent review, round 13, accepted the thirteenth with no blockers |
+| Date | 2026-12-23, fifteenth revision, with Dave's approval and decisions 13 and 14. The last independent review, round 13, accepted the thirteenth with no blockers |
 | Baseline | `releases/0.17` = `releases/0.16` at `f0346ba1a`. RadioFoundry `main` at `c23c3b197`. [PR #604](https://github.com/wc8mi/crucible/pull/604) (Last heard) at `0a03ac216`, still open. Its first build stage is [PR #610](https://github.com/wc8mi/crucible/pull/610) |
 | Guide | OpenGD77 User Guide, 114 pages. Page numbers here are PDF pages |
 
@@ -210,9 +210,10 @@ You decided all of this on 2026-12-23. Section 12 has the exact words.
 - The detailed PTT tables are in the build stages, as a starting draft for each one.
 - *Copy to VFO* on a satellite that you can only listen to makes a VFO that can transmit today. This gets no fix of its
   own in 0.16. Stage 1 fixes it in 0.17: the copy is receive-only.
+- *Copy to VFO* from Satellite, when dual watch waits and its other side is a VFO, uses the free VFO. The other side
+  stays as it is.
 
-**One small case is still open**, found after your approval: which VFO a copy uses when dual watch waits for Satellite
-and its other side is a VFO. It needs an answer before stage 1 is built. The quick wins' stages above are a proposal.
+**No question about the design is open.** The quick wins' stages above are a proposal.
 Whether the images fit is known only when they are built.
 
 ### Good to know
@@ -332,7 +333,7 @@ No number moves. Two tiles change, and one is renamed.
 | 1 | Power | Power | Power |
 | 2 | Timeslot (DMR) or squelch | The same | Squelch |
 | 3 | CC, NAC, rate, CAN or rooms | The same | Tone |
-| 4 | Copy to VFO | The same, with three small differences: after *One call*, while a scan or Quick Watch listens on another channel, and on a listen-only satellite. Section 5.2 has them, and what is copied | The same |
+| 4 | Copy to VFO | The same, with four small differences: after *One call*, while a scan or Quick Watch listens on another channel, on a listen-only satellite, and while dual watch waits for Satellite. Section 5.2 has them, and what is copied | The same |
 | 5 | TX freq: dimmed "Off", does nothing on a channel | **Reply**: the last call heard on this channel. OK sets it for now | **Talkaround**: repeater or direct |
 | 6 | DMon: opens everything | **Listen**: opens the Listen page | Monitor, as today |
 | 7 | Dual watch | The same | The same |
@@ -813,7 +814,7 @@ different: it waits, and the record of each side and the selected side are kept.
 |---|---|
 | **Without dual watch**, tracking ends, by you or by itself | Own of the channel from before |
 | **With dual watch that waits**, tracking ends, by you or by itself, or its start is refused | Dual watch goes on. The side that was selected is in use again with its kept record, so a picked target stays. The other side keeps its own record |
-| **You select another channel, copy to the VFO, or start a VFO scan**, with or without dual watch | That action sets the plan directly, and nothing is restored first. A copy: section 5.2. A channel: its Own. In dual watch it is the new channel of the selected side, and the other side keeps its record. A copy in dual watch: the selected side is the VFO with the copied values, as its Own. The other side, on a memory channel, keeps its channel and its record, and dual watch goes on, as today. When the other side is a VFO: not decided yet (notes of the stage 1 file). A VFO scan: Own of its start channel. It also ends a dual watch that waits, with both records, and they do not come back after the scan |
+| **You select another channel, copy to the VFO, or start a VFO scan**, with or without dual watch | That action sets the plan directly, and nothing is restored first. A copy: section 5.2. A channel: its Own. In dual watch it is the new channel of the selected side, and the other side keeps its record. A copy in dual watch: the selected side is the VFO with the copied values, as its Own. The other side keeps its channel or its VFO, and its record. A copy never goes to the VFO that the other side is on (section 5.2). Dual watch then goes on with these two. A VFO scan: Own of its start channel. It also ends a dual watch that waits, with both records, and they do not come back after the scan |
 
 In the third case there is no plan in between that PTT could send or that a screen could show. In all three, rule 3
 applies to the final plan only: it is drawn before PTT is allowed, and if tracking ended by itself, the full second
@@ -920,7 +921,7 @@ code does something else today.
 | The mode is changed for now | Own, in the new mode, with the frequency and tone that then apply. The *Talkaround* and *Reverse* keys end, and so does Reverse on a channel that becomes DMR, as today | |
 | Talkaround or Reverse starts or ends | The owner stays, and its plan is made again for the new frequency, tone, and direct or repeater use (below) | |
 | The VFO gets another receive or transmit frequency, mode or SFR role, or you select its other side (A or B) without dual watch | Own of the VFO | |
-| The channel is copied to the VFO | The VFO, with the values that were copied (below) | In three cases (below) |
+| The channel is copied to the VFO | The VFO, with the values that were copied (below) | In four cases (below) |
 | A scan starts | Own of the start channel | |
 | The scan stops on a call, also on the priority channel | Own of the channel where it stopped. A new owner can start there | |
 | The stopped scan looks at the priority channel for a moment and comes back | No change: the held channel stays in use, with its owner and its values for now | Today the held channel is loaded again, and both are lost |
@@ -1010,7 +1011,7 @@ heard NAC, RAN or CAN, or the DG-ID of a YSF reply, also not after a restart.
 
 Bandwidth, power, tones and mode have no owner, so they are copied in each case.
 
-**This is different from today in three cases:**
+**This is different from today in four cases:**
 
 - **During *One call*.** Today the copy does not store the call's target either. But it stores a talkgroup that was
   picked before the call. It also stores the channel's timeslot when the channel's own contact has another one, unless a
@@ -1025,6 +1026,11 @@ Bandwidth, power, tones and mode have no owner, so they are copied in each case.
   (`core/radio/radio_sm.c:2371`), so the VFO could transmit on the satellite's downlink. From 0.17 the copy is
   receive-only, whether the channel from before could transmit or not (decision 13). On other satellites the copy takes
   the frequencies and the tone in use, as today. Tracking ends.
+- **While dual watch waits for Satellite and its other side is a VFO** (decision 14). From 0.17 the rule is the same as
+  in running dual watch (`core/radio/radio_sm.c:14441`): the copy goes to the VFO that the other side is not on, and
+  that VFO becomes the selected side. The other side keeps its VFO, its frequency and its record. Today the copy goes to
+  the VFO that was used last. When that is the other side's, the copy replaces its frequency and selects that side
+  (`core/ui/ui_dual.c:1049`).
 
 **The dot** is a middle dot before the value, on Home, in the Quick Menu and in lists. It and the value are in the
 theme's warning color. The channel's name also gets a dot when anything has changed. The dot is a shape, so it works in
@@ -1870,12 +1876,12 @@ first two stages of Last heard are in `releases/0.17`. The decisions of the same
 | 11 | Going back to an older firmware | A mix of the three Listen defaults may be lost, but only when a setting is saved there. After that all three are on Match, or all open if the old monitor setting was turned on there. PTT is not affected (section 10.5) |
 | 12 | The detailed PTT tables | They move to the build stages, one file for each. The core of the design stays here |
 | 13 | *Copy to VFO* on a listen-only satellite | The error of today, a VFO that can transmit on the downlink, gets no separate fix in 0.16. Stage 1 fixes it in 0.17 with the receive-only copy (section 5.2), and has a test for it |
+| 14 | *Copy to VFO* while dual watch waits for Satellite, and its other side is a VFO | "Yes, use the free VFO". The same rule as in running dual watch: the selected side gets the VFO that the other side is not on. The other side keeps its VFO, its frequency and its record (sections 5.1 and 5.2) |
 
 Repeater reverse on P6 and Talkaround on P7 are the assignments on Dave's own DB25-D PRO, not a decision for everyone.
 The second revision had this wrong.
 
-One small case is open: *Copy to VFO* while dual watch waits for Satellite and its other side is a VFO (notes of the
-[stage 1 file](navigation-0.17/stages/stage-1.md)). It is answered before stage 1 is built. Stage 1 turns on as a whole,
+No question about the design is open. Stage 1 turns on as a whole,
 also if its code is reviewed as two pull requests (section 10.2).
 
 ## Appendix A. Changes of owner
