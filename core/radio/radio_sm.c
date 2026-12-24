@@ -2414,7 +2414,9 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 	enter_vfo(sm, now_ms);
 }
 
-static void leave_vfo(radio_sm_t *sm, uint32_t now_ms)
+// noinline, as channel_step, zone_pos_request and zone_request: inlined, their copies stay on the radio task's stack
+// under everything radio_sm_request calls
+static void __attribute__((noinline)) leave_vfo(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint16_t pos;
 	channel_t ch;
@@ -2489,7 +2491,8 @@ static bool channel_locked(const channel_t *ch)
 #endif
 }
 
-static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
+// noinline: stack (leave_vfo)
+static void __attribute__((noinline)) channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
 {
 	uint16_t pos;
 	channel_t ch;
@@ -12801,7 +12804,8 @@ static void vfo_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 	}
 }
 
-static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+// noinline: stack (leave_vfo)
+static void __attribute__((noinline)) zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	channel_t ch;
 	if (busy || !sm->have_channels || req->arg < 0 || req->arg >= sm->view.zone_size) {
@@ -12814,7 +12818,8 @@ static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 	}
 }
 
-static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+// noinline: stack (leave_vfo)
+static void __attribute__((noinline)) zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	zone_t z;
 	uint16_t pos;
