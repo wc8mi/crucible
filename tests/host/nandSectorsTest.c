@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // drivers/flash/nand_sectors on a simulated NAND region, and core/storage + core/settings on top of it.
 //
 // The simulated NAND: 2 KB pages with 64 spare bytes, erase sets a block to 0xFF, a page takes one program and only
@@ -1011,6 +1012,159 @@ static bool mount_big(void)
 	return nand_sectors_mount(&ns);
 }
 
+// --- The small-edit journal beside whole-sector replaces ---
+//
+// A small edit (storage_write) goes through the journal on this flash too; a whole sector is one replace and isn't
+
+#define ED_A	0x030000u			// the edit crosses from this sector into the next
+#define ED_B	(ED_A + STORAGE_SECTOR)
+#define ED_C	(ED_A + 4u * STORAGE_SECTOR)
+
+static uint8_t ed_old[2][STORAGE_SECTOR], ed_new[2][STORAGE_SECTOR], ed_c[STORAGE_SECTOR], ed_n[STORAGE_SECTOR];
+static uint32_t fail_erases;			// of ED_A: the next ones fail
+
+static bool ed_erase(uint32_t a)
+{
+	if (a == ED_A && fail_erases != 0) {
+		fail_erases--;
+		return false;
+	}
+	return hf_erase(a);
+}
+
+static bool ed_is(uint32_t addr, const uint8_t *want)
+{
+	static uint8_t b[STORAGE_SECTOR];
+	return hf_read(addr, b, sizeof(b)) && memcmp(b, want, sizeof(b)) == 0;
+}
+
+static bool ed_edit(bool two)
+{
+	uint8_t e[64];
+	memset(e, 0x5A, sizeof(e));
+	memcpy(ed_new, ed_old, sizeof(ed_new));
+	if (two) {
+		memcpy(&ed_new[0][STORAGE_SECTOR - 32u], e, 32);
+		memcpy(ed_new[1], e, 32);
+		return storage_write(ED_B - 32u, e, sizeof(e));
+	}
+	memcpy(&ed_new[0][0x40], e, sizeof(e));
+	return storage_write(ED_A + 0x40u, e, sizeof(e));
+}
+
+static bool ed_whole(void)
+{
+	return (ed_is(ED_A, ed_old[0]) && ed_is(ED_B, ed_old[1])) || (ed_is(ED_A, ed_new[0]) && ed_is(ED_B, ed_new[1]));
+}
+
+static void ed_boot(void)
+{
+	nand.off = false;
+	CHECK(mount_big() && storage_init());
+}
+
+static void test_edit_journal(void)
+{
+	static uint8_t snap[sizeof(nand)];
+	storage_stats_t st;
+	uint32_t cuts = 0, held = 0;
+
+	hf.map = &big_flash_map;
+	hf.size = BIG_SECTORS * STORAGE_SECTOR;
+	hf.replace = hf_replace;
+	hf.erase = ed_erase;
+	nand_create(BIG_BLOCKS, MAX_PPB);
+	fill(ed_old[0], STORAGE_SECTOR, 1);
+	fill(ed_old[1], STORAGE_SECTOR, 2);
+	fill(ed_c, STORAGE_SECTOR, 3);
+	fill(ed_n, STORAGE_SECTOR, 4);
+	ed_boot();
+	CHECK(storage_sector_write(ED_A, ed_old[0]) && storage_sector_write(ED_B, ed_old[1]) &&
+	      storage_sector_write(ED_C, ed_c));
+	// An older edit elsewhere, finished: its entry is what a cut erase of the journal would leave
+	CHECK(storage_write(ED_C + 100u, "older", 5) && storage_sector_write(ED_C, ed_c));
+	memcpy(snap, &nand, sizeof(nand));
+
+	// A cut at every operation of an edit, then a second one at every operation of the replay
+	for (unsigned two = 0; two < 2; two++) {
+		bool done = false;
+		for (uint32_t n = 1; !done && n < 400; n++) {
+			for (uint32_t k = 0;; k++) {		// 0: the replay isn't cut
+				memcpy(&nand, snap, sizeof(nand));
+				ed_boot();
+				nand.tear = (tear_t)((n + k) % TEAR_MODES);
+				nand.cut_at = nand.ops + n;
+				done = ed_edit(two != 0) && !nand.off;
+				nand.cut_at = 0;
+				nand.off = false;
+				CHECK(mount_big());
+				nand.cut_at = k != 0 ? nand.ops + k : 0;
+				storage_init();
+				bool again = nand.off;
+				nand.cut_at = 0;
+				ed_boot();
+				cuts++;
+				CHECK(ed_whole() && ed_is(ED_C, ed_c));
+				CHECK(!done || ed_is(ED_A, ed_new[0]));
+				CHECK(storage_sector_write(ED_C, ed_n));
+				ed_boot();
+				CHECK(ed_whole() && ed_is(ED_C, ed_n));
+				if ((k != 0 && !again) || k > 200) {
+					break;
+				}
+			}
+		}
+	}
+
+	// An edit whose sector can't be erased, then a whole-sector save of the same sector, then a restart: the replace
+	// must not leave the older edit pending behind it
+	for (unsigned fails = 1; fails < 6; fails++) {
+		memcpy(&nand, snap, sizeof(nand));
+		ed_boot();
+		fail_erases = fails;
+		CHECK(!ed_edit(false));
+		bool ok = storage_sector_write(ED_A, ed_n);
+		CHECK(ok ? ed_is(ED_A, ed_n) : ed_is(ED_A, ed_old[0]) || ed_is(ED_A, ed_new[0]));
+		ed_boot();
+		CHECK(ok ? ed_is(ED_A, ed_n) : ed_is(ED_A, ed_old[0]) || ed_is(ED_A, ed_new[0]));
+		fail_erases = 0;
+		if (!ok) {
+			ok = storage_sector_write(ED_A, ed_n) || storage_sector_write(ED_A, ed_n);
+		}
+		ed_boot();
+		CHECK(ok && ed_is(ED_A, ed_n) && ed_is(ED_B, ed_old[1]) && ed_is(ED_C, ed_c));
+	}
+
+	// It never can: held for three starts, then the next save goes ahead and the edit doesn't come back
+	memcpy(&nand, snap, sizeof(nand));
+	ed_boot();
+	storage_job_poll();
+	fail_erases = 1000;
+	CHECK(!ed_edit(true));
+	for (unsigned k = 0; k < 3; k++) {
+		CHECK(!storage_sector_write(ED_C, ed_n) && !storage_sector_write(ED_A, ed_n) && ed_is(ED_C, ed_c));
+		ed_boot();
+		storage_get_stats(&st);
+		held += st.pending;
+		storage_job_poll();
+	}
+	CHECK(held == 3);
+	CHECK(storage_sector_write(ED_A, ed_n) && storage_sector_write(ED_C, ed_n));
+	fail_erases = 0;
+	ed_boot();
+	CHECK(ed_is(ED_A, ed_n) && ed_is(ED_B, ed_old[1]) && ed_is(ED_C, ed_n));
+	storage_get_stats(&st);
+	CHECK(!st.pending);
+	CHECK(ed_edit(true) && storage_sector_write(ED_C, ed_c));
+
+	hf.map = &hf_map;
+	hf.size = 0x40000u;
+	hf.replace = NULL;
+	hf.erase = hf_erase;
+	printf("  small edits: %u cuts\n", (unsigned)cuts);
+	CHECK(nand.violations == 0);
+}
+
 static uint8_t cps_out[4096];
 static size_t cps_out_len;
 static uint32_t cps_now = 1000;
@@ -1392,6 +1546,7 @@ int main(void)
 	test_factory_mark();
 	test_power_cuts();
 	test_settings();
+	test_edit_journal();
 	test_cps();
 	if (failures) {
 		printf("nandSectorsTest: %d failure(s)\n", failures);

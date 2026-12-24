@@ -72,7 +72,9 @@ typedef enum {
 storage_slot_t storage_slot_check(const uint8_t slot[STORAGE_SLOT_SIZE]);
 
 // Rewrite the erase unit at addr (aligned) with data (STORAGE_SECTOR bytes), through the journal. Skipped when the
-// flash already holds exactly that
+// flash already holds exactly that. False, with nothing written, while an earlier save that failed can't be finished:
+// each call tries to finish it first (docs/spec/settings-store.md 4). Also false when finishing it changed the sector to
+// anything but data, as data may be made from its old content: read it again and retry. Both hold for storage_write too
 bool storage_sector_write(uint32_t addr, const uint8_t *data);
 
 // Write any range: each sector it touches is read into the shared buffer, merged and rewritten as above. False if
@@ -129,10 +131,12 @@ void storage_job_poll(void);
 typedef struct {
 	uint32_t sector_writes;		// journaled rewrites done
 	uint32_t sector_skips;		// rewrites skipped (same content)
-	uint32_t replays;		// interrupted rewrites finished at boot
+	uint32_t replays;		// interrupted rewrites finished later (at boot, or before the next save)
+	uint32_t dropped;		// interrupted rewrites given up after three failed starts
 	uint32_t errors;		// flash operations that failed
 	uint32_t foreign_refusals;	// writes refused because the region is foreign
 	uint16_t foreign_slots;		// settings slots (and journal sectors) that were neither erased nor ours at boot
+	bool pending;			// an interrupted rewrite isn't finished: saves are refused until it is
 	bool claim_pending;
 	bool range_foreign;		// storage_range_foreign()
 } storage_stats_t;
