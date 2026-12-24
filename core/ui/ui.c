@@ -278,10 +278,6 @@ static void ui_task(void *arg)
 		}
 		if (ui_app_tick(&view, now))
 			dirty = true;
-#if CONFIG_LAST_HEARD
-		// Every request of the keys taken so far is made now, those of a key that only lit the screen among them
-		ui_lh_report(input_keys_taken(), dirty, backlight_now == 0);
-#endif
 		ui_backlight_in_t bl_in = {
 			.now_ms = now,
 			.idle_ms = input_idle_ms(),
@@ -301,7 +297,17 @@ static void ui_task(void *arg)
 		bl_in.test_hold = ui_app_backlight_hold();
 #endif
 		radio_backlight_cfg(&bl_in.dim_s, &bl_in.off_s, &bl_in.batt_level);
-		set_backlight(ui_backlight_step(&bl, &bl_in));
+		uint8_t pct = ui_backlight_step(&bl, &bl_in);
+#if CONFIG_LAST_HEARD
+		if (pct != 0)
+			set_backlight(pct);
+		// Every request of the keys taken so far is made now, those of a key that only lit the screen among them.
+		// The light goes out only once the radio core knows it: until then PTT calls whom the screen still shows
+		if (ui_lh_report(input_keys_taken(), dirty, pct == 0) && pct == 0)
+			set_backlight(0);
+#else
+		set_backlight(pct);
+#endif
 		backlight_pump(now);
 
 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&
@@ -312,7 +318,7 @@ static void ui_task(void *arg)
 			ui_app_draw();
 			gfx_flush();
 #if CONFIG_LAST_HEARD
-			ui_lh_report(input_keys_taken(), false, backlight_now == 0);
+			(void)ui_lh_report(input_keys_taken(), false, pct == 0);
 #endif
 		} else if (!have_fb) {
 			dirty = false;

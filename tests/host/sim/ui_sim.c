@@ -2596,15 +2596,11 @@ static bool sim_lh_ask(uint32_t entry, uint8_t kind, uint8_t seq)
 bool radio_req_last_heard_row(uint32_t row, uint8_t seq) { return sim_lh_ask(row, SIM_LH_ROW, seq); }
 bool radio_req_last_heard_tune(uint32_t entry, uint8_t kind, uint8_t seq) { return sim_lh_ask(entry, kind, seq); }
 
-// The jump: the entry's channel, and its target until Back. Talk here: Quick Watch holds on the channel
+// The jump: the entry's channel, and its target until Back
 static void sim_lh_tune(uint32_t entry, uint8_t kind)
 {
 	bool privately = kind == RADIO_LH_REPLY;
 	int i = last_heard_find(sim_lh, entry);
-#if CONFIG_QUICK_WATCH
-	if (kind == RADIO_LH_TALK && view.scan != SCAN_QUICK)
-		i = -1;
-#endif
 	if (i < 0 || view.state == RS_TX) {
 		view.ptt_refused = i < 0 ? RADIO_PTTR_TIMEOUT : RADIO_PTTR_KEYS;
 		view.ptt_refused_seq++;
@@ -2613,22 +2609,6 @@ static void sim_lh_tune(uint32_t entry, uint8_t kind)
 	}
 	last_heard_t e = entry == sim_lh_row ? sim_lh_at : sim_lh[i];
 	sim_lh_set(0);
-#if CONFIG_QUICK_WATCH
-	if (kind == RADIO_LH_TALK) {
-		view.vfo = false;
-		view.zone_index = e.zone;
-		view.zone_pos = e.pos;
-		load_channel();
-		view.scan_phase = SCAN_PH_HOLD;
-		view.dmr.reply_active = false;
-		if (e.mode == RADIO_MODE_DMR && (e.flags & LAST_HEARD_PRIVATE) == 0) {
-			view.dmr.target_id = e.dst;
-			view.dmr.target_private = false;
-			str_copy(view.dmr.target_name, sizeof view.dmr.target_name, contact_name(e.dst, true));
-		}
-		return;
-	}
-#endif
 	if (view.scan != 0)
 		ui_svc_scan(false);
 	if ((e.flags & LAST_HEARD_VFO) == 0) {
@@ -2973,25 +2953,6 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 	case RQW_PTT_GATE:
 		sim_quickwatch.ptt_inhibit = arg2 != 0;
 		break;
-#if !CONFIG_LAST_HEARD	// Talk here is radio_req_last_heard_tune
-	case RQW_TALK_CH: {
-		uint16_t number = (uint16_t)arg2;
-		unsigned i = 0;
-		if (number == 0 || view.scan != SCAN_QUICK)
-			break;
-		while (i < RADIO_SCAN_HEARD_MAX && sim_heard[i].number != number)
-			i++;
-		if (i >= RADIO_SCAN_HEARD_MAX || sim_heard[i].number != number)
-			break;
-		view.vfo = false;
-		view.zone_index = sim_heard[i].zone;
-		view.zone_pos = sim_heard[i].pos;
-		load_channel();
-		view.scan_phase = SCAN_PH_HOLD;
-		changed();
-		break;
-	}
-#endif
 	default:
 		break;
 	}
@@ -4334,6 +4295,7 @@ static void (*tick_hook)(uint32_t now_ms);
 void sim_set_tick_hook(void (*hook)(uint32_t now_ms)) { tick_hook = hook; }
 
 static ui_backlight_t sim_bl;
+static uint8_t sim_light;		// the light on the display: ui.c keeps it on until the radio core knows it goes out
 static uint32_t sim_act_ms, sim_act_seq;
 static bool sim_bl_auto, sim_wake_seen;
 static uint16_t sim_bl_dim_s, sim_bl_off_s;
@@ -4382,7 +4344,8 @@ static bool sim_view_wakes(const radio_view_t *v)
 	}
 }
 
-static void sim_backlight_step(void)
+// As ui.c: a light that goes out stays on until step() has told the radio core
+static uint8_t sim_backlight_step(void)
 {
 	bool w = ui_app_take_wake();
 	if (w)
@@ -4417,7 +4380,10 @@ static void sim_backlight_step(void)
 #if CONFIG_BACKLIGHT_TEST
 	in.test_hold = ui_app_backlight_hold();
 #endif
-	(void)ui_backlight_step(&sim_bl, &in);
+	uint8_t pct = ui_backlight_step(&sim_bl, &in);
+	if (pct != 0 || !CONFIG_LAST_HEARD)
+		sim_light = pct;
+	return pct;
 }
 
 static uint32_t sim_draw_at;	// slowdraw: no frame is drawn before then
@@ -4438,7 +4404,7 @@ static void sim_key_ev(const input_event_t *ev)
 	if (ui_backlight_on_key(&sim_bl, ui_app_key_while_dark(ev), ev->gesture == GESTURE_UP,
 				held_by_test, false, false))
 		ui_app_key(ev);
-	sim_backlight_step();
+	(void)sim_backlight_step();
 }
 
 static void step(void)
@@ -4488,18 +4454,21 @@ static void step(void)
 	sim_lh_step();
 #endif
 	bool dirty = ui_app_tick(&view, now_ms);
+	uint8_t pct = sim_backlight_step();
 #if CONFIG_LAST_HEARD
-	ui_lh_report(sim_keys, dirty, sim_bl.pct == 0);	// as ui.c
+	if (ui_lh_report(sim_keys, dirty, pct == 0) && pct == 0)	// as ui.c
+		sim_light = 0;
+#else
+	(void)pct;
 #endif
 	if (dirty && now_ms >= sim_draw_at) {
 		ui_app_draw();
 #if CONFIG_LAST_HEARD
-		ui_lh_report(sim_keys, false, sim_bl.pct == 0);
+		(void)ui_lh_report(sim_keys, false, pct == 0);
 #endif
 	} else if (dirty) {
 		ui_dirty();
 	}
-	sim_backlight_step();
 	if (tick_hook != NULL)
 		tick_hook(now_ms);
 }
@@ -5434,8 +5403,8 @@ static bool check(const char *kv, char *err, size_t len)
 		sim_wake_seen = false;
 		snprintf(got, sizeof got, "%u", w);
 	}
-	else if (strcmp(key, "backlight") == 0) snprintf(got, sizeof got, "%u", sim_bl.pct);
-	else if (strcmp(key, "keylight") == 0) snprintf(got, sizeof got, "%u", batt_key_light(sim_bl.pct, ui_app_brightness()));
+	else if (strcmp(key, "backlight") == 0) snprintf(got, sizeof got, "%u", sim_light);
+	else if (strcmp(key, "keylight") == 0) snprintf(got, sizeof got, "%u", batt_key_light(sim_light, ui_app_brightness()));
 	else if (strcmp(key, "screen_off_key") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCREEN_OFF_KEY));
 	else if (strcmp(key, "scan_led") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_SCAN_LED));
 	else if (strncmp(key, "txapply_", 8) == 0) {
@@ -5591,6 +5560,11 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_lh_publish();
 		advance(2 * TICK_MS);
 		return true;
+	}
+	if (strcmp(t, "untildark") == 0) {	// to the very pass in which the backlight goes out
+		for (int i = 0; i < 60000 / TICK_MS && sim_light != 0; i++)
+			step();
+		return sim_light == 0;
 	}
 	if (strcmp(t, "slowdraw") == 0) {	// for so many ms no frame is drawn
 		sim_draw_at = now_ms + (arg != NULL ? (uint32_t)atoi(arg) : 1000u);
@@ -5810,7 +5784,7 @@ static bool run_token(char *t, char *err, size_t len)
 			sim_bl_dim_s = (uint16_t)(d > 0 ? d : 0);
 			sim_bl_off_s = (uint16_t)(o > 0 ? o : 0);
 		}
-		sim_backlight_step();
+		(void)sim_backlight_step();
 		return true;
 	}
 	if (strcmp(t, "satpass") == 0 && arg != NULL) {

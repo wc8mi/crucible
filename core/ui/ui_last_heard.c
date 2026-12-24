@@ -96,20 +96,24 @@ void ui_lh_tune(uint32_t serial, uint8_t kind)
 	lh_ask((uint8_t)(LH_TUNE + kind), serial);
 }
 
-void ui_lh_report(uint16_t taken, bool dirty, bool dark)
+bool ui_lh_report(uint16_t taken, bool dirty, bool dark)
 {
 	static uint16_t taken_sent, shown_sent;
 	const radio_view_t *v = ui_view();
 	uint16_t shown = dark && sel != 0 ? RADIO_LH_DARK : ui_lh_shown;
-	if ((taken == taken_sent && shown == shown_sent) || pending != LH_SENT || v->lh_ack != seq)
-		return;
-	// A frame still to be drawn may change whom the screen shows. Without a target from the list nothing depends on it
-	if (dirty && (sel != 0 || v->lh_to.owner != RADIO_OVERRIDE_NONE))
-		return;
-	if (radio_req_keys_done(taken, shown)) {
-		taken_sent = taken;
-		shown_sent = shown;
-	}
+	if (pending != LH_SENT || v->lh_ack != seq)
+		return false;
+	if (taken == taken_sent && shown == shown_sent)
+		return true;
+	// A frame still to be drawn may change whom the screen shows. Without a target from the list nothing depends on
+	// it, and a dark display shows no one whatever is drawn
+	if (dirty && shown != RADIO_LH_DARK && (sel != 0 || v->lh_to.owner != RADIO_OVERRIDE_NONE))
+		return false;
+	if (!radio_req_keys_done(taken, shown))
+		return false;
+	taken_sent = taken;
+	shown_sent = shown;
+	return true;
 }
 
 // A view with the list is in front, or the actions of an entry that was highlighted on one
@@ -527,8 +531,8 @@ static void lh_draw(void)
 
 // --- The actions of an entry ---
 
-enum { LH_REPLY, LH_TALK, LH_PIN };
-static uint8_t action[3], actions;	// the lines of the menu
+enum { LH_REPLY, LH_PIN };
+static uint8_t action[2], actions;	// the lines of the menu
 static last_heard_t acted;	// the entry its menu was opened on: the highlight may end meanwhile
 
 // Its caller can be called back. The radio core has the last word (radio_req_last_heard_tune)
@@ -554,12 +558,8 @@ static __attribute__((noinline)) void lh_menu_open(void)
 	if (lh_can_reply(&row))
 		action[actions++] = LH_REPLY;
 #if CONFIG_QUICK_WATCH
-	if ((row.flags & LAST_HEARD_VFO) == 0) {
-		if (ui_quickwatch_active())
-			action[actions++] = LH_TALK;
-		if (ui_quickwatch_free() >= 0)
-			action[actions++] = LH_PIN;
-	}
+	if ((row.flags & LAST_HEARD_VFO) == 0 && ui_quickwatch_free() >= 0)
+		action[actions++] = LH_PIN;
 #endif
 	if (actions != 0)
 		ui_push(SCR_LAST_HEARD_MENU, 0);
@@ -580,9 +580,6 @@ static void lh_menu_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, TR(LASTHEARD_ROW_REPLY_PRIVATE, "Reply privately"));
 		break;
 #if CONFIG_QUICK_WATCH
-	case LH_TALK:
-		sb_str(&b, TR(QUICKWATCH_ROW_TALK, "Talk here"));
-		break;
 	case LH_PIN:
 		sb_str(&b, TR(QUICKWATCH_ROW_PIN_SLOT, "Pin to slot "));
 		sb_u32(&b, (uint32_t)ui_quickwatch_free() + 1u, 1);
@@ -601,9 +598,6 @@ static void lh_menu_select(uint16_t i, bool hold)
 		ui_lh_tune(acted.serial, RADIO_LH_REPLY);	// ui_lh_tick goes Home once it is tuned
 		break;
 #if CONFIG_QUICK_WATCH
-	case LH_TALK:
-		ui_quickwatch_talk(&acted);
-		break;
 	case LH_PIN:
 		ui_quickwatch_pin(&acted);
 		break;

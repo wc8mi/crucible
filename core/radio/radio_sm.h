@@ -306,7 +306,7 @@ typedef enum {
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted (its serial), 0 none; arg = the answer's view.lh_ack
 	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h); arg = view.lh_target_rev on its screen
-	RREQ_LH_TUNE,		// Last heard: tune the entry with serial arg2 and answer it; arg = RADIO_LH_GO/REPLY/TALK | view.lh_ack << 8
+	RREQ_LH_TUNE,		// Last heard: tune the entry with serial arg2 and answer it; arg = RADIO_LH_GO/REPLY | view.lh_ack << 8
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)

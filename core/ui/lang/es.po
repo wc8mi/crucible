@@ -1954,11 +1954,6 @@ msgid "Reply privately"
 msgstr "Responder en privado"
 
 #: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_TALK"
-msgid "Talk here"
-msgstr "Hablar aquí"
-
-#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_PIN_SLOT"
 msgid "Pin to slot "
 msgstr "Fijar en ranura "

@@ -23,8 +23,7 @@ bool ui_lh_entry(uint32_t serial, last_heard_t *out);
 // The entry highlighted on the view in front: its serial, 0 none
 uint32_t ui_lh_selected(void);
 
-// OK (RADIO_LH_GO), Reply privately or Talk here on an entry (radio_req_last_heard_tune), sent again until the radio
-// core has it
+// OK (RADIO_LH_GO) or Reply privately on an entry (radio_req_last_heard_tune), sent again until the radio core has it
 void ui_lh_tune(uint32_t serial, uint8_t kind);
 
 // view.lh_target_rev of the PTT line in the frame drawn last, 0: it has none, or not with the entry above it. A new
@@ -33,8 +32,8 @@ extern uint16_t ui_lh_shown;
 
 // Before and after each frame: tells the radio core how many keys are handled (input_keys_taken) and whom the screen
 // shows, once both hold. A PTT press waits for the first and is refused without the second. dirty: a frame is still
-// to be drawn. dark: the backlight is off
-void ui_lh_report(uint16_t taken, bool dirty, bool dark);
+// to be drawn. dark: the backlight is off, or goes off once this is told. True: the radio core has it
+bool ui_lh_report(uint16_t taken, bool dirty, bool dark);
 
 // Once per pass: sends what is pending, follows highlights the radio core ended, and ends the highlight when no view
 // shows it. True: something changed on the display
@@ -67,7 +66,6 @@ const char *ui_lh_why_text(uint8_t why);
 // ui_quickwatch.c: what Quick Watch does with an entry
 void ui_quickwatch_left(void);		// the radio core left it to tune an entry
 int ui_quickwatch_free(void);		// the lowest free slot, -1 none
-void ui_quickwatch_talk(const last_heard_t *e);
 void ui_quickwatch_pin(const last_heard_t *e);
 #endif
 #endif

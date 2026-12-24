@@ -7504,30 +7504,6 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 	case RQW_PTT_GATE:
 		sm->quickwatch.ptt_inhibit = req->arg2 != 0;
 		break;
-#if !CONFIG_LAST_HEARD	// it asks with RREQ_LH_TUNE
-	case RQW_TALK_CH: {
-		// Last heard Talk here after the channel left every slot: tune it, keep SCAN_QUICK
-		if (req->arg2 == 0 || sm->scan.kind != SCAN_QUICK) {
-			break;
-		}
-		channel_t ch;
-		uint16_t want = (uint16_t)req->arg2;
-		uint8_t i = 0;
-		while (i < RADIO_SCAN_HEARD_MAX - 1 && sm->heard[i].number != want) {
-			i++;
-		}
-		if (sm->heard[i].number != want || !channel_read(want, &ch)) {
-			break;
-		}
-		if (!select_in_zone(sm, sm->heard[i].zone, want, sm->heard[i].pos)) {
-			break;
-		}
-		tune(sm, now_ms);
-		sm->scan.phase = SCAN_PH_HOLD;
-		sm->scan.phase_ms = now_ms;
-		break;
-	}
-#endif
 	default:
 		break;
 	}
@@ -7602,16 +7578,18 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 
 #if CONFIG_DUAL_WATCH
 // PTT in dual watch: on the selected channel (tuned first if the receiver is on the other), and the watch goes on
-// after the transmission (scan_talked every poll while it lasts)
-static void dual_talk(radio_sm_t *sm, uint32_t now_ms)
+// after the transmission (scan_talked every poll while it lasts). False: the selected channel can't be tuned. The watch
+// is over, and nothing may be sent on the channel it happened to listen to
+static bool dual_talk(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->dual_peek = false;
 	if (!dual_here(sm, sm->dual_sel) && !dual_tune(sm, sm->dual_sel, now_ms)) {
 		scan_stop(sm, false, now_ms);
-		return;
+		return false;
 	}
 	scan_talked(&sm->scan, now_ms);
 	scan_publish(sm);
+	return true;
 }
 
 // A request for the selected channel (the monitor, a change for now, a talk target) while the receiver is on the
@@ -10573,7 +10551,6 @@ static __attribute__((noinline)) uint8_t lh_resolve(const radio_sm_t *sm, const 
 	uint16_t number = (e->flags & LAST_HEARD_VFO) != 0 ? 0 : e->number;
 	uint16_t rx = 0, tx = 0;
 	bool any = false;
-	(void)sm;
 	memset(o, 0, sizeof *o);
 	o->owner = RADIO_OVERRIDE_HIGHLIGHT;
 	o->vfo_b = (e->flags & (LAST_HEARD_VFO | LAST_HEARD_VFO_B)) == (LAST_HEARD_VFO | LAST_HEARD_VFO_B);
@@ -10584,6 +10561,17 @@ static __attribute__((noinline)) uint8_t lh_resolve(const radio_sm_t *sm, const 
 	o->rx_code = o->tx_code = RADIO_OVERRIDE_CHANNEL;
 	o->dst = reply ? e->id : e->dst;
 	o->priv = reply;
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+	// A VFO has settings of its own: those in force when it is the one tuned, else what tuning it will bring back
+	const radio_vfo_memory_t *vm = &sm->vfo_memory[CONFIG_DUAL_WATCH && o->vfo_b];
+	bool vfo_now = sm->view.vfo && lh_vfo_b(sm) == (o->vfo_b != 0) && sm->view.ch.mode == e->mode;
+	if (vm->mode != e->mode + 1u) {
+		vm = NULL;
+	}
+	(void)vfo_now;
+#else
+	(void)sm;
+#endif
 	if (codeplug_kind_trunked(ch->kind)) {
 		return RADIO_PTTR_NO_TARGET;	// the system gives the channel to talk on
 	}
@@ -10630,7 +10618,15 @@ static __attribute__((noinline)) uint8_t lh_resolve(const radio_sm_t *sm, const 
 #if CONFIG_P25
 	case RADIO_MODE_P25: {
 		radio_p25_settings_t p;
-		radio_p25_memory_settings(ch, number, p25_own_id(sm), &p);
+		if (number != 0) {
+			radio_p25_memory_settings(ch, number, p25_own_id(sm), &p);
+		} else if (vfo_now) {
+			radio_p25_settings(&p, false);
+		} else if (vm != NULL) {
+			p = vm->air.p25;
+		} else {
+			radio_p25_default_settings(&p);
+		}
 		rx = p.rx_nac;
 		tx = p.tx_nac;
 		any = p25_nac_wild(rx);
@@ -10649,10 +10645,20 @@ static __attribute__((noinline)) uint8_t lh_resolve(const radio_sm_t *sm, const 
 #endif
 #if CONFIG_NXDN
 	case RADIO_MODE_NXDN: {
-		radio_nxdn_memory_t p;
-		radio_nxdn_memory_settings(ch, number, &p);
-		rx = p.settings.rx_ran;
-		tx = p.settings.tx_ran;
+		radio_nxdn_settings_t p;
+		if (number != 0) {
+			radio_nxdn_memory_t m;
+			radio_nxdn_memory_settings(ch, number, &m);
+			p = m.settings;
+		} else if (vfo_now) {
+			radio_nxdn_settings(&p, false);
+		} else if (vm != NULL) {
+			p = vm->air.nxdn.settings;
+		} else {
+			radio_nxdn_default_settings(&p);
+		}
+		rx = p.rx_ran;
+		tx = p.tx_ran;
 		any = rx == 0;
 		break;
 	}
@@ -10663,10 +10669,14 @@ static __attribute__((noinline)) uint8_t lh_resolve(const radio_sm_t *sm, const 
 		if (reply) {
 			return RADIO_PTTR_NO_TARGET;
 		}
-		if (number == 0) {
-			radio_ysf_settings(&p, false);
-		} else {
+		if (number != 0) {
 			radio_ysf_memory_settings(ch, number, &p);
+		} else if (vfo_now) {
+			radio_ysf_settings(&p, false);
+		} else if (vm != NULL) {
+			p = vm->air.ysf;
+		} else {
+			radio_ysf_default_settings(&p);
 		}
 		rx = p.rx_dgid;
 		tx = p.tx_dgid;
@@ -10677,7 +10687,13 @@ static __attribute__((noinline)) uint8_t lh_resolve(const radio_sm_t *sm, const 
 #if CONFIG_M17
 	case RADIO_MODE_M17: {
 		radio_m17_settings_t p;
-		lh_m17_settings(ch, number, &p);
+		if (number == 0 && vfo_now) {
+			radio_m17_settings(&p, false);
+		} else if (number == 0 && vm != NULL) {
+			p = vm->air.m17;
+		} else {
+			radio_m17_memory_settings(ch, number, &p);	// 0: the radio's defaults
+		}
 		memcpy(o->to, reply ? e->call : e->to, sizeof o->to - 1u);
 		if (o->to[0] == '\0') {
 			return RADIO_PTTR_NO_TARGET;
@@ -10967,6 +10983,27 @@ static __attribute__((noinline)) void lh_row_tick(radio_sm_t *sm, uint32_t now_m
 static __attribute__((noinline)) const radio_req_t *key_filter(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	uint8_t why;
+	if (req->type == RREQ_LH_TUNE) {
+		// Answered whatever becomes of it: the screen sends it again until then, and reports no keys meanwhile
+		bool held = false;
+		sm->view.lh_ack = (uint8_t)((uint32_t)req->arg >> 8);
+		changed(sm);
+#if CONFIG_PA_LEVEL_GUIDE
+		held = held || sm->view.pa_store_held;
+#endif
+#if CONFIG_P25_PARROT
+		held = held || sm->p25_parrot;
+#endif
+#if CONFIG_MIC_TEST
+		held = held || sm->mic_test;
+#endif
+		if (held) {
+			// No tone or LED: a tone would take the audio stream from the diagnostic, whose poll times neither
+			sm->view.ptt_refused = RADIO_PTTR_CHANGED;
+			sm->view.ptt_refused_seq++;
+			return NULL;
+		}
+	}
 #if CONFIG_PA_LEVEL_GUIDE
 	if ((sm->view.pa_store_held || sm->pa_wait_release || pa_trial_active(sm)) && req->type != RREQ_LH_ROW &&
 	    req->type != RREQ_KEYS_DONE) {
@@ -11075,6 +11112,22 @@ static bool vox_waits(radio_sm_t *sm)
 #endif
 #endif
 
+#if CONFIG_SCAN && (CONFIG_DUAL_WATCH || CONFIG_QUICK_WATCH)
+// The channel PTT was to talk on can't be tuned (deleted or edited since): refused, never sent on the channel the
+// receiver is on instead
+static void ptt_untuned(radio_sm_t *sm)
+{
+#if CONFIG_LAST_HEARD
+	ptt_refuse(sm, RADIO_PTTR_CHANGED);
+#else
+	if (sm->view.state != RS_RX && sm->view.state != RS_TX) {
+		deny_led_start(sm);
+		beep(sm, BEEP_TX_DENY);
+	}
+#endif
+}
+#endif
+
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 	if (sm->ptt) {
@@ -11133,7 +11186,10 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 #if CONFIG_SCAN
 #if CONFIG_DUAL_WATCH
 	if (dual_running(sm)) {
-		dual_talk(sm, now_ms);
+		if (!dual_talk(sm, now_ms)) {
+			ptt_untuned(sm);
+			return;
+		}
 	} else
 #endif
 #if CONFIG_QUICK_WATCH
@@ -11145,8 +11201,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 			mark = first >= 0 ? (uint8_t)first : 0;
 			sm->quickwatch.ptt_at = mark;
 		}
-		if (sm->quickwatch.at != mark) {
-			(void)quickwatch_tune(sm, mark, now_ms);
+		if (sm->quickwatch.at != mark && !quickwatch_tune(sm, mark, now_ms)) {
+			ptt_untuned(sm);
+			return;
 		}
 		sm->scan.phase = SCAN_PH_HOLD;
 		sm->scan.phase_ms = now_ms;
@@ -13505,8 +13562,8 @@ static bool lh_tune_busy(const radio_sm_t *sm)
 }
 
 // RADIO_LH_GO, OK on an entry: its channel, and with it the temporary target that answers it. RADIO_LH_REPLY: that
-// calls its caller. RADIO_LH_TALK: its channel in Quick Watch, which goes on, and the talkgroup heard. All of it or,
-// when the channel is not what it was or its caller can't be called, nothing. Either way the operator is told
+// calls its caller. All of it or, when the channel is not what it was or its caller can't be called, nothing. Either way
+// the operator is told (key_filter has answered the request)
 static __attribute__((noinline)) void lh_tune(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	uint8_t kind = (uint8_t)req->arg;
@@ -13514,10 +13571,8 @@ static __attribute__((noinline)) void lh_tune(radio_sm_t *sm, const radio_req_t 
 	channel_t ch;
 	radio_override_t o;
 	zone_t z;
-	int pos = 0, slot = -1;
+	int pos = 0;
 	uint8_t why = RADIO_PTTR_CHANGED;
-	sm->view.lh_ack = (uint8_t)((uint32_t)req->arg >> 8);
-	changed(sm);
 	if (e.serial != req->arg2) {
 		int i = last_heard_find(sm->lh, req->arg2);
 		e.serial = 0;
@@ -13526,16 +13581,7 @@ static __attribute__((noinline)) void lh_tune(radio_sm_t *sm, const radio_req_t 
 		}
 	}
 	bool vfo = (e.flags & LAST_HEARD_VFO) != 0;
-	if (kind == RADIO_LH_TALK) {
-#if CONFIG_QUICK_WATCH && CONFIG_SCAN
-		for (uint8_t i = 0; i < QUICKWATCH_MAX && slot < 0; i++) {
-			slot = lh_slot_is(sm, i, &e) ? i : -1;
-		}
-		if (sm->scan.kind != SCAN_QUICK || (vfo && slot < 0))
-#endif
-			e.serial = 0;
-	}
-	if (e.serial != 0 && !lh_tune_busy(sm) && lh_channel(sm, &e, slot, &ch)) {
+	if (e.serial != 0 && !lh_tune_busy(sm) && lh_channel(sm, &e, -1, &ch)) {
 		if (vfo ? VFO_AVAILABLE : read_zone(e.zone, &z) && (pos = zone_find(&z, e.number)) >= 0) {
 			why = lh_resolve(sm, &e, &ch, kind == RADIO_LH_REPLY, &o);
 		}
@@ -13551,31 +13597,6 @@ static __attribute__((noinline)) void lh_tune(radio_sm_t *sm, const radio_req_t 
 #endif
 #if CONFIG_DMR
 	sm->manual = false;	// a talkgroup chosen by hand before: this one replaces it
-#endif
-#if CONFIG_QUICK_WATCH && CONFIG_SCAN
-	if (kind == RADIO_LH_TALK) {
-		lh_end(sm);
-		if (slot >= 0) {
-			sm->quickwatch.ptt_at = (uint8_t)slot;
-			sm->quickwatch.marker_guard_ms = 0;
-			(void)quickwatch_tune(sm, (uint8_t)slot, now_ms);
-		} else {
-			quickwatch_vfo_restore(sm);
-			set_zone(sm, e.zone, &z);
-			set_channel(sm, (uint16_t)pos, &ch);
-			tune(sm, now_ms);
-		}
-		sm->scan.phase = SCAN_PH_HOLD;
-		sm->scan.phase_ms = now_ms;
-#if CONFIG_DMR
-		if (e.mode == RADIO_MODE_DMR && why != RADIO_PTTR_PRIVATE && why != RADIO_PTTR_NO_TARGET &&
-		    why != RADIO_PTTR_ALL_CALL) {
-			dmr_set_manual(sm, e.dst, false, 0, false);
-		}
-		dmr_call_reply_cancel();
-#endif
-		return;
-	}
 #endif
 #if CONFIG_SCAN
 	// Dual watch and Quick Watch put both VFOs back as they were
@@ -14902,7 +14923,11 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SCAN
 #if CONFIG_DUAL_WATCH
 	if (dual_running(sm)) {
-		dual_talk(sm, now_ms);
+		if (!dual_talk(sm, now_ms)) {
+			radio_ysf_wx_disarm();
+			ptt_untuned(sm);
+			return;
+		}
 	} else
 #endif
 	if (scan_on(&sm->scan)) {

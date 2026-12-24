@@ -1134,11 +1134,10 @@ void radio_req_scan_heard(uint32_t number);
 // full, and the caller sends it again before it reports its keys as done
 bool radio_req_last_heard_row(uint32_t serial, uint8_t seq);
 // OK on an entry (RADIO_LH_GO): tunes its channel, with a temporary target that answers it. RADIO_LH_REPLY: a private
-// call to its caller. RADIO_LH_TALK: Quick Watch goes on, and stays on the entry's channel. PTT then transmits as on any
-// channel. An entry that can't be answered is only tuned; one whose channel was edited, deleted or moved, or a radio
+// call to its caller. PTT then transmits as on any channel. An entry that can't be answered is only tuned; one whose channel was edited, deleted or moved, or a radio
 // that is busy, changes nothing and says so (view.ptt_refused). Nothing is transmitted. seq and the result as for
 // radio_req_last_heard_row
-enum { RADIO_LH_GO, RADIO_LH_REPLY, RADIO_LH_TALK };
+enum { RADIO_LH_GO, RADIO_LH_REPLY };
 bool radio_req_last_heard_tune(uint32_t serial, uint8_t kind, uint8_t seq);
 // The UI has handled `count` key events (input_keys_taken) and posted what they ask for. shown: the view.lh_target_rev
 // of the PTT line on the screen now, 0 when it shows none, RADIO_LH_DARK. Sent when either changes. False: ask again
@@ -1157,8 +1156,6 @@ enum {
 	RQW_SWAP,	// exchange two filled slots: arg2 = a | (b << 8)
 	RQW_FREEZE,	// arg2 = 1: Auto does not move the marker (slot menu, picker, Last heard)
 	RQW_PTT_GATE,	// arg2 = 1: PTT does not key (Empty, picker, Last heard page, Missing)
-	RQW_TALK_CH	// arg2 = channel number: tune a Last heard channel that is in no slot; keep SCAN_QUICK. Not with
-			// CONFIG_LAST_HEARD (RADIO_LH_TALK)
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
@@ -1225,13 +1222,6 @@ static inline void radio_req_quickwatch_ptt_gate(bool inhibit)
 {
 	radio_req_quickwatch(RQW_PTT_GATE, inhibit ? 1u : 0u);
 }
-#if !CONFIG_LAST_HEARD
-// Talk here on a Last heard channel that is in no slot: tune it and stay in Quick Watch
-static inline void radio_req_quickwatch_talk(uint32_t number)
-{
-	radio_req_quickwatch(RQW_TALK_CH, number);
-}
-#endif
 static inline void radio_req_quickwatch_swap(uint8_t a, uint8_t b)
 {
 	radio_req_quickwatch(RQW_SWAP, (uint32_t)a | ((uint32_t)b << 8));

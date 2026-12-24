@@ -213,12 +213,17 @@ void radio_ysf_channel(uint16_t number)
 }
 
 // The stored channel's DG-IDs, voice mode and deviation, including its quick overrides.
+void radio_ysf_default_settings(radio_ysf_settings_t *out)
+{
+	*out = (radio_ysf_settings_t){ .rx_dgid = set.rx_dgid, .tx_dgid = set.tx_dgid,
+				       .voice = set.voice, .narrow = set.narrow };
+}
+
 void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_settings_t *p)
 {
 	ysf_chan_t yc;
 
-	*p = (radio_ysf_settings_t){ .rx_dgid = set.rx_dgid, .tx_dgid = set.tx_dgid,
-				      .voice = set.voice, .narrow = set.narrow };
+	radio_ysf_default_settings(p);
 	if (ysf_chan_load(number, ch, &yc))
 		*p = (radio_ysf_settings_t){ .rx_dgid = yc.rx_dgid, .tx_dgid = yc.tx_dgid,
 					      .voice = yc.voice, .narrow = yc.narrow };

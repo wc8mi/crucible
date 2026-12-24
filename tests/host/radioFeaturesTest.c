@@ -3683,50 +3683,6 @@ static void test_quickwatch_ptt_gate(void)
 	req(RREQ_SCAN, RSCAN_CANCEL);
 	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 }
-
-// A5: Talk here on a Last heard channel that is in no slot still tunes it and keeps SCAN_QUICK
-static void test_quickwatch_talk_unpinned(void)
-{
-	enum { W8EAP = 3100002 };
-	start();
-	chans[5].mode = RADIO_MODE_DMR;
-	chans[5].rx_tone = chans[5].tx_tone = no_tone;
-	chans[5].contact = 1;
-	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), ((uint32_t)0 << 16) | 6u);
-	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), ((uint32_t)0 << 16) | 1u);
-	req(RREQ_SCAN, RSCAN_QUICK);
-	CHECK(sm.view.scan == SCAN_QUICK);
-	signal_on(0, 438500000, 30, no_tone);
-	hw.sig[0].tdma = true;
-	memset(&air, 0, sizeof air);
-	air.on = true;
-	air.hz = 438500000;
-	air.t0 = now + 300;
-	air.src = W8EAP;
-	air.dst = 91;
-	air.lc_at = 1;
-	for (int i = 0; i < 600 && !(sm.view.scan_phase == SCAN_PH_HOLD && HEARD(0).number == 6); i++) {
-		run(25);
-	}
-	CHECK(HEARD(0).number == 6 && sm.view.channel_number == 6);
-	air_off();
-	hw.sig[0].hz = 0;
-	req2(RREQ_QUICKWATCH, RQW_UNPIN_CH, 6u);
-	CHECK(sm.quickwatch.count == 1 && sm.quickwatch.pin[1].number == 1);
-	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 1u);	// remaining slot, channel 1
-	run(50);
-	CHECK(sm.view.channel_number == 1 && sm.view.scan == SCAN_QUICK);
-#if CONFIG_LAST_HEARD
-	req2(RREQ_LH_TUNE, RADIO_LH_TALK, HEARD_PICK(0));
-#else
-	req2(RREQ_QUICKWATCH, RQW_TALK_CH, HEARD_PICK(0));
-#endif
-	run(50);
-	CHECK(sm.view.scan == SCAN_QUICK && sm.view.channel_number == 6);
-	CHECK(sm.view.state != RS_TX);
-	req(RREQ_SCAN, RSCAN_CANCEL);
-	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
-}
 #endif
 
 #if CONFIG_LAST_HEARD
@@ -4703,7 +4659,7 @@ static void test_last_heard_tune_refused(void)
 			continue;
 #endif
 		}
-		for (int kind = RADIO_LH_GO; kind <= RADIO_LH_TALK; kind++) {
+		for (int kind = RADIO_LH_GO; kind <= RADIO_LH_REPLY; kind++) {
 			req2(RREQ_LH_TUNE, kind | (90 + kind) << 8, sm.lh[0].serial);
 			CHECK(sm.view.lh_ack == 90 + kind && sm.view.ptt_refused_seq == ++seq);
 			CHECK(sm.view.ptt_refused == RADIO_PTTR_CHANGED && sm.view.lh_tunes == tunes);
@@ -5079,44 +5035,9 @@ static void test_last_heard_row_quickwatch(void)
 #endif
 
 #if CONFIG_QUICK_WATCH && CONFIG_SCAN
-// Talk here on an entry in Quick Watch: one request that tunes the channel, marks its slot and calls the group heard,
-// in a slot or not. Quick Watch goes on. One that can't be carried out says so
-static void test_last_heard_talk(void)
+// PTT on the Quick Watch page with the page's own hold on it: the entry highlighted, not the page, decides
+static void test_last_heard_page_ptt(void)
 {
-	for (int slot = 0; slot < 2; slot++) {
-		lh_start();
-		lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
-		if (slot) {
-			req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), 6u);
-		}
-		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), 1u);
-		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), 2u);
-		req(RREQ_SCAN, RSCAN_QUICK);
-		run(300);
-		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), slot ? 1u : 0u);
-		run(50);
-		uint8_t tunes = sm.view.lh_tunes, seq = sm.view.ptt_refused_seq;
-		CHECK(sm.view.scan == SCAN_QUICK && sm.view.channel_number == 1);
-		lh_highlight(0);
-		lh_report(0);
-		req2(RREQ_LH_TUNE, RADIO_LH_TALK | 33 << 8, sm.view.lh_row);
-		run(100);
-		CHECK(sm.view.lh_ack == 33 && sm.view.lh_row == 0 && sm.view.scan == SCAN_QUICK && sm.view.lh_tunes == tunes);
-		CHECK(sm.view.channel_number == 6 && sm.view.dmr.target_id == 91 && sm.view.ptt_refused_seq == seq);
-		if (slot) {
-			CHECK(sm.quickwatch.ptt_at == 0 && lh_calls(438500000, 91, false, 1, 1) && sm.view.scan == SCAN_QUICK);
-		}
-		// It left the list since the menu opened, or its channel changed
-		req2(RREQ_LH_TUNE, RADIO_LH_TALK, 0xFFFFFFF0u);
-		chans[6].rx_hz = 438512500;
-		req2(RREQ_LH_TUNE, RADIO_LH_TALK, sm.lh[0].serial);
-		chans[6].rx_hz = 438500000;
-		CHECK(sm.view.ptt_refused_seq == (uint8_t)(seq + 2) && sm.view.ptt_refused == RADIO_PTTR_CHANGED);
-		CHECK(sm.view.scan == SCAN_QUICK);
-		req(RREQ_SCAN, RSCAN_CANCEL);
-		req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
-	}
-	// PTT with the page's own hold on it: the entry, not the page, decides
 	lh_start();
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (5u << 8)), 6u);
 	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), 1u);
@@ -10554,6 +10475,86 @@ static void test_voice_area_load(void)
 }
 #endif
 
+#if CONFIG_SCAN && (CONFIG_QUICK_WATCH || CONFIG_DUAL_WATCH)
+// PTT asked for a channel that can't be tuned: refused where the receiver is, and nothing is sent there
+static void ptt_untuned(uint16_t at)
+{
+	int tx = hw.tx_calls;
+	beep_stats_t was, is;
+	beep_get_stats(&was);
+	CHECK(sm.view.channel_number == at);
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(!sm.ptt && hw.tx_calls == tx && sm.view.state != RS_TX && sm.view.state != RS_TX_DENIED);
+	beep_get_stats(&is);
+	CHECK(is.played != was.played);
+#if CONFIG_LAST_HEARD
+	CHECK(sm.view.ptt_refused == RADIO_PTTR_CHANGED);
+#endif
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(!sm.ptt && hw.tx_calls == tx);
+}
+
+static void ptt_sends(uint32_t hz)
+{
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_hz == hz);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state != RS_TX);
+}
+#endif
+
+#if CONFIG_SCAN && CONFIG_QUICK_WATCH
+// The marked slot's channel is gone while the receiver is on another slot
+static void test_quickwatch_ptt_untuned(void)
+{
+	start();
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (0u << 8)), 1u);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (4u << 8)), 5u);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	run(300);
+	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0u);
+	run(50);
+	for (int i = 0; i < 400 && sm.quickwatch.at != 1; i++) {
+		run(25);
+	}
+	CHECK(sm.quickwatch.at == 1 && sm.quickwatch.ptt_at == 0);
+	used[1] = false;
+	ptt_untuned(5);
+	CHECK(sm.view.scan == SCAN_QUICK);
+	used[1] = true;
+	ptt_sends(146520000);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+}
+#endif
+
+#if CONFIG_DUAL_WATCH
+// The selected channel of the pair is gone while the receiver is on the other
+static void test_dual_ptt_untuned(void)
+{
+	start();
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+	for (int i = 0; i < 400 && sm.view.channel_number != 5; i++) {
+		run(25);
+	}
+	CHECK(sm.view.scan == SCAN_DUAL);
+	used[1] = false;
+	ptt_untuned(5);
+	CHECK(sm.view.scan == SCAN_OFF);
+	ptt_sends(145500000);	// the watch is over: the channel the screen names
+	used[1] = true;
+	req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+	run(200);
+	ptt_sends(146520000);
+	req2(RREQ_DUAL, 0, 0);
+}
+#endif
+
 int main(void)
 {
 #if CONFIG_TONE_SEARCH
@@ -10614,11 +10615,17 @@ int main(void)
 	test_last_heard_endings();
 	test_last_heard_requests();
 #if CONFIG_QUICK_WATCH && CONFIG_SCAN
-	test_last_heard_talk();
+	test_last_heard_page_ptt();
 	test_last_heard_quickwatch_vfo();
 	test_last_heard_row_quickwatch();
 #endif
 	test_key_order();
+#endif
+#if CONFIG_DUAL_WATCH
+	test_dual_ptt_untuned();
+#endif
+#if CONFIG_QUICK_WATCH && CONFIG_SCAN
+	test_quickwatch_ptt_untuned();
 #endif
 #if CONFIG_QUICK_WATCH
 	test_quickwatch_scan();
@@ -10627,7 +10634,6 @@ int main(void)
 	test_quickwatch_decoded_other();
 	test_quickwatch_marker_guard();
 	test_quickwatch_ptt_gate();
-	test_quickwatch_talk_unpinned();
 #endif
 	test_scan_software_ctcss();
 	test_zone_priority_watch();

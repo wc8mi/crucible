@@ -1956,11 +1956,6 @@ msgid "Reply privately"
 msgstr "个呼回复"
 
 #: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_TALK"
-msgid "Talk here"
-msgstr "Talk here"
-
-#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_ROW_PIN_SLOT"
 msgid "Pin to slot "
 msgstr "Pin to slot "

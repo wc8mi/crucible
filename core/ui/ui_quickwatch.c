@@ -288,7 +288,6 @@ static bool qw_pick_set;	// true: Set channel into qw_menu_slot; false: Add to l
 enum {
 	QW_MENU_HOLD, QW_MENU_SET, QW_MENU_ADD, QW_MENU_UP, QW_MENU_DOWN, QW_MENU_CLEAR, QW_MENU_N
 };
-enum { QW_LH_TALK, QW_LH_PIN, QW_LH_N };
 
 static int qw_content_y0(void)
 {
@@ -1281,7 +1280,10 @@ static bool qw_live_key(const input_event_t *ev)
 	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
 #if QW_LH_FOCUS
 		if (qw_lh_focus) {
-			ui_push(SCR_QUICKWATCH_LH, 0);
+			if (qw.count < QUICKWATCH_MAX)
+				ui_push(SCR_QUICKWATCH_LH, 0);
+			else
+				ui_toast(TR(QUICKWATCH_TOAST_FULL, "Slots full"));
 			return true;
 		}
 #endif
@@ -1588,19 +1590,6 @@ int ui_quickwatch_free(void)
 	return quickwatch_lowest_free(&qw);
 }
 
-// A5: stay in Quick Watch and tune that channel, even when its slot was cleared. One request holds the channel and whom
-// PTT calls there, so neither can be missing
-void ui_quickwatch_talk(const last_heard_t *e)
-{
-	qw_refresh();
-	int slot = quickwatch_find_channel(&qw, e->number);
-	if (slot >= 0)
-		qw.ptt_at = (uint8_t)slot;
-	ui_lh_tune(e->serial, RADIO_LH_TALK);
-	while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE && ui_frame()->scr != SCR_HOME)
-		ui_pop();
-}
-
 void ui_quickwatch_pin(const last_heard_t *e)
 {
 	channel_t ch;
@@ -1629,50 +1618,26 @@ void ui_quickwatch_pin(const last_heard_t *e)
 
 static uint16_t qw_lh_count(void)
 {
-	return qw.count < QUICKWATCH_MAX ? QW_LH_N : 1u;
+	return 1;
 }
 
 static void qw_lh_item(uint16_t i, ui_item_t *it)
 {
 	item_num_set(it, (uint16_t)(i + 1u));
-	if (i == QW_LH_TALK)
-		str_copy(it->label, sizeof it->label, TR(QUICKWATCH_ROW_TALK, "Talk here"));
-	else {
-		sbuf_t b;
-		sb_init(&b, it->label, sizeof it->label);
-		sb_str(&b, TR(QUICKWATCH_ROW_PIN_SLOT, "Pin to slot "));
-		int free = quickwatch_lowest_free(&qw);
-		sb_u32(&b, free >= 0 ? (uint32_t)free + 1u : 1u, 1);
-	}
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_str(&b, TR(QUICKWATCH_ROW_PIN_SLOT, "Pin to slot "));
+	int free = quickwatch_lowest_free(&qw);
+	sb_u32(&b, free >= 0 ? (uint32_t)free + 1u : 1u, 1);
 }
 
 static void qw_lh_select(uint16_t i, bool hold)
 {
+	(void)i;
 	(void)hold;
 	const radio_view_t *v = ui_view();
 	unsigned row = ui_scan_heard_row(v, ui_st.scan_sel);
 	uint16_t number = v->scan_heard[row];
-	if (i == QW_LH_TALK) {
-		// A5: stay in Quick Watch and tune that channel, even when its slot was cleared
-		qw_refresh();
-		int slot = number != 0 ? quickwatch_find_channel(&qw, number) : -1;
-		if (slot >= 0)
-			qw_set_marker((uint8_t)slot, false);
-		else if (number != 0)
-			radio_req_quickwatch_talk(number);
-#if CONFIG_DMR
-		{
-			radio_scan_heard_t e;
-			if (ui_svc_scan_heard(row, &e) && e.mode == RADIO_MODE_DMR && e.tg != 0)
-				(void)ui_svc_talk_to(e.tg, false, UI_TALK_TEMPORARY);
-		}
-#endif
-		qw_lh_leave();
-		while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE &&
-		       ui_frame()->scr != SCR_HOME)
-			ui_pop();
-		return;
-	}
 	channel_t ch;
 	if (!codeplug_channel(number, &ch)) {
 		ui_toast(TR(QUICKWATCH_TOAST_CANT_PIN, "Can't pin that channel"));

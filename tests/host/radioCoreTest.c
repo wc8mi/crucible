@@ -1373,21 +1373,35 @@ static void test_pa_last_heard(uint32_t uhf)
 		const radio_req_t hold = { .type = RREQ_PA_STORE_HOLD, .arg = 23, .arg2 = uhf };
 		radio_sm_request(&sm, &hold, now);
 		CHECK(sm.view.pa_store_held && sm.view.lh_row == 0);
+		uint8_t tunes = sm.view.lh_tunes;
+		radio_req_last_heard_tune(serial, RADIO_LH_GO, 77);	// OK is answered, or the UI would send it for good
+		CHECK(sm.view.lh_ack == 77 && sm.view.lh_tunes == tunes && sm.view.ptt_refused_seq == (uint8_t)(seq + 1));
 		req(RREQ_PTT, 1);
 		sm.lh_live = sm.lh[0].serial;	// a call whose end is not in the list yet: written after the hold
 		const uint32_t written = sm.heard_seq;
 		now += RADIO_LH_ROW_MS + 1000u;
 		radio_sm_poll(&sm, now);
 		radio_sm_tick(&sm, now);
-		CHECK(!hw.keyed && sm.view.ptt_refused_seq == seq && sm.view.lh_rev == rev && sm.heard_seq == written);
+		CHECK(!hw.keyed && sm.view.ptt_refused_seq == (uint8_t)(seq + 1) && sm.view.lh_rev == rev && sm.heard_seq == written);
 		req(RREQ_PTT, 0);
 		req(RREQ_PA_STORE_HOLD, -23);
 		radio_sm_tick(&sm, ++now);
 		CHECK(sm.heard_seq != written && sm.lh_live == 0);
 		req(RREQ_PTT, 1);
-		CHECK(hw.keyed && sm.view.ptt_refused_seq == seq);
+		CHECK(hw.keyed && sm.view.ptt_refused_seq == (uint8_t)(seq + 1));
 		req(RREQ_PTT, 0);
 	}
+}
+#endif
+
+#if CONFIG_LAST_HEARD
+// OK on an entry while a test has the radio: answered and refused, and the test goes on
+static void lh_tune_refused(void)
+{
+	uint8_t tunes = sm.view.lh_tunes, refused = sm.view.ptt_refused_seq, ack = (uint8_t)(sm.view.lh_ack + 5u);
+	radio_req_last_heard_tune(1, RADIO_LH_GO, ack);
+	CHECK(sm.view.lh_ack == ack && sm.view.lh_tunes == tunes && sm.view.ptt_refused_seq == (uint8_t)(refused + 1));
+	CHECK(sm.view.ptt_refused == RADIO_PTTR_CHANGED);
 }
 #endif
 
@@ -14526,6 +14540,10 @@ static void test_p25_parrot(void)
 	CHECK(radio_mic_gain() == MIC_GAIN_UNITY);
 	CHECK(radio_req_p25_parrot(P25_PARROT_OPEN, false, -25));
 	CHECK(sm.p25_parrot && !radio_p25_running() && !sm.dmr_running);
+#if CONFIG_LAST_HEARD
+	lh_tune_refused();
+	CHECK(sm.p25_parrot);
+#endif
 	req(RREQ_PTT, 1);
 	req(RREQ_SCAN, RSCAN_ZONE);
 	aud.feed = true;
@@ -16759,6 +16777,29 @@ static void test_ysf_wx(void)
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
 	run(50);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	// Dual watch with the selected channel gone from the codeplug: refused, never sent on the channel being heard
+	setup_codeplug();
+	add(1, "YSF other", 446200000, RADIO_MODE_DMR, false, 2);
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[1].kind = chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[1].system = chans[3].system = 0xFF;
+	stored_ysf[1] = stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	start();
+	const radio_dual_ref_t pair[2] = { { false, 0, 2 }, { false, 0, 0 } };
+	radio_req_dual(pair, 0);
+	for (int i = 0; i < 4000 / RADIO_POLL_MS && sm.view.channel_number != 1; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 1);
+	used[3] = false;
+	keyed0 = hw.tx_calls;
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	CHECK(hw.tx_calls == keyed0 && sm.view.state != RS_TX);
+	run(300);
+	CHECK(hw.tx_calls == keyed0 && sm.view.state != RS_TX);
+	used[3] = true;
+	radio_req_dual(NULL, 0);
+#endif
 }
 
 #if !RCT_HRC_AIR
@@ -18000,6 +18041,70 @@ static void lha_run(const lha_mode_t *m, const lha_case_t *cases, unsigned n)
 	(void)m->heard();
 }
 
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+// An entry of a VFO: that VFO's own settings, copied from a channel, decide the code, whatever is tuned. ca and cb: a
+// call heard on the receive code of VFO A's channel and of VFO B's, answered with its transmit code
+static void lha_vfos(const lha_mode_t *m, const lha_case_t *ca, const lha_case_t *cb)
+{
+	const lha_case_t *c[2] = { ca, cb };
+	uint32_t serial[2];
+	start();
+	aud.feed = true;
+	for (unsigned i = 0; i < 2; i++) {
+		if (sm.vfo_idx != i) {
+			req(RREQ_VFO, 1);
+			req(RREQ_VFO_SWAP, 0);
+		}
+		req(RREQ_VFO, 0);
+		m->codes(c[i]->rx, c[i]->tx);
+		req(RREQ_ZONE_POS, 0);
+		req(RREQ_ZONE_POS, 2);
+		run(50);
+		req(RREQ_VFO_COPY, 0);
+		run(50);
+		CHECK(sm.view.vfo && sm.vfo_idx == i && sm.view.ch.mode == m->mode);
+	}
+	for (unsigned i = 0; i < 2; i++) {
+		last_heard_t e = { .mode = m->mode, .rx_hz = 446100000, .id = 1234 + i, .dst = c[i]->dst, .code = c[i]->heard,
+				   .flags = i != 0 ? LAST_HEARD_VFO | LAST_HEARD_VFO_B : LAST_HEARD_VFO };
+		bool moved;
+		strcpy(e.call, i != 0 ? "N1ABD" : "N1ABC");
+		strcpy(e.to, c[i]->to != NULL ? c[i]->to : "");
+		(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+		serial[i] = sm.lh[0].serial;
+	}
+	for (unsigned from = 0; from < 3; from++) {	// from a channel, from VFO A, from VFO B
+		for (unsigned i = 0; i < 2; i++) {
+			lha_row(0);
+			req(RREQ_VFO, from != 0);
+			if (from != 0 && sm.vfo_idx != from - 1u) {
+				req(RREQ_VFO_SWAP, 0);
+			}
+			if (from == 0) {
+				req(RREQ_ZONE_POS, 0);
+			}
+			run(100);
+			lha_row(serial[i]);
+			bool here = from == i + 1u;
+			CHECK(sm.view.lh_why == (here ? RADIO_PTTR_HERE : RADIO_PTTR_TUNE) && sm.view.lh_to.tx_code == c[i]->sent);
+			if (sm.view.lh_to.tx_code != c[i]->sent) {
+				printf("  mode %u from %u to %u: why %u code %x\n", m->mode, from, i, sm.view.lh_why, sm.view.lh_to.tx_code);
+			}
+			if (!here) {
+				lha_tune(serial[i], false);
+			}
+			CHECK(sm.view.vfo && sm.vfo_idx == i && lha_calls(m, c[i]->dst, c[i]->to, false, c[i]->sent));
+		}
+	}
+	// A VFO without a channel's settings has the mode's defaults, not those of the VFO that is tuned
+	CHECK(sm.vfo_idx == 1);
+	sm.vfo_memory[0].mode = 0;
+	lha_row(serial[0]);
+	CHECK(sm.view.lh_why == RADIO_PTTR_TUNE);
+	lha_row(0);
+}
+#endif
+
 #if CONFIG_P25
 static void lha_p25_codes(uint16_t rx, uint16_t tx)
 {
@@ -18042,6 +18147,10 @@ static void test_p25_last_heard(void)
 	start();
 	far_begin(P25_NAC_DEFAULT, 1001, false, 1);
 	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+	static const lha_case_t vfo_a = { 0x293, 0x2B0, 0x293, 5001, NULL, 0, RADIO_PTTR_HERE, 0x2B0 }, vfo_b = { 0x2A0, 0x2A1, 0x2A0, 5002, NULL, 0, RADIO_PTTR_HERE, 0x2A1 };
+	lha_vfos(&m, &vfo_a, &vfo_b);
+#endif
 	// A radio's id is 24 bits: 65535 is a caller like any other, not the all-call talk group
 	lha_p25_codes(0x293, 0x293);
 	start();
@@ -18093,6 +18202,10 @@ static void test_nxdn_last_heard(void)
 	start();
 	nfar_begin(true, 1, 2001, false, 1);
 	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+	static const lha_case_t vfo_a = { 5, 7, 5, 5001, NULL, 0, RADIO_PTTR_HERE, 7 }, vfo_b = { 8, 9, 8, 5002, NULL, 0, RADIO_PTTR_HERE, 9 };
+	lha_vfos(&m, &vfo_a, &vfo_b);
+#endif
 	nfar_stop();
 	memset(stored_nxdn, 0, sizeof stored_nxdn);
 	setup_codeplug();
@@ -18136,6 +18249,10 @@ static void test_ysf_last_heard(void)
 	yfar_begin(0);
 	lha_ysf_calls = 0;
 	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+	static const lha_case_t vfo_a = { 5, 7, 5, 0, NULL, 0, RADIO_PTTR_HERE, 7 }, vfo_b = { 8, 9, 8, 0, NULL, 0, RADIO_PTTR_HERE, 9 };
+	lha_vfos(&m, &vfo_a, &vfo_b);
+#endif
 	yfar_stop();
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
@@ -18509,6 +18626,10 @@ static void test_m17_last_heard(void)
 	memset(&mrx_got, 0, sizeof mrx_got);
 	CHECK(m17_engine_begin(&mrx, &fake_air1, &fc, &mrx_hooks, NULL));
 	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+	static const lha_case_t vfo_a = { 5, 5, 5, 0, "#NET", 0, RADIO_PTTR_HERE, 5 }, vfo_b = { 8, 8, 8, 0, "#NET", 0, RADIO_PTTR_HERE, 8 };
+	lha_vfos(&m, &vfo_a, &vfo_b);
+#endif
 	m17_engine_end(&mrx);
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
@@ -23218,6 +23339,11 @@ static void test_mic_test(void)
 	aud.feed = true;
 	aud.mic = talk;
 	run(2000);
+#if CONFIG_LAST_HEARD
+	lh_tune_refused();
+	run(500);
+	CHECK(sm.mic_test && !sm.mic_test_stalled && !sm.deny_led);	// its audio stream goes on
+#endif
 	mic_test_view_t v;
 	mic_test_view(&v);
 	CHECK(v.running && v.blocks >= 90 && v.clips == 0 && v.gain_db == 0);
