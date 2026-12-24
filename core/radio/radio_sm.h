@@ -961,9 +961,9 @@ uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own);
 void radio_sm_tx_block(bool on);
 // The number radio_press_mark answers with from now on (radio_task.c, under its lock)
 void radio_sm_press_mark(uint32_t mark);
-// A block began since the last pass, and may be over already: the hotspot's armed keying goes, after the transmission
-// that is on the air
-void radio_sm_tx_blocked(radio_sm_t *sm);
+// A block began since the last pass, and may be over already: a press still waiting to talk on a DMR channel is refused
+// until it is let go, and the hotspot's armed keying goes, after the transmission that is on the air
+void radio_sm_tx_blocked(radio_sm_t *sm, uint32_t now_ms);
 // The block is off and transmitting allowed again. A press held since before doesn't key now: it is refused until it is
 // let go. The hotspot's keying is armed again
 void radio_sm_tx_unblocked(radio_sm_t *sm, uint32_t now_ms);

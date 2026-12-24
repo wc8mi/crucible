@@ -10798,9 +10798,34 @@ static void drop_refused(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
-void radio_sm_tx_blocked(radio_sm_t *sm)
-{
 #if CONFIG_DMR
+// A press that waits on a DMR channel for a free slot, the repeater or the talk permit shows as RS_TX with the board's
+// keying armed, but its voice hasn't started: a block ends it, and it waits for its release. A repeater wake-up it sent
+// finishes the burst on the air and isn't sent again
+static void drop_waiting(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->ptt || radio_owned_ptt(sm) || !sm->dmr_running || sm->hotspot || sm->view.state != RS_TX ||
+			(sm->view.dmr.state != RDMR_TX_WAIT && sm->view.dmr.state != RDMR_TX_PERMIT)) {
+		return;
+	}
+	sm->press_wait |= sm->ptt_from;
+#if CONFIG_DMR_TRUNK
+	t3_ptt_up(sm, now_ms);
+#endif
+	dmr_call_ptt_drop();
+	ptt_release(sm, false, now_ms);
+	if (sm->view.state != RS_TX) {
+		sm->ptt = true;		// down until the user lets go
+		deny(sm, TXDENY_INHIBIT);
+	}
+}
+#endif
+
+void radio_sm_tx_blocked(radio_sm_t *sm, uint32_t now_ms)
+{
+	sm->led_now = now_ms;
+#if CONFIG_DMR
+	drop_waiting(sm, now_ms);
 #if CONFIG_SFR
 	if (sm->sfr_rpt) {
 		radio_sfr_view_t v;

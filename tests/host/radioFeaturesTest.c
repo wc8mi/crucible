@@ -6324,6 +6324,102 @@ static void test_blocked_other_source(void)
 	start();
 }
 
+// The same with a press that waits for the talk permit as the block begins: refused as it is lifted, and the same source
+// sending it again changes nothing
+static void set_begin_local(radio_settings_t *s) { s->sig_fm[SIG_EV_BEGIN] = SIG_OUT_LOCAL; }
+
+static void test_blocked_waiting(void)
+{
+	uint32_t caps = board.caps;
+
+	// FM, the start tone before the carrier: the same source's repeats stay refused once another source has talked
+	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
+	start();
+	settings(set_begin_local);
+	ptt_by(RADIO_PRESS_NET, true, false);
+	run(10);
+	int calls = hw.tx_calls;
+	CHECK(sm.view.state != RS_TX && sm.fm_pre_ms != 0);
+	radio_sm_tx_block(true);
+	radio_sm_tx_blocked(&sm, now);
+	radio_sm_tx_block(false);
+	radio_sm_tx_unblocked(&sm, now);
+	CHECK(sm.view.state == RS_TX_DENIED && hw.tx_calls == calls);
+	ptt_by(RADIO_PRESS_KEY, true, false);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == calls + 1);
+	ptt_by(RADIO_PRESS_KEY, false, false);
+	run(1000);
+	ptt_by(RADIO_PRESS_NET, true, false);
+	run(1000);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == calls + 1);
+	ptt_by(RADIO_PRESS_NET, false, false);
+	ptt_by(RADIO_PRESS_NET, true, false);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == calls + 2);
+	ptt_by(RADIO_PRESS_NET, false, false);
+	run(1000);
+	board.caps = caps;
+
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	unsigned begins = sim.tx_begins;
+	radio_req_t r = { .type = RREQ_PTT, .arg = 1, .arg2 = RADIO_PTT_FROM(RADIO_PTT_REMOTE, RADIO_PRESS_NET) };
+	radio_sm_request(&sm, &r, now);
+	run(10);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT);
+	radio_sm_tx_block(true);
+	radio_sm_tx_blocked(&sm, now);
+	CHECK(sm.view.state == RS_TX_DENIED);
+	radio_sm_tx_block(false);
+	radio_sm_tx_unblocked(&sm, now);
+	CHECK(sm.view.state == RS_TX_DENIED);
+	radio_sm_request(&sm, &r, now);
+	run(1000);
+	CHECK(sm.view.state == RS_TX_DENIED && sim.tx_begins == begins);
+	ptt_by(RADIO_PRESS_KEY, true, false);
+	run(1000);
+	CHECK(sm.view.state == RS_TX && sim.tx_begins == begins + 1);
+	ptt_by(RADIO_PRESS_NET, false, false);
+	CHECK(sm.view.state == RS_TX);
+	ptt_by(RADIO_PRESS_KEY, false, false);
+	run(1000);
+	CHECK(sm.view.state == RS_IDLE && sim.tx_begins == begins + 1);
+	board.caps = caps;
+
+	// Waiting for a repeater to wake: the burst on the air is the last one, and the press doesn't talk if it answers
+	start();
+	uint32_t hz = chans[6].tx_hz;
+	chans[6].tx_hz = 443500000;	// split: through a repeater
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	begins = sim.tx_begins;
+	radio_sm_request(&sm, &r, now);
+	run(10);
+	CHECK(sm.view.state == RS_TX && sm.view.dmr.state == RDMR_TX_WAIT && sim.tx_begins == begins + 1);
+	radio_sm_tx_block(true);
+	radio_sm_tx_blocked(&sm, now);
+	radio_sm_tx_block(false);
+	radio_sm_tx_unblocked(&sm, now);
+	radio_sm_request(&sm, &r, now);
+	run(3000);
+	CHECK(sm.view.state != RS_TX && sim.tx_begins == begins + 1);
+	radio_sm_request(&sm, &r, now);
+	run(1000);
+	CHECK(sm.view.state != RS_TX && sim.tx_begins == begins + 1);
+	ptt_by(RADIO_PRESS_KEY, true, false);
+	run(100);
+	CHECK(sm.view.state == RS_TX && sim.tx_begins == begins + 2);
+	ptt_by(RADIO_PRESS_NET, false, false);
+	ptt_by(RADIO_PRESS_KEY, false, false);
+	run(4000);
+	chans[6].tx_hz = hz;
+	start();
+}
+
 static void test_roger_burst(void)
 {
 	start();
@@ -9147,6 +9243,7 @@ int main(void)
 	test_roger_burst();
 	test_blocked_press();
 	test_blocked_other_source();
+	test_blocked_waiting();
 	test_burst_key();
 	test_channel_burst();
 	test_burst_deadlines();

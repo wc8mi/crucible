@@ -443,8 +443,10 @@ request made under a block, or before one, is never sent after it, however late 
 - **Prefill.** A transmission that was queued but not started ends without a TX done event
   ([air-interface.md](air-interface.md)), so the next one can start.
 - **Held.** A PTT held through a block stays `tx_denied`, and nothing keys at the lift: the user lets go and presses
-  again. That also holds for a PTT that waited to key (a start tone, a grant). A refused press doesn't take over or
-  extend a transmission of the radio's own or one that is ending.
+  again. That also holds for a PTT that waited to key (a start tone, a grant) or to talk on a DMR channel (a free slot,
+  the repeater, the talk permit), and it is dropped when the block begins. A repeater wake-up it sent finishes the
+  burst on the air and isn't sent again (`dmr_call_ptt_drop`), unless a new press goes on with it. A refused press
+  doesn't take over or extend a transmission of the radio's own or one that is ending.
 - **Releases** are never marked or refused.
 - **Hotspot keying.** On boards that key per burst, the armed keying is dropped in the first pass of the radio task after
   a block began, even if the block is gone by then, and armed again once the mark is not 0 and nothing from before the

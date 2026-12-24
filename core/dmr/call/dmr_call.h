@@ -282,6 +282,9 @@ bool dmr_call_start(void);
 void dmr_call_stop(void);
 
 void dmr_call_ptt(bool down);
+// PTT is refused while it waits to talk (TX inhibit), unlike a short press let go: a repeater wake-up isn't sent again
+// and the repeater's answer isn't reported. PTT pressed again before the wake-up ends goes on with it
+void dmr_call_ptt_drop(void);
 // Through a repeater, receive its outbound between our bursts (the modem's tx_listen_split) and wake it again when it drops
 // under our over (DMR_CALL_TX_DROP_MS). Default DMR_CALL_TX_LISTEN
 void dmr_call_set_tx_listen(bool on);

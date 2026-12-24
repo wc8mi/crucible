@@ -438,7 +438,7 @@ static bool __attribute__((noinline)) take_request(radio_req_t *req, bool *got)
 	}
 	xSemaphoreGive(view_lock);
 	if (stopped) {
-		radio_sm_tx_blocked(&sm);	// even if the block is over by now
+		radio_sm_tx_blocked(&sm, hal_millis());	// even if the block is over by now
 	}
 	if (turn) {
 		radio_sm_set_settings(&sm, &set, hal_millis());
