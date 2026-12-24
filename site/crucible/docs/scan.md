@@ -48,8 +48,31 @@ talkgroup and the channel codes. **ENC** shows that the call is encrypted. Each 
 - Push **Up** or **Down** to select a call. The title then shows the zone of the call.
 - Push **Back** to close the list.
 
-Before you select a call, **PTT** operates as usual. When a call is selected, **PTT** does not transmit. The bottom line
-shows the reason. After 30 s without a key, the selection ends.
+Before you select a call, **PTT** operates as usual. When a call is selected, the bottom line shows the talkgroup that
+**PTT** calls. If the line shows a reason, **PTT** does not transmit. After 30 s without a key, the selection ends.
+
+To answer a call from a different channel:
+
+1. Push **Up** or **Down** to select the call.
+2. Push **OK**. The radio goes to the channel of the call.
+3. Make sure that Home shows the correct talkgroup.
+4. Push **PTT** to speak.
+
+The talkgroup and the codes of the call are temporary. Push **Back** on Home to get your settings again. A change of
+channel also removes them.
+
+To call only the caller, push **#** and select **Reply privately**. On a radio without **#**, hold **OK**. Then push **PTT**.
+This is possible for DMR, P25, NXDN and M17 calls.
+
+| Bottom line | Cause |
+|---|---|
+| **Press OK to tune** | The call came on a different channel. |
+| **Use Reply privately** | The call was for one radio. |
+| **All call: no reply** | The call was for all radios. |
+| **No target to reply to** | The call has no talkgroup to answer. |
+| **Code differs** | The radio cannot find the correct code to send. |
+| **Code not heard** | The radio did not receive the color code or the timeslot. |
+| **Channel changed** | The channel is not the same as at the time of the call. |
 
 If you push **PTT** immediately after a different key, the radio can show **Press PTT again**. Release **PTT**, then push it
 again.
@@ -127,7 +150,7 @@ The view shows signal bars with a history fade. Only a real call stamps history 
 
 On a tall display, **Down** past the last slot opens **Last heard** under the slots. On a 128×64 display, **Down** past the last slot opens **Last heard** as a second page. **Back** returns to the slots.
 
-**OK** on a slot opens its menu. Select a call and push **#** to open **Talk here** and **Pin to slot**. On a radio without **#**, hold **OK**. **Talk here** stays in Quick Watch and tunes that channel.
+**OK** on a slot opens its menu. Select a call and push **#** to open **Reply privately**, **Talk here** and **Pin to slot**. On a radio without **#**, hold **OK**. **Talk here** stays in Quick Watch and tunes that channel.
 
 A 160×128 display shows one **Heard** line for the newest call. A 160×120 display keeps the bars and the PTT line.
 

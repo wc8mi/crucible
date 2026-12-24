@@ -496,6 +496,8 @@
  "screen.last_heard": "Ultima ricezione: le chiamate più recenti di tutti i canali",
  "screen.last_heard_row": "Ultima ricezione con una chiamata evidenziata",
  "screen.last_heard_refused": "Ultima ricezione dopo il PTT su una chiamata evidenziata",
+ "screen.last_heard_menu": "Menu di una chiamata evidenziata in Ultima ricezione",
+ "screen.last_heard_tuned": "Canale sintonizzato da Ultima ricezione, con i valori ricevuti",
  "screen.last_heard_empty": "Ultima ricezione ancora senza chiamate",
  "screen.zone_offer_channel": "Un canale offerto",
  "screen.banner_radio_check": "Controllo radio",

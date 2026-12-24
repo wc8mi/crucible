@@ -496,6 +496,8 @@
  "screen.last_heard": "Last heard: the newest calls on every channel",
  "screen.last_heard_row": "Last heard with a call highlighted",
  "screen.last_heard_refused": "Last heard after PTT on a highlighted call",
+ "screen.last_heard_menu": "The menu of a highlighted call in Last heard",
+ "screen.last_heard_tuned": "A channel tuned from Last heard, with the heard values",
  "screen.last_heard_empty": "Last heard with no calls yet",
  "screen.zone_offer_channel": "An offered channel",
  "screen.banner_radio_check": "Radio check",

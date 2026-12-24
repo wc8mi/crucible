@@ -496,6 +496,8 @@
  "screen.last_heard": "Última recepción: las llamadas más recientes de todos los canales",
  "screen.last_heard_row": "Última recepción con una llamada resaltada",
  "screen.last_heard_refused": "Última recepción tras pulsar PTT en una llamada resaltada",
+ "screen.last_heard_menu": "Menú de una llamada resaltada en Última recepción",
+ "screen.last_heard_tuned": "Canal sintonizado desde Última recepción, con los valores recibidos",
  "screen.last_heard_empty": "Última recepción sin llamadas todavía",
  "screen.zone_offer_channel": "Un canal ofrecido",
  "screen.banner_radio_check": "Comprobación de radio",
