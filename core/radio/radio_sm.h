@@ -305,8 +305,8 @@ typedef enum {
 	RREQ_PA_KEEPALIVE,
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted (its serial), 0 none; arg = the answer's view.lh_ack
-	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h)
-	RREQ_LH_TUNE,		// Last heard: tune the entry with serial arg2 and answer it; arg 1: a private call to its caller
+	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h); arg = view.lh_target_rev on its screen
+	RREQ_LH_TUNE,		// Last heard: tune the entry with serial arg2 and answer it; arg = RADIO_LH_GO/REPLY/TALK | view.lh_ack << 8
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -446,6 +446,7 @@ typedef struct {
 	radio_req_t key_wait;		// a press that waits for the keys before it (key_waits)
 	uint32_t key_wait_ms;		// ... since then
 	uint16_t keys_done;		// the key events the UI has handled
+	uint16_t lh_shown;		// ... and the view.lh_target_rev its screen shows then (radio_req_keys_done)
 	uint8_t key_lost, key_ack;	// key_order_t lost: the newest known, and the one a refusal has answered for
 	bool key_waits;
 	bool key_refused;		// the PTT held now was refused
@@ -958,6 +959,10 @@ static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+#if CONFIG_LAST_HEARD
+// Entry i of the list, the highlighted one as PTT has it. The caller reads it again when heard_seq moved meanwhile
+void radio_sm_last_heard(const radio_sm_t *sm, unsigned i, last_heard_t *out);
+#endif
 #if CONFIG_AIR
 // Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.
 #endif

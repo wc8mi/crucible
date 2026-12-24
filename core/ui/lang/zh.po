@@ -7836,11 +7836,6 @@ msgid "Direct"
 msgstr "直接"
 
 #: core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK 前往  返回 停止"
-
-#: core/ui/ui_screens.c
 msgctxt "LASTHEARD_HINT_SCAN"
 msgid "OK List  Back stop"
 msgstr "OK 列表  返回 停止"
@@ -7849,6 +7844,11 @@ msgstr "OK 列表  返回 停止"
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# 选项  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK 前往  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"

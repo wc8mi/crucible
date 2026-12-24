@@ -1550,6 +1550,64 @@ static const flow_t flows[] = {
 	  "down down down down down down down down down down down down down down down down down down down down",
 	  "lhrow=20 shows=20/20", 20, false },
 	{ "LH the key closes the list again", "lhkey", "lhkey", "screen=home", 1, false },
+	// PTT transmits only to what the screen shows
+	{ "LH PTT in the menu of an entry is refused", LH_THREE " lhkey down down ctx", "pttdown",
+	  "screen=last-heard-menu tx=0 refused=1 toast=Press_Back_first", 1, false },
+	{ "LH Back from the menu, and PTT calls the entry", LH_THREE " lhkey down down ctx pttdown pttup wait:3000", "back pttdown",
+	  "screen=last-heard tx=1 txid=92", 2, false },
+	{ "LH the PTT line has the slot and the color code sent", LH_THREE " lhkey down down", "pttdown pttup wait:300",
+	  "txid=92 txts=1 txcode=1 shows=TG_92_TS1_CC1", 1, false },
+#if CONFIG_P25
+	{ "LH the PTT line has the NAC sent", "dlmode:p25 p25rx:3101234,7 p25rxend wait:300 lhkey down", "pttdown pttup wait:300",
+	  "tx=1 txid=7 txcode=659 shows=TG_7_NAC_293", 1, false },
+#endif
+#if CONFIG_NXDN
+	{ "LH the PTT line has the RAN sent", "dlmode:nxdn nxdnrx:1234,7 rxend wait:300 lhkey down", "pttdown pttup wait:300",
+	  "tx=1 txid=7 txcode=0 shows=TG_7_RAN_0", 1, false },
+#endif
+#if CONFIG_YSF
+	{ "LH the PTT line has the DG-ID sent", "dlmode:ysf ysfrx:N0CALL,12 ysfend wait:300 lhkey down", "pttdown pttup wait:300",
+	  "tx=1 txcode=12 shows=DG-ID_12", 1, false },
+#endif
+#if CONFIG_M17
+#define LH_M17	"dlmode:m17 m17rx:N0CALL,@ALL,5 m17end wait:300 lhkey down"
+	{ "LH the PTT line has the CAN sent", LH_M17, "pttdown pttup wait:300", "tx=1 txcode=5 shows=@ALL_CAN_5", 1, false },
+	{ "LH a newer call of the entry leaves the row and PTT as chosen", LH_M17, "m17rx:N0CALL,@ALL,7 m17end wait:300 pttdown",
+	  "lhcount=1 tx=1 txcode=5 shows=CAN_5 hides=CAN_7", 1, false },
+#undef LH_M17
+#endif
+	{ "LH OK the radio core's queue has no room for is sent again", LH_THREE " lhkey down down lhfull:400", "ok wait:600 pttdown",
+	  "screen=home lhown=2 tx=1 txid=92", 2, false },
+	{ "LH Reply privately, sent again, calls the caller", LH_THREE " lhkey down down ctx lhfull:400", "ok wait:600 pttdown",
+	  "screen=home tx=1 txid=9991235 txpriv=1", 2, false },
+	{ "LH PTT before Reply privately is sent is refused", LH_THREE " lhkey down down ctx lhfull:900", "ok pttdown",
+	  "tx=0 refused=1 toast=Press_PTT_again", 2, false },
+	{ "LH and the next press calls the caller", LH_THREE " lhkey down down ctx lhfull:900 ok pttdown pttup wait:600", "pttdown",
+	  "tx=1 txid=9991235 txpriv=1", 1, false },
+	{ "LH a key after OK does not replace it", LH_THREE " lhkey down down lhfull:600", "ok down wait:900 pttdown",
+	  "screen=home tx=1 txid=92", 3, false },
+	{ "LH a refused press's message leaves the PTT line", LH_THREE " lhkey down down slowdraw:600 down ptt:100", "wait:500",
+	  "screen=last-heard toast=Press_PTT_again shows=PTT:_TG_91", 0, false },
+	{ "LH PTT under that message calls what the line says", LH_THREE " lhkey down down slowdraw:600 down ptt wait:800", "pttdown",
+	  "tx=1 txid=91", 1, false },
+	{ "LH PTT before the next entry is drawn is refused", LH_THREE " lhkey down down slowdraw:600", "down ptt", "tx=0 refused=1",
+	  2, false },
+	{ "LH PTT on a dark screen is refused and lights it", LH_THREE " bl:3,6 lhkey down down wait:8000 expect:backlight=0", "ptt",
+	  "tx=0 lhrow=2 refused=1 toast=Press_PTT_again backlight=100", 1, false },
+	{ "LH the next press calls the entry", LH_THREE " bl:3,6 lhkey down down wait:8000 ptt", "pttdown", "tx=1 txid=92", 1, false },
+	{ "LH PTT on a dimmed screen calls the entry", LH_THREE " bl:3,60 lhkey down down wait:8000", "pttdown", "tx=1 txid=92", 1,
+	  false },
+	{ "LH an incoming alert's banner leaves the PTT line", LH_THREE " lhkey down down", "alert:9991234 pttdown",
+	  "screen=last-heard shows=TG_92_TS1_CC1 tx=1 txid=92", 1, false },
+	{ "LH Home after the jump shows the code sent", LH_THREE " lhkey down down ok", "wait:200", "screen=home shows=92 shows=CC1", 0,
+	  false },
+	{ "LH after the jump, PTT in a menu calls what Home showed", LH_THREE " lhkey down down ok ok", "pttdown", "tx=1 txid=92", 1,
+	  false },
+#if CONFIG_YSF
+	{ "LH Home after the jump shows the DG-ID sent", "chkind:3,ysf,YSF_ROOM dlpos:3 dlmode:ysf ysfrx:N0CALL,12 ysfend wait:300 lhkey down",
+	  "ok wait:200 dlmode:ysf wait:200",
+	  "screen=home lhown=2 shows=DG-ID_12 hides=RX_DG-ID", 1, false },
+#endif
 #undef LH_THREE
 #endif
 #if CONFIG_SCAN
@@ -1595,7 +1653,8 @@ static const flow_t flows[] = {
 #if CONFIG_LAST_HEARD
 	{ "11 Last caller lists each call heard, newest first", TWO_HEARD, "",
 	  "shows=Last_heard shows=County_fire shows=OK_List scanning=1 lhcount=2 lhsel=0", 0, false },
-	{ "11 The first Down highlights the newest entry", TWO_HEARD, "down", "scanning=1 tx=0 lhrow=1 shows=OK_Go", 1, false },
+	{ "11 The first Down highlights the newest entry", TWO_HEARD, "down", "scanning=1 tx=0 lhrow=1 shows=Press_OK_to_tune", 1,
+	  false },
 	{ "11 Down again takes the older entry and the scan goes on", TWO_HEARD, "down down", "scanning=1 tx=0 lhrow=2", 2,
 	  false },
 	{ "11 Up goes back to the newest entry", TWO_HEARD " down down", "up ok", "screen=home scanning=0 pos=4", 2, false },
@@ -1609,6 +1668,8 @@ static const flow_t flows[] = {
 	  "lhcount=3 lhsel=0 scanning=1", 0, false },
 	{ "11 PTT as a call takes the screen is refused", TWO_HEARD " down down scanhop:1 fmrx", "ptt",
 	  "tx=0 refused=1", 1, false },
+	{ "11 A refused press's message leaves the PTT line", TWO_HEARD " down down", "ptt",
+	  "tx=0 shows=PTT:_Press_OK_to_tune toast=Press_OK_to_tune", 1, false },
 	{ "11 PTT on a highlighted entry is refused and the scan goes on", TWO_HEARD " down down", "ptt",
 	  "tx=0 scanning=1 refused=1 toast=Press_OK_to_tune", 1, false },
 #else
@@ -5182,6 +5243,14 @@ static void crawl(const sim_geom_t *g, sim_map_t map, const char *mapname)
 				fails++;
 			}
 		}
+#if CONFIG_LAST_HEARD
+		// An entry of the Last heard list highlighted meanwhile: PTT answers it only where the screen says so
+		snprintf(path, sizeof path, "%s lhslow:3000 lhforce pttdown", nodes[i].path);
+		if (replay(g, map, path, &s1) && sim_rec.tx_count != 0 && !sim_text_starts("PTT: TG 91")) {
+			printf("FAIL crawl [%s] %s: PTT answered a call the screen does not show\n", mapname, s0.screen);
+			fails++;
+		}
+#endif
 		// PTT from any screen: the strip shows TX. A6: Empty, picker and Last heard page do not key.
 		snprintf(path, sizeof path, "%s pttdown", nodes[i].path);
 		if (replay(g, map, path, &s1)) {

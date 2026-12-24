@@ -26,6 +26,7 @@ typedef struct {
 	uint8_t ts;		// DMR: timeslot 1 or 2, 0 the channel's
 	uint8_t owner;		// RADIO_OVERRIDE_*
 	bool priv;		// a call to one radio
+	bool vfo_b;		// number 0: VFO B
 	char to[10];		// M17: the destination
 } radio_override_t;
 
@@ -36,6 +37,8 @@ void radio_override_set(const radio_override_t *o);
 const radio_override_t *radio_override(void);
 // The one in force on this channel, NULL if there is none
 const radio_override_t *radio_override_for(const channel_t *ch, uint16_t number);
+// The VFO in use: a target of the other one does not apply
+void radio_override_vfo(bool b);
 // Both answer the same call: what is sent is what was shown
 bool radio_override_same(const radio_override_t *a, const radio_override_t *b);
 // The codes to use on a channel with receive code rx (any: it hears every code) and transmit code tx, for a call heard

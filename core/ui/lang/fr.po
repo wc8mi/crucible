@@ -7834,11 +7834,6 @@ msgid "Direct"
 msgstr "Direct"
 
 #: core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK Aller  Ret stop"
-
-#: core/ui/ui_screens.c
 msgctxt "LASTHEARD_HINT_SCAN"
 msgid "OK List  Back stop"
 msgstr "OK Liste  Ret stop"
@@ -7847,6 +7842,11 @@ msgstr "OK Liste  Ret stop"
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# options  Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK Aller  Ret stop"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"

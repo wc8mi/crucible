@@ -181,9 +181,15 @@ bool radio_req_last_heard_row(uint32_t serial, uint8_t seq)
 	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI asks again: not lost
 }
 
-bool radio_req_keys_done(uint16_t count)
+bool radio_req_last_heard_tune(uint32_t serial, uint8_t kind, uint8_t seq)
 {
-	radio_req_t req = { .type = RREQ_KEYS_DONE, .keys = key_order_now() };
+	const radio_req_t req = { .type = RREQ_LH_TUNE, .arg = kind | (int32_t)seq << 8, .arg2 = serial };
+	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;
+}
+
+bool radio_req_keys_done(uint16_t count, uint16_t shown)
+{
+	radio_req_t req = { .type = RREQ_KEYS_DONE, .arg = shown, .keys = key_order_now() };
 	req.keys.queued = count;
 	return requests != NULL && xQueueSend(requests, &req, pdMS_TO_TICKS(50)) == pdTRUE;
 }
@@ -1026,13 +1032,6 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
-#if CONFIG_LAST_HEARD
-void radio_req_last_heard_tune(uint32_t serial, bool reply)
-{
-	post_pair(RREQ_LH_TUNE, reply ? 1 : 0, serial, 0);
-}
-#endif
-
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 #endif
@@ -1261,7 +1260,7 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 	post_pair(RREQ_DUAL, (int32_t)radio_dual_arg(&ref[0], sel == 0), radio_dual_arg(&ref[1], sel != 0), 0);
 }
 
-#if CONFIG_LAST_HEARD || CONFIG_SCAN
+#if CONFIG_SCAN && !CONFIG_LAST_HEARD
 // Seqlock on sm.heard_seq: the radio task writes the store without a second BSS snapshot.
 // Every reader must run below the radio task (UI does); otherwise the odd-seq spin can livelock.
 static void heard_copy(void *out, const void *entry, size_t len)
@@ -1288,8 +1287,18 @@ bool radio_get_last_heard(unsigned i, last_heard_t *out)
 	if (out == NULL || i >= LAST_HEARD_MAX) {
 		return false;
 	}
-	heard_copy(out, &sm.lh[i], sizeof *out);
-	return out->serial != 0;
+	for (;;) {	// as heard_copy
+		uint32_t s1 = sm.heard_seq;
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
+		if (s1 & 1u) {
+			continue;
+		}
+		radio_sm_last_heard(&sm, i, out);
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
+		if (s1 == sm.heard_seq) {
+			return out->serial != 0;
+		}
+	}
 }
 #elif CONFIG_SCAN
 bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)

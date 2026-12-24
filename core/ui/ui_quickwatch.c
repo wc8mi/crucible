@@ -1588,22 +1588,15 @@ int ui_quickwatch_free(void)
 	return quickwatch_lowest_free(&qw);
 }
 
-// A5: stay in Quick Watch and tune that channel, even when its slot was cleared
+// A5: stay in Quick Watch and tune that channel, even when its slot was cleared. One request holds the channel and whom
+// PTT calls there, so neither can be missing
 void ui_quickwatch_talk(const last_heard_t *e)
 {
 	qw_refresh();
 	int slot = quickwatch_find_channel(&qw, e->number);
-	last_heard_t now;
 	if (slot >= 0)
-		qw_set_marker((uint8_t)slot, false);
-	else if (e->serial != 0 && ui_lh_entry(e->serial, &now))
-		radio_req_quickwatch_talk(e->serial);
-	else
-		slot = -2;	// it left the list since the menu opened: no channel to tune, so its talkgroup isn't set either
-#if CONFIG_DMR
-	if (slot != -2 && e->mode == RADIO_MODE_DMR && e->dst != 0 && !(e->flags & LAST_HEARD_PRIVATE))
-		(void)ui_svc_talk_to(e->dst, false, UI_TALK_TEMPORARY);
-#endif
+		qw.ptt_at = (uint8_t)slot;
+	ui_lh_tune(e->serial, RADIO_LH_TALK);
 	while (ui_frame() != NULL && ui_frame()->scr != SCR_QUICKWATCH_LIVE && ui_frame()->scr != SCR_HOME)
 		ui_pop();
 }

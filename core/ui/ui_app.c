@@ -1778,7 +1778,7 @@ static bool scan_list_key(const input_event_t *ev)
 		return ui_lh_key(ev);
 	uint32_t sel = ui_lh_selected();
 	if (sel != 0)
-		ui_svc_last_heard_tune(sel, false);
+		ui_lh_tune(sel, RADIO_LH_GO);
 	else if (ui_lh_count() != 0)
 		ui_push(SCR_LAST_HEARD, 0);
 	else
@@ -4497,6 +4497,9 @@ void ui_app_draw(void)
 	dirty = false;
 	draws++;
 	uint32_t hints = ui_hint_draws;
+#if CONFIG_LAST_HEARD
+	ui_lh_shown = 0;
+#endif
 	draw_screen();
 	volbar_top = ui_hint_draws == hints;
 	if (ui_st.volbar >= 0 && stack[sp].scr != SCR_VOLUME)

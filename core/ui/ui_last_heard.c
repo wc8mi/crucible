@@ -19,9 +19,11 @@
 #define LH_ALL_16	65535u	// the all call of P25 and NXDN
 
 static uint32_t sel;		// the entry highlighted, 0 none
-static uint32_t sent;		// what the radio core is told: sel, or LAST_HEARD_GONE
-static bool pending;		// ... not sent to the radio core yet
+enum { LH_SENT, LH_ROW, LH_TUNE };	// LH_TUNE + RADIO_LH_*
+static uint8_t pending;		// the request the radio core's queue had no room for yet, LH_SENT none
+static uint32_t asked;		// ... its entry: sel or LAST_HEARD_GONE, or the one to tune
 static uint8_t seq;		// the last request's: view.lh_row is its answer once view.lh_ack is this
+uint16_t ui_lh_shown;
 static last_heard_t row;	// the entry being drawn or read: not on the UI task's stack
 
 unsigned ui_lh_count(void)
@@ -61,17 +63,53 @@ uint32_t ui_lh_selected(void)
 	return sel;
 }
 
-bool ui_lh_pending(void)
+static __attribute__((noinline)) void lh_send(void)
 {
-	return pending;
+	if (pending == LH_SENT)
+		return;
+	if (pending == LH_ROW ? radio_req_last_heard_row(asked, seq) :
+				radio_req_last_heard_tune(asked, (uint8_t)(pending - LH_TUNE), seq))
+		pending = LH_SENT;
+}
+
+static void lh_ask(uint8_t what, uint32_t serial)
+{
+	pending = what;
+	asked = serial;
+	seq++;
+	lh_send();
 }
 
 static void lh_select(uint32_t serial)
 {
+	if (pending >= LH_TUNE)
+		lh_send();
+	if (pending >= LH_TUNE)
+		return;		// OK or Reply privately goes first: dropped, the next press would call the channel's group
 	sel = serial == LAST_HEARD_GONE ? 0 : serial;
-	sent = serial;
-	pending = !radio_req_last_heard_row(serial, ++seq);
+	lh_ask(LH_ROW, serial);
 	ui_dirty();
+}
+
+void ui_lh_tune(uint32_t serial, uint8_t kind)
+{
+	lh_ask((uint8_t)(LH_TUNE + kind), serial);
+}
+
+void ui_lh_report(uint16_t taken, bool dirty, bool dark)
+{
+	static uint16_t taken_sent, shown_sent;
+	const radio_view_t *v = ui_view();
+	uint16_t shown = dark && sel != 0 ? RADIO_LH_DARK : ui_lh_shown;
+	if ((taken == taken_sent && shown == shown_sent) || pending != LH_SENT || v->lh_ack != seq)
+		return;
+	// A frame still to be drawn may change whom the screen shows. Without a target from the list nothing depends on it
+	if (dirty && (sel != 0 || v->lh_to.owner != RADIO_OVERRIDE_NONE))
+		return;
+	if (radio_req_keys_done(taken, shown)) {
+		taken_sent = taken;
+		shown_sent = shown;
+	}
 }
 
 // A view with the list is in front, or the actions of an entry that was highlighted on one
@@ -110,8 +148,9 @@ bool ui_lh_tick(const radio_view_t *v)
 		// A call took the scan's screen: the operator may be pressing PTT for the entry that was on it
 		bool call = ui_frame() != NULL && ui_frame()->scr == SCR_HOME && v->scan == SCAN_ZONE;
 		lh_select(call ? LAST_HEARD_GONE : 0);
-	} else if (pending)
-		pending = !radio_req_last_heard_row(sent, seq);
+	} else {
+		lh_send();
+	}
 	return changed;
 }
 
@@ -208,7 +247,37 @@ static void lh_code(sbuf_t *b, const char *name, uint32_t code)
 	sb_u32(b, code, 1);
 }
 
-// The second line: the mode, the group and what tells the channel's signal apart
+// What tells the channel's signal apart: " TS2 CC1", " NAC 293", " RAN 3", " CAN 5", " DG-ID 12"
+static __attribute__((noinline)) void lh_codes(sbuf_t *b, uint8_t mode, uint8_t ts, uint16_t code)
+{
+	const char *name = "CC";
+	switch (mode) {
+#if CONFIG_P25
+	case RADIO_MODE_P25:
+		sb_str(b, " NAC ");
+		ui_sb_nac(b, code);
+		return;
+#endif
+	case RADIO_MODE_YSF:
+		name = "DG-ID ";
+		break;
+	case RADIO_MODE_M17:
+		name = "CAN ";
+		break;
+	case RADIO_MODE_NXDN:
+		name = "RAN ";
+		break;
+	default:	// DMR
+		if (ts != 0)
+			lh_code(b, "TS", ts);
+		if (code == LAST_HEARD_NO_CODE)
+			return;
+		break;
+	}
+	lh_code(b, name, code);
+}
+
+// The second line: the mode, the group and the codes
 static void lh_details(const last_heard_t *e, char *out, size_t cap)
 {
 	sbuf_t b;
@@ -233,31 +302,7 @@ static void lh_details(const last_heard_t *e, char *out, size_t cap)
 		sb_chr(&b, ' ');
 		sb_str(&b, tg);
 	}
-	const char *name = "CC";
-	switch (e->mode) {
-#if CONFIG_P25
-	case RADIO_MODE_P25:
-		sb_str(&b, " NAC ");
-		ui_sb_nac(&b, e->code);
-		return;
-#endif
-	case RADIO_MODE_YSF:
-		name = "DG-ID ";
-		break;
-	case RADIO_MODE_M17:
-		name = "CAN ";
-		break;
-	case RADIO_MODE_NXDN:
-		name = "RAN ";
-		break;
-	default:	// DMR
-		if (e->ts != 0)
-			lh_code(&b, "TS", e->ts);
-		if (e->code == LAST_HEARD_NO_CODE)
-			return;
-		break;
-	}
-	lh_code(&b, name, e->code);
+	lh_codes(&b, e->mode, e->ts, e->code);
 }
 
 // The channel's place in its zone, as the channel list numbers it
@@ -352,14 +397,14 @@ static void __attribute__((noinline)) lh_draw_row(int y, int rh, int w, bool two
 	}
 }
 
-void ui_lh_draw_rows(int y, int bottom, bool all)
+bool ui_lh_draw_rows(int y, int bottom, bool all)
 {
 	const font_t *f = ui_layout.small;
 	bool two = bottom - y >= 4 * f->h;
 	int rh = two ? 2 * f->h : f->h;
 	int rows = (bottom - y) / rh;
 	if (rows <= 0)
-		return;
+		return false;
 	int n = (int)ui_lh_count();
 	int at = lh_at();
 	int first = at >= rows ? at - rows + 1 : 0;	// the highlight stays in view
@@ -379,28 +424,31 @@ void ui_lh_draw_rows(int y, int bottom, bool all)
 			ui_svc_caller_request(row.mode, row.id);
 		lh_draw_row(y, rh, w, two);
 	}
+	return true;
 }
 
 // --- The page ---
 
-// What PTT calls, from the radio core's own record of it: the text and the transmission can't differ
-static void lh_target(const radio_override_t *o, char *out, size_t cap)
+// From the radio core's own record of it: the text and the transmission can't differ
+const char *ui_lh_target(const radio_override_t *o, char *out, size_t cap)
 {
 	sbuf_t b;
 	sb_init(&b, out, cap);
 	if (o->mode == RADIO_MODE_FM) {
 		if (lh_at() >= 0)
 			ui_lh_who(&row, out, cap);
-	} else if (o->to[0] != '\0') {
+		return out;
+	}
+	if (o->to[0] != '\0') {
 		sb_str(&b, o->to);
 	} else if (o->dst != 0) {
-		sb_str(&b, "TG ");
+		if (!o->priv)
+			sb_str(&b, "TG ");
 		sb_u32(&b, o->dst, 1);
-	} else {
-		sb_str(&b, ui_mode_name(o->mode));
-		if (o->tx_code != RADIO_OVERRIDE_CHANNEL)
-			lh_code(&b, o->mode == RADIO_MODE_NXDN ? "RAN " : "DG-ID ", o->tx_code);
 	}
+	if (o->tx_code != RADIO_OVERRIDE_CHANNEL)
+		lh_codes(&b, o->mode, o->ts, o->tx_code);
+	return out[0] == ' ' ? out + 1 : out;
 }
 
 // The bottom line while an entry is highlighted: whom PTT calls, or why it calls no one
@@ -425,6 +473,34 @@ static void lh_draw_target(const char *what, bool refused)
 		 mono ? ui_col.bg : refused ? ui_col.warn : ui_col.fg);
 }
 
+__attribute__((noinline)) void ui_lh_draw_list(const radio_view_t *v, int y, const char *hint)
+{
+	int hint_y = ui_layout.hint_y;
+	bool target = lh_at() >= 0;
+	// What lies over the list goes first and the rows end above it. A toast is one line up: PTT works meanwhile, so
+	// the line that says whom it calls stays
+	if (target && ui_st.toast != NULL) {
+		uint32_t hints = ui_hint_draws;
+		ui_layout.hint_y -= ui_layout.small->h;
+		ui_layout.hint_y = ui_draw_hint(ui_st.toast, true);
+		ui_hint_draws = hints;	// the hint row still holds the target: the volume bar goes to the top
+	}
+	int bottom = ui_draw_banner(&ui_st);
+	ui_layout.hint_y = hint_y;
+	bool fits = ui_lh_draw_rows(y, bottom, true);
+	if (!target) {
+		ui_draw_bottom(&ui_st, hint);
+	} else if (v->lh_row != sel) {
+		lh_draw_target(ui_lh_why_text(RADIO_PTTR_KEYS), true);	// until the radio core has the highlight
+	} else {
+		char to[40];
+		bool here = v->lh_why == RADIO_PTTR_HERE;
+		lh_draw_target(here ? ui_lh_target(&v->lh_to, to, sizeof to) : ui_lh_why_text(v->lh_why), !here);
+		if (fits)
+			ui_lh_shown = v->lh_target_rev;
+	}
+}
+
 static void lh_draw(void)
 {
 	const radio_view_t *v = ui_view();
@@ -444,22 +520,9 @@ static void lh_draw(void)
 	}
 	gfx_clear(ui_col.bg);
 	int y = ui_draw_top(v, &ui_st, title, place[0] != '\0' ? place : NULL);
-	int bottom = ui_layout.hint_y;
 	if (n == 0)
 		gfx_text(ui_layout.small, 1, y + 2, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"), ui_col.dim);
-	else
-		ui_lh_draw_rows(y, bottom, true);
-	ui_draw_banner(&ui_st);
-	// The radio core's word on this entry; until it has the highlight, that there is one
-	if (at < 0 || ui_st.toast != NULL) {
-		ui_draw_bottom(&ui_st, TR(LASTHEARD_HINT_PICK, "Up/Down pick  Back"));
-	} else if (v->lh_row == sel && v->lh_why == RADIO_PTTR_HERE) {
-		char to[24];
-		lh_target(&v->lh_to, to, sizeof to);
-		lh_draw_target(to, false);
-	} else {
-		lh_draw_target(ui_lh_why_text(v->lh_row == sel ? v->lh_why : RADIO_PTTR_KEYS), true);
-	}
+	ui_lh_draw_list(v, y, TR(LASTHEARD_HINT_PICK, "Up/Down pick  Back"));
 }
 
 // --- The actions of an entry ---
@@ -535,7 +598,7 @@ static void lh_menu_select(uint16_t i, bool hold)
 	(void)hold;
 	switch (action[i]) {
 	case LH_REPLY:
-		ui_svc_last_heard_tune(acted.serial, true);	// ui_lh_tick goes Home once it is tuned
+		ui_lh_tune(acted.serial, RADIO_LH_REPLY);	// ui_lh_tick goes Home once it is tuned
 		break;
 #if CONFIG_QUICK_WATCH
 	case LH_TALK:
@@ -571,7 +634,7 @@ static bool lh_key(const input_event_t *ev)
 		return true;
 	}
 	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS && !lh_transmitting() && lh_at() >= 0)
-		ui_svc_last_heard_tune(sel, false);	// never keys the radio. Tuned: ui_lh_tick goes Home
+		ui_lh_tune(sel, RADIO_LH_GO);	// never keys the radio. Tuned: ui_lh_tick goes Home
 	return ev->action == ACT_SELECT || (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9);
 }
 

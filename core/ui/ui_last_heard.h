@@ -23,9 +23,18 @@ bool ui_lh_entry(uint32_t serial, last_heard_t *out);
 // The entry highlighted on the view in front: its serial, 0 none
 uint32_t ui_lh_selected(void);
 
-// A highlight change the radio core's queue had no room for is still to be sent. The keys are not reported as handled
-// until it is, so no PTT press is judged on the highlight before it
-bool ui_lh_pending(void);
+// OK (RADIO_LH_GO), Reply privately or Talk here on an entry (radio_req_last_heard_tune), sent again until the radio
+// core has it
+void ui_lh_tune(uint32_t serial, uint8_t kind);
+
+// view.lh_target_rev of the PTT line in the frame drawn last, 0: it has none, or not with the entry above it. A new
+// frame starts with 0, so a screen that draws neither can't have PTT answer the entry
+extern uint16_t ui_lh_shown;
+
+// Before and after each frame: tells the radio core how many keys are handled (input_keys_taken) and whom the screen
+// shows, once both hold. A PTT press waits for the first and is refused without the second. dirty: a frame is still
+// to be drawn. dark: the backlight is off
+void ui_lh_report(uint16_t taken, bool dirty, bool dark);
 
 // Once per pass: sends what is pending, follows highlights the radio core ended, and ends the highlight when no view
 // shows it. True: something changed on the display
@@ -35,8 +44,15 @@ bool ui_lh_tick(const radio_view_t *v);
 bool ui_lh_key(const input_event_t *ev);
 
 // The list between y and bottom, newest first, scrolled to the highlight. Two lines an entry where four lines of text
-// fit, else one. all false: only whole entries that fit from the newest, no scroll bar
-void ui_lh_draw_rows(int y, int bottom, bool all);
+// fit, else one. all false: only whole entries that fit from the newest, no scroll bar. False: no room for any
+bool ui_lh_draw_rows(int y, int bottom, bool all);
+
+// The rest of a screen of the list from y down: banner, rows, and the bottom line: whom PTT calls or why it calls no one
+// while an entry is highlighted, else hint
+void ui_lh_draw_list(const radio_view_t *v, int y, const char *hint);
+
+// "TG 91 TS2 CC1": whom a target calls and with which codes. Returns the text, in out
+const char *ui_lh_target(const radio_override_t *o, char *out, size_t cap);
 
 // "N0CALL": who an entry heard, for one line of text
 void ui_lh_who(const last_heard_t *e, char *out, size_t cap);

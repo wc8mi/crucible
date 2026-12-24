@@ -454,7 +454,8 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 	const radio_override_t *o = radio_override_for(ch, number);
 	if (o != NULL) {	// the call being answered
 		cfg->rx_nac = o->rx_code;
-		cfg->tx_nac = o->tx_code;
+		if (!p25_nac_wild(o->tx_code))
+			cfg->tx_nac = o->tx_code;
 		talk_lc(&cfg->tx_lc, o->priv, o->dst);
 		if (cfg->rx_tgid != 0)
 			cfg->rx_tgid = o->priv ? (uint16_t)P25_TGID_EVERYONE : (uint16_t)o->dst;

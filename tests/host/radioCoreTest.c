@@ -7869,7 +7869,7 @@ bool radio_get_last_heard(unsigned i, last_heard_t *out)
 {
 	if (i >= LAST_HEARD_MAX)
 		return false;
-	*out = sm.lh[i];
+	radio_sm_last_heard(&sm, i, out);
 	return out->serial != 0;
 }
 #endif
@@ -7891,10 +7891,11 @@ void radio_req_scan_heard(uint32_t number)
 	radio_sm_request(&sm, &r, now);
 }
 #if CONFIG_LAST_HEARD
-void radio_req_last_heard_tune(uint32_t serial, bool reply)
+bool radio_req_last_heard_tune(uint32_t serial, uint8_t kind, uint8_t seq)
 {
-	radio_req_t r = { .type = RREQ_LH_TUNE, .arg = reply, .arg2 = serial };
+	radio_req_t r = { .type = RREQ_LH_TUNE, .arg = kind | (int32_t)seq << 8, .arg2 = serial };
 	radio_sm_request(&sm, &r, now);
+	return true;
 }
 #endif
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
@@ -17879,11 +17880,14 @@ static void lha_row(uint32_t serial)
 	radio_req_t r = { .type = RREQ_LH_ROW, .arg2 = serial };
 	radio_sm_request(&sm, &r, now);
 	run(50);
+	r = (radio_req_t){ .type = RREQ_KEYS_DONE, .arg = sm.view.lh_target_rev,	// the screen shows it
+			   .keys = { .queued = sm.keys_done, .lost = sm.key_lost } };
+	radio_sm_request(&sm, &r, now);
 }
 
 static void lha_tune(uint32_t serial, bool privately)
 {
-	radio_req_last_heard_tune(serial, privately);
+	radio_req_last_heard_tune(serial, privately ? RADIO_LH_REPLY : RADIO_LH_GO, 1);
 	run(200);
 }
 
@@ -17891,6 +17895,7 @@ static void lha_tune(uint32_t serial, bool privately)
 static bool lha_calls(const lha_mode_t *m, uint32_t dst, const char *to, bool priv, uint16_t code)
 {
 	(void)m->heard();
+	const radio_override_t says = sm.view.lh_to;	// what the screen shows at the press
 	req(RREQ_PTT, 1);
 	run(600);
 	bool keyed = hw.keyed && hw.tx_hz == 446100000;
@@ -17900,6 +17905,11 @@ static bool lha_calls(const lha_mode_t *m, uint32_t dst, const char *to, bool pr
 	}
 	run(200);
 	lha_call_t c = m->heard();
+	if (says.owner != RADIO_OVERRIDE_NONE) {
+		// M17 calls a callsign: the caller's ID, when the entry has one, is not sent
+		CHECK(says.tx_code == c.code && says.priv == c.priv && strcmp(says.to, c.to) == 0 &&
+		      (says.dst == c.dst || m->mode == RADIO_MODE_M17));
+	}
 	bool ok = keyed && c.heard && c.code == code && c.priv == priv && c.dst == dst && (to == NULL || strcmp(c.to, to) == 0);
 	if (!ok) {
 		printf("  mode %u: keyed %d heard %d code %x dst %u %s priv %d, not %x %u %s %d\n", m->mode, keyed, c.heard, c.code,
@@ -18016,6 +18026,15 @@ static void test_p25_last_heard(void)
 		{ 0x293, 0x293, 0x293, 1234, NULL, LAST_HEARD_PRIVATE, RADIO_PTTR_PRIVATE, 0 },
 		{ 0x293, 0x293, 0x293, 0xFFFF, NULL, 0, RADIO_PTTR_ALL_CALL, 0 },
 		{ 0x293, 0x293, 0x293, 0, NULL, 0, RADIO_PTTR_NO_TARGET, 0 },
+		// F7E and F7F are for receivers and never sent; the rest of the range is NACs like the others
+		{ 0xF7E, 0x293, 0xF7E, 5001, NULL, 0, RADIO_PTTR_HERE, 0x293 },
+		{ 0xF7E, 0x293, 0xF7F, 5001, NULL, 0, RADIO_PTTR_HERE, 0x293 },
+		{ 0xF7F, 0xF7F, 0x293, 5001, NULL, 0, RADIO_PTTR_HERE, 0x293 },
+		{ 0xF7E, 0x293, 0xF7D, 5001, NULL, 0, RADIO_PTTR_HERE, 0xF7D },
+		{ 0xF7E, 0x293, 0xF80, 5001, NULL, 0, RADIO_PTTR_HERE, 0xF80 },
+		{ 0xFFF, 0xFFF, 0xFFF, 5001, NULL, 0, RADIO_PTTR_HERE, 0xFFF },
+		{ 0xF80, 0xF80, 0xF80, 5001, NULL, 0, RADIO_PTTR_HERE, 0xF80 },
+		{ 0xFFF, 0x2B0, 0x293, 5001, NULL, 0, RADIO_PTTR_CODE, 0 },	// FFF hears its own NAC alone
 	};
 	setup_codeplug_p25();
 	chans[3].kind = CODEPLUG_KIND_P25;
@@ -18023,6 +18042,16 @@ static void test_p25_last_heard(void)
 	start();
 	far_begin(P25_NAC_DEFAULT, 1001, false, 1);
 	lha_run(&m, cases, sizeof cases / sizeof cases[0]);
+	// A radio's id is 24 bits: 65535 is a caller like any other, not the all-call talk group
+	lha_p25_codes(0x293, 0x293);
+	start();
+	aud.feed = true;
+	last_heard_t e = { .mode = RADIO_MODE_P25, .number = 3, .zone = sm.view.zone_index, .pos = 2, .rx_hz = 446100000,
+			   .id = 0xFFFF, .dst = 5001, .code = 0x293 };
+	bool moved;
+	(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+	lha_tune(sm.lh[0].serial, true);
+	CHECK(sm.view.temporary && lha_calls(&m, 0xFFFF, NULL, true, 0x293));
 	far_stop();
 	memset(stored_p25, 0, sizeof stored_p25);
 	setup_codeplug();

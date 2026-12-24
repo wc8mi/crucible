@@ -233,9 +233,6 @@ static void ui_task(void *arg)
 	uint32_t serial = radio_view_serial() - 1u;
 	uint32_t last_draw = 0;
 	bool dirty = true;
-#if CONFIG_LAST_HEARD
-	uint16_t keys_reported = 0;
-#endif
 	ui_backlight_init(&bl, hal_millis());
 	bl.pct = backlight_now;
 	for (;;) {
@@ -282,11 +279,8 @@ static void ui_task(void *arg)
 		if (ui_app_tick(&view, now))
 			dirty = true;
 #if CONFIG_LAST_HEARD
-		// Every request of the keys taken so far is in the radio core's queue now, those of a key that only lit the
-		// screen among them: a press that waited for them may go on
-		uint16_t taken = input_keys_taken();
-		if (taken != keys_reported && !ui_lh_pending() && radio_req_keys_done(taken))
-			keys_reported = taken;
+		// Every request of the keys taken so far is made now, those of a key that only lit the screen among them
+		ui_lh_report(input_keys_taken(), dirty, backlight_now == 0);
 #endif
 		ui_backlight_in_t bl_in = {
 			.now_ms = now,
@@ -317,6 +311,9 @@ static void ui_task(void *arg)
 			gfx_frame_begin();
 			ui_app_draw();
 			gfx_flush();
+#if CONFIG_LAST_HEARD
+			ui_lh_report(input_keys_taken(), false, backlight_now == 0);
+#endif
 		} else if (!have_fb) {
 			dirty = false;
 		}
