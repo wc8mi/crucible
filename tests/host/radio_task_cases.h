@@ -293,6 +293,46 @@ static void test_radio_task_queued_press(void)
 	task_key(BIT_PTT, false);
 	task_run(100);
 
+	// The first scan of a press on Levels, the second, which ends its debounce, once Adjust has its drive
+	radio_req_pa_menu_hold(slot);
+	task_run(60);
+	calls = hw.tx_calls;
+	task_key(BIT_PTT, true);
+	input_scan();
+	CHECK(task_queued == 0);
+	radio_req_pa_menu_level(0, 650, NULL);
+	input_scan();
+	CHECK(task_queued >= 1);
+	task_run(300);
+	CHECK(task_idle() && hw.tx_calls == calls && task_menu() == RADIO_PA_MENU_OPEN);
+	task_key(BIT_PTT, false);
+	task_run(100);
+
+	// A key down for one scan on Levels is no press: the next one names the test on the screen then
+	radio_req_pa_menu_hold(slot);
+	task_run(60);
+	task_key(BIT_PTT, true);
+	input_scan();
+	task_key(BIT_PTT, false);
+	input_scan();
+	radio_req_pa_menu_level(0, 650, NULL);
+	task_key(BIT_PTT, true);
+	task_run(100);
+	CHECK(hw.keyed && hw.tx_hz == slot && fake_trial_drive == 650 && task_menu() == RADIO_PA_MENU_KEYED);
+	task_key(BIT_PTT, false);
+	task_run(100);
+
+	// And one read on one Adjust page doesn't key the next one's drive
+	calls = hw.tx_calls;
+	task_key(BIT_PTT, true);
+	input_scan();
+	radio_req_pa_menu_hold(slot);
+	radio_req_pa_menu_level(1, 700, NULL);
+	task_run(300);
+	CHECK(task_idle() && hw.tx_calls == calls);
+	task_key(BIT_PTT, false);
+	task_run(100);
+
 	// A codeplug written meanwhile, then the close and a press in one go
 	chans[1].rx_hz = chans[1].tx_hz = moved;
 	cp_serial++;
@@ -310,6 +350,45 @@ static void test_radio_task_queued_press(void)
 	task_channel_keys(PTT_KEY, uhf);
 }
 
+// Power-off closes the calibration menu: nothing keys the channel from then on, and the shutdown goes through. Canceled
+// (the knob holds the supply), the channel keys again
+static void test_radio_task_menu_power_off(void)
+{
+	const uint32_t uhf = 446000000u, slot = 446500000u;
+	for (int keyed = 0; keyed < 2; keyed++) {
+		task_menu_open(slot, 650);
+		task_key(BIT_PTT, keyed != 0);
+		task_run(100);
+		CHECK(hw.keyed == (keyed != 0));
+		int calls = hw.tx_calls;
+		if (!keyed) {	// as the menu's leave() and the app's power_off() do
+			radio_req_pa_menu_hold(0);
+			radio_req_ptt(false);
+		}
+		radio_req_power_off();
+		task_radio_req_tone_burst(true, 5000);
+		task_run(200);
+		CHECK(!hw.keyed && hw.tx_calls == calls && task_menu() == RADIO_PA_MENU_OFF);
+		task_radio_req_tone_burst(false, 0);
+		radio_req_ptt(true);
+		task_run(200);
+		CHECK(!hw.keyed && hw.tx_calls == calls);
+		radio_req_ptt(false);
+		task_key(BIT_PTT, false);
+		task_run(1000);
+		CHECK(!radio_power_off_busy() && !hw.keyed && hw.tx_calls == calls);	// app.c may cut the supply
+		task_key(BIT_PTT, true);
+		task_run(200);
+		CHECK(!hw.keyed && hw.tx_calls == calls);
+		task_key(BIT_PTT, false);
+		task_run(100);
+		radio_req_power_off_cancel();
+		radio_req_pa_menu_close();
+		task_run(1000);
+		task_channel_keys(PTT_KEY, uhf);
+	}
+}
+
 static void test_radio_task(void)
 {
 	const keymap_entry_t *map = board.keymap;
@@ -324,6 +403,7 @@ static void test_radio_task(void)
 	task_run(60);
 	test_radio_task_pa_menu();
 	test_radio_task_queued_press();
+	test_radio_task_menu_power_off();
 	pa_menu_ptt_teardown();
 	board.keymap = map;
 	board.keymap_len = len;

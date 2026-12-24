@@ -1492,6 +1492,8 @@ static void test_pa_level_bounds_and_isolation(void)
 #endif
 
 #if CONFIG_PA_LEVEL_MENU
+bool hostlink_computer_session(void) { return false; }	// ui_svc_pacal_connected's: no computer here
+
 static uint16_t fake_floor_value, fake_live_drive;
 
 static uint16_t pa_floor(uint32_t hz)
@@ -1705,6 +1707,17 @@ static void test_pa_level_menu(void)
 	CHECK(hw.keyed);
 	req(RREQ_POWER_OFF, 0);
 	CHECK(!hw.keyed && sm.view.pa_menu == RADIO_PA_MENU_OFF);
+	// The transmitter stays inhibited until the power goes or the shutdown is canceled, not counted as the TX limit's
+	int calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.tx_deny == TXDENY_INHIBIT && !sm.set.tx_inhibit);
+	req(RREQ_PTT, 0);
+	req(RREQ_POWER_OFF, 1);
+	menu_close();
+	req(RREQ_MODE, RADIO_MODE_FM);
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && hw.tx_calls == calls + 1);
+	req(RREQ_PTT, 0);
 
 	fake_radio.tx_drive = NULL;
 	fake_radio.tx_drive_level = NULL;
@@ -1862,7 +1875,7 @@ static void test_pa_menu_lost_requests(void)
 	// A session the radio ended stays ended, though the screen's state still says open
 	req(RREQ_POWER_OFF, 0);
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF && !radio_pa_menu_owns());
-	sm.power_off_req = false;
+	req(RREQ_POWER_OFF, 1);	// canceled
 	test_pa_wake(&sm, now);
 	CHECK(sm.view.pa_menu == RADIO_PA_MENU_OFF);
 	menu_close();

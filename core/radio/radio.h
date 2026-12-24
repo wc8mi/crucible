@@ -953,6 +953,12 @@ void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *stag
 void radio_req_pa_menu_close(void);
 // The menu holds the transmitter: the drive is the menu's alone (the debug link refuses its own drive writes). Any task
 bool radio_pa_menu_owns(void);
+// The screen has the menu, from its opening to its close (through the restart that ends it): no computer session starts
+// meanwhile (hostlink_computer_session). Any task
+bool radio_pa_menu_wanted(void);
+// The input task's scan of the PTT key, before its debounce: the first one down names the test on the screen, the only
+// one the press may key
+void radio_ptt_key_sample(bool down);
 #endif
 uint8_t radio_pa_drive_alias(uint32_t hz, uint8_t level);
 // Whether the board leaves every level to the user at hz (hal_radio_t.tx_drive_range); warn, unless NULL, gets the
@@ -962,6 +968,9 @@ bool radio_pa_drive_free(uint32_t hz, uint16_t *warn);
 bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *proposed,
 			       uint16_t *drive, uint16_t *min, uint16_t *max);
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
+#endif
+#if !(CONFIG_PA_LEVEL_GUIDE && CONFIG_PA_LEVEL_MENU)
+static inline bool radio_pa_menu_wanted(void) { return false; }
 #endif
 void radio_req_ptt(bool down);
 // PTT from the radio's own keys (input_forward.c): as above, and the calibration menu's test key while it is open

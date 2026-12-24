@@ -2646,13 +2646,23 @@ static bool sfr_repeats_now(void)
 }
 #endif
 
+// The setting, or the calibration menu closed for a power-off
+static bool tx_inhibited(const radio_sm_t *sm)
+{
+#if CONFIG_PA_LEVEL_MENU
+	if (sm->pa_menu_off)
+		return true;
+#endif
+	return sm->set.tx_inhibit;
+}
+
 // Every keying of the transmitter goes through here. What holds for the whole radio, whatever keys it (PTT, a reply,
 // trunking, the hotspot, a CW ID, a beacon), is checked here and not only by each path: TX inhibit, a hardware option
 // still pending, a critical battery. The test TX limit (tx_limit.h) refuses what it doesn't allow, as a board that
 // can't key there would
 static bool tx_held(const radio_sm_t *sm)
 {
-	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
+	return tx_inhibited(sm) || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
@@ -2775,7 +2785,7 @@ static bool pa_drive_valid_for(uint32_t hz, uint8_t level, uint16_t step, const 
 // The transmit checks of a frequency the calibration menu holds (tx_check is about the channel)
 static uint8_t pa_menu_deny_at(const radio_sm_t *sm, uint32_t hz)
 {
-	if (sm->set.tx_inhibit || !tx_limit_allows(hz))
+	if (tx_inhibited(sm) || !tx_limit_allows(hz))
 		return TXDENY_INHIBIT;
 #if CONFIG_AM_RX
 	if (radio_am_tx_refused(hz))
@@ -2873,7 +2883,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_RX_ONLY;	// a listen-only satellite: tracking tuned no uplink, whatever the channel holds
 	}
 #endif
-	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(ch->tx_hz))) {
+	if (tx_inhibited(sm) || (!trunk && !tx_limit_allows(ch->tx_hz))) {
 		return TXDENY_INHIBIT;		// the test TX limit denies PTT as the inhibit does
 	}
 #if CONFIG_AM_RX
@@ -8569,7 +8579,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
 		return false;
 	}
 	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
-	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
+	    sm->view.monitor || sm->power_off_req || tx_inhibited(sm) || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL || (board.afsk->tx_ready != NULL && !board.afsk->tx_ready())) {
 		return false;
 	}
@@ -10110,7 +10120,7 @@ static void p25t_burst(radio_sm_t *sm, uint32_t hz)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 
-	if (sm->set.tx_inhibit || !p25t_tx_ok(hz) || board_hwopt_pending() != NULL || sm->batt.level == BATT_CRITICAL ||
+	if (tx_inhibited(sm) || !p25t_tx_ok(hz) || board_hwopt_pending() != NULL || sm->batt.level == BATT_CRITICAL ||
 	    sm->view.ch.rx_only) {
 		radio_p25_trunk_burst_drop();
 		return;
@@ -10367,7 +10377,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	end_reception(sm, now_ms);
 
 	if (reason != TXDENY_NONE) {
-		if (reason == TXDENY_INHIBIT && !sm->set.tx_inhibit) {
+		if (reason == TXDENY_INHIBIT && !tx_inhibited(sm)) {
 			tx_limit_refused(sm->view.ch.tx_hz);	// counted here: tx_check is also a plain test elsewhere
 		}
 		sm->deny_rx = reason == TXDENY_BUSY && was_rx && sm->view.ch.mode == RADIO_MODE_FM;
@@ -12588,12 +12598,20 @@ static void pa_menu_close(radio_sm_t *sm, uint32_t now_ms)
 	changed(sm);
 }
 
+// The radio is switching off: the transmitter stays inhibited before the menu lets go of it, and until the power goes, a
+// restart or a canceled shutdown (power_off_request)
+static void pa_menu_power_off(radio_sm_t *sm, uint32_t now_ms)
+{
+	sm->pa_menu_off = true;
+	pa_menu_close(sm, now_ms);
+}
+
 static void pa_menu_guard(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->pa_menu)
 		return;
 	if (sm->power_off_req) {
-		pa_menu_close(sm, now_ms);
+		pa_menu_power_off(sm, now_ms);
 		return;
 	}
 	if (sm->view.pa_menu == RADIO_PA_MENU_KEYED &&
@@ -12790,11 +12808,17 @@ static bool pa_menu_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 		return false;
 	switch (req->type) {
 	case RREQ_POWER_OFF:
-#if CONFIG_RADIO_DETOUR
-	case RREQ_DETOUR:
-#endif
+		if (req->arg == 0) {
+			pa_menu_power_off(sm, now_ms);
+			return false;
+		}
 		pa_menu_close(sm, now_ms);
 		return false;
+#if CONFIG_RADIO_DETOUR
+	case RREQ_DETOUR:
+		pa_menu_close(sm, now_ms);
+		return false;
+#endif
 	case RREQ_PTT:
 		if (req->arg == RADIO_PTT_KEY)
 			pa_menu_test_start(sm, req->arg2, now_ms);
@@ -13801,6 +13825,9 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
 		// Still running after all (auto power off with the knob on): back to normal, registration kept
 		sm->power_off_req = false;
 		sm->power_off_busy = false;
+#if CONFIG_PA_LEVEL_MENU
+		sm->pa_menu_off = false;
+#endif
 #if CONFIG_DMR_DATA_CORE
 		dmrDataServicePowerOffCanceled();
 #endif

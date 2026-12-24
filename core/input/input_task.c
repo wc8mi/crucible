@@ -195,6 +195,9 @@ static void input_task(void *arg)
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
 		}
+#if CONFIG_PA_LEVEL_MENU
+		radio_ptt_key_sample((keys & ptt_key_mask()) != 0);
+#endif
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));
 	}

@@ -894,6 +894,9 @@ static uint8_t pa_sessions;
 static uint32_t pa_arms;
 // pa_want.arm, for the task that reads PTT
 static volatile uint32_t pa_want_arm;
+// pa_want_arm at the first scan that read the PTT key down, 0 while it is up (the input task's alone)
+static uint32_t ptt_arm;
+static bool ptt_seen;
 
 // Only a wake: the next poll applies the state if the queue is full
 static void pa_menu_wake(void)
@@ -921,6 +924,7 @@ void radio_req_pa_menu_level(uint8_t level, uint16_t drive, const uint16_t *stag
 	pa_menu_write(true, false, 0, level, drive, staged);
 }
 void radio_req_pa_menu_close(void) { pa_menu_write(false, false, 0, 0, 0, NULL); }
+bool radio_pa_menu_wanted(void) { return pa_want_session != 0u; }
 
 // radio_sm_pa_menu_source: the radio core reads the screen's state at each request, poll and tick
 static bool pa_menu_read(radio_pa_menu_want_t *w)
@@ -940,10 +944,20 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
 void radio_req_ptt(bool down) { post(RREQ_PTT, down ? RADIO_PTT_DOWN : RADIO_PTT_UP, pdMS_TO_TICKS(50)); }
+#if CONFIG_PA_LEVEL_MENU
+void radio_ptt_key_sample(bool down)
+{
+	if (!down)
+		ptt_arm = 0;
+	else if (!ptt_seen)
+		ptt_arm = pa_want_arm;
+	ptt_seen = down;
+}
+#endif
 void radio_req_ptt_key(bool down)
 {
 #if CONFIG_PA_LEVEL_MENU
-	uint32_t arm = pa_want_arm;	// the test on the screen now, not the one there when the radio task gets to it
+	uint32_t arm = ptt_arm;	// the test on the screen when the key went down, not when its debounce or the queue ends
 #else
 	uint32_t arm = 0;
 #endif

@@ -222,7 +222,7 @@ typedef struct {
 	uint8_t level;
 	uint8_t session;	// 0: closed. Each opening of the screen has its own; one the radio ended stays ended
 	// 0: no drive to test. Each time a level gets its drive it is another number, kept while that drive is stepped:
-	// a press keys only the test the screen showed when the press was read (radio_req_ptt_key)
+	// a press keys only the test the screen showed when the key first read down (radio_ptt_key_sample)
 	uint32_t arm;
 } radio_pa_menu_want_t;
 // Where the screen's state comes from (radio_task.c: a copy under its lock). False: the screen is closed
@@ -448,6 +448,7 @@ typedef struct {
 #endif
 #if CONFIG_PA_LEVEL_MENU
 	bool pa_menu;		// the calibration menu holds the radio: nothing but its own test keys (key_tx_on)
+	bool pa_menu_off;	// the menu closed for a power-off: TX inhibited until it is canceled or the radio is off
 	bool pa_menu_start;	// the menu's own key-up is running (pa_menu_test_start): nothing else keys
 	uint8_t pa_menu_level;
 	uint8_t pa_menu_session, pa_menu_ended;	// radio_pa_menu_want_t.session held now, and the last one that ended
