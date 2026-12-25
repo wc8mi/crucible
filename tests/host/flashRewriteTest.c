@@ -3,7 +3,8 @@
 // The data flash rewrite test (core/storage/flash_rewrite_test.c, docs/spec/flash-rewrite-test.md) and its debug link
 // command on the simulated NOR flash, with the map of a board that has the test. Every write and erase is watched: one
 // outside the test sector fails the test. A chip that behaves passes; one that changes a byte, a neighbor or ignores
-// a second write fails and stays failed. Foreign data is never erased but by DISCARD. Power cuts: in the marker, in
+// a second write fails and stays failed; so does one bit changed in any byte during the day off, the test's own marks
+// with every bit, and a mark that was not written. Foreign data is never erased but by DISCARD. Power cuts: in the marker, in
 // an erase and in the middle of a run; built again with FLASH_REWRITE_CUTS and small counts, at every single unit.
 #include <stdio.h>
 #include <string.h>
@@ -57,7 +58,7 @@ static uint32_t jedec = 0xC84018u;
 static uint32_t outside, vendor;	// writes and erases outside the sector; reads and writes of 0x71E000-0x71FFFF
 static bool watching;
 static uint32_t writes;
-static uint32_t ignore_write;		// the n-th write does nothing; 0: none
+static uint32_t ignore_write, ignore_more;	// the n-th write does nothing, and as many after it; 0: none
 static uint32_t flip_after, flip_at;	// after the n-th write one bit at an address changes; 0: none
 
 static uint32_t chip_jedec(void)
@@ -88,7 +89,8 @@ static bool chip_write(uint32_t addr, const void *buf, uint32_t len)
 {
 	watch(addr, len);
 	writes += watching ? 1u : 0u;
-	bool ok = watching && writes == ignore_write ? true : sim_flash.write(addr, buf, len);
+	bool ignored = watching && ignore_write != 0u && writes >= ignore_write && writes <= ignore_write + ignore_more;
+	bool ok = ignored || sim_flash.write(addr, buf, len);
 	if (watching && writes == flip_after) {
 		sim_flash_data[flip_at] ^= 0x10u;
 	}
@@ -130,7 +132,7 @@ static void fresh(void)
 	chip.erase = chip_erase;
 	chip.jedec = chip_jedec;
 	jedec = 0xC84018u;
-	ignore_write = flip_after = writes = 0;
+	ignore_write = ignore_more = flip_after = writes = 0;
 	restart();
 }
 
@@ -217,8 +219,8 @@ static void good_chip(void)
 	CHECK(s.written_at == 1700000000u && !s.restarted && !s.saved && s.not_ff > 1000u && s.shown == 8u);
 	CHECK(s.first_at[0] == 0u && s.first_value[0] == 'C');
 	CHECK(s.erases == FLASH_REWRITE_ROUNDS + 1u && sim_flash_erases(SECTOR) == FLASH_REWRITE_ROUNDS + 1u);
-	// Each round: marker, 5 pages, zeros, 64 bytes 100 times, 4 bytes twice, half a page again; then the wait record
-	CHECK(s.writes == (FLASH_REWRITE_ROUNDS + 1u) * (1u + 5u + 1u + 6400u + 2u + 1u) + 1u && s.writes == writes);
+	// Each round: marker, 5 pages, zeros, 64 bytes 100 times, 4 bytes twice, half a page again; then the wait record and its end
+	CHECK(s.writes == (FLASH_REWRITE_ROUNDS + 1u) * (1u + 5u + 1u + 6400u + 2u + 1u) + 2u && s.writes == writes);
 	refused(FRT_JOB_CHECK, FRT_REFUSED_NOT_SAVED);
 	save();
 	refused(FRT_JOB_CHECK, FRT_REFUSED_NOT_RESTARTED);
@@ -230,9 +232,12 @@ static void good_chip(void)
 	refused(FRT_JOB_CHECK, FRT_REFUSED_OTHER_CHIP);
 	jedec = 0xC84018u;
 	s = job(FRT_JOB_CHECK);
-	CHECK(s.result == FRT_RESULT_PASS && s.holds == FRT_HOLDS_PASSED && s.erases == 0u && s.writes == 1u);
+	CHECK(s.result == FRT_RESULT_PASS && s.holds == FRT_HOLDS_PASSED && s.erases == 0u && s.writes == MARK_LEN);
 	save();
 	refused(FRT_JOB_START, FRT_REFUSED_CONTENT);
+	s = job(FRT_JOB_CHECK);		// again: reads all of it and writes nothing
+	CHECK(s.result == FRT_RESULT_PASS && s.holds == FRT_HOLDS_PASSED && s.writes == 0u && s.reads != 0u);
+	save();
 	s = job(FRT_JOB_CLEAN);
 	CHECK(s.result == FRT_RESULT_CLEANED && s.holds == FRT_HOLDS_BLANK && sector_blank());
 	CHECK(saved_job(FRT_JOB_START).result == FRT_RESULT_WAITING);
@@ -372,6 +377,124 @@ static void bad_chip(void)
 	CHECK(saved_job(FRT_JOB_START).result == FRT_RESULT_WAITING);
 }
 
+// After any failure CLEAN takes the sector when it reads as this test's own, DISCARD when not, and the test can start over
+static void way_on(void)
+{
+	restart();
+	flash_rewrite_holds_t h = holds();
+	bool own = h == FRT_HOLDS_BLANK || h == FRT_HOLDS_CUT_RUN || h == FRT_HOLDS_PASSED || h == FRT_HOLDS_FAILED;
+	CHECK(own || h == FRT_HOLDS_OTHER || h == FRT_HOLDS_WAITING);
+	save();
+	CHECK(job(own ? FRT_JOB_CLEAN : FRT_JOB_DISCARD).result == FRT_RESULT_CLEANED && sector_blank());
+}
+
+// One bit changes during the day off: every bit of page 0, where the marks are, and one bit of each byte after it. Never
+// a pass, but for the single bit that a cut CHECK can have cleared too
+static void day_off(void)
+{
+	static uint8_t waiting[4096];
+	uint32_t passed = 0, bits = 0;
+	fresh();
+	CHECK(saved_job(FRT_JOB_START).result == FRT_RESULT_WAITING);
+	memcpy(waiting, sim_flash_data + SECTOR, sizeof(waiting));
+	for (uint32_t bit = 0; bit < sizeof(waiting) * 8u && failures == 0; bit++) {
+		uint32_t at = bit / 8u;
+		if (at >= PAGE && bit % 8u != at % 7u) {
+			continue;
+		}
+		bits++;
+		memcpy(sim_flash_data + SECTOR, waiting, sizeof(waiting));
+		sim_flash_data[SECTOR + at] ^= (uint8_t)(1u << bit % 8u);
+		restart();
+		flash_rewrite_holds_t before = holds();
+		flash_rewrite_status_t s = saved_job(FRT_JOB_CHECK);
+		if (s.result == FRT_RESULT_PASS) {
+			passed++;
+			CHECK(at == AT_PASS && bit % 8u == 7u);
+			continue;
+		}
+		if (before == FRT_HOLDS_WAITING) {
+			CHECK(s.result == FRT_RESULT_DIFFERS && s.diff_at == at && s.holds == FRT_HOLDS_FAILED);
+		} else {	// a mark that no longer reads: not a check that waits
+			CHECK(s.refused == FRT_REFUSED_CONTENT && at < AT_FAIL + MARK_LEN);
+			CHECK(before == FRT_HOLDS_FAILED || (before == FRT_HOLDS_CUT_RUN && at == AT_DONE));
+		}
+		// The way on; every byte's would take a run's time each
+		if (at < PAGE) {
+			way_on();
+		}
+		if (failures != 0) {
+			printf("bit %u of byte %u\n", bit % 8u, at);
+		}
+	}
+	CHECK(passed == 1u && bits == PAGE * 8u + sizeof(waiting) - PAGE);
+}
+
+// A mark that was not written is seen: PASS and "waiting" are said only of what was read back
+static void dropped(void)
+{
+	flash_rewrite_status_t s;
+	const uint32_t record = (FLASH_REWRITE_ROUNDS + 1u) * (1u + 5u + 1u + 6400u + 2u + 1u) + 1u;
+	for (uint32_t i = 0; i < 2; i++) {	// the record, its end
+		fresh();
+		ignore_write = record + i;
+		s = saved_job(FRT_JOB_START);
+		CHECK(s.result == FRT_RESULT_DIFFERS && s.diff_at == (i == 0 ? AT_WAIT : AT_DONE));
+		stays_failed();
+	}
+	for (uint32_t i = 0; i <= MARK_LEN + 1u; i++) {	// each byte of the pass mark, all of them, the fail mark after them too
+		fresh();
+		CHECK(saved_job(FRT_JOB_START).result == FRT_RESULT_WAITING);
+		restart();
+		ignore_write = writes + 1u + (i < MARK_LEN ? i : 0u);
+		ignore_more = i < MARK_LEN ? 0u : i - 1u;
+		s = saved_job(FRT_JOB_CHECK);
+		CHECK(s.result == FRT_RESULT_DIFFERS && s.diff_at == AT_PASS + (i < MARK_LEN ? i : 0u) && s.diff_step == STEP_PASS);
+		ignore_write = 0;
+		if (i <= MARK_LEN) {
+			CHECK(s.holds == FRT_HOLDS_FAILED);
+			stays_failed();
+			continue;
+		}
+		// Nothing of it is on the flash, but this radio knows until it is turned off
+		CHECK(s.holds == FRT_HOLDS_WAITING);
+		save();
+		refused(FRT_JOB_CHECK, FRT_REFUSED_CONTENT);
+		refused(FRT_JOB_START, FRT_REFUSED_CONTENT);
+		refused(FRT_JOB_CLEAN, FRT_REFUSED_CONTENT);
+		CHECK(job(FRT_JOB_DISCARD).result == FRT_RESULT_CLEANED && sector_blank());
+	}
+}
+
+// The power goes after each byte of the pass mark, and in the reads after it: the next check passes. In the byte that
+// was cut, some of its zeros may be missing, but none may be too many
+static void cut_pass(void)
+{
+	for (uint32_t i = 1; i < MARK_LEN; i++) {
+		for (int k = 0; k < 3; k++) {
+			fresh();
+			CHECK(saved_job(FRT_JOB_START).result == FRT_RESULT_WAITING);
+			restart();
+			save();
+			sim_flash_cut_after(i);
+			(void)job(FRT_JOB_CHECK);
+			CHECK(sim_flash_is_cut());
+			uint8_t *next = sim_flash_data + SECTOR + AT_PASS + i;
+			CHECK(next[-1] == pass_mark[i - 1u] && *next == 0xFFu);
+			uint8_t half = (uint8_t)(pass_mark[i] | 0x55u), wrong = pass_mark[i] & (uint8_t)-pass_mark[i];
+			*next = k == 0 ? 0xFFu : k == 1 ? half : (uint8_t)(half & ~wrong);
+			restart();
+			flash_rewrite_status_t s = saved_job(FRT_JOB_CHECK);
+			if (k == 2 && wrong != 0u) {
+				CHECK(s.result == FRT_RESULT_DIFFERS && s.diff_at == AT_PASS + i);
+				stays_failed();
+			} else {
+				CHECK(s.result == FRT_RESULT_PASS && memcmp(next - i, pass_mark, MARK_LEN) == 0);
+			}
+		}
+	}
+}
+
 // Neither blank nor marked: everything but discard refuses, after a restart too
 static void only_discard(void)
 {
@@ -420,7 +543,7 @@ static void cuts(void)
 			continue;
 		}
 		restart();
-		CHECK(holds() == FRT_HOLDS_CUT_RUN);	// never waiting: a check would call the chip bad
+		CHECK(holds() == FRT_HOLDS_FAILED);	// never waiting or passed, and not to be started over without a clean
 		CHECK(saved_job(FRT_JOB_CLEAN).result == FRT_RESULT_CLEANED && sector_blank());
 	}
 	// In the middle of round 1: the next start sees its own marker, erases and runs from the beginning
@@ -478,7 +601,7 @@ static void link(void)
 static void every_cut(void)
 {
 	uint32_t total = 0, n[FRT_HOLDS_COUNT] = { 0 };
-	bool cut = true;
+	bool cut = true, cleaning = false;
 	fresh();
 	for (uint32_t at = 1; cut; at++) {
 		sim_flash_cut_after(0);
@@ -495,6 +618,7 @@ static void every_cut(void)
 			cut = sim_flash_is_cut();
 			if (!cut) {
 				save();
+				cleaning = true;
 				(void)job(FRT_JOB_CLEAN);
 				cut = sim_flash_is_cut();
 			}
@@ -506,14 +630,15 @@ static void every_cut(void)
 		restart();
 		flash_rewrite_holds_t h = holds();
 		n[h]++;
-		CHECK(h != FRT_HOLDS_UNREADABLE && h != FRT_HOLDS_FAILED);
+		CHECK(h != FRT_HOLDS_UNREADABLE && (h != FRT_HOLDS_FAILED || cleaning));
 		save();
-		if (h == FRT_HOLDS_WAITING) {
+		if (h == FRT_HOLDS_WAITING || h == FRT_HOLDS_PASSED) {
 			CHECK(job(FRT_JOB_CHECK).result == FRT_RESULT_PASS);
 			h = holds();
+			CHECK(h == FRT_HOLDS_PASSED);
 			save();
 		}
-		if (h == FRT_HOLDS_PASSED) {
+		if (h == FRT_HOLDS_PASSED || h == FRT_HOLDS_FAILED) {
 			CHECK(job(FRT_JOB_CLEAN).result == FRT_RESULT_CLEANED);
 			save();
 		} else if (h == FRT_HOLDS_OTHER) {
@@ -529,9 +654,10 @@ static void every_cut(void)
 			return;
 		}
 	}
-	printf("%u cuts: %u blank, %u cut run, %u waiting, %u passed, %u other\n", total, n[FRT_HOLDS_BLANK],
-	       n[FRT_HOLDS_CUT_RUN], n[FRT_HOLDS_WAITING], n[FRT_HOLDS_PASSED], n[FRT_HOLDS_OTHER]);
-	CHECK(total > 1000u && n[FRT_HOLDS_CUT_RUN] != 0u && n[FRT_HOLDS_OTHER] != 0u);
+	printf("%u cuts: %u blank, %u cut run, %u waiting, %u passed, %u failed, %u other\n", total, n[FRT_HOLDS_BLANK],
+	       n[FRT_HOLDS_CUT_RUN], n[FRT_HOLDS_WAITING], n[FRT_HOLDS_PASSED], n[FRT_HOLDS_FAILED],
+	       n[FRT_HOLDS_OTHER]);
+	CHECK(total > 1000u && n[FRT_HOLDS_CUT_RUN] != 0u && n[FRT_HOLDS_OTHER] != 0u && n[FRT_HOLDS_WAITING] >= MARK_LEN - 1u);
 }
 #endif
 
@@ -541,6 +667,9 @@ int main(void)
 	good_chip();
 	refusals();
 	bad_chip();
+	day_off();
+	dropped();
+	cut_pass();
 	cuts();
 	link();
 #else

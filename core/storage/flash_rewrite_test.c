@@ -20,9 +20,12 @@
 // Page 3: the four bytes the satellite store writes twice (core/satellite/store.c, commit_transaction)
 #define TWICE_AT	(3u * PAGE + 20u)
 
-// Page 0. The pass and the fail mark have their own bytes: a cut pass mark leaves a pattern that can be checked again,
-// and any byte of the fail mark counts as failed
+// Page 0. Every byte of the sector has one expected value at each step, and one that reads otherwise is a failure, with
+// one exception: a pass mark may be as far as a cut CHECK can have written it (pass_wrong), so that a power cut there
+// does not fail a good chip. AT_DONE is written once the record at AT_WAIT read back right: from then on a record that
+// is not valid was changed, not cut. Any byte of the fail mark counts as failed
 #define AT_WAIT		32u
+#define AT_DONE		56u
 #define AT_PASS		64u
 #define AT_FAIL		128u
 #define MARK_LEN	8u
@@ -30,7 +33,10 @@
 static const uint8_t marker[16] = {
 	'C', 'R', 'U', 'C', 'I', 'B', 'L', 'E', ' ', 'R', 'E', 'W', 'R', 'I', 'T', 'E',
 };
-static const uint8_t pass_mark[MARK_LEN] = { 'P', 'A', 'S', 'S', 'E', 'D', 0, 0 };
+// Written one byte at a time, in order. The first byte clears a single bit: the only one in the sector whose change
+// during the day off can't be told from a cut CHECK
+static const uint8_t pass_mark[MARK_LEN] = { 0x7F, 'P', 'A', 'S', 'S', 'E', 'D', 0 };
+static const uint8_t done_mark;
 static const uint8_t fail_mark[MARK_LEN] = { 0 };
 static const uint8_t twice_first[4] = { 0x43, 0x4D, 0x49, 0xD4 };
 static const uint8_t twice_then[4] = { 0x43, 0x4D, 0x49, 0x54 };
@@ -42,7 +48,7 @@ typedef struct {
 
 typedef enum {
 	STEP_BEGIN, STEP_ERASE, STEP_MARK, STEP_PROGRAM, STEP_ZERO, STEP_BYTES, STEP_TWICE_FIRST, STEP_TWICE_THEN,
-	STEP_SAME, STEP_READS, STEP_END,
+	STEP_SAME, STEP_READS, STEP_END, STEP_PASS,
 } step_t;
 
 static struct {
@@ -52,6 +58,7 @@ static struct {
 	uint32_t host_time;
 	uint32_t below, above;		// checksums of the neighbors
 	wait_t wait;			// what page 0 holds at AT_WAIT, magic 0: nothing
+	bool done;			// AT_DONE is written
 	uint16_t saved;			// one bit for each page read out since the sector last changed
 	bool failed;			// a job found a difference and the sector was not cleaned since, whatever it reads now
 	bool written_now;		// the pattern was written since the radio was started
@@ -145,6 +152,23 @@ static bool wait_valid(const wait_t *w)
 	return w->magic == WAIT_MAGIC && w->crc == storage_crc32(0, w, offsetof(wait_t, crc));
 }
 
+// The first byte of a pass mark that no cut CHECK can have left as it is, MARK_LEN when there is none. The bytes are
+// written in order, so: whole ones, then one that may lack some of its zeros but has no other, then 0xFF
+static uint32_t pass_wrong(const uint8_t *p)
+{
+	uint32_t k = 0;
+	while (k < MARK_LEN && p[k] == pass_mark[k]) {
+		k++;
+	}
+	if (k < MARK_LEN && (p[k] & pass_mark[k]) == pass_mark[k]) {
+		k++;
+		while (k < MARK_LEN && p[k] == 0xFFu) {
+			k++;
+		}
+	}
+	return k;
+}
+
 // Bytes that are not 0xFF, with the first ones in s (NULL: only the count); false on a read error
 static bool count_not_ff(uint32_t *count, flash_rewrite_status_t *s)
 {
@@ -170,28 +194,33 @@ static bool count_not_ff(uint32_t *count, flash_rewrite_status_t *s)
 
 static flash_rewrite_holds_t look(wait_t *w)
 {
-	uint8_t head[sizeof(marker)], pass[MARK_LEN], fail[MARK_LEN];
+	uint8_t head[sizeof(marker)], pass[MARK_LEN], fail[MARK_LEN], done;
 	uint32_t first, second;
 	w->magic = 0;
 	if (!sector_read(0, head, sizeof(head)) || !sector_read(AT_WAIT, w, sizeof(*w)) ||
-	    !sector_read(AT_PASS, pass, sizeof(pass)) || !sector_read(AT_FAIL, fail, sizeof(fail))) {
+	    !sector_read(AT_DONE, &done, 1) || !sector_read(AT_PASS, pass, sizeof(pass)) ||
+	    !sector_read(AT_FAIL, fail, sizeof(fail))) {
+		w->magic = 0;
 		return FRT_HOLDS_UNREADABLE;
 	}
-	bool waiting = wait_valid(w);
-	if (!waiting) {
+	bool valid = wait_valid(w), finished = done == done_mark;
+	if (!valid) {
 		w->magic = 0;
 	}
 	if (memcmp(head, marker, sizeof(marker)) != 0) {
+		if (valid && finished) {
+			return FRT_HOLDS_FAILED;	// a finished run whose marker changed: nobody else writes this record
+		}
 		w->magic = 0;
 		if (!count_not_ff(&first, NULL) || !count_not_ff(&second, NULL)) {
 			return FRT_HOLDS_UNREADABLE;
 		}
 		return first == 0u && second == 0u ? FRT_HOLDS_BLANK : FRT_HOLDS_OTHER;
 	}
-	if (!all_ff(fail, sizeof(fail))) {
+	if (!all_ff(fail, sizeof(fail)) || (!valid && done != 0xFFu)) {
 		return FRT_HOLDS_FAILED;
 	}
-	if (!waiting) {
+	if (!valid || !finished) {
 		return FRT_HOLDS_CUT_RUN;
 	}
 	return memcmp(pass, pass_mark, sizeof(pass)) == 0 ? FRT_HOLDS_PASSED : FRT_HOLDS_WAITING;
@@ -217,6 +246,12 @@ static uint8_t expected(uint32_t off, step_t step, uint32_t i)
 		}
 		if (t.wait.magic != 0u && off >= AT_WAIT && off < AT_WAIT + sizeof(t.wait)) {
 			return ((const uint8_t *)&t.wait)[off - AT_WAIT];
+		}
+		if (t.done && off == AT_DONE) {
+			return done_mark;
+		}
+		if (step == STEP_PASS && off >= AT_PASS && off < AT_PASS + MARK_LEN) {
+			return pass_mark[off - AT_PASS];
 		}
 		return 0xFFu;
 	}
@@ -253,8 +288,12 @@ static bool compare(uint32_t from, uint32_t len)
 		}
 		for (uint32_t k = 0; k < n; k++) {
 			uint8_t want = expected(off + k, t.step, t.i);
-			// A pass mark that was cut is no part of the pattern
-			if (page_buf[k] == want || (t.job == FRT_JOB_CHECK && off + k >= AT_PASS && off + k < AT_PASS + MARK_LEN)) {
+			if (page_buf[k] == want) {
+				continue;
+			}
+			// CHECK reads whole pages, so the mark is all in the buffer
+			if (t.job == FRT_JOB_CHECK && t.step == STEP_READS && off == 0u && k >= AT_PASS &&
+			    k < AT_PASS + MARK_LEN && k != AT_PASS + pass_wrong(page_buf + AT_PASS)) {
 				continue;
 			}
 			t.diff_at = (uint16_t)(off + k);
@@ -320,6 +359,7 @@ static bool begin(void)
 		return refuse(FRT_REFUSED_SECTOR);
 	}
 	flash_rewrite_holds_t h = look(&t.wait);
+	t.done = false;
 	if (h == FRT_HOLDS_UNREADABLE) {
 		return stop(FRT_RESULT_ERROR);
 	}
@@ -341,7 +381,8 @@ static bool begin(void)
 		t.wait.magic = 0;
 		break;
 	case FRT_JOB_CHECK:
-		if (h != FRT_HOLDS_WAITING) {
+		// After a pass too: a cut between the mark and its last read leaves one that nobody has seen reported
+		if (t.failed || (h != FRT_HOLDS_WAITING && h != FRT_HOLDS_PASSED)) {
 			return refuse(FRT_REFUSED_CONTENT);
 		}
 		if (t.written_now) {
@@ -352,6 +393,7 @@ static bool begin(void)
 		}
 		t.below = t.wait.below;
 		t.above = t.wait.above;
+		t.done = true;
 		t.step = STEP_READS;
 		return true;
 	case FRT_JOB_CLEAN:
@@ -363,7 +405,7 @@ static bool begin(void)
 		break;
 	}
 	// A finished run's record goes first: were the erase cut, what is left must not read as a pattern that waits for its
-	// check, and fail it
+	// check, or as one that passed. It reads as failed, and CLEAN takes that
 	static const uint32_t no_record;
 	if (t.wait.magic != 0u && !sector_write(AT_WAIT, &no_record, sizeof(no_record))) {
 		return stop(FRT_RESULT_ERROR);
@@ -401,16 +443,29 @@ static bool program(void)
 	return compare_all();
 }
 
+// The pass mark, one byte at a time, then everything once more: PASS is said only of what was read back
+static bool pass(void)
+{
+	uint8_t p[MARK_LEN];
+	if (!sector_read(AT_PASS, p, sizeof(p))) {
+		return stop(FRT_RESULT_ERROR);
+	}
+	for (uint32_t k = 0; k < MARK_LEN; k++) {
+		if (p[k] != pass_mark[k] && !sector_write(AT_PASS + k, &pass_mark[k], 1)) {
+			return stop(FRT_RESULT_ERROR);
+		}
+	}
+	t.step = STEP_PASS;
+	return compare_all() && neighbors_same() ? stop(FRT_RESULT_PASS) : false;
+}
+
 static bool end_round(void)
 {
 	if (!neighbors_same()) {
 		return false;
 	}
 	if (t.job == FRT_JOB_CHECK) {
-		if (!sector_write(AT_PASS, pass_mark, sizeof(pass_mark))) {
-			return stop(FRT_RESULT_ERROR);
-		}
-		return stop(FRT_RESULT_PASS);
+		return pass();
 	}
 	if (t.round <= FLASH_REWRITE_ROUNDS) {
 		t.round++;
@@ -421,7 +476,11 @@ static bool end_round(void)
 	w.crc = storage_crc32(0, &w, offsetof(wait_t, crc));
 	t.wait = w;
 	t.written_now = true;
-	return write_then_compare(AT_WAIT, &w, sizeof(w)) ? stop(FRT_RESULT_WAITING) : false;
+	if (!write_then_compare(AT_WAIT, &w, sizeof(w))) {
+		return false;
+	}
+	t.done = true;
+	return write_then_compare(AT_DONE, &done_mark, 1) ? stop(FRT_RESULT_WAITING) : false;
 }
 
 static bool action(void)

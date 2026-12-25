@@ -175,6 +175,9 @@ CONFIG_BENCH_DIAG ?= n
 # in one reserved sector, started from the debug link (command 0x2B). Apart from BENCH_DIAG, so that no other bench
 # image can write there. Only on a board whose sector was looked into (BOARD_FLASH_REWRITE_TEST := y in its board.mk)
 CONFIG_FLASH_REWRITE_TEST ?= n
+# Bench-only switches that no release can have on (the Makefile stops at a release name). They are in no off= list, so
+# an image without one stays as it was: RFOUNDRY_OFF in the Makefile, which tools/release.py reads too
+BENCH_ONLY := FLASH_REWRITE_TEST
 # 16x32 font, only useful on 240 px and wider displays
 CONFIG_FONT_XL ?= n
 # anti-aliased fonts from 6x12 up (JetBrains Mono Bold, 2 bits a pixel) instead of the bitmap ones: smooth text on color

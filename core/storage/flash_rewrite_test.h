@@ -25,10 +25,10 @@
 typedef enum {
 	FRT_HOLDS_UNREADABLE,		// no usable sector, or a read failed
 	FRT_HOLDS_BLANK,		// all 0xFF
-	FRT_HOLDS_CUT_RUN,		// this test's marker, no result: a run that was cut
+	FRT_HOLDS_CUT_RUN,		// this test's marker, no finished run: one that was cut
 	FRT_HOLDS_WAITING,		// a finished run's pattern, to be checked a day later
 	FRT_HOLDS_PASSED,		// checked, no difference
-	FRT_HOLDS_FAILED,		// a difference was found
+	FRT_HOLDS_FAILED,		// a difference was found, or a finished run's marks changed (a cut CLEAN too)
 	FRT_HOLDS_OTHER,		// none of these: somebody else's data, or this test's after a cut erase or marker
 	FRT_HOLDS_COUNT
 } flash_rewrite_holds_t;
@@ -48,7 +48,7 @@ typedef enum {
 	FRT_REFUSED_SECTOR,		// the map, the chip or the native area does not allow the sector
 	FRT_REFUSED_NO_ID,		// the chip's ID is not known, so a result would count for nothing
 	FRT_REFUSED_NOT_SAVED,		// the sector's present content was not read out first
-	FRT_REFUSED_CONTENT,		// not what this job works on (see holds), or START after a failure
+	FRT_REFUSED_CONTENT,		// not what this job works on (see holds), or START or CHECK after a failure
 	FRT_REFUSED_NOT_RESTARTED,	// the radio was not switched off since the pattern was written
 	FRT_REFUSED_OTHER_CHIP,		// the pattern was written on a chip with another ID
 	FRT_REFUSED_COUNT
