@@ -388,7 +388,10 @@ claims, the region's first (the range reads as ours until the region is). Client
 longer pending, then read the flag. Three clients send the range claim. The web radio programming utility sends it after
 an install or update (when the utility checks the radio) and after the region claim, without asking. The Codeplug Editor
 sends it before a write (after the region claim if one was needed), only when the user confirms a dialog that says the
-data is erased for good. Canceling sends no claim and writes nothing, and the next write asks again. After one confirmed
+data is erased for good. Canceling sends no claim and writes nothing, and the next write asks again. The claim goes only
+to the radio the dialog named: a different radio on the cable when the answer comes back is refused and nothing is
+claimed. Stop pressed while the range is erased ends the write once the erase finishes; the erase itself cannot be
+stopped. After one confirmed
 claim the editor does not claim again on that connection. `rfoundry_debug.py storage claim` sends it on request (no
 `--out` needed: nothing is dumped). A build from before the flags byte reports no
 range, so the web tools leave the range alone; an older web tool ignores the byte. The range claim runs outside the

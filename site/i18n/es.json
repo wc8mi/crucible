@@ -3214,6 +3214,8 @@
  "editor.iddb_range.erase": "Borrar y continuar",
  "editor.iddb_range.preparing": "Borrando los datos antiguos de la {radio}",
  "editor.iddb_range.kept": "Los datos antiguos no se han borrado y no se ha escrito nada en la radio.",
+ "editor.iddb_range.changed": "La radio del cable cambió mientras decidías, así que no se borró nada. Vuelve a iniciar la escritura para la radio ahora conectada.",
+ "editor.iddb_range.stopped": "Detenido. El borrado terminó, pero la escritura se canceló.",
  "editor.radio_err.iddb_too_big": "La base de datos de ID DMR no cabe en esta radio. Elige menos regiones o un texto más corto.",
  "editor.radio_err.nxdn_no_place": "No se ha escrito nada en la base de datos de ID. La base de datos de ID DMR de la radio tiene un formato tras el que esta página no puede colocar los indicativos NXDN.",
  "editor.radio_err.nxdn_dmr_changed": "No se ha escrito nada en la base de datos de ID. La base de datos de ID DMR de la radio ha cambiado desde que se leyó, así que esta página no puede colocar los indicativos NXDN con seguridad. Lea la radio de nuevo y después escriba.",

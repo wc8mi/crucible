@@ -1140,9 +1140,17 @@ async function ensureStorage(c) {
 	return true;
 }
 
-// The ID database's range holds foreign data; until it is claimed the radio offers the database less room. False when the
-// user declines, so the next write asks again
+// The ID database's range holds foreign data; until it is claimed the radio offers the database less room. The claim goes
+// only to the radio the question named. False when the user declines or the radio changed, so the next write asks again
 async function claimRange(c) {
+	// the radio the question names, probed now: the cable stays open while a radio is swapped, and erasing the
+	// replacement's range is not what was agreed. A blank UID says nothing, so it cannot be bound to
+	let expected = null;
+	try {
+		expected = usableUid(await c.transport.who(S.radios));
+	} catch (e) {
+		diag.note("range claim: the radio could not be read", { error: e?.code ?? e?.message });
+	}
 	const go = await new Promise((resolve) => {
 		let ok = false;
 		dialog(t("editor.iddb_range.title"), [h("p", {}, t("editor.iddb_range.text", { radio: c.radio.name })), h("p", {}, t("editor.iddb_range.text2"))],
@@ -1152,14 +1160,33 @@ async function claimRange(c) {
 		say(t("editor.iddb_range.kept"), "warn");
 		return false;
 	}
+	// the radio on the cable must still be the one the question named
+	let now = null;
+	try {
+		now = usableUid(await c.transport.who(S.radios));
+	} catch (e) {
+		diag.note("range claim: the radio could not be read after the answer", { error: e?.code ?? e?.message });
+	}
+	if (expected && now !== expected) {
+		diag.note("radio changed before the range claim", { was: expected, now });
+		say(t("editor.iddb_range.changed"), "warn");
+		return false;
+	}
 	// one claim a connection, so a range that won't mount isn't erased again before every write
 	c.rangeTried = true;
-	const done = await withProgress(t("editor.iddb_range.preparing", { radio: c.radio.name }), async (bar) => {
+	let stopped = false;
+	const done = await withProgress(t("editor.iddb_range.preparing", { radio: c.radio.name }), async (bar, signal) => {
 		bar.set(0, 1);
+		// the erase itself cannot be stopped; Stop ends the write that would follow it
+		signal?.addEventListener("abort", () => { stopped = true; }, { once: true });
 		return c.transport.claimStorage().catch(() => false);
 	});
 	diag.note("storage range claim", { done });
 	c.storage = { ...c.storage, rangeForeign: !done };
+	if (stopped) {
+		say(t("editor.iddb_range.stopped"), "warn");
+		return false;
+	}
 	return true;
 }
 

@@ -3214,6 +3214,8 @@
  "editor.iddb_range.erase": "Cancella e continua",
  "editor.iddb_range.preparing": "Cancellazione dei vecchi dati da {radio}",
  "editor.iddb_range.kept": "I vecchi dati non sono stati cancellati e nulla è stato scritto sulla radio.",
+ "editor.iddb_range.changed": "La radio sul cavo è cambiata mentre decidevi, quindi non è stato cancellato nulla. Avvia di nuovo la scrittura per la radio ora collegata.",
+ "editor.iddb_range.stopped": "Interrotto. La cancellazione è terminata, ma la scrittura è stata annullata.",
  "editor.radio_err.iddb_too_big": "Il database ID DMR non entra in questa radio. Scegli meno regioni o un testo più corto.",
  "editor.radio_err.nxdn_no_place": "Non è stato scritto nulla nel database ID. Il database ID DMR della radio è in un formato dopo il quale questa pagina non può collocare i nominativi NXDN.",
  "editor.radio_err.nxdn_dmr_changed": "Non è stato scritto nulla nel database ID. Il database ID DMR della radio è cambiato da quando è stato letto, quindi questa pagina non può collocare i nominativi NXDN in sicurezza. Leggi di nuovo la radio, poi scrivi.",

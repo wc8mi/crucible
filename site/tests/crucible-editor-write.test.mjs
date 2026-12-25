@@ -1201,3 +1201,58 @@ test("a foreign settings area and ID range: each asked before its claim; Cancel 
 	assert.equal(r.rangeForeign, true);
 	assert.equal(r.writes.length, 0);
 });
+
+test("a radio swapped on the cable while the range question is open: nothing is erased, and the next Write asks again", async () => {
+	const a = B({ rangeForeign: true }), b = B({ rangeForeign: true, uid: 0x33 });
+	const e = claimingEditor(a), before = b.spi.slice();
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	// a different radio on the cable while the question waits: the answer must not reach the replacement
+	e.swap(b);
+	e.asked.yes();
+	await flow;
+	untouched(b, before, "the swapped-in radio");
+	assert.equal(a.claims ?? 0, 0, "the radio swapped out is not erased either");
+	assert.equal(e.form, null, "the write stopped");
+	assert.equal(e.said, "editor.iddb_range.changed");
+	// the next Write to Radio asks again, for the radio now connected
+	({ flow } = await e.press());
+	assert.equal(e.asked?.title, "editor.iddb_range.title", "asked again");
+	e.asked.yes();
+	await flow;
+	assert.equal(b.claims, 1);
+	assert.equal(b.rangeForeign, false);
+	assert.ok(e.form, "the Write dialog follows");
+});
+
+test("Stop while the range is erased: the erase finishes, but nothing is written after it", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r);
+	// a progress bar whose Stop aborts, as the real one does
+	e.ctx.withProgress = async (title, fn) => {
+		const ctrl = new AbortController();
+		e.progress = { title, stop: () => ctrl.abort() };
+		try {
+			return await fn({ set() {} }, ctrl.signal);
+		} finally {
+			e.progress = null;
+		}
+	};
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	e.asked.yes();
+	for (let i = 0; i < 500 && !e.progress; i++) await new Promise((next) => setTimeout(next, 5));
+	assert.ok(e.progress, "the erase's progress showed");
+	assert.equal(e.progress.title, "editor.iddb_range.preparing");
+	e.progress.stop();
+	await flow;
+	assert.equal(e.said, "editor.iddb_range.stopped");
+	assert.equal(e.form, null, "the Write dialog never opened");
+	assert.equal(r.writes.length, 0, "nothing written");
+	assert.equal(r.claims, 1, "the erase itself ran to the end: it cannot be stopped");
+	assert.equal(r.rangeForeign, false, "the range is claimed, as the erase finished");
+	// the range is claimed: the next Write to Radio goes straight to the Write dialog
+	({ flow } = await e.press());
+	await flow;
+	assert.equal(e.asked, null, "no second question");
+	assert.ok(e.form);
+});
