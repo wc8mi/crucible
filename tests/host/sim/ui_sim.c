@@ -125,6 +125,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ui/theme_pack.h"
+#include "cp_stub.h"
 #if CONFIG_THEME_PACKS
 void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pack_sim.c
 #endif
@@ -1145,7 +1146,7 @@ const char *ui_svc_caller_text(uint8_t mode, uint32_t id, bool *database)
 		*database = true;
 		return "Q1ABC Joe Smith Springfield Massachusetts";
 	}
-	if (codeplug_contact_find(id, false, &c))
+	if (cp_good(codeplug_contact_find(id, false, &c)))
 		memcpy(name, c.name, sizeof name);
 	return name;
 }
@@ -1233,15 +1234,15 @@ static const ui_air_conv_t *sim_air(uint16_t number)
 }
 #endif
 
-uint16_t codeplug_free_channel(void)
+cp_got_t codeplug_free_channel(void)
 {
 	for (uint16_t n = worst ? 1 : 41; n <= CODEPLUG_CHANNELS_MAX; n++) {
 		if ((worst && n >= WORST_FIRST && n < WORST_FIRST + 40u) || (full_channels && n % 3u != 0))
 			continue;
 		if (sim_edit(n) == NULL)
-			return n;
+			return stub_num(n);
 	}
-	return 0;
+	return stub_num(0);
 }
 
 uint16_t codeplug_channel_count(void)
@@ -1253,27 +1254,27 @@ uint16_t codeplug_channel_count(void)
 	return top;
 }
 
-bool codeplug_channel(uint16_t number, channel_t *out)
+cp_got_t codeplug_channel(uint16_t number, channel_t *out)
 {
 	const channel_t *e = sim_edit(number);
 	if (e != NULL) {
 		*out = *e;
-		return true;
+		return stub_bool(true);
 	}
 	if (full_channels && number > 40 && number <= CODEPLUG_CHANNELS_MAX) {
 		// "Far 41" ...: channel 1's settings at each number, none at 42, 45, 48 ...
-		if (number % 3u == 0 || !codeplug_channel(1, out))
-			return false;
+		if (number % 3u == 0 || !cp_good(codeplug_channel(1, out)))
+			return stub_bool(false);
 		snprintf(out->name, sizeof out->name, "Far %u", (unsigned)number);
-		return true;
+		return stub_bool(true);
 	}
 	if (worst) {
 		if (number < WORST_FIRST || number >= WORST_FIRST + 40u)
-			return false;
+			return stub_bool(false);
 		number = (uint16_t)(number - WORST_FIRST + 1u);
 	}
 	if (number < 1 || number > 40)
-		return false;
+		return stub_bool(false);
 	const sim_ch_t *c = &chans[number - 1];
 	memset(out, 0, sizeof *out);
 	strncpy(out->name, worst ? worst_ch[(number - 1) % 16] : c->name, CODEPLUG_NAME_LEN);
@@ -1299,16 +1300,14 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 	out->contact = 1;	// TG 3100 USA
 	out->listen_list = 1;
 	out->rx_only = number == 25 || number == 26;	// NOAA
-	return true;
+	return stub_bool(true);
 }
 
 // Channel tags (codeplug_tag.c): no tag area here; a copy keeps its kind in sim_edits already
-bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch)
+cp_put_t codeplug_set_channel_copy(uint16_t number, const channel_t *ch, uint16_t of)
 {
-	(void)from;
-	(void)to;
-	(void)ch;
-	return true;
+	(void)of;
+	return codeplug_set_channel(number, ch);
 }
 
 #if CONFIG_P25
@@ -1514,20 +1513,20 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 	*out = sim_wx_rooms[i];
 	return true;
 }
-int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
+cp_got_t ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
 {
 	if (sim_wx_fav_dirty) {
 		uint16_t n = sim_wx_fav_stage_len < max ? sim_wx_fav_stage_len : max;
 		if (n != 0)
 			memcpy(buf, sim_wx_fav_stage, n);
-		return (int)sim_wx_fav_stage_len;
+		return stub_len((int)sim_wx_fav_stage_len);
 	}
 	if (sim_wx_fav_len < 0)
-		return -1;
+		return stub_len(-1);
 	uint16_t n = (uint16_t)sim_wx_fav_len < max ? (uint16_t)sim_wx_fav_len : max;
 	if (n != 0)
 		memcpy(buf, sim_wx_fav, n);
-	return sim_wx_fav_len;
+	return stub_len(sim_wx_fav_len);
 }
 bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)
 {
@@ -1574,21 +1573,21 @@ static uint16_t sim_cp_deleted;		// cpdel:N: channel N is in no zone
 static uint8_t sim_zone_size[3];	// zonesize:Z,N: zone Z has its first N channels only (0: all)
 uint32_t codeplug_serial(void) { return sim_cp_serial; }
 
-bool codeplug_zone(uint16_t index, zone_t *out)
+cp_got_t codeplug_zone(uint16_t index, zone_t *out)
 {
 	if (index == CODEPLUG_ZONE_ALL) {	// All channels: every channel codeplug_channel reads (codeplug_all_fake.h)
 		memset(out, 0, sizeof *out);
 		strcpy(out->name, "All channels");
 		out->all = true;
-		return true;
+		return stub_bool(true);
 	}
 	if (sim_zones_edited) {
 		if (index >= sim_zn)
-			return false;
+			return stub_bool(false);
 		*out = sim_z[index];
-		return true;
+		return stub_bool(true);
 	}
-	return sim_zone_builtin(index, out);
+	return stub_bool(sim_zone_builtin(index, out));
 }
 
 #include "sim/codeplug_all_fake.h"
@@ -1634,43 +1633,43 @@ void zone_settle_begin(bool deleted, uint16_t index) { (void)deleted; (void)inde
 void zone_edit_settle(void) {}
 
 // A new zone (index = the count) goes last: the sim has no slots to reuse
-bool codeplug_set_zone(uint16_t index, const zone_t *z)
+cp_put_t codeplug_set_zone(uint16_t index, const zone_t *z)
 {
 	sim_zones_take();
 	if (index > sim_zn || (index == sim_zn && sim_zn >= SIM_ZONES))
-		return false;
+		return stub_put(false);
 	sim_z[index] = *z;
 	if (index == sim_zn)
 		sim_zn++;
 	sim_zone_written = index;
 	sim_cp_serial++;
 	sim_rec.codeplug_writes++;
-	return true;
+	return stub_put(true);
 }
 
-bool codeplug_delete_zone(uint16_t index)
+cp_put_t codeplug_delete_zone(uint16_t index)
 {
 	sim_zones_take();
 	if (index >= sim_zn)
-		return false;
+		return stub_put(false);
 	memmove(&sim_z[index], &sim_z[index + 1u], (size_t)(sim_zn - index - 1u) * sizeof sim_z[0]);
 	sim_zn--;
 	sim_cp_serial++;
 	sim_rec.codeplug_writes++;
-	return true;
+	return stub_put(true);
 }
 
-bool codeplug_set_channel(uint16_t number, const channel_t *ch) { return ui_svc_write_channel(number, ch, 0); }
+cp_put_t codeplug_set_channel(uint16_t number, const channel_t *ch) { return stub_put(ui_svc_write_channel(number, ch, 0)); }
 // Only a channel the editor wrote (Copy here's rollback when its zone write fails)
-bool codeplug_delete_channel(uint16_t number)
+cp_put_t codeplug_delete_channel(uint16_t number)
 {
 	for (uint8_t i = 0; i < n_edits; i++) {
 		if (sim_edits[i].number == number) {
 			sim_edits[i] = sim_edits[--n_edits];
-			return true;
+			return stub_put(true);
 		}
 	}
-	return false;
+	return stub_put(false);
 }
 void storage_lock(void) { }
 void storage_unlock(void) { }
@@ -1707,7 +1706,7 @@ bool ui_svc_zone_edit(const zone_op_t *op)
 	// As the radio core: past the last zone, the last; no zone left, All channels (which never moves)
 	uint16_t zn = codeplug_zone_count();
 	view.zone_index = to == CODEPLUG_ZONE_ALL || to < zn ? to : zn > 0 ? (uint16_t)(zn - 1u) : CODEPLUG_ZONE_ALL;
-	if (codeplug_zone(view.zone_index, &z) && zone_list_find(&z, view.channel_number) >= 0)
+	if (cp_good(codeplug_zone(view.zone_index, &z)) && zone_list_find(&z, view.channel_number) >= 0)
 		view.zone_pos = (uint16_t)zone_list_find(&z, view.channel_number);
 	uint16_t pos = view.zone_pos;
 	load_channel();
@@ -1715,7 +1714,7 @@ bool ui_svc_zone_edit(const zone_op_t *op)
 	return true;
 }
 
-uint32_t codeplug_dmr_id(void) { return 9996543; }
+cp_got_t codeplug_dmr_id(void) { return stub_num(9996543); }
 
 // Contacts the contact editor saved (ui_svc_write_contact): at the numbers past the built-in ones
 #define SIM_CONTACT_EDITS	4
@@ -1735,12 +1734,12 @@ bool ui_svc_write_contact(uint16_t index, const contact_t *c)
 }
 #endif
 
-bool codeplug_contact(uint16_t index, contact_t *out)
+cp_got_t codeplug_contact(uint16_t index, contact_t *out)
 {
 	for (uint8_t i = 0; i < n_ct_edits; i++) {
 		if (sim_ct_edits[i].index == index) {
 			*out = sim_ct_edits[i].c;
-			return true;
+			return stub_bool(true);
 		}
 	}
 	if (full_contacts != 0) {
@@ -1751,99 +1750,99 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 		out->id = 100000u + index;
 		snprintf(out->name, sizeof out->name, "Long %u", (unsigned)index);
 		out->type = CONTACT_GROUP;
-		return true;
+		return stub_bool(true);
 	}
 builtin:
 	if (worst) {
 		if (index < 1 || index > N_WORST)
-			return false;
+			return stub_bool(false);
 		memset(out, 0, sizeof *out);
 		strncpy(out->name, worst_contacts[index - 1].name, CODEPLUG_NAME_LEN);
 		out->id = worst_contacts[index - 1].id;
 		out->type = worst_contacts[index - 1].type;
-		return true;
+		return stub_bool(true);
 	}
 	if (index < 1 || index > N_CONTACTS)
-		return false;
+		return stub_bool(false);
 	memset(out, 0, sizeof *out);
 	strncpy(out->name, contacts[index - 1].name, CODEPLUG_NAME_LEN);
 	out->id = contacts[index - 1].id;
 	out->type = contacts[index - 1].type;
-	return true;
+	return stub_bool(true);
 }
 
-bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
+cp_got_t codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
 	contact_t c;
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
-		if (!fn(i, codeplug_contact(i, &c) ? &c : NULL, ctx))
+		if (!fn(i, cp_good(codeplug_contact(i, &c)) ? &c : NULL, ctx))
 			break;
 	}
-	return true;
+	return stub_bool(true);
 }
 
-uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 {
 	for (uint16_t i = 1; id != 0 && i <= CODEPLUG_CONTACTS_MAX; i++) {
-		if (codeplug_contact(i, out) && out->id == id && (out->type != CONTACT_PRIVATE) == group)
-			return i;
+		if (cp_good(codeplug_contact(i, out)) && out->id == id && (out->type != CONTACT_PRIVATE) == group)
+			return stub_num(i);
 	}
-	return 0;
+	return stub_num(0);
 }
 
-bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
-	return codeplug_contact_find_index(id, group, out) != 0;
+	return stub_bool(unread_as_none(codeplug_contact_find_index(id, group, out)) != 0);
 }
 
-bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
+cp_got_t codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
 {
 	channel_t ch;
-	if (!codeplug_channel(number, &ch))
-		return false;
+	if (!cp_good(codeplug_channel(number, &ch)))
+		return stub_bool(false);
 	memcpy(out, ch.name, CODEPLUG_NAME_LEN + 1);
-	return true;
+	return stub_bool(true);
 }
 
 bool codeplug_channel_used(uint16_t number)
 {
 	channel_t ch;
-	return codeplug_channel(number, &ch);
+	return cp_good(codeplug_channel(number, &ch));
 }
 
-bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
+cp_got_t codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
 	uint16_t top = codeplug_channel_count();
 	for (uint16_t n = 1; n <= top; n++) {
-		bool used = codeplug_channel_name(n, name);
+		bool used = cp_good(codeplug_channel_name(n, name));
 		if (!fn(n, !used ? NULL : names ? name : "", ctx))
 			break;
 	}
-	return true;
+	return stub_bool(true);
 }
 
-bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
+cp_got_t codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 {
 	zone_t z;
-	if (!codeplug_zone(index, &z))
-		return false;
+	if (!cp_good(codeplug_zone(index, &z)))
+		return stub_bool(false);
 	memcpy(out, z.name, CODEPLUG_NAME_LEN + 1);
-	return true;
+	return stub_bool(true);
 }
 
 static bool no_listen_list;	// "nolist": the channels' RX group list is not there (only their own talkgroup)
 
-bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+cp_got_t codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
 	static const uint16_t l1[] = { 1, 2, 3, 4, 5 };	// USA, World, N.Amer, Mass, TAC 310
 	if (index != 1 || no_listen_list)
-		return false;
+		return stub_bool(false);
 	memset(out, 0, sizeof *out);
 	strcpy(out->name, "County");
 	out->count = sizeof l1 / sizeof l1[0];
 	memcpy(out->contacts, l1, sizeof l1);
-	return true;
+	return stub_bool(true);
 }
 
 static const char *contact_name(uint32_t id, bool group)
@@ -1954,7 +1953,7 @@ static void default_target(void)
 		view.dmr.target_id = temp_target;
 		view.dmr.target_private = temp_private;
 		strcpy(view.dmr.target_name, contact_name(temp_target, !temp_private));
-	} else if (codeplug_contact(view.ch.contact, &c)) {
+	} else if (cp_good(codeplug_contact(view.ch.contact, &c))) {
 		view.dmr.target_id = c.id;
 		view.dmr.target_private = c.type == CONTACT_PRIVATE;
 		strcpy(view.dmr.target_name, c.name);
@@ -2028,13 +2027,13 @@ static void t3_view(void)
 static void load_channel(void)
 {
 	zone_t z;
-	codeplug_zone(view.zone_index, &z);
+	cp_good(codeplug_zone(view.zone_index, &z));
 	view.zone_size = codeplug_zone_len(&z);
 	if (view.zone_pos >= view.zone_size)
 		view.zone_pos = 0;
 	strcpy(view.zone_name, z.name);
 	view.channel_number = codeplug_zone_at(&z, view.zone_pos);
-	codeplug_channel(view.channel_number, &ch_saved);
+	cp_good(codeplug_channel(view.channel_number, &ch_saved));
 	view.ch = ch_saved;
 #if CONFIG_REPEATER_OPERATION
 	view.repeater_operation = RADIO_REPEATER_NORMAL;
@@ -2516,30 +2515,30 @@ enum { SIM_QW_KV_MAX = QUICKWATCH_REC_LEN };
 static uint8_t sim_qw_kv[SIM_QW_KV_MAX];
 static uint16_t sim_qw_kv_len;
 
-int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key != CODEPLUG_KEY_QUICKWATCH || sim_qw_kv_len == 0 || buf == NULL || max == 0)
-		return -1;
+		return stub_len(-1);
 	uint16_t n = sim_qw_kv_len < max ? sim_qw_kv_len : max;
 	memcpy(buf, sim_qw_kv, n);
-	return (int)n;
+	return stub_len((int)n);
 }
 
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+cp_put_t codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
 	if (key != CODEPLUG_KEY_QUICKWATCH || value == NULL || len == 0 || len > SIM_QW_KV_MAX)
-		return false;
+		return stub_put(false);
 	memcpy(sim_qw_kv, value, len);
 	sim_qw_kv_len = len;
-	return true;
+	return stub_put(true);
 }
 
-bool codeplug_kv_remove(uint16_t key)
+cp_put_t codeplug_kv_remove(uint16_t key)
 {
 	if (key != CODEPLUG_KEY_QUICKWATCH)
-		return false;
+		return stub_put(false);
 	sim_qw_kv_len = 0;
-	return true;
+	return stub_put(true);
 }
 
 static quickwatch_t sim_quickwatch;
@@ -2590,7 +2589,7 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 	}
 	case RQW_LOAD: {
 		uint8_t buf[QUICKWATCH_REC_LEN];
-		int len = codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf);
+		int len = unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf));
 		if (len > 0)
 			quickwatch_unpack(&sim_quickwatch, buf, (uint16_t)len);
 		else
@@ -3336,7 +3335,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 	for (int i = 0; i < 2; i++) {
 		if (!ref[i].vfo) {
 			zone_t z;
-			if (!codeplug_zone(ref[i].zone, &z) || ref[i].pos >= codeplug_zone_len(&z))
+			if (!cp_good(codeplug_zone(ref[i].zone, &z)) || ref[i].pos >= codeplug_zone_len(&z))
 				return false;
 		}
 		if (!sim_same(&sim_dual[i], &ref[i]))
@@ -5734,7 +5733,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "chhz") == 0) {		// stored channel n is an FM channel on hz
 		unsigned n = 0, hz = 0;
 		channel_t c;
-		if (arg == NULL || sscanf(arg, "%u,%u", &n, &hz) != 2 || !codeplug_channel((uint16_t)n, &c)) {
+		if (arg == NULL || sscanf(arg, "%u,%u", &n, &hz) != 2 || !cp_good(codeplug_channel((uint16_t)n, &c))) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -5753,7 +5752,7 @@ static bool run_token(char *t, char *err, size_t len)
 		unsigned n = 0;
 		char k[8] = "";
 		channel_t c;
-		if (arg == NULL || sscanf(arg, "%u,%7s", &n, k) != 2 || !codeplug_channel((uint16_t)n, &c)) {
+		if (arg == NULL || sscanf(arg, "%u,%7s", &n, k) != 2 || !cp_good(codeplug_channel((uint16_t)n, &c))) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -5776,7 +5775,7 @@ static bool run_token(char *t, char *err, size_t len)
 		bool parsed = arg != NULL && sscanf(arg, "%u,%7[^,]%n", &n, k, &end) == 2;
 		if (n == 0)
 			n = view.channel_number;
-		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
+		if (!parsed || !cp_good(codeplug_channel((uint16_t)n, &c))) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -6741,7 +6740,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "ctts") == 0 && arg != NULL) {	// contact 1 (every channel's TX contact) with a timeslot override
 		unsigned long ts = strtoul(arg, NULL, 10);
 		contact_t c;
-		if (ts < 1 || ts > 2 || n_ct_edits == SIM_CONTACT_EDITS || !codeplug_contact(1, &c)) {
+		if (ts < 1 || ts > 2 || n_ct_edits == SIM_CONTACT_EDITS || !cp_good(codeplug_contact(1, &c))) {
 			snprintf(err, len, "ctts: 1 or 2");
 			return false;
 		}

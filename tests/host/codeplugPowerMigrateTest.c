@@ -60,7 +60,7 @@ static uint8_t old_byte(uint16_t n)
 static uint8_t level(uint16_t n)
 {
 	channel_t c;
-	CHECK(codeplug_channel(n, &c));
+	CHECK(cp_good(codeplug_channel(n, &c)));
 	return c.power;
 }
 
@@ -77,7 +77,7 @@ static void load_old(void)
 		c.power = CODEPLUG_POWER_DEFAULT;
 		c.color_code = 1;
 		c.timeslot = 1;
-		CHECK(codeplug_set_channel(n, &c));
+		CHECK(cp_done(codeplug_set_channel(n, &c)));
 		uint8_t b = old_byte(n);	// as the five-level firmware saved it
 		CHECK(storage_write(addr(n) + CH_POWER, &b, 1));
 	}

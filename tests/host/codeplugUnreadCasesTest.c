@@ -82,7 +82,7 @@ static void base(void)
 		snprintf(name, sizeof(name), "Channel %u", (unsigned)i);
 		channel_t c = make(name, 145000000u + i * 25000u);
 
-		CHECK(codeplug_set_channel(i, &c));
+		CHECK(cp_done(codeplug_set_channel(i, &c)));
 	}
 	zone_t z;
 
@@ -92,9 +92,9 @@ static void base(void)
 	z.channels[0] = 1;
 	z.channels[1] = 2;
 	z.channels[2] = 5;
-	CHECK(codeplug_set_zone(0, &z));
-	CHECK(codeplug_set_radio_name("N0CALL") && codeplug_set_boot_text("One", "Two"));
-	CHECK(codeplug_set_quick_keys((const uint16_t[CODEPLUG_QUICK_KEYS]){ 0x5A5A, 3, 4 }));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
+	CHECK(cp_done(codeplug_set_radio_name("N0CALL")) && cp_done(codeplug_set_boot_text("One", "Two")));
+	CHECK(cp_done(codeplug_set_quick_keys((const uint16_t[CODEPLUG_QUICK_KEYS]){ 0x5A5A, 3, 4 })));
 }
 
 static void keep(void)
@@ -117,15 +117,15 @@ static void test_save_keeps_the_tag(void)
 			     .flags = CODEPLUG_TAG_TX | CODEPLUG_TAG_FALLBACK | CODEPLUG_TAG_BASE_OWN, .fb_chan = 2,
 			     .fb_check = codeplug_name_check("Channel 2") };
 
-	CHECK(codeplug_tag_write(5, "Channel 5", &t, block, sizeof(block)));
+	CHECK(cp_done(codeplug_tag_write(5, "Channel 5", &t, block, sizeof(block))));
 	keep();
 	for (uint32_t k = 0; ; k++) {
 		channel_t c;
 
 		put_back();
-		CHECK(codeplug_channel(5, &c) && c.kind == CODEPLUG_KIND_P25);
+		CHECK(cp_good(codeplug_channel(5, &c)) && c.kind == CODEPLUG_KIND_P25);
 		sim_flash_fail_reads(k, 1);
-		(void)!p25_conv_save(5, &c, &conv);
+		(void)!cp_done(p25_conv_save(5, &c, &conv));
 		if (sim_flash_unread() == 0) {
 			break;
 		}
@@ -135,8 +135,8 @@ static void test_save_keeps_the_tag(void)
 		uint8_t got[sizeof(block) + CODEPLUG_TAG_HEAD_MAX];
 		codeplug_tag_t is;
 
-		if (!codeplug_channel(5, &c) || c.kind != CODEPLUG_KIND_P25 || !codeplug_tag_read(5, &is) ||
-		    is.flags != t.flags || is.fb_chan != 2 || codeplug_tag_params(5, &c, got, sizeof(block)) != sizeof(block) ||
+		if (!cp_good(codeplug_channel(5, &c)) || c.kind != CODEPLUG_KIND_P25 || !cp_good(codeplug_tag_read(5, &is)) ||
+		    is.flags != t.flags || is.fb_chan != 2 || unread_as_no_length(codeplug_tag_params(5, &c, got, sizeof(block))) != sizeof(block) ||
 		    got[5] != 0xA1 || got[6] != 0xA2) {
 			if (lost++ == 0) {
 				printf("     P25 save over a tag: read %u fails and the tag is not kept\n", (unsigned)k);
@@ -162,7 +162,7 @@ static void test_save_new(void)
 		c.system = CODEPLUG_SYSTEM_NONE;
 		sim_flash_fail_reads(k, 1);
 
-		bool yes = p25_conv_save(8, &c, &conv);
+		bool yes = cp_done(p25_conv_save(8, &c, &conv));
 
 		if (sim_flash_unread() == 0) {
 			CHECK(yes);
@@ -171,7 +171,7 @@ static void test_save_new(void)
 		heal();
 		codeplug_reload();
 
-		bool there = codeplug_channel_used(8) && codeplug_channel(8, &c);
+		bool there = codeplug_channel_used(8) && cp_good(codeplug_channel(8, &c));
 
 		wrong += yes && !(there && c.kind == CODEPLUG_KIND_P25);
 		half += there && c.kind != CODEPLUG_KIND_P25;
@@ -189,7 +189,7 @@ static void test_copy_base_own(void)
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE,
 			     .flags = CODEPLUG_TAG_TX | CODEPLUG_TAG_BASE_OWN };
 
-	CHECK(codeplug_tag_write(5, "Channel 5", &t, (const uint8_t *)"\x93\x02\x01", 3));
+	CHECK(cp_done(codeplug_tag_write(5, "Channel 5", &t, (const uint8_t *)"\x93\x02\x01", 3)));
 	keep();
 	for (uint32_t k = 0; ; k++) {
 		zone_op_t op;
@@ -203,7 +203,7 @@ static void test_copy_base_own(void)
 		op.pos = 1;
 		op.channel = 8;
 		op.from = 5;
-		CHECK(codeplug_channel(5, &op.ch));
+		CHECK(cp_good(codeplug_channel(5, &op.ch)));
 		strcpy(op.ch.name, "Copy of 5");
 		sim_flash_fail_reads(k, 1);
 
@@ -216,10 +216,10 @@ static void test_copy_base_own(void)
 		heal();
 		codeplug_reload();
 		if (yes) {
-			wrong += !codeplug_tag_read(8, &is) || is.flags != t.flags;
+			wrong += !cp_good(codeplug_tag_read(8, &is)) || is.flags != t.flags;
 		} else {
 			// Half a copy: a channel that reads as another kind than the one it copies
-			left += codeplug_channel_used(8) && codeplug_channel(8, &c) && c.kind != CODEPLUG_KIND_P25;
+			left += codeplug_channel_used(8) && cp_good(codeplug_channel(8, &c)) && c.kind != CODEPLUG_KIND_P25;
 		}
 	}
 	printf("     copy of a channel of a kind: %d failed reads answer yes with another tag, %d leave half a copy\n", wrong,
@@ -237,7 +237,7 @@ static void test_any_tag_asked_again(void)
 	base();
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX | CODEPLUG_TAG_BASE_OWN };
 
-	CHECK(codeplug_tag_write(5, "Channel 5", &t, (const uint8_t *)"\x93\x02\x01", 3));
+	CHECK(cp_done(codeplug_tag_write(5, "Channel 5", &t, (const uint8_t *)"\x93\x02\x01", 3)));
 	keep();
 
 	int bad = 0;
@@ -245,12 +245,12 @@ static void test_any_tag_asked_again(void)
 	for (uint32_t k = 0; ; k++) {
 		put_back();
 		sim_flash_fail_reads(k, 1);
-		(void)!codeplug_channel(1, &c);
+		(void)!cp_good(codeplug_channel(1, &c));
 		if (sim_flash_unread() == 0) {
 			break;
 		}
 		heal();
-		bad += !codeplug_channel(5, &c) || c.kind != CODEPLUG_KIND_P25 ||
+		bad += !cp_good(codeplug_channel(5, &c)) || c.kind != CODEPLUG_KIND_P25 ||
 		       zone_export_zone(0, out, sizeof(out), &included) <= 0;
 	}
 	printf("     the walk of the tags: %d failed reads stay until a restart\n", bad);
@@ -269,19 +269,19 @@ static void test_keyring_asked_again(void)
 	base();
 	c.mode = RADIO_MODE_DMR;
 	c.rx_only = true;
-	CHECK(codeplug_set_channel(6, &c));
+	CHECK(cp_done(codeplug_set_channel(6, &c)));
 	CHECK(storage_write(KEYRING, head, sizeof(head)) && storage_write(KEYRING + 12u, crc4, 4));
-	CHECK(codeplug_tag_write(6, "Channel 6", &t, (const uint8_t[]){ 0, 0, 0, 1 }, 4));
+	CHECK(cp_done(codeplug_tag_write(6, "Channel 6", &t, (const uint8_t[]){ 0, 0, 0, 1 }, 4)));
 	keep();
 	put_back();
-	CHECK(codeplug_channel(6, &c));
+	CHECK(cp_good(codeplug_channel(6, &c)));
 
 	CHECK(c.kind == CODEPLUG_KIND_OTHER);
 	sim_flash_bad_read(KEYRING, 16);
 	codeplug_reload();
 	heal();
-	CHECK(!codeplug_channel(6, &c) || c.kind == CODEPLUG_KIND_OTHER);
-	CHECK(codeplug_channel(6, &c) && c.kind == CODEPLUG_KIND_OTHER);
+	CHECK(!cp_good(codeplug_channel(6, &c)) || c.kind == CODEPLUG_KIND_OTHER);
+	CHECK(cp_good(codeplug_channel(6, &c)) && c.kind == CODEPLUG_KIND_OTHER);
 }
 
 // The first bank's bitmap, unread at start: the codeplug is the user's, not the built-in one, and once the place reads
@@ -296,14 +296,14 @@ static void test_first_bank(void)
 	put_back();
 	sim_flash_bad_read(BANK0_BITS, 16);
 	codeplug_reload();
-	CHECK(codeplug_free_channel() == 0);	// none is known to be free
+	CHECK(unread_as_none(codeplug_free_channel()) == 0);	// none is known to be free
 	heal();
-	CHECK(codeplug_free_channel() == 7);
-	codeplug_radio_name(a);
+	CHECK(unread_as_none(codeplug_free_channel()) == 7);
+	cp_good(codeplug_radio_name(a));
 	CHECK(strcmp(a, "N0CALL") == 0);
-	codeplug_boot_text(a, b);
+	cp_good(codeplug_boot_text(a, b));
 	CHECK(strcmp(a, "One") == 0 && strcmp(b, "Two") == 0);
-	CHECK(codeplug_quick_keys(q) && q[0] == 0x5A5A && q[1] == 3 && q[2] == 4);
+	CHECK(cp_good(codeplug_quick_keys(q)) && q[0] == 0x5A5A && q[1] == 3 && q[2] == 4);
 }
 
 int main(void)

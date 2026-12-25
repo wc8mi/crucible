@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The codeplug store's reads that the tag copy (codeplug_tag_copy) makes, for tests that link the tag layer over a
-// fake codeplug: the copy reads its source's name first, which says it was asked for and from where. Nothing more is
-// copied: the fake store has no tags
+// The codeplug store's channel copy, for tests over a fake codeplug: the channel is stored, and where its tag was to
+// come from is noted. Nothing more is copied: the fake store has no tags
 #pragma once
 #include <stdint.h>
 

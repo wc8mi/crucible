@@ -169,7 +169,7 @@ static void populate(void)
 		c.power = CODEPLUG_POWER_DEFAULT;
 		c.color_code = 1;
 		c.timeslot = 1;
-		codeplug_set_channel(n, &c);
+		cp_done(codeplug_set_channel(n, &c));
 	}
 	zone_t z;
 	memset(&z, 0, sizeof(z));
@@ -178,12 +178,12 @@ static void populate(void)
 	for (uint16_t i = 0; i < 10; i++) {
 		z.channels[i] = (uint16_t)(1 + i * 3);
 	}
-	codeplug_set_zone(0, &z);
-	codeplug_set_radio_name("Q0SIM");
+	cp_done(codeplug_set_zone(0, &z));
+	cp_done(codeplug_set_radio_name("Q0SIM"));
 #if CONFIG_DMR
-	codeplug_set_dmr_id(9990001);
+	cp_done(codeplug_set_dmr_id(9990001));
 	contact_t ct = { "TG 91", 91, CONTACT_GROUP, 0 };
-	codeplug_set_contact(1, &ct);
+	cp_done(codeplug_set_contact(1, &ct));
 #endif
 	for (unsigned i = 0; i < 20; i++) {
 		sim_flash_data[0x7524 + i] = (uint8_t)(0x40 + i);	// quick keys
@@ -196,7 +196,7 @@ static void list(void)
 	printf("source %d channels %u\n", (int)codeplug_source(), (unsigned)codeplug_channel_count());
 	for (uint16_t n = 1; n <= codeplug_channel_count(); n++) {
 		channel_t c;
-		if (codeplug_channel(n, &c)) {
+		if (cp_good(codeplug_channel(n, &c))) {
 			printf("channel %u \"%s\" rx %u tx %u mode %u bw %u cc %u ts %u contact %u\n", (unsigned)n, c.name,
 			       (unsigned)c.rx_hz, (unsigned)c.tx_hz, c.mode, c.bw, c.color_code, c.timeslot, (unsigned)c.contact);
 		}
@@ -204,14 +204,14 @@ static void list(void)
 #if CONFIG_DMR
 	for (uint16_t n = 1; n <= 4; n++) {
 		contact_t ct;
-		if (codeplug_contact(n, &ct)) {
+		if (cp_good(codeplug_contact(n, &ct))) {
 			printf("contact %u \"%s\" id %u type %u\n", (unsigned)n, ct.name, (unsigned)ct.id, ct.type);
 		}
 	}
 #endif
 	for (uint16_t z = 0; z < 4; z++) {
 		zone_t zn;
-		if (codeplug_zone(z, &zn)) {
+		if (cp_good(codeplug_zone(z, &zn))) {
 			printf("zone %u \"%s\" %u:", (unsigned)z, zn.name, (unsigned)zn.count);
 			for (uint16_t i = 0; i < zn.count; i++) {
 				printf(" %u", (unsigned)zn.channels[i]);
@@ -241,7 +241,7 @@ static void mode_line(uint16_t n, const channel_t *c)
 		return;
 	}
 	uint8_t b[64 + CODEPLUG_TAG_HEAD_MAX];	// codeplug_tag_params reads the header into it too
-	int len = codeplug_tag_params(n, c, b, 64);
+	int len = unread_as_no_length(codeplug_tag_params(n, c, b, 64));
 	printf("mode %u kind %u runs %u sys %u rxonly %u block ", (unsigned)n, c->kind,
 	       c->kind != CODEPLUG_KIND_OTHER && codeplug_kind_built(c->kind), c->system, c->rx_only);
 	for (int i = 0; i < len && i < 64; i++) {
@@ -282,10 +282,10 @@ static void mode_line(uint16_t n, const channel_t *c)
 static void mode_records(void)
 {
 	uint16_t tags = 0;
-	bool other = codeplug_tag_other_layout(&tags);
+	bool other = cp_good(codeplug_tag_other_layout(&tags));
 	printf("modes other %u tags %u", other, (unsigned)tags);
 #if CONFIG_P25
-	printf(" p25unit %u", (unsigned)p25_radio_unit_id(codeplug_dmr_id()));
+	printf(" p25unit %u", (unsigned)p25_radio_unit_id(unread_as_none(codeplug_dmr_id())));
 #endif
 #if CONFIG_NXDN
 	printf(" nxdnunit %u", (unsigned)nxdn_radio_unit_id());
@@ -293,7 +293,7 @@ static void mode_records(void)
 #if CONFIG_M17
 	uint8_t b[M17_CP_CALL_LEN + 8];	// the record's own callsign, without m17_callsign's fallbacks
 	m17_radio_t r;
-	m17_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b), &r);
+	m17_radio_decode(b, unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b)), &r);
 	printf(" m17call \"%s\"", r.callsign);
 #endif
 	printf("\n");
@@ -316,16 +316,16 @@ static unsigned unit_count;
 static void detail(const uint32_t *ids, unsigned id_count)
 {
 	char name[CODEPLUG_NAME_LEN + 1], line2[CODEPLUG_NAME_LEN + 1];
-	codeplug_radio_name(name);
+	cp_good(codeplug_radio_name(name));
 	printf("general name \"%s\"", name);
 #if CONFIG_DMR
-	printf(" id %u", (unsigned)codeplug_dmr_id());
+	printf(" id %u", (unsigned)unread_as_none(codeplug_dmr_id()));
 #endif
-	codeplug_boot_text(name, line2);
+	cp_good(codeplug_boot_text(name, line2));
 	printf(" boot \"%s\" \"%s\"\n", name, line2);
 	for (uint16_t n = 1; n <= CODEPLUG_CHANNELS_MAX; n++) {
 		channel_t c;
-		if (!codeplug_channel(n, &c)) {
+		if (!cp_good(codeplug_channel(n, &c))) {
 			continue;
 		}
 		printf("channel %u \"%s\" rx %u tx %u mode %u bw %u power %u tot %u", (unsigned)n, c.name, (unsigned)c.rx_hz,
@@ -348,7 +348,7 @@ static void detail(const uint32_t *ids, unsigned id_count)
 	mode_records();
 	for (uint16_t z = 0; z < codeplug_zone_count(); z++) {
 		zone_t zn;
-		if (codeplug_zone(z, &zn)) {
+		if (cp_good(codeplug_zone(z, &zn))) {
 			printf("zone %u \"%s\":", (unsigned)z, zn.name);
 			for (uint16_t i = 0; i < zn.count; i++) {
 				printf(" %u", (unsigned)zn.channels[i]);
@@ -359,14 +359,14 @@ static void detail(const uint32_t *ids, unsigned id_count)
 #if CONFIG_DMR
 	for (uint16_t n = 1; n <= CODEPLUG_CONTACTS_MAX; n++) {
 		contact_t ct;
-		if (codeplug_contact(n, &ct)) {
+		if (cp_good(codeplug_contact(n, &ct))) {
 			printf("contact %u \"%s\" id %u type %u ts %u\n", (unsigned)n, ct.name, (unsigned)ct.id, ct.type,
 			       ct.timeslot);
 		}
 	}
 	for (uint16_t n = 1; n <= CODEPLUG_LISTS_MAX; n++) {
 		listen_list_t l;
-		if (codeplug_listen_list(n, &l)) {
+		if (cp_good(codeplug_listen_list(n, &l))) {
 			printf("list %u \"%s\":", (unsigned)n, l.name);
 			for (uint16_t i = 0; i < l.count; i++) {
 				printf(" %u", (unsigned)l.contacts[i]);

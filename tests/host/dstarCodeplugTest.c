@@ -11,6 +11,7 @@
 #include "codeplug/codeplug_records.h"
 #include "dstar/dstar_codeplug.h"
 #include "storage/storage.h"
+#include "sim/cp_stub.h"
 #include "sim/sim_flash.h"
 
 static int failures;
@@ -125,9 +126,9 @@ static void test_load_and_save(void)
 	fresh();
 	// A channel as the source fork's editor writes it
 	c = make("DSTAR", 145670000, 145670000);
-	CHECK(codeplug_set_channel(10, &c));
-	CHECK(codeplug_tag_write(10, "DSTAR", &t, (const uint8_t *)"CQCQCQ  N0ABC  BN0ABC  G", DSTAR_ROUTE_BYTES));
-	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_DSTAR && !c.rx_only);
+	CHECK(cp_done(codeplug_set_channel(10, &c)));
+	CHECK(cp_done(codeplug_tag_write(10, "DSTAR", &t, (const uint8_t *)"CQCQCQ  N0ABC  BN0ABC  G", DSTAR_ROUTE_BYTES)));
+	CHECK(cp_good(codeplug_channel(10, &c)) && c.kind == CODEPLUG_KIND_DSTAR && !c.rx_only);
 	CHECK(strcmp(codeplug_kind_name(c.kind), "D-STAR") == 0);
 	fits = false;
 	CHECK(!codeplug_kind_built(CODEPLUG_KIND_DSTAR));
@@ -137,37 +138,37 @@ static void test_load_and_save(void)
 	      strcmp(back.call[DSTAR_RPT2], "N0ABC  G") == 0);
 	// The fork's original form: no block, simplex
 	c = make("Bare", 145675000, 145675000);
-	CHECK(codeplug_set_channel(11, &c));
+	CHECK(cp_done(codeplug_set_channel(11, &c)));
 	t.flags = 0;
-	CHECK(codeplug_tag_write(11, "Bare", &t, NULL, 0));
-	CHECK(codeplug_channel(11, &c) && c.kind == CODEPLUG_KIND_DSTAR && c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(11, "Bare", &t, NULL, 0)));
+	CHECK(cp_good(codeplug_channel(11, &c)) && c.kind == CODEPLUG_KIND_DSTAR && c.rx_only);
 	CHECK(dstar_chan_load(11, &c, &back) && back.call[DSTAR_UR][0] == '\0' && back.call[DSTAR_RPT1][0] == '\0');
 	// A kind 9 tag is ours now: not the other editor's sign (channel-modes.md 2.5)
 	uint16_t other = 0;
-	CHECK(!codeplug_tag_other_layout(&other) && other == 0);
+	CHECK(got_is(0, codeplug_tag_other_layout(&other)) && other == 0);
 	// A plain channel is not D-STAR
 	channel_t plain = make("Plain", 145680000, 145680000);
-	CHECK(codeplug_set_channel(12, &plain) && codeplug_channel(12, &plain) && !dstar_chan_load(12, &plain, &back));
+	CHECK(cp_done(codeplug_set_channel(12, &plain)) && cp_good(codeplug_channel(12, &plain)) && !dstar_chan_load(12, &plain, &back));
 	// Saved as D-STAR: the stand-in record, the tag's transmit flag, the packed block
 	c = make("Rpt B", 145690000, 145090000);
 	c.rx_only = false;
 	route(&r, "", "N0ABC B", "N0ABC G");
-	CHECK(dstar_chan_save(30, &c, &r));
-	CHECK(codeplug_channel(30, &rd) && rd.kind == CODEPLUG_KIND_DSTAR && !rd.rx_only && rd.mode == RADIO_MODE_DMR);
-	CHECK(codeplug_tag_read(30, &rt) && rt.kind == CODEPLUG_KIND_DSTAR && (rt.flags & CODEPLUG_TAG_TX) != 0);
+	CHECK(cp_done(dstar_chan_save(30, &c, &r)));
+	CHECK(cp_good(codeplug_channel(30, &rd)) && rd.kind == CODEPLUG_KIND_DSTAR && !rd.rx_only && rd.mode == RADIO_MODE_DMR);
+	CHECK(cp_good(codeplug_tag_read(30, &rt)) && rt.kind == CODEPLUG_KIND_DSTAR && (rt.flags & CODEPLUG_TAG_TX) != 0);
 	CHECK(dstar_chan_load(30, &rd, &back) && back.call[DSTAR_UR][0] == '\0' && strcmp(back.call[DSTAR_RPT1], "N0ABC  B") == 0);
 	// Saved again over it; a route that doesn't pack is refused and leaves it
 	route(&r, "E", "", "");
-	CHECK(dstar_chan_save(30, &rd, &r) && codeplug_channel(30, &rd) && dstar_chan_load(30, &rd, &back) &&
+	CHECK(cp_done(dstar_chan_save(30, &rd, &r)) && cp_good(codeplug_channel(30, &rd)) && dstar_chan_load(30, &rd, &back) &&
 	      strcmp(back.call[DSTAR_UR], "       E") == 0 && back.call[DSTAR_RPT1][0] == '\0');
 	route(&r, "", "N0ABC B", "");
-	CHECK(!dstar_chan_save(30, &rd, &r));
-	CHECK(codeplug_channel(30, &rd) && dstar_chan_load(30, &rd, &back) && strcmp(back.call[DSTAR_UR], "       E") == 0);
+	CHECK(!cp_done(dstar_chan_save(30, &rd, &r)));
+	CHECK(cp_good(codeplug_channel(30, &rd)) && dstar_chan_load(30, &rd, &back) && strcmp(back.call[DSTAR_UR], "       E") == 0);
 }
 
 static void set_rec(uint8_t kind, const void *s, uint16_t n)
 {
-	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + kind), (const uint8_t *)s, n));
+	CHECK(cp_done(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + kind), (const uint8_t *)s, n)));
 }
 
 static void test_record(void)
@@ -178,7 +179,7 @@ static void test_record(void)
 
 	fresh();
 	// Nothing stored: no callsign, D-PRS off
-	dstar_radio_load(&back);
+	(void)cp_good(dstar_radio_load(&back));
 	CHECK(back.my[0] == '\0' && back.msg[0] == '\0' && !back.dprs);
 	dstar_callsign(out);
 	CHECK(out[0] == '\0');
@@ -193,7 +194,7 @@ static void test_record(void)
 	dstar_radio_encode(&r, rec);
 	CHECK(memcmp(rec, "KF8S    ID52Hello from Crucible \x01", DSTAR_REC_BYTES) == 0);
 	set_rec(CODEPLUG_KIND_DSTAR, rec, sizeof rec);
-	dstar_radio_load(&back);
+	(void)cp_good(dstar_radio_load(&back));
 	CHECK(strcmp(back.my, "KF8S") == 0 && strcmp(back.suffix, "ID52") == 0 &&
 	      strcmp(back.msg, "Hello from Crucible") == 0 && back.dprs);
 	dstar_callsign(out);
@@ -223,40 +224,40 @@ static void test_record_save(void)
 	fresh();
 	memset(&r, 0, sizeof r);
 	strcpy(r.my, "KF8S");
-	CHECK(dstar_radio_save(&r));
-	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES);
+	CHECK(cp_done(dstar_radio_save(&r)));
+	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) == (int)DSTAR_REC_BYTES);
 	CHECK(memcmp(raw, "KF8S    ", 8) == 0 && raw[DSTAR_REC_FLAGS] == 0u);
 	// A flag bit this firmware doesn't know, set by another writer, survives a D-PRS change
 	raw[DSTAR_REC_FLAGS] = 0x84u;
 	set_rec(CODEPLUG_KIND_DSTAR, raw, DSTAR_REC_BYTES);
-	dstar_radio_load(&r);
+	(void)cp_good(dstar_radio_load(&r));
 	r.dprs = true;
-	CHECK(dstar_radio_save(&r));
-	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	CHECK(cp_done(dstar_radio_save(&r)));
+	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) == (int)DSTAR_REC_BYTES &&
 	      raw[DSTAR_REC_FLAGS] == 0x85u);
 	r.dprs = false;
-	CHECK(dstar_radio_save(&r));
-	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	CHECK(cp_done(dstar_radio_save(&r)));
+	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) == (int)DSTAR_REC_BYTES &&
 	      raw[DSTAR_REC_FLAGS] == 0x84u);
 	// Send D-PRS: its own bit, read back
 	r.dprs_tx = true;
-	CHECK(dstar_radio_save(&r));
-	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	CHECK(cp_done(dstar_radio_save(&r)));
+	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) == (int)DSTAR_REC_BYTES &&
 	      raw[DSTAR_REC_FLAGS] == 0x86u);
-	dstar_radio_load(&r);
+	(void)cp_good(dstar_radio_load(&r));
 	CHECK(r.dprs_tx && !r.dprs);
 	r.dprs_tx = false;
-	CHECK(dstar_radio_save(&r));
-	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES &&
+	CHECK(cp_done(dstar_radio_save(&r)));
+	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) == (int)DSTAR_REC_BYTES &&
 	      raw[DSTAR_REC_FLAGS] == 0x84u);
 	// Blank text with a flag kept: still a record; blank and no flag: none
 	r.my[0] = '\0';
-	CHECK(dstar_radio_save(&r));
-	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) == (int)DSTAR_REC_BYTES);
+	CHECK(cp_done(dstar_radio_save(&r)));
+	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) == (int)DSTAR_REC_BYTES);
 	raw[DSTAR_REC_FLAGS] = 0u;
 	set_rec(CODEPLUG_KIND_DSTAR, raw, DSTAR_REC_BYTES);
-	CHECK(dstar_radio_save(&r));
-	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) <= 0);
+	CHECK(cp_done(dstar_radio_save(&r)));
+	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) <= 0);
 }
 
 int main(void)

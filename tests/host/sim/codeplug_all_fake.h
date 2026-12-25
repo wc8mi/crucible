@@ -11,7 +11,7 @@ uint16_t codeplug_all_count(void)
 	channel_t ch;
 	uint16_t n = 0;
 	for (uint16_t k = 1; k <= codeplug_channel_count(); k++) {
-		n = (uint16_t)(n + (codeplug_channel(k, &ch) ? 1u : 0u));
+		n = (uint16_t)(n + (cp_good(codeplug_channel(k, &ch)) ? 1u : 0u));
 	}
 	return n;
 }
@@ -20,7 +20,7 @@ uint16_t codeplug_all_channel(uint16_t pos)
 {
 	channel_t ch;
 	for (uint16_t k = 1; k <= codeplug_channel_count(); k++) {
-		if (codeplug_channel(k, &ch) && pos-- == 0) {
+		if (cp_good(codeplug_channel(k, &ch)) && pos-- == 0) {
 			return k;
 		}
 	}
@@ -31,11 +31,11 @@ uint16_t codeplug_all_pos(uint16_t number)
 {
 	channel_t ch;
 	uint16_t pos = 0;
-	if (number < 1 || number > codeplug_channel_count() || !codeplug_channel(number, &ch)) {
+	if (number < 1 || number > codeplug_channel_count() || !cp_good(codeplug_channel(number, &ch))) {
 		return CODEPLUG_ALL_NONE;
 	}
 	for (uint16_t k = 1; k < number; k++) {
-		pos = (uint16_t)(pos + (codeplug_channel(k, &ch) ? 1u : 0u));
+		pos = (uint16_t)(pos + (cp_good(codeplug_channel(k, &ch)) ? 1u : 0u));
 	}
 	return pos;
 }

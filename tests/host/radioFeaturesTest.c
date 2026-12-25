@@ -11,6 +11,7 @@
 // The caps change at run time here (a radio without a battery): defined writable, the core sees it const
 #define board board_as_declared
 #include "board.h"
+#include "sim/cp_stub.h"
 #undef board
 #include "radio/scan_heard.h"
 #include "radio/radio_sm.h"
@@ -374,49 +375,49 @@ void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 uint16_t codeplug_channel_count(void) { return NCH; }
-bool codeplug_channel(uint16_t n, channel_t *out)
+cp_got_t codeplug_channel(uint16_t n, channel_t *out)
 {
 	if (n < 1 || n > NCH || !used[n]) {
-		return false;
+		return stub_bool(false);
 	}
 	*out = chans[n];
-	return true;
+	return stub_bool(true);
 }
 static zone_t zone2;		// dual watch: a second zone when nzones is 2
 static uint16_t nzones;
 uint16_t codeplug_zone_count(void) { return nzones; }
 bool codeplug_zones_stored(void) { return true; }
-bool codeplug_zone(uint16_t i, zone_t *out)
+cp_got_t codeplug_zone(uint16_t i, zone_t *out)
 {
 	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
 		memset(out, 0, sizeof(*out));
 		strcpy(out->name, "All channels");
 		out->all = true;
-		return true;
+		return stub_bool(true);
 	}
 	if (i >= nzones) {
-		return false;
+		return stub_bool(false);
 	}
 	*out = i == 0 ? zone : zone2;
-	return true;
+	return stub_bool(true);
 }
 #include "sim/codeplug_all_fake.h"
 static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "Net", 99, CONTACT_GROUP, 0 } };
-uint32_t codeplug_dmr_id(void) { return 9996543; }
+cp_got_t codeplug_dmr_id(void) { return stub_num(9996543); }
 // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
 static uint8_t kv_serial;
-int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key < CODEPLUG_KEY_CALL_END_TONE || key > CODEPLUG_KEY_TX_DENY_TONE || kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] < 0) {
-		return -1;
+		return stub_len(-1);
 	}
 	if (max > 0) {
 		*(uint8_t *)buf = (uint8_t)kv_tone[key - CODEPLUG_KEY_CALL_END_TONE];
 	}
-	return 1;
+	return stub_len(1);
 }
-bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return false; }
+cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return stub_put(false); }
 static void kv_tone_set(uint16_t key, int16_t v)
 {
 	kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] = v;
@@ -428,9 +429,9 @@ void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 	c->hi = hi > CODEPLUG_KEY_TX_DENY_TONE ? CODEPLUG_KEY_TX_DENY_TONE : hi;
 }
 // No settings area to write: the radio core writes no tag
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
-bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
-int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+cp_put_t codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return stub_put(false); }
+cp_put_t codeplug_kv_remove(uint16_t key) { (void)key; return stub_put(false); }
+cp_got_t codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 {
 	for (; c->at <= c->hi; c->at++) {
 		int16_t v = kv_tone[c->at - CODEPLUG_KEY_CALL_END_TONE];
@@ -439,45 +440,45 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 			if (max > 0) {
 				*(uint8_t *)buf = (uint8_t)v;
 			}
-			return 1;
+			return stub_len(1);
 		}
 	}
-	return -1;
+	return stub_len(-1);
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
-bool codeplug_contact(uint16_t index, contact_t *out)
+cp_got_t codeplug_contact(uint16_t index, contact_t *out)
 {
 	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
-		return false;
+		return stub_bool(false);
 	}
 	*out = contacts[index - 1];
-	return true;
+	return stub_bool(true);
 }
 // RX group list 1: Local and Net
-bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+cp_got_t codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
 	if (index != 1) {
-		return false;
+		return stub_bool(false);
 	}
 	memset(out, 0, sizeof(*out));
 	strcpy(out->name, "Both");
 	out->count = 2;
 	out->contacts[0] = 1;
 	out->contacts[1] = 2;
-	return true;
+	return stub_bool(true);
 }
-bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	if (group && id == 9) {
 		*out = contacts[0];
-		return true;
+		return stub_bool(true);
 	}
-	return false;
+	return stub_bool(false);
 }
-bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
+cp_got_t codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 {
 	*out = (codeplug_dmr_settings_t){ "Q0TEST", 0, 0 };
-	return true;
+	return stub_bool(true);
 }
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len) { (void)id; (void)out; (void)len; return false; }
 

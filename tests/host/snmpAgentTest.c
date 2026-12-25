@@ -49,7 +49,7 @@ void settings_read(settings_t *out) { *out = stored; }
 settings_t *settings_begin(void) { staged = stored; return &staged; }
 void settings_end(uint32_t t) { (void)t; stored = staged; saves++; }
 
-void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { strcpy(out, "CPCALL"); }
+cp_got_t codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { strcpy(out, "CPCALL"); return cp_got(1); }
 void dmrDataServiceGetStats(dmrDataStats_t *s) { memset(s, 0, sizeof(*s)); }
 int sms_inbox_count(void) { return 0; }
 int sms_inbox_unread(void) { return 0; }

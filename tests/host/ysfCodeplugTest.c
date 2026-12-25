@@ -136,10 +136,10 @@ static void test_load(void)
 
 	fresh();
 	c = make("YSF", 438900000, 431300000);
-	CHECK(codeplug_set_channel(10, &c));
+	CHECK(cp_done(codeplug_set_channel(10, &c)));
 	ysf_chan_encode(&yc, blk);
-	CHECK(codeplug_tag_write(10, "YSF", &t, blk, sizeof blk));
-	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_YSF && !c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(10, "YSF", &t, blk, sizeof blk)));
+	CHECK(cp_good(codeplug_channel(10, &c)) && c.kind == CODEPLUG_KIND_YSF && !c.rx_only);
 	fits = false;
 	CHECK(!codeplug_kind_built(CODEPLUG_KIND_YSF) && strcmp(codeplug_kind_name(c.kind), "YSF") == 0);
 	fits = true;
@@ -147,14 +147,14 @@ static void test_load(void)
 	CHECK(ysf_chan_load(10, &c, &back) && back.tx_dgid == 12 && back.rx_dgid == 34);
 	// No block: DG-ID 0 both ways; receive only with the tag's flag clear
 	c = make("Zeroed", 438925000, 438925000);
-	CHECK(codeplug_set_channel(11, &c));
+	CHECK(cp_done(codeplug_set_channel(11, &c)));
 	t.flags = 0;
-	CHECK(codeplug_tag_write(11, "Zeroed", &t, NULL, 0));
-	CHECK(codeplug_channel(11, &c) && c.kind == CODEPLUG_KIND_YSF && c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(11, "Zeroed", &t, NULL, 0)));
+	CHECK(cp_good(codeplug_channel(11, &c)) && c.kind == CODEPLUG_KIND_YSF && c.rx_only);
 	CHECK(ysf_chan_load(11, &c, &back) && back.tx_dgid == 0 && back.rx_dgid == 0);
 	// A plain channel: no block
 	channel_t plain = make("Plain", 438950000, 438950000);
-	CHECK(codeplug_set_channel(12, &plain) && codeplug_channel(12, &plain) && !ysf_chan_load(12, &plain, &back));
+	CHECK(cp_done(codeplug_set_channel(12, &plain)) && cp_good(codeplug_channel(12, &plain)) && !ysf_chan_load(12, &plain, &back));
 }
 
 static void test_radio_record(void)
@@ -168,7 +168,7 @@ static void test_radio_record(void)
 	strcpy(r.callsign, "N0CALL");
 	ysf_radio_encode(&r, rec);
 	CHECK(memcmp(rec, "N0CALL\0\0\0\0", YSF_CP_CALL_LEN) == 0);
-	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_YSF), rec, sizeof rec));
+	CHECK(cp_done(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_YSF), rec, sizeof rec)));
 	memset(&r, 0, sizeof r);
 	ysf_radio_load(&r);
 	CHECK(strcmp(r.callsign, "N0CALL") == 0);
@@ -201,33 +201,33 @@ static void test_save(void)
 	c = make("Saved", 438900000, 431300000);
 	c.mode = RADIO_MODE_YSF;	// as the radio core runs it
 	c.rx_only = false;
-	CHECK(ysf_chan_save(20, &c, &yc));
-	CHECK(codeplug_channel(20, &r) && r.kind == CODEPLUG_KIND_YSF && !r.rx_only && r.mode == RADIO_MODE_DMR);
-	CHECK(codeplug_tag_read(20, &rt) && rt.kind == CODEPLUG_KIND_YSF && (rt.flags & CODEPLUG_TAG_TX) != 0);
+	CHECK(cp_done(ysf_chan_save(20, &c, &yc)));
+	CHECK(cp_good(codeplug_channel(20, &r)) && r.kind == CODEPLUG_KIND_YSF && !r.rx_only && r.mode == RADIO_MODE_DMR);
+	CHECK(cp_good(codeplug_tag_read(20, &rt)) && rt.kind == CODEPLUG_KIND_YSF && (rt.flags & CODEPLUG_TAG_TX) != 0);
 	CHECK(ysf_chan_load(20, &r, &back) && back.tx_dgid == 5 && back.rx_dgid == 0);
 	// The record underneath is the safe stand-in
-	codeplug_tag_remove(20);
-	CHECK(codeplug_channel(20, &r) && r.kind == CODEPLUG_KIND_NONE && r.mode == RADIO_MODE_DMR && r.rx_only);
+	cp_done(codeplug_tag_remove(20));
+	CHECK(cp_good(codeplug_channel(20, &r)) && r.kind == CODEPLUG_KIND_NONE && r.mode == RADIO_MODE_DMR && r.rx_only);
 	// Saved again over a YSF channel: the block changes, the tag stays
-	CHECK(ysf_chan_save(20, &c, &yc) && codeplug_channel(20, &r));
+	CHECK(cp_done(ysf_chan_save(20, &c, &yc)) && cp_good(codeplug_channel(20, &r)));
 	yc.tx_dgid = yc.rx_dgid = 42;
-	CHECK(ysf_chan_save(20, &r, &yc) && codeplug_channel(20, &r) && ysf_chan_load(20, &r, &back) && back.tx_dgid == 42 &&
+	CHECK(cp_done(ysf_chan_save(20, &r, &yc)) && cp_good(codeplug_channel(20, &r)) && ysf_chan_load(20, &r, &back) && back.tx_dgid == 42 &&
 	      back.rx_dgid == 42);
 	// Byte 2: the voice mode and deviation are saved and read back; a DG-ID change keeps them
 	yc.voice = YSF_CP_VOICE_VW;
 	yc.narrow = true;
-	CHECK(ysf_chan_save(20, &r, &yc) && codeplug_channel(20, &r) && ysf_chan_load(20, &r, &back) &&
+	CHECK(cp_done(ysf_chan_save(20, &r, &yc)) && cp_good(codeplug_channel(20, &r)) && ysf_chan_load(20, &r, &back) &&
 	      back.voice == YSF_CP_VOICE_VW && back.narrow);
 	back.tx_dgid = 7;
-	CHECK(ysf_chan_save(20, &r, &back) && codeplug_channel(20, &r) && ysf_chan_load(20, &r, &back) && back.tx_dgid == 7 &&
+	CHECK(cp_done(ysf_chan_save(20, &r, &back)) && cp_good(codeplug_channel(20, &r)) && ysf_chan_load(20, &r, &back) && back.tx_dgid == 7 &&
 	      back.voice == YSF_CP_VOICE_VW && back.narrow);
 	// A channel an older firmware wrote (two bytes) is DN Wide
 	{
 		uint8_t old[2] = { 3, 4 };
 		codeplug_tag_t t = { .kind = CODEPLUG_KIND_YSF, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX };
 
-		codeplug_tag_remove(20);
-		CHECK(codeplug_channel(20, &r) && codeplug_tag_write(20, r.name, &t, old, sizeof old) && codeplug_channel(20, &r));
+		cp_done(codeplug_tag_remove(20));
+		CHECK(cp_good(codeplug_channel(20, &r)) && cp_done(codeplug_tag_write(20, r.name, &t, old, sizeof old)) && cp_good(codeplug_channel(20, &r)));
 		CHECK(ysf_chan_load(20, &r, &back) && back.tx_dgid == 3 && back.rx_dgid == 4 && back.voice == YSF_CP_VOICE_DN &&
 		      !back.narrow);
 	}

@@ -74,14 +74,14 @@ static void test_blank(void)
 	uint16_t len, n;
 	uint32_t id;
 	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_EMPTY && len == 0 && n == 0);
-	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == -1);
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
+	CHECK(unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v))) == -1);
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
 	// A blank flash keeps the built-in codeplug: the area is apart from the records and doesn't store them
 	uint32_t serial = codeplug_kv_serial(), cp_serial = codeplug_serial();
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100999));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100999)));
 	CHECK(codeplug_kv_serial() != serial && codeplug_serial() == cp_serial);	// a key written: no codeplug reload
 	CHECK(codeplug_source() == CODEPLUG_BUILTIN);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100999);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100999);
 	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_VALID && len == 8 && n == 1);
 	// The bytes as the spec gives them
 	const uint8_t *s = &sim_flash_data[AREA];
@@ -97,33 +97,33 @@ static void test_edits(void)
 	fresh();
 	uint32_t id;
 	uint16_t len, n;
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1234));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 3100500));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 0));		// off: present, 0
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 0);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == 3100500);
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1234)));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 3100500)));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 0)));		// off: present, 0
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 0);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == 3100500);
 	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_VALID && len == 16 && n == 2);
 	// A longer and a shorter value: replaced in place, the order kept
 	uint8_t big[10] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, back[16];
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, big, sizeof(big)));
-	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, back, sizeof(back)) == 10 && memcmp(back, big, 10) == 0);
-	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, back, 3) == 10);	// the length, only max bytes copied
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, big, sizeof(big))));
+	CHECK(unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, back, sizeof(back))) == 10 && memcmp(back, big, 10) == 0);
+	CHECK(unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, back, 3)) == 10);	// the length, only max bytes copied
 	CHECK(sim_flash_data[AREA + 16] == 0x01 && sim_flash_data[AREA + 16 + 14] == 0x02);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == 3100500);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, big, 1));
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 1);	// shorter than a u32: zero-extended
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, (const uint8_t[]){ 0x40, 0x42, 0x0F }, 3));	// a 3-byte ID
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 1000000);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, big, 0));
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));	// empty: as if absent
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == 3100500);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == 3100500);
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, big, 1)));
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 1);	// shorter than a u32: zero-extended
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, (const uint8_t[]){ 0x40, 0x42, 0x0F }, 3)));	// a 3-byte ID
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 1000000);
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, big, 0)));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));	// empty: as if absent
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == 3100500);
 	// Not keys
-	CHECK(!codeplug_kv_set(0, big, 4) && !codeplug_kv_set(0xFFFF, big, 4));
+	CHECK(!cp_done(codeplug_kv_set(0, big, 4)) && !cp_done(codeplug_kv_set(0xFFFF, big, 4)));
 	// An ID above the radios' range reads as absent
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, CODEPLUG_DMR_ID_MAX + 1u));
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, CODEPLUG_DMR_ID_MAX));
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == CODEPLUG_DMR_ID_MAX);
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, CODEPLUG_DMR_ID_MAX + 1u)));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, CODEPLUG_DMR_ID_MAX)));
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == CODEPLUG_DMR_ID_MAX);
 }
 
 // Another tool's area: unknown keys, a value longer than we know, a longer header, a duplicate
@@ -139,17 +139,17 @@ static void test_foreign(void)
 	uint32_t id;
 	uint16_t l, n;
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && l == len && n == 3);
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id));	// read as absent, and kept
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)));	// read as absent, and kept
 	uint8_t back[8];
-	CHECK(codeplug_kv_get(0x7123, back, sizeof(back)) == 3 && memcmp(back, odd, 3) == 0);
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7123, back, sizeof(back))) == 3 && memcmp(back, odd, 3) == 0);
 	// A write keeps the unknown key and the longer header, drops the duplicate
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 42));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 42)));
 	const uint8_t *s = &sim_flash_data[AREA];
 	CHECK(s[5] == 20);
 	CHECK(memcmp(&s[20], d, 4 + 3 + 4 + 8) == 0);	// the unknown key and the gateway, byte for byte
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 3 && l == 7 + 12 + 8);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 42);
-	CHECK(codeplug_kv_get(0x7123, back, sizeof(back)) == 3);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 42);
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7123, back, sizeof(back))) == 3);
 }
 
 static void test_invalid(void)
@@ -162,10 +162,10 @@ static void test_invalid(void)
 	fresh();
 	raw_area(d, len, 1, 16, true);
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_BAD);
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 77));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 77)));
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 1);
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
 
 	// An entry that runs past the data
 	fresh();
@@ -194,7 +194,7 @@ static void test_invalid(void)
 	fresh();
 	raw_area(d, len, 0, 16, false);
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_BAD && codeplug_kv_check(&sim_flash_data[AREA]) == CODEPLUG_KV_BAD);
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 78));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 78)));
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 1);
 
 	// A later version: read as empty and never rewritten
@@ -203,9 +203,9 @@ static void test_invalid(void)
 	uint8_t before[STORAGE_SECTOR];
 	memcpy(before, &sim_flash_data[AREA], sizeof(before));
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_NEWER);
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
 	uint32_t serial = codeplug_kv_serial();
-	CHECK(!codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 9));
+	CHECK(!cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 9)));
 	CHECK(memcmp(before, &sim_flash_data[AREA], sizeof(before)) == 0 && codeplug_kv_serial() == serial);
 }
 
@@ -237,13 +237,13 @@ static void test_full(void)
 	static uint8_t big[STORAGE_SECTOR];
 	memset(big, 0x5A, sizeof(big));
 	uint16_t room = STORAGE_SECTOR - CODEPLUG_KV_HDR;
-	CHECK(!codeplug_kv_set(0x7000, big, (uint16_t)(room - 3u)));	// one byte too many with its 4-byte entry header
-	CHECK(codeplug_kv_set(0x7000, big, (uint16_t)(room - 4u)));
-	CHECK(!codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1));
+	CHECK(!cp_done(codeplug_kv_set(0x7000, big, (uint16_t)(room - 3u))));	// one byte too many with its 4-byte entry header
+	CHECK(cp_done(codeplug_kv_set(0x7000, big, (uint16_t)(room - 4u))));
+	CHECK(!cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)));
 	uint16_t l, n;
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && l == room && n == 1);
-	CHECK(codeplug_kv_set(0x7000, big, 100));	// shrinks: room again
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1));
+	CHECK(cp_done(codeplug_kv_set(0x7000, big, 100)));	// shrinks: room again
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)));
 }
 
 static uint32_t sector_writes(void)
@@ -262,7 +262,7 @@ static void test_batch(void)
 	uint16_t l, n;
 	put32(a4, 3100111);
 	put32(b4, 3100222);
-	CHECK(codeplug_kv_set(0x7001, "x", 1));
+	CHECK(cp_done(codeplug_kv_set(0x7001, "x", 1)));
 	uint32_t w = sector_writes(), serial = codeplug_kv_serial();
 	codeplug_kv_op_t ops[] = {
 		{ CODEPLUG_KEY_ARS_SERVER, 4, a4 },
@@ -270,12 +270,12 @@ static void test_batch(void)
 		{ 0x7001, CODEPLUG_KV_REMOVE, NULL },
 		{ 0x7002, 0, NULL },			// an empty value: present, length 0
 	};
-	CHECK(codeplug_kv_write(ops, 4));
+	CHECK(cp_done(codeplug_kv_write(ops, 4)));
 	CHECK(sector_writes() == w + 1 && codeplug_kv_serial() != serial);	// one rewrite, one serial move
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100111);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == 3100222);
-	CHECK(codeplug_kv_get(0x7001, a4, 4) == -1);
-	CHECK(codeplug_kv_get(0x7002, a4, 4) == 0);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100111);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == 3100222);
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7001, a4, 4)) == -1);
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7002, a4, 4)) == 0);
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 3);
 
 	// One op that doesn't fit: nothing of the batch is written
@@ -288,22 +288,22 @@ static void test_batch(void)
 		{ CODEPLUG_KEY_ARS_SERVER, CODEPLUG_KV_REMOVE, NULL },
 		{ 0x7003, STORAGE_SECTOR - CODEPLUG_KV_HDR, big },
 	};
-	CHECK(!codeplug_kv_write(too_big, 2));
+	CHECK(!cp_done(codeplug_kv_write(too_big, 2)));
 	CHECK(memcmp(before, &sim_flash_data[AREA], sizeof(before)) == 0 && sector_writes() == w && codeplug_kv_serial() == serial);
 	codeplug_kv_op_t no_key[] = { { CODEPLUG_KEY_ARS_SERVER, CODEPLUG_KV_REMOVE, NULL }, { 0, 4, a4 } };
-	CHECK(!codeplug_kv_write(no_key, 2) && sector_writes() == w);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
+	CHECK(!cp_done(codeplug_kv_write(no_key, 2)) && sector_writes() == w);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
 
 	// Ops apply in order: a set then a remove of the same key leaves it absent
 	codeplug_kv_op_t order[] = { { 0x7004, 4, a4 }, { 0x7004, CODEPLUG_KV_REMOVE, NULL } };
-	CHECK(codeplug_kv_write(order, 2) && codeplug_kv_get(0x7004, a4, 4) == -1);
+	CHECK(cp_done(codeplug_kv_write(order, 2)) && unread_as_no_length(codeplug_kv_get(0x7004, a4, 4)) == -1);
 
 	// Nothing changed: no rewrite, the serial stays (a key set to its value, an absent key removed, an empty batch)
 	w = sector_writes();
 	serial = codeplug_kv_serial();
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 3100222));
-	CHECK(codeplug_kv_remove(0x7123));
-	CHECK(codeplug_kv_write(NULL, 0));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 3100222)));
+	CHECK(cp_done(codeplug_kv_remove(0x7123)));
+	CHECK(cp_done(codeplug_kv_write(NULL, 0)));
 	CHECK(sector_writes() == w && codeplug_kv_serial() == serial);
 }
 
@@ -312,17 +312,17 @@ static void test_remove(void)
 	uint32_t id;
 	uint16_t l, n;
 	fresh();
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 5));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 6));
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER));
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == 6);
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 5)));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 6)));
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER)));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == 6);
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 1 && l == 8);
 	CHECK(sim_flash_data[AREA + 16] == 0x02 && sim_flash_data[AREA + 24] == 0xFF);	// the gap closed
 	// The last key out: a valid area with no entries
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_IP_GATEWAY));
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_IP_GATEWAY)));
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 0 && l == 0);
-	CHECK(!codeplug_kv_remove(0) && !codeplug_kv_remove(0xFFFF));
+	CHECK(!cp_done(codeplug_kv_remove(0)) && !cp_done(codeplug_kv_remove(0xFFFF)));
 
 	// Every entry of a key goes, a later duplicate too
 	fresh();
@@ -332,19 +332,19 @@ static void test_remove(void)
 	len += entry(&d[len], 0x7123, "z", 1);
 	len += entry(&d[len], CODEPLUG_KEY_ARS_SERVER, "\x02\x00\x00\x00", 4);
 	raw_area(d, len, 1, 16, false);
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER));
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER)));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 1 && l == 5);
 
 	// Over an area that isn't valid, a remove has nothing to take out: no write, the bytes stay
 	fresh();
 	memset(&sim_flash_data[AREA], 0x00, 32);
 	uint32_t w = sector_writes();
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER) && sector_writes() == w && sim_flash_data[AREA] == 0x00);
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER)) && sector_writes() == w && sim_flash_data[AREA] == 0x00);
 	// Nor over a newer one
 	fresh();
 	raw_area(d, len, 2, 16, false);
-	CHECK(!codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER));
+	CHECK(!cp_done(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER)));
 }
 
 // A walk over a key range: checked once, entries in the area's order, a later duplicate skipped, ended by a change
@@ -363,49 +363,49 @@ static void test_walk(void)
 
 	codeplug_kv_cursor_t c;
 	codeplug_kv_begin(&c, 0x7100, 0x71FF);
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7105 && v[0] == 'e');
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7100 && v[0] == 'a');
-	CHECK(codeplug_kv_next(&c, &key, v, 1) == 2 && key == 0x7102 && v[0] == 'c');	// only max bytes copied
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);		// stays at the end
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == 1 && key == 0x7105 && v[0] == 'e');
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == 1 && key == 0x7100 && v[0] == 'a');
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, 1)) == 2 && key == 0x7102 && v[0] == 'c');	// only max bytes copied
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == -1);
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == -1);		// stays at the end
 
 	// The whole key space: 0x0000 and 0xFFFF are never keys
 	unsigned count = 0;
 	codeplug_kv_begin(&c, 0, 0xFFFF);
-	while (codeplug_kv_next(&c, &key, v, sizeof(v)) >= 0) {
+	while (unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
 		count++;
 	}
 	CHECK(count == 5);
 	codeplug_kv_begin(&c, 0, 0);
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == -1);
 
 	// The area rewritten during the walk: it ends rather than read old offsets
 	codeplug_kv_begin(&c, 0x7100, 0x71FF);
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7105);
-	CHECK(codeplug_kv_set(0x7101, "b", 1));
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == 1 && key == 0x7105);
+	CHECK(cp_done(codeplug_kv_set(0x7101, "b", 1)));
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == -1);
 
 	// A walk over an area that isn't valid finds nothing
 	sim_flash_data[AREA + 20] ^= 1;
 	codeplug_kv_begin(&c, 0, 0xFFFF);
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == -1);
 
 	// The cost: the first call reads the whole area once, later ones only a header and entries
 	fresh();
 	for (uint16_t k = 0; k < 100; k++) {
-		CHECK(codeplug_kv_set(0x7000 + k, "\x00\x00\x00\x00\x00\x00\x00\x00", 8));
+		CHECK(cp_done(codeplug_kv_set(0x7000 + k, "\x00\x00\x00\x00\x00\x00\x00\x00", 8)));
 	}
 	codeplug_kv_begin(&c, 0x7050, 0x705F);
-	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 8 && key == 0x7050);
+	CHECK(unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) == 8 && key == 0x7050);
 	uint32_t at = sim_flash_reads();
 	count = 1;
-	while (codeplug_kv_next(&c, &key, v, sizeof(v)) >= 0) {
+	while (unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
 		count++;
 	}
 	CHECK(count == 16);
 	uint32_t walk = sim_flash_reads() - at;
 	at = sim_flash_reads();
-	CHECK(codeplug_kv_get(0x705F, v, sizeof(v)) == 8);
+	CHECK(unread_as_no_length(codeplug_kv_get(0x705F, v, sizeof(v))) == 8);
 	uint32_t get = sim_flash_reads() - at;
 	CHECK(walk < 4u * get);		// 15 more entries for less than four lookups' reads
 }
@@ -419,7 +419,7 @@ static void test_keep(void)
 	fresh();
 	memset(file, 0xFF, sizeof(file));
 	CHECK(!codeplug_kv_keep(AREA, file));		// nothing to keep: the radio's area is erased
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)));
 	CHECK(codeplug_kv_keep(AREA, file));		// erased over valid: kept
 	CHECK(!codeplug_kv_keep(AREA + STORAGE_SECTOR, file) && !codeplug_kv_keep(AREA - STORAGE_SECTOR, file));
 	memset(file, 0x00, 32);
@@ -427,9 +427,9 @@ static void test_keep(void)
 	// A valid file area: taken, an empty one too (erase every key)
 	memcpy(file, &sim_flash_data[AREA], sizeof(file));
 	CHECK(!codeplug_kv_keep(AREA, file));
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER));
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER)));
 	memcpy(file, &sim_flash_data[AREA], sizeof(file));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)));
 	CHECK(!codeplug_kv_keep(AREA, file));
 	// A newer file area over a valid one: kept (we can't read it, the radio's keys stay)
 	memcpy(file, &sim_flash_data[AREA], sizeof(file));
@@ -439,7 +439,7 @@ static void test_keep(void)
 	raw_area(d, len, 2, 16, false);
 	memset(file, 0xFF, sizeof(file));
 	CHECK(codeplug_kv_keep(AREA, file));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1) == false);
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)) == false);
 	raw_area(d, len, 1, 16, false);
 	memcpy(file, &sim_flash_data[AREA], sizeof(file));
 	raw_area(d, len, 2, 16, false);
@@ -456,20 +456,20 @@ static void test_scalar(void)
 	uint32_t id;
 	int32_t x;
 	fresh();
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30", 2));
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 12345);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\0\0\0\0", 8));	// a later version's width
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 12345);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\0\0\0\0\0", 9));	// not a scalar
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\x01", 5));	// past 32 bits
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "", 0));
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30", 2)));
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 12345);
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\0\0\0\0", 8)));	// a later version's width
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 12345);
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\0\0\0\0\0", 9)));	// not a scalar
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\x01", 5)));	// past 32 bits
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "", 0)));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
 	// A scalar set replaces the whole value: the width it was stored in doesn't stay
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\0\0\0\0", 8) && codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 7));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_ARS_SERVER, "\x39\x30\0\0\0\0\0\0", 8)) && cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 7)));
 	uint8_t back[8];
-	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, back, sizeof(back)) == 4);
+	CHECK(unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, back, sizeof(back))) == 4);
 	// An int sign-extends from its stored length
 	CHECK(codeplug_kv_int((const uint8_t *)"\xFE", 1, &x) && x == -2);
 	CHECK(codeplug_kv_int((const uint8_t *)"\xFE\x00", 2, &x) && x == 254);
@@ -486,24 +486,24 @@ static void test_head(void)
 	uint8_t back[8];
 	fresh();
 	// Absent: the fields become the value
-	CHECK(codeplug_kv_set(0x7001, "\x01\x02", 2 | CODEPLUG_KV_HEAD));
-	CHECK(codeplug_kv_get(0x7001, back, sizeof(back)) == 2 && memcmp(back, "\x01\x02", 2) == 0);
+	CHECK(cp_done(codeplug_kv_set(0x7001, "\x01\x02", 2 | CODEPLUG_KV_HEAD)));
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7001, back, sizeof(back))) == 2 && memcmp(back, "\x01\x02", 2) == 0);
 	// A longer stored value (a later version's): its first bytes set, the rest kept, the length too
-	CHECK(codeplug_kv_set(0x7001, "\x01\x02\x03\x04\x05", 5));
-	CHECK(codeplug_kv_set(0x7002, "\xAA", 1));
+	CHECK(cp_done(codeplug_kv_set(0x7001, "\x01\x02\x03\x04\x05", 5)));
+	CHECK(cp_done(codeplug_kv_set(0x7002, "\xAA", 1)));
 	uint32_t w = sector_writes();
-	CHECK(codeplug_kv_set(0x7001, "\x09\x08", 2 | CODEPLUG_KV_HEAD));
-	CHECK(codeplug_kv_get(0x7001, back, sizeof(back)) == 5 && memcmp(back, "\x09\x08\x03\x04\x05", 5) == 0);
-	CHECK(codeplug_kv_get(0x7002, back, sizeof(back)) == 1 && back[0] == 0xAA && sector_writes() == w + 1);
+	CHECK(cp_done(codeplug_kv_set(0x7001, "\x09\x08", 2 | CODEPLUG_KV_HEAD)));
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7001, back, sizeof(back))) == 5 && memcmp(back, "\x09\x08\x03\x04\x05", 5) == 0);
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7002, back, sizeof(back))) == 1 && back[0] == 0xAA && sector_writes() == w + 1);
 	// The same fields again: nothing written
 	uint8_t serial = codeplug_kv_serial();
-	CHECK(codeplug_kv_set(0x7001, "\x09\x08", 2 | CODEPLUG_KV_HEAD) && sector_writes() == w + 1 &&
+	CHECK(cp_done(codeplug_kv_set(0x7001, "\x09\x08", 2 | CODEPLUG_KV_HEAD)) && sector_writes() == w + 1 &&
 	      codeplug_kv_serial() == serial);
 	// A writer that knows more fields than are stored: the value grows
-	CHECK(codeplug_kv_set(0x7001, "\x01\x02\x03\x04\x05\x06", 6 | CODEPLUG_KV_HEAD));
-	CHECK(codeplug_kv_get(0x7001, back, sizeof(back)) == 6 && back[5] == 6);
+	CHECK(cp_done(codeplug_kv_set(0x7001, "\x01\x02\x03\x04\x05\x06", 6 | CODEPLUG_KV_HEAD)));
+	CHECK(unread_as_no_length(codeplug_kv_get(0x7001, back, sizeof(back))) == 6 && back[5] == 6);
 	// Without the flag the value is replaced whole
-	CHECK(codeplug_kv_set(0x7001, "\x01", 1) && codeplug_kv_get(0x7001, back, sizeof(back)) == 1);
+	CHECK(cp_done(codeplug_kv_set(0x7001, "\x01", 1)) && unread_as_no_length(codeplug_kv_get(0x7001, back, sizeof(back))) == 1);
 	uint16_t l, n;
 	CHECK(codeplug_kv_info(&l, &n) == CODEPLUG_KV_VALID && n == 2);
 }
@@ -516,7 +516,7 @@ static void test_serial_commit(void)
 	uint32_t id;
 	fresh();
 	uint8_t serial = codeplug_kv_serial();
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1) && codeplug_kv_serial() != serial);
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)) && codeplug_kv_serial() != serial);
 	serial = codeplug_kv_serial();
 	codeplug_reload();
 	CHECK(codeplug_kv_serial() != serial);
@@ -524,13 +524,13 @@ static void test_serial_commit(void)
 	memset(file, 0xFF, sizeof(file));
 	uint32_t w = sector_writes();
 	CHECK(codeplug_kv_commit(AREA, file) && sector_writes() == w);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 1);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 1);
 	// A valid area in the file goes in; so does any other sector
 	memcpy(file, &sim_flash_data[AREA], sizeof(file));
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 2));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 2)));
 	w = sector_writes();
 	CHECK(codeplug_kv_commit(AREA, file) && sector_writes() == w + 1);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 1);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 1);
 	memset(file, 0x12, sizeof(file));
 	CHECK(codeplug_kv_commit(AREA + STORAGE_SECTOR, file) && sector_writes() == w + 2);
 }
@@ -545,35 +545,35 @@ static void test_header_kept(void)
 	raw_area(d, len, CODEPLUG_KV_VERSION, 24, false);
 	put32(&s[12], 0x04030201u);
 	memset(&s[16], 0x5A, 8);
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 7));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 7)));
 	CHECK(s[5] == 24);
 	CHECK(s[12] == 1 && s[13] == 2 && s[14] == 3 && s[15] == 4);
 	CHECK(s[16] == 0x5A && s[23] == 0x5A);
 	uint32_t id;
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 1);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == 7);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 1);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == 7);
 }
 
 // A power cut anywhere in a write leaves the old area or the new one (the journal finishes it at the next boot)
 static void test_power_cut(void)
 {
 	fresh();
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 111));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 111)));
 	uint32_t start = sim_flash_units();
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 222));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 222)));
 	uint32_t total = sim_flash_units() - start;
 	CHECK(total > 0);
 	unsigned o = 0, nw = 0;
 	for (uint32_t cut = 1; cut <= total; cut += total > 400 ? 37u : 1u) {
 		fresh();
-		CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 111));
+		CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 111)));
 		sim_flash_cut_after(cut);
-		codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 222);
+		cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 222));
 		sim_flash_power_on();
 		storage_init();
 		codeplug_init();
 		uint32_t id = 0;
-		bool ok = codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id);
+		bool ok = cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
 		if (ok && id == 222) {
 			nw++;
 		} else if (ok && id == 111) {
@@ -596,20 +596,20 @@ static void test_wx_fav(void)
 	memcpy(rec + 4, "TEST-ROOM", 9);
 	rec[20] = 0x21; rec[21] = 0x4E; rec[22] = 0x00; rec[23] = 0x00;
 	memcpy(rec + 24, "ROOM1", 5);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, rec, sizeof rec));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, rec, sizeof rec)));
 	uint8_t got[40];
 	memset(got, 0xFF, sizeof got);
-	CHECK(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got) == (int)sizeof rec);
+	CHECK(unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got)) == (int)sizeof rec);
 	CHECK(memcmp(got, rec, sizeof rec) == 0);
 	// Reload across boot and verify persistence + removal
 	sim_flash_power_on();
 	storage_init();
 	codeplug_init();
 	memset(got, 0, sizeof got);
-	CHECK(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got) == (int)sizeof rec);
+	CHECK(unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got)) == (int)sizeof rec);
 	CHECK(memcmp(got, rec, sizeof rec) == 0);
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV));
-	CHECK(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got) == -1);
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV)));
+	CHECK(unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, got, sizeof got)) == -1);
 }
 
 int main(void)

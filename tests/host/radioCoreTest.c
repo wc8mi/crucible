@@ -4,6 +4,7 @@
 // The radio core's state machine (core/radio/radio_sm.c) against a fake board and a fake codeplug
 #include "input/input.h"
 #include "input/keyassign.h"
+#include "sim/cp_stub.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -773,41 +774,41 @@ static uint32_t cp_serial;
 codeplug_source_t codeplug_source(void) { return source; }
 static uint16_t cp_quick[CODEPLUG_QUICK_KEYS];	// the quick-key slots: the side key assignment
 static bool cp_quick_fail;
-bool codeplug_quick_keys(uint16_t out[CODEPLUG_QUICK_KEYS]) { memcpy(out, cp_quick, sizeof(cp_quick)); return true; }
-bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS])
+cp_got_t codeplug_quick_keys(uint16_t out[CODEPLUG_QUICK_KEYS]) { memcpy(out, cp_quick, sizeof(cp_quick)); return stub_bool(true); }
+cp_put_t codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS])
 {
 	if (cp_quick_fail) {
-		return false;
+		return stub_put(false);
 	}
 	memcpy(cp_quick, in, sizeof(cp_quick));
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
 uint32_t codeplug_serial(void) { return cp_serial; }
 uint16_t codeplug_channel_count(void) { return NCH; }
-bool codeplug_channel(uint16_t n, channel_t *out)
+cp_got_t codeplug_channel(uint16_t n, channel_t *out)
 {
 	if (n < 1 || n > NCH || !used[n]) {
-		return false;
+		return stub_bool(false);
 	}
 	*out = chans[n];
 	codeplug_tag_apply(n, out);	// the real tag layer over the fake settings area: a live tag gives the kind
-	return true;
+	return stub_bool(true);
 }
 uint16_t codeplug_zone_count(void) { return nzones; }
-bool codeplug_zone(uint16_t i, zone_t *out)
+cp_got_t codeplug_zone(uint16_t i, zone_t *out)
 {
 	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
 		memset(out, 0, sizeof(*out));
 		strcpy(out->name, "All channels");
 		out->all = true;
-		return true;
+		return stub_bool(true);
 	}
 	if (i >= nzones) {
-		return false;
+		return stub_bool(false);
 	}
 	*out = zones[i];
-	return true;
+	return stub_bool(true);
 }
 #include "sim/codeplug_all_fake.h"
 
@@ -823,7 +824,7 @@ static const contact_t contacts[] = {
 	{ "Club TS1", 3300, CONTACT_GROUP, 1 },
 	{ "Club", 3300, CONTACT_GROUP, 0 },
 };
-uint32_t codeplug_dmr_id(void) { return own_dmr_id; }
+cp_got_t codeplug_dmr_id(void) { return stub_num(own_dmr_id); }
 
 // The codeplug's settings area: the ARS server key (the gateway's is built out, CONFIG_DMR_IP_GATEWAY=0) and the
 // Settings > Sound tone keys, one-byte bools (kv_tone: -1 absent)
@@ -874,50 +875,50 @@ static uint8_t kv_home[32];
 static int kv_wx_fav_len = -1;
 static uint8_t kv_wx_fav[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
 #endif
-int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key == CODEPLUG_KEY_HOME_FN) {
 		if (kv_home_len > 0) {
 			memcpy(buf, kv_home, max < kv_home_len ? max : (uint16_t)kv_home_len);
 		}
-		return kv_home_len;
+		return stub_len(kv_home_len);
 	}
 #if CONFIG_YSF
 	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
 		if (kv_wx_fav_len > 0) {
 			memcpy(buf, kv_wx_fav, max < (uint16_t)kv_wx_fav_len ? max : (uint16_t)kv_wx_fav_len);
 		}
-		return kv_wx_fav_len;
+		return stub_len(kv_wx_fav_len);
 	}
 #endif
 	if (kv_is_sig(key)) {
 		int e = key - CODEPLUG_KEY_SIG_BEGIN;
 		if (kv_sig_len[e] < 0) {
-			return -1;
+			return stub_len(-1);
 		}
 		memcpy(buf, kv_sig[e], max < (uint16_t)kv_sig_len[e] ? max : (uint16_t)kv_sig_len[e]);
-		return kv_sig_len[e];
+		return stub_len(kv_sig_len[e]);
 	}
 	for (uint8_t i = 0; i < kv_t3_n; i++) {
 		if (kv_t3[i].key == key) {
 			memcpy(buf, kv_t3[i].v, max < kv_t3[i].len ? max : kv_t3[i].len);
-			return kv_t3[i].len;
+			return stub_len(kv_t3[i].len);
 		}
 	}
 	if (kv_is_tone(key)) {
 		if (kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] < 0) {
-			return -1;
+			return stub_len(-1);
 		}
 		if (max > 0) {
 			*(uint8_t *)buf = (uint8_t)kv_tone[key - CODEPLUG_KEY_CALL_END_TONE];
 		}
-		return 1;
+		return stub_len(1);
 	}
 	if (key != CODEPLUG_KEY_ARS_SERVER || !kv_ars_present) {
-		return -1;
+		return stub_len(-1);
 	}
 	memcpy(buf, &kv_ars, max < 4 ? max : 4);
-	return 4;
+	return stub_len(4);
 }
 // One set: the ARS server as a u32, a tone as one byte
 static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
@@ -957,42 +958,42 @@ static bool kv_home_fail;
 #if CONFIG_YSF
 static bool kv_wx_fav_fail;
 #endif
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+cp_put_t codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
 #if CONFIG_YSF
 	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
 		if (len > sizeof kv_wx_fav || kv_wx_fav_fail) {
-			return false;
+			return stub_put(false);
 		}
 		memcpy(kv_wx_fav, value, len);
 		kv_wx_fav_len = len;
 		kv_serial++;
-		return true;
+		return stub_put(true);
 	}
 #endif
 	if (key != CODEPLUG_KEY_HOME_FN || len > sizeof kv_home || kv_home_fail) {
-		return false;
+		return stub_put(false);
 	}
 	memcpy(kv_home, value, len);
 	kv_home_len = len;
 	kv_serial++;
-	return true;
+	return stub_put(true);
 }
-bool codeplug_kv_remove(uint16_t key)
+cp_put_t codeplug_kv_remove(uint16_t key)
 {
 #if CONFIG_YSF
 	if (key == CODEPLUG_KEY_YSF_WX_FAV) {
 		if (kv_wx_fav_fail) {
-			return false;
+			return stub_put(false);
 		}
 		kv_wx_fav_len = -1;
 		kv_serial++;
-		return true;
+		return stub_put(true);
 	}
 #else
 	(void)key;
 #endif
-	return false;
+	return stub_put(false);
 }
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
@@ -1003,13 +1004,13 @@ void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 	c->first = 0;	// here the next Tier III key's index
 	c->done = 0;
 }
-int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+cp_got_t codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 {
 	for (; !c->done && c->at <= c->hi && c->at <= CODEPLUG_KEY_SIG_IDLE; c->at++) {
-		int n = codeplug_kv_get(c->at, buf, max);
+		int n = unread_as_no_length(codeplug_kv_get(c->at, buf, max));
 		if (n >= 0) {
 			*key = c->at++;
-			return n;
+			return stub_len(n);
 		}
 	}
 	while (!c->done && c->first < kv_t3_n) {	// then the Tier III keys, above every single key
@@ -1017,105 +1018,105 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 		if (kv_t3[i].key >= c->lo && kv_t3[i].key <= c->hi) {
 			*key = kv_t3[i].key;
 			memcpy(buf, kv_t3[i].v, max < kv_t3[i].len ? max : kv_t3[i].len);
-			return kv_t3[i].len;
+			return stub_len(kv_t3[i].len);
 		}
 	}
 	c->done = 1;
-	return -1;
+	return stub_len(-1);
 }
-bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
+cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
 {
 	if (kv_held) {
-		return false;
+		return stub_put(false);
 	}
 	for (uint8_t i = 0; i < n; i++) {
 		if (!kv_set(ops[i].key, ops[i].value, ops[i].len)) {
-			return false;
+			return stub_put(false);
 		}
 	}
-	return true;
+	return stub_put(true);
 }
-bool codeplug_set_dmr_id(uint32_t id)
+cp_put_t codeplug_set_dmr_id(uint32_t id)
 {
 	own_dmr_id = id;
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
-void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1]) { line1[0] = line2[0] = 0; }
-void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { out[0] = 0; }
+cp_got_t codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1]) { line1[0] = line2[0] = 0; return stub_bool(true); }
+cp_got_t codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { out[0] = 0; return stub_bool(true); }
 #if CONFIG_APRS_AFSK
 // APRS (radioCoreTestAprs): no APRS channel in the codeplug
-bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out) { memset(out, 0, sizeof(*out)); return false; }
-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2) { return false; }
-bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid) { return false; }
-bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz) { return false; }
+cp_got_t codeplug_aprs(uint8_t n, codeplug_aprs_t *out) { memset(out, 0, sizeof(*out)); return stub_bool(false); }
+cp_put_t codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2) { return stub_put(false); }
+cp_put_t codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid) { return stub_put(false); }
+cp_put_t codeplug_set_aprs_freq(uint8_t n, uint32_t hz) { return stub_put(false); }
 #endif
 #if CONFIG_APRS
 // ... and no host link
 #include "hostlink/hostlink.h"
 void hostlink_set_tnc(const hostlink_tnc_t *tnc) { (void)tnc; }
 #endif
-bool codeplug_set_radio_name(const char *name) { (void)name; return false; }
-bool codeplug_set_boot_text(const char *line1, const char *line2) { (void)line1; (void)line2; return false; }
-bool codeplug_contact(uint16_t index, contact_t *out)
+cp_put_t codeplug_set_radio_name(const char *name) { (void)name; return stub_put(false); }
+cp_put_t codeplug_set_boot_text(const char *line1, const char *line2) { (void)line1; (void)line2; return stub_put(false); }
+cp_got_t codeplug_contact(uint16_t index, contact_t *out)
 {
 	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
-		return false;
+		return stub_bool(false);
 	}
 	*out = contacts[index - 1];
-	return true;
+	return stub_bool(true);
 }
 static uint16_t contacts_fail_at;	// a contact block that can't be read from this index on (0: none)
-bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
+cp_got_t codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
 	contact_t c;
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
 		if (contacts_fail_at != 0 && i >= contacts_fail_at) {
-			return false;
+			return stub_bool(false);
 		}
-		if (!fn(i, codeplug_contact(i, &c) ? &c : NULL, ctx)) {
+		if (!fn(i, cp_good(codeplug_contact(i, &c)) ? &c : NULL, ctx)) {
 			break;
 		}
 	}
-	return true;
+	return stub_bool(true);
 }
-uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 {
 	for (unsigned i = 0; i < sizeof(contacts) / sizeof(contacts[0]); i++) {
 		if (contacts[i].id == id && (contacts[i].type != CONTACT_PRIVATE) == group) {
 			if (out != NULL)
 				*out = contacts[i];
-			return (uint16_t)(i + 1u);
+			return stub_num((uint16_t)(i + 1u));
 		}
 	}
-	return 0;
+	return stub_num(0);
 }
 static uint32_t contact_finds, iddb_lookups;
 static contact_t added_contact;	// a contact written after the radio started (id 0 = none)
-bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	contact_finds++;
 	if (added_contact.id != 0 && added_contact.id == id && (added_contact.type != CONTACT_PRIVATE) == group) {
 		*out = added_contact;
-		return true;
+		return stub_bool(true);
 	}
 	for (unsigned i = 0; i < sizeof(contacts) / sizeof(contacts[0]); i++) {
 		if (contacts[i].id == id && (contacts[i].type != CONTACT_PRIVATE) == group) {
 			*out = contacts[i];
-			return true;
+			return stub_bool(true);
 		}
 	}
 	if (group && id == 3100) {
 		*out = (contact_t){ "TG USA", 3100, CONTACT_GROUP, 0 };
-		return true;
+		return stub_bool(true);
 	}
-	return false;
+	return stub_bool(false);
 }
 static codeplug_dmr_settings_t dmr_settings = { "Q0TEST", 0, 0 };	// no hang times: the stack's 10 s
-bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
+cp_got_t codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 {
 	*out = dmr_settings;
-	return true;
+	return stub_bool(true);
 }
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 {
@@ -1126,10 +1127,10 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 	snprintf(out, len, "QD9XYZ Robert Longname Springfield");
 	return true;
 }
-bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+cp_got_t codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
 	if (index != 1 && index != 2) {
-		return false;
+		return stub_bool(false);
 	}
 	memset(out, 0, sizeof(*out));
 	if (index == 2) {		// a private contact first: no talk target, the default skips it
@@ -1137,14 +1138,14 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 		out->count = 2;
 		out->contacts[0] = 2;
 		out->contacts[1] = 1;
-		return true;
+		return stub_bool(true);
 	}
 	strcpy(out->name, "Local TGs");
 	out->count = 3;
 	out->contacts[0] = 1;
 	out->contacts[1] = 2;	// private: not a listen entry, but its name is known
 	out->contacts[2] = 3;
-	return true;
+	return stub_bool(true);
 }
 
 static void add(uint16_t n, const char *name, uint32_t hz, uint8_t mode, bool rx_only, uint8_t power)
@@ -7865,31 +7866,31 @@ static bool cp_write_fails;
 static bool cp_foreign, cp_accepted;
 static int cp_new, cp_reloads;
 bool codeplug_foreign(void) { return cp_foreign && !cp_accepted; }
-bool codeplug_start_new(void) { cp_new++; cp_foreign = false; return true; }
+cp_put_t codeplug_start_new(void) { cp_new++; cp_foreign = false; return stub_put(true); }
 void codeplug_accept(bool on) { cp_accepted = on; }
 codeplug_source_t codeplug_reload(void) { cp_reloads++; cp_serial++; return source; }
 // The contact editor's write (ui_svc_storage.c); the radio core's tests don't add contacts
-bool codeplug_set_contact(uint16_t index, const contact_t *c) { (void)index; (void)c; return false; }
-bool codeplug_set_channel(uint16_t n, const channel_t *ch)
+cp_put_t codeplug_set_contact(uint16_t index, const contact_t *c) { (void)index; (void)c; return stub_put(false); }
+cp_put_t codeplug_set_channel(uint16_t n, const channel_t *ch)
 {
 	if (cp_write_fails || n < 1 || n > NCH) {
-		return false;
+		return stub_put(false);
 	}
 	chans[n] = *ch;
 	used[n] = true;
 	cp_writes++;
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
 
-bool codeplug_delete_channel(uint16_t n)
+cp_put_t codeplug_delete_channel(uint16_t n)
 {
 	if (n < 1 || n > NCH) {
-		return false;
+		return stub_put(false);
 	}
 	used[n] = false;
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
 
 // Zone writes (the zone editor's job, zone_edit.c on these fakes)
@@ -7899,10 +7900,10 @@ bool codeplug_zones_stored(void) { return nzones > 0; }
 uint16_t codeplug_zone_capacity(void) { return CODEPLUG_ZONE_MAX; }
 uint16_t codeplug_zone_written(void) { return zone_written; }
 uint16_t codeplug_zone_add_index(void) { return nzones; }	// these fakes append
-bool codeplug_set_zone(uint16_t i, const zone_t *z)
+cp_put_t codeplug_set_zone(uint16_t i, const zone_t *z)
 {
 	if (i > nzones || i >= 3) {
-		return false;
+		return stub_put(false);
 	}
 	zones[i] = *z;
 	if (i == nzones) {
@@ -7911,18 +7912,18 @@ bool codeplug_set_zone(uint16_t i, const zone_t *z)
 	zone_written = i;
 	zone_writes++;
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
-bool codeplug_delete_zone(uint16_t i)
+cp_put_t codeplug_delete_zone(uint16_t i)
 {
 	if (i >= nzones) {
-		return false;
+		return stub_put(false);
 	}
 	memmove(&zones[i], &zones[i + 1u], (size_t)(nzones - i - 1u) * sizeof(zones[0]));
 	nzones--;
 	zone_writes++;
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
 
 static int job_runs;
@@ -10403,7 +10404,7 @@ static void test_wx_fav_storage(void)
 	kv_wx_fav_len = -1;
 	kv_wx_fav_fail = false;
 	uint8_t out[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
-	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == -1);
+	CHECK(unread_as_no_length(ui_svc_ysf_wx_fav_load(out, sizeof out)) == -1);
 
 	uint8_t rec[2 * UI_WX_FAV_REC_BYTES];
 	memset(rec, 0, sizeof rec);
@@ -10420,7 +10421,7 @@ static void test_wx_fav_storage(void)
 	CHECK(ui_svc_ysf_wx_fav_serial() != ser0);
 	// Before poll commits to KV, load sees the staged buffer while flash still has nothing
 	CHECK(kv_wx_fav_len == -1);
-	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+	CHECK(unread_as_no_length(ui_svc_ysf_wx_fav_load(out, sizeof out)) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
 	// Poll posts wx_fav_job and commits to CODEPLUG_KEY_YSF_WX_FAV
 	uint8_t ser1 = ui_svc_ysf_wx_fav_serial();
 	ui_svc_ysf_wx_poll();
@@ -10429,7 +10430,7 @@ static void test_wx_fav_storage(void)
 	CHECK(ui_svc_ysf_wx_fav_serial() != ser1);
 	// After commit (dirty/pending both false, as after a reboot), load reads back directly from KV
 	memset(out, 0, sizeof out);
-	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+	CHECK(unread_as_no_length(ui_svc_ysf_wx_fav_load(out, sizeof out)) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
 
 	// While a save job is pending, a second save is refused without overwriting the in-flight buffer
 	CHECK(ui_svc_ysf_wx_fav_save(rec, UI_WX_FAV_REC_BYTES));
@@ -10460,7 +10461,7 @@ static void test_wx_fav_storage(void)
 	CHECK(ui_svc_codeplug_answer(UI_CP_USE));
 	storage_job_poll();
 	cp_foreign = false;
-	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
+	CHECK(unread_as_no_length(ui_svc_ysf_wx_fav_load(out, sizeof out)) == (int)sizeof rec && memcmp(out, rec, sizeof rec) == 0);
 
 	// Spec 3.5: normalize name padding after the first NUL while preserving full 16-byte names verbatim
 	uint8_t pad_in[2 * UI_WX_FAV_REC_BYTES];
@@ -10481,14 +10482,14 @@ static void test_wx_fav_storage(void)
 	storage_job_poll();
 	CHECK(kv_wx_fav_len == (int)sizeof pad_exp && memcmp(kv_wx_fav, pad_exp, sizeof pad_exp) == 0);
 	memset(out, 0, sizeof out);
-	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == (int)sizeof pad_exp &&
+	CHECK(unread_as_no_length(ui_svc_ysf_wx_fav_load(out, sizeof out)) == (int)sizeof pad_exp &&
 	      memcmp(out, pad_exp, sizeof pad_exp) == 0);
 
 	// Removing all favorites (len == 0) deletes CODEPLUG_KEY_YSF_WX_FAV
 	CHECK(ui_svc_ysf_wx_fav_save(rec, 0));
 	ui_svc_ysf_wx_poll();
 	storage_job_poll();
-	CHECK(kv_wx_fav_len == -1 && ui_svc_ysf_wx_fav_load(out, sizeof out) == -1);
+	CHECK(kv_wx_fav_len == -1 && unread_as_no_length(ui_svc_ysf_wx_fav_load(out, sizeof out)) == -1);
 }
 #endif
 
@@ -12865,12 +12866,12 @@ bool p25_conv_encrypted(uint16_t number, const channel_t *ch)
 }
 // A plain channel in P25 saved as a stored one: the record and block it was given
 static struct { uint16_t number; channel_t ch; p25_conv_t conv; } p25_saved;
-bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
+cp_put_t p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 {
 	p25_saved.number = number;
 	p25_saved.ch = *ch;
 	p25_saved.conv = *conv;
-	return codeplug_set_channel(number, ch);
+	return stub_put(cp_done(codeplug_set_channel(number, ch)));
 }
 
 #if CONFIG_SCAN
@@ -15346,7 +15347,7 @@ static void test_nxdn_tx(void)
 
 	// Unit 0 (the radio default's own): the DMR ID where it fits, else 1 (ADR 007, 1a). The engine takes it with
 	// its settings
-	codeplug_set_dmr_id(31234);
+	cp_done(codeplug_set_dmr_id(31234));
 	s.unit_id = 0;
 	radio_req_nxdn_settings(&s, radio_nxdn_settings(NULL, false), 0);
 	nfar_begin(false, 1, 2001, false, 1);
@@ -15355,7 +15356,7 @@ static void test_nxdn_tx(void)
 	CHECK(nfar_heard.starts == 1 && nfar_heard.call.vcall.src == 31234);
 	req(RREQ_PTT, 0);
 	run(800);
-	codeplug_set_dmr_id(3123456);	// too long for NXDN
+	cp_done(codeplug_set_dmr_id(3123456));	// too long for NXDN
 	s.unit_id = 1;
 	radio_req_nxdn_settings(&s, radio_nxdn_settings(NULL, false), 0);
 	s.unit_id = 0;
@@ -15366,7 +15367,7 @@ static void test_nxdn_tx(void)
 	CHECK(nfar_heard.starts == 1 && nfar_heard.call.vcall.src == 1);
 	req(RREQ_PTT, 0);
 	run(800);
-	codeplug_set_dmr_id(9996543);
+	cp_done(codeplug_set_dmr_id(9996543));
 	s.unit_id = 1;
 	radio_req_nxdn_settings(&s, radio_nxdn_settings(NULL, false), 0);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
@@ -15525,12 +15526,12 @@ uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 #endif
 // A plain channel in NXDN saved as a stored one: the record and block it was given
 static struct { uint16_t number; channel_t ch; nxdn_conv_t conv; } nxdn_saved;
-bool nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *conv)
+cp_put_t nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *conv)
 {
 	nxdn_saved.number = number;
 	nxdn_saved.ch = *ch;
 	nxdn_saved.conv = *conv;
-	return codeplug_set_channel(number, ch);
+	return stub_put(cp_done(codeplug_set_channel(number, ch)));
 }
 
 #if CONFIG_SCAN
@@ -16402,10 +16403,10 @@ bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out)
 	*out = stored_ysf[number];
 	return true;
 }
-bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c)
+cp_put_t ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c)
 {
 	stored_ysf[number] = *c;
-	return codeplug_set_channel(number, ch);
+	return stub_put(cp_done(codeplug_set_channel(number, ch)));
 }
 void ysf_radio_load(ysf_radio_t *out) { strcpy(out->callsign, "N0CALL"); }
 void ysf_radio_encode(const ysf_radio_t *r, uint8_t out[YSF_CP_CALL_LEN]) { memcpy(out, r->callsign, YSF_CP_CALL_LEN); }
@@ -17768,13 +17769,13 @@ void m17_chan_decode(const uint8_t *b, int len, m17_chan_t *out)
 		out->dest[0] = '\0';
 }
 // The UI's side (ui_svc_storage.c), not driven here
-bool m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *c)
+cp_put_t m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *c)
 {
 	(void)ch;
 	if (number < 1 || number > NCH)
-		return false;
+		return stub_put(false);
 	stored_m17[number] = *c;
-	return true;
+	return stub_put(true);
 }
 bool m17_dest_ok(const char *s) { return strlen(s) <= M17_CP_DEST_LEN; }
 void m17_radio_encode(const m17_radio_t *r, uint8_t out[M17_CP_CALL_LEN])
@@ -18348,10 +18349,10 @@ static bool dfar_done(void) { return dfar_at == dfar_n && !fair[1].on; }
 
 // The codec side (core/dstar/dstar_codeplug.c, tested in dstarCodeplugTest): the radio record's D-PRS setting
 static bool dstar_dprs_on;	// the radio record's D-PRS setting, as the test sets it
-void dstar_radio_load(dstar_radio_t *out) { memset(out, 0, sizeof *out); out->dprs = dstar_dprs_on; }
+cp_got_t dstar_radio_load(dstar_radio_t *out) { memset(out, 0, sizeof *out); out->dprs = dstar_dprs_on; return stub_bool(true); }
 
 // The UI's side (ui_svc_storage.c), not driven here
-bool dstar_radio_save(const dstar_radio_t *r) { (void)r; return true; }
+cp_put_t dstar_radio_save(const dstar_radio_t *r) { (void)r; return stub_put(true); }
 // Our callsign (dstar_codeplug.c): the test sets it; "" none
 static char dstar_my[DSTAR_CALL_CHARS + 1] = "N0CALL";
 void dstar_callsign(char out[DSTAR_CALL_CHARS + 1]) { strcpy(out, dstar_my); }

@@ -174,7 +174,7 @@ static void test_openfw(void)
 	CHECK(!codeplug_foreign() && good == 4 && bad == 1);
 
 	channel_t ch;
-	CHECK(codeplug_channel(1, &ch));
+	CHECK(cp_good(codeplug_channel(1, &ch)));
 	CHECK(strcmp(ch.name, "Calling") == 0);
 	CHECK(ch.rx_hz == 146520000 && ch.tx_hz == 146520000);
 	CHECK(ch.mode == RADIO_MODE_FM && ch.bw == RADIO_BW_25K);
@@ -183,7 +183,7 @@ static void test_openfw(void)
 	CHECK(ch.tx_tone.type == TONE_CTCSS && ch.tx_tone.value == 885);
 	CHECK(!ch.rx_only);
 
-	CHECK(codeplug_channel(2, &ch));
+	CHECK(cp_good(codeplug_channel(2, &ch)));
 	CHECK(strcmp(ch.name, "Repeater DMR 16c") == 0);
 	CHECK(ch.rx_hz == 438500000 && ch.tx_hz == 430900000);
 	CHECK(ch.mode == RADIO_MODE_DMR && ch.bw == RADIO_BW_12K5);
@@ -193,34 +193,34 @@ static void test_openfw(void)
 	CHECK(ch.listen_list == 4 && ch.color_code == 7 && ch.contact == 321 && ch.timeslot == 2);
 	CHECK(ch.rx_only);
 
-	CHECK(!codeplug_channel(3, &ch));
-	CHECK(!codeplug_channel(4, &ch));
-	CHECK(!codeplug_channel(0, &ch));
-	CHECK(!codeplug_channel(1025, &ch));
+	CHECK(!cp_good(codeplug_channel(3, &ch)));
+	CHECK(!cp_good(codeplug_channel(4, &ch)));
+	CHECK(!cp_good(codeplug_channel(0, &ch)));
+	CHECK(!cp_good(codeplug_channel(1025, &ch)));
 
-	CHECK(codeplug_channel(200, &ch));
+	CHECK(cp_good(codeplug_channel(200, &ch)));
 	CHECK(strcmp(ch.name, "Bank1") == 0 && ch.rx_hz == 145500000);
 	// A used channel whose record doesn't decode is counted; an unused one isn't
 	uint32_t errors = codeplug_channel_errors();
 	uint8_t keep[4];
 	memcpy(keep, channel(200) + 0x10, sizeof(keep));	// the RX frequency
 	memset(channel(200) + 0x10, 0xFF, sizeof(keep));
-	CHECK(!codeplug_channel(200, &ch) && codeplug_channel_errors() == errors + 1);
-	CHECK(!codeplug_channel(3, &ch) && codeplug_channel_errors() == errors + 1);
+	CHECK(!cp_good(codeplug_channel(200, &ch)) && codeplug_channel_errors() == errors + 1);
+	CHECK(!cp_good(codeplug_channel(3, &ch)) && codeplug_channel_errors() == errors + 1);
 	memcpy(channel(200) + 0x10, keep, sizeof(keep));
-	CHECK(codeplug_channel(200, &ch) && codeplug_channel_errors() == errors + 1);
+	CHECK(cp_good(codeplug_channel(200, &ch)) && codeplug_channel_errors() == errors + 1);
 	CHECK(ch.power == 8);
 	CHECK(ch.timeslot == 1);
 
 	CHECK(codeplug_zone_count() == 1);
 	zone_t z;
-	CHECK(codeplug_zone(0, &z));
+	CHECK(cp_good(codeplug_zone(0, &z)));
 	CHECK(strcmp(z.name, "Zone A") == 0);
 	CHECK(z.count == 2 && z.channels[0] == 1 && z.channels[1] == 200);
-	CHECK(!codeplug_zone(1, &z));
+	CHECK(!cp_good(codeplug_zone(1, &z)));
 
 	// All channels is there beside stored zones: every used channel, in number order
-	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &z) && z.all && z.count == 0 && strcmp(z.name, "All channels") == 0);
+	CHECK(cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &z)) && z.all && z.count == 0 && strcmp(z.name, "All channels") == 0);
 	CHECK(codeplug_zone_len(&z) == 3 && codeplug_zone_at(&z, 0) == 1 && codeplug_zone_at(&z, 2) == 200);
 	CHECK(codeplug_zone_at(&z, 3) == 0);
 	CHECK(codeplug_all_pos(200) == 2 && codeplug_all_pos(1) == 0 && codeplug_all_pos(3) == CODEPLUG_ALL_NONE);
@@ -230,8 +230,8 @@ static void test_openfw(void)
 	memset(&image[EE + 0x8010], 0, 0x20);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored());
-	CHECK(!codeplug_zone(0, &z));
-	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &z) && z.all && strcmp(z.name, "All channels") == 0);
+	CHECK(!cp_good(codeplug_zone(0, &z)));
+	CHECK(cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &z)) && z.all && strcmp(z.name, "All channels") == 0);
 	CHECK(codeplug_zone_len(&z) == 3 && codeplug_zone_at(&z, 0) == 1 && codeplug_zone_at(&z, 1) == 2 &&
 	      codeplug_zone_at(&z, 2) == 200);
 }
@@ -245,13 +245,13 @@ static void test_erased(void)
 	CHECK(!codeplug_foreign() && good == 0 && bad == 0);	// erased records don't count: blank
 	CHECK(codeplug_channel_count() == 6);
 	channel_t ch;
-	CHECK(codeplug_channel(2, &ch));
+	CHECK(cp_good(codeplug_channel(2, &ch)));
 	CHECK(ch.rx_hz == 146520000 && ch.tx_hz == ch.rx_hz && ch.mode == RADIO_MODE_FM && !ch.rx_only);
 	CHECK(ch.power == CODEPLUG_POWER_DEFAULT);
-	CHECK(!codeplug_channel(7, &ch));
+	CHECK(!cp_good(codeplug_channel(7, &ch)));
 	zone_t z;
-	CHECK(codeplug_zone_count() == 0 && !codeplug_zone(0, &z));
-	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &z) && codeplug_zone_len(&z) == 6 && codeplug_zone_at(&z, 5) == 6);
+	CHECK(codeplug_zone_count() == 0 && !cp_good(codeplug_zone(0, &z)));
+	CHECK(cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &z)) && codeplug_zone_len(&z) == 6 && codeplug_zone_at(&z, 5) == 6);
 }
 
 // 8 BCD digits, bytes in reading order (DMR IDs and contact numbers)
@@ -301,18 +301,18 @@ static void check_empty(void)
 {
 	CHECK(codeplug_source() == CODEPLUG_BUILTIN && codeplug_channel_count() == 6);
 	channel_t ch;
-	CHECK(codeplug_channel(1, &ch) && strcmp(ch.name, "Simplex 145.500") == 0);
+	CHECK(cp_good(codeplug_channel(1, &ch)) && strcmp(ch.name, "Simplex 145.500") == 0);
 	zone_t z;
-	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored() && codeplug_zone(CODEPLUG_ZONE_ALL, &z) &&
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored() && cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &z)) &&
 	      codeplug_zone_len(&z) == 6);
 	char name[CODEPLUG_NAME_LEN + 1];
-	codeplug_radio_name(name);
+	cp_good(codeplug_radio_name(name));
 	CHECK(name[0] == '\0');
 #if CONFIG_DMR
 	contact_t ct;
 	listen_list_t ll;
-	CHECK(codeplug_dmr_id() == 0 && !codeplug_contact(1, &ct) && !codeplug_listen_list(1, &ll));
-	CHECK(!codeplug_contact_find(201, true, &ct));
+	CHECK(unread_as_none(codeplug_dmr_id()) == 0 && !cp_good(codeplug_contact(1, &ct)) && !cp_good(codeplug_listen_list(1, &ll)));
+	CHECK(!cp_good(codeplug_contact_find(201, true, &ct)));
 #endif
 }
 
@@ -404,7 +404,7 @@ static void test_no_flash(void)
 	CHECK(codeplug_init() == CODEPLUG_BUILTIN);
 	CHECK(codeplug_channel_count() == 3);
 	channel_t ch;
-	CHECK(codeplug_channel(1, &ch) && ch.rx_hz == 433500000 && ch.bw == RADIO_BW_12K5 && ch.rx_only);
+	CHECK(cp_good(codeplug_channel(1, &ch)) && ch.rx_hz == 433500000 && ch.bw == RADIO_BW_12K5 && ch.rx_only);
 	bands[0] = saved[0];
 	bands[1] = saved[1];
 	flash.size = IMAGE_SIZE;
@@ -435,69 +435,69 @@ static void test_dmr_records(void)
 	c[0x29] = 0xFF;
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 
-	CHECK(codeplug_dmr_id() == 9996543);
+	CHECK(unread_as_none(codeplug_dmr_id()) == 9996543);
 	contact_t ct;
-	CHECK(codeplug_contact(1, &ct) && ct.id == 201 && ct.type == CONTACT_GROUP && ct.timeslot == 0 &&
+	CHECK(cp_good(codeplug_contact(1, &ct)) && ct.id == 201 && ct.type == CONTACT_GROUP && ct.timeslot == 0 &&
 		strcmp(ct.name, "Main Ops") == 0);
-	CHECK(codeplug_contact(2, &ct) && ct.id == 9991234 && ct.type == CONTACT_PRIVATE && ct.timeslot == 2);
-	CHECK(codeplug_contact(3, &ct) && ct.id == 0xFFFFFF && ct.type == CONTACT_ALL_CALL && ct.timeslot == 0);
-	CHECK(!codeplug_contact(4, &ct));	// erased
-	CHECK(!codeplug_contact(5, &ct));	// malformed number
-	CHECK(!codeplug_contact(0, &ct) && !codeplug_contact(1025, &ct));
+	CHECK(cp_good(codeplug_contact(2, &ct)) && ct.id == 9991234 && ct.type == CONTACT_PRIVATE && ct.timeslot == 2);
+	CHECK(cp_good(codeplug_contact(3, &ct)) && ct.id == 0xFFFFFF && ct.type == CONTACT_ALL_CALL && ct.timeslot == 0);
+	CHECK(!cp_good(codeplug_contact(4, &ct)));	// erased
+	CHECK(!cp_good(codeplug_contact(5, &ct)));	// malformed number
+	CHECK(!cp_good(codeplug_contact(0, &ct)) && !cp_good(codeplug_contact(1025, &ct)));
 
 	listen_list_t ll;
-	CHECK(!codeplug_listen_list(1, &ll));
-	CHECK(codeplug_listen_list(2, &ll) && ll.count == 2 && ll.contacts[0] == 1 && ll.contacts[1] == 3 &&
+	CHECK(!cp_good(codeplug_listen_list(1, &ll)));
+	CHECK(cp_good(codeplug_listen_list(2, &ll)) && ll.count == 2 && ll.contacts[0] == 1 && ll.contacts[1] == 3 &&
 		strcmp(ll.name, "Local TGs") == 0);
-	CHECK(!codeplug_listen_list(77, &ll));
+	CHECK(!cp_good(codeplug_listen_list(77, &ll)));
 
 	channel_t ch;
-	CHECK(codeplug_channel(2, &ch) && ch.dmr_id == 0x9888FF && ch.dmo);
-	CHECK(codeplug_channel(1, &ch) && ch.dmr_id == 0 && !ch.dmo);
+	CHECK(cp_good(codeplug_channel(2, &ch)) && ch.dmr_id == 0x9888FF && ch.dmo);
+	CHECK(cp_good(codeplug_channel(1, &ch)) && ch.dmr_id == 0 && !ch.dmo);
 
 	// Lookup by ID: group and private are separate name spaces
-	CHECK(codeplug_contact_find(201, true, &ct) && strcmp(ct.name, "Main Ops") == 0);
-	CHECK(!codeplug_contact_find(201, false, &ct));
-	CHECK(codeplug_contact_find(9991234, false, &ct) && strcmp(ct.name, "Joe") == 0);
-	CHECK(!codeplug_contact_find(9991234, true, &ct));
-	CHECK(codeplug_contact_find(0xFFFFFF, true, &ct) && ct.type == CONTACT_ALL_CALL);
+	CHECK(cp_good(codeplug_contact_find(201, true, &ct)) && strcmp(ct.name, "Main Ops") == 0);
+	CHECK(!cp_good(codeplug_contact_find(201, false, &ct)));
+	CHECK(cp_good(codeplug_contact_find(9991234, false, &ct)) && strcmp(ct.name, "Joe") == 0);
+	CHECK(!cp_good(codeplug_contact_find(9991234, true, &ct)));
+	CHECK(cp_good(codeplug_contact_find(0xFFFFFF, true, &ct)) && ct.type == CONTACT_ALL_CALL);
 	put_contact(1024, "Last", 777, 1, 0xFF);	// the last record
-	CHECK(codeplug_contact_find(777, false, &ct) && strcmp(ct.name, "Last") == 0);
-	CHECK(!codeplug_contact_find(778, false, &ct) && !codeplug_contact_find(0, true, &ct));
+	CHECK(cp_good(codeplug_contact_find(777, false, &ct)) && strcmp(ct.name, "Last") == 0);
+	CHECK(!cp_good(codeplug_contact_find(778, false, &ct)) && !cp_good(codeplug_contact_find(0, true, &ct)));
 
 	// Channel TOT and talker alias TX flags
 	c = channel(2);
 	c[0x1B] = 4;		// 60 s
 	c[0x30] = 0x0E;		// TS1 text (2), TS2 both (3)
-	CHECK(codeplug_channel(2, &ch) && ch.tot_s == 60 &&
+	CHECK(cp_good(codeplug_channel(2, &ch)) && ch.tot_s == 60 &&
 		ch.alias_tx == (CODEPLUG_ALIAS_TS1_TEXT | CODEPLUG_ALIAS_TS2_TEXT | CODEPLUG_ALIAS_TS2_GPS));
 	c[0x30] = 0x01;		// TS1 APRS only: our position in its calls, no text
-	CHECK(codeplug_channel(2, &ch) && ch.alias_tx == CODEPLUG_ALIAS_TS1_GPS);
+	CHECK(cp_good(codeplug_channel(2, &ch)) && ch.alias_tx == CODEPLUG_ALIAS_TS1_GPS);
 	c[0x30] = 0x0D;		// TS1 APRS, TS2 both
-	CHECK(codeplug_channel(2, &ch) &&
+	CHECK(cp_good(codeplug_channel(2, &ch)) &&
 		ch.alias_tx == (CODEPLUG_ALIAS_TS1_GPS | CODEPLUG_ALIAS_TS2_GPS | CODEPLUG_ALIAS_TS2_TEXT));
 	c[0x30] = 0x00;
-	CHECK(codeplug_channel(2, &ch) && ch.alias_tx == 0);
+	CHECK(cp_good(codeplug_channel(2, &ch)) && ch.alias_tx == 0);
 
 	// General settings: radio name (0xFF padded) and hang times
 	codeplug_dmr_settings_t g;
 	memcpy(&image[EE + 0xE0], "Q0TEST\xFF\xFF", 8);
 	image[EE + 0xF8] = 6;
 	image[EE + 0xF9] = 0xFF;
-	CHECK(codeplug_dmr_settings(&g) && strcmp(g.radio_name, "Q0TEST") == 0 && g.group_hang_ms == 3000 &&
+	CHECK(cp_good(codeplug_dmr_settings(&g)) && strcmp(g.radio_name, "Q0TEST") == 0 && g.group_hang_ms == 3000 &&
 		g.private_hang_ms == 0);
 	// A byte too long for the 16-bit field is the longest time, not what is left of it (132 was 464 ms)
 	image[EE + 0xF8] = 131;
 	image[EE + 0xF9] = 132;
-	CHECK(codeplug_dmr_settings(&g) && g.group_hang_ms == 65500 && g.private_hang_ms == UINT16_MAX);
+	CHECK(cp_good(codeplug_dmr_settings(&g)) && g.group_hang_ms == 65500 && g.private_hang_ms == UINT16_MAX);
 	image[EE + 0xF8] = 0xFE;
-	CHECK(codeplug_dmr_settings(&g) && g.group_hang_ms == UINT16_MAX);
+	CHECK(cp_good(codeplug_dmr_settings(&g)) && g.group_hang_ms == UINT16_MAX);
 	image[EE + 0xF8] = 6;
 	image[EE + 0xF9] = 0xFF;
 
 	// No ID stored
 	memset(&image[EE + 0xE8], 0xFF, 4);
-	CHECK(codeplug_dmr_id() == 0);
+	CHECK(unread_as_none(codeplug_dmr_id()) == 0);
 }
 
 // DMR ID database records (open-firmware-cps.md 7.5)
@@ -872,25 +872,25 @@ static void test_aprs_records(void)
 	put_aprs(5, 0x4153);
 	aprs_rec(5)[0] = 0x00;			// unnamed: empty
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	CHECK(codeplug_aprs(1, &a) && a.ssid == 9 && strcmp(a.path[0], "WIDE1-1") == 0 &&
+	CHECK(cp_good(codeplug_aprs(1, &a)) && a.ssid == 9 && strcmp(a.path[0], "WIDE1-1") == 0 &&
 	      strcmp(a.path[1], "WIDE2-12") == 0 && a.sym_table == '/' && a.sym_code == '>' &&
 	      strcmp(a.comment, "Mobile") == 0 && a.ambiguity == 3);
-	CHECK(codeplug_aprs(2, &a) && a.ambiguity == 3);
-	CHECK(codeplug_aprs(3, &a) && a.ssid == 0 && a.sym_table == 0 && a.sym_code == 0 && a.ambiguity == 4 &&
+	CHECK(cp_good(codeplug_aprs(2, &a)) && a.ambiguity == 3);
+	CHECK(cp_good(codeplug_aprs(3, &a)) && a.ssid == 0 && a.sym_table == 0 && a.sym_code == 0 && a.ambiguity == 4 &&
 	      a.path[0][0] == '\0');
-	CHECK(!codeplug_aprs(4, &a) && !codeplug_aprs(5, &a) && !codeplug_aprs(6, &a));	// 6: erased
-	CHECK(!codeplug_aprs(0, &a) && !codeplug_aprs(CODEPLUG_APRS_CONFIGS + 1, &a));
+	CHECK(!cp_good(codeplug_aprs(4, &a)) && !cp_good(codeplug_aprs(5, &a)) && !cp_good(codeplug_aprs(6, &a)));	// 6: erased
+	CHECK(!cp_good(codeplug_aprs(0, &a)) && !cp_good(codeplug_aprs(CODEPLUG_APRS_CONFIGS + 1, &a)));
 	// The boot text (two 16-byte lines at EEPROM 0x7540), padding dropped
 	put_name(&image[EE + 0x7540], "Welcome");
 	put_name(&image[EE + 0x7550], "Q0TEST");
 	char l1[CODEPLUG_NAME_LEN + 1], l2[CODEPLUG_NAME_LEN + 1];
-	codeplug_boot_text(l1, l2);
+	cp_good(codeplug_boot_text(l1, l2));
 	CHECK(strcmp(l1, "Welcome") == 0 && strcmp(l2, "Q0TEST") == 0);
 	// Without an open-firmware codeplug: nothing
 	memset(image, 0xFF, IMAGE_SIZE);
 	codeplug_init();
-	codeplug_boot_text(l1, l2);
-	CHECK(l1[0] == 0 && l2[0] == 0 && !codeplug_aprs(1, &a));
+	cp_good(codeplug_boot_text(l1, l2));
+	CHECK(l1[0] == 0 && l2[0] == 0 && !cp_good(codeplug_aprs(1, &a)));
 }
 #endif
 
@@ -916,7 +916,7 @@ static bool each_fn(uint16_t index, const contact_t *c, void *ctx)
 	}
 	if (index == 2) {
 		contact_t ct;
-		e->nested_ok = codeplug_contact_find(777, false, &ct) && strcmp(ct.name, "Last") == 0;
+		e->nested_ok = cp_good(codeplug_contact_find(777, false, &ct)) && strcmp(ct.name, "Last") == 0;
 	}
 	return index != e->stop_at;
 }
@@ -933,7 +933,7 @@ static void test_contacts_each(void)
 
 	each_t e = { .next = 1 };
 	reads = 0;
-	CHECK(codeplug_contacts_each(each_fn, &e));
+	CHECK(cp_good(codeplug_contacts_each(each_fn, &e)));
 	CHECK(e.next == CODEPLUG_CONTACTS_MAX + 1);
 	CHECK(e.seen == 4 && e.ids == 201u + 202u + 203u + 777u);
 	CHECK(e.nested_ok);
@@ -942,22 +942,22 @@ static void test_contacts_each(void)
 
 	e = (each_t){ .next = 1, .stop_at = 33 };
 	reads = 0;
-	CHECK(codeplug_contacts_each(each_fn, &e));
+	CHECK(cp_good(codeplug_contacts_each(each_fn, &e)));
 	CHECK(e.next == 34 && e.seen == 3 && reads == 2 + CODEPLUG_CONTACTS_MAX);
 
 	// The nested scan is done: the next one reads in blocks again
 	contact_t ct;
 	reads = 0;
-	CHECK(codeplug_contact_find(777, false, &ct) && reads == 32);
+	CHECK(cp_good(codeplug_contact_find(777, false, &ct)) && reads == 32);
 	reads = 0;
-	CHECK(codeplug_contact_find(203, false, &ct) && strcmp(ct.name, "Next block") == 0 && reads == 2);
+	CHECK(cp_good(codeplug_contact_find(203, false, &ct)) && strcmp(ct.name, "Next block") == 0 && reads == 2);
 
 	// A failed read ends the scan
 	fail_at = FL + 0x87620 + 24u * 100u;
 	e = (each_t){ .next = 1 };
-	CHECK(!codeplug_contacts_each(each_fn, &e));
+	CHECK(!cp_good(codeplug_contacts_each(each_fn, &e)));
 	CHECK(e.next == 97);	// blocks 1-96 seen, the fourth failed
-	CHECK(!codeplug_contact_find(777, false, &ct));
+	CHECK(!cp_good(codeplug_contact_find(777, false, &ct)));
 	fail_at = ~0u;
 }
 
@@ -990,7 +990,7 @@ static bool names_fn(uint16_t number, const char *name, void *ctx)
 		e->names_ok = false;
 	}
 	if (number == 2) {
-		codeplug_channel_names_each(nested_fn, &e->nested_ok, true);
+		cp_good(codeplug_channel_names_each(nested_fn, &e->nested_ok, true));
 	}
 	return number != e->stop_at;
 }
@@ -1011,38 +1011,38 @@ static void test_channel_names(void)
 
 	names_t e = { .next = 1, .names_ok = true };
 	reads = 0;
-	CHECK(codeplug_channel_names_each(names_fn, &e, true));
+	CHECK(cp_good(codeplug_channel_names_each(names_fn, &e, true)));
 	CHECK(e.next == 201 && e.used == 7 && e.names_ok && e.nested_ok);
 	// 13 records a read: 1-13, 14-26, 118-128, 129-141, 194-200, the nested scan's by name (7 used)
 	CHECK(reads == 5 + 7);
 
 	e = (names_t){ .next = 1, .names_ok = true, .stop_at = 14 };
-	CHECK(codeplug_channel_names_each(names_fn, &e, true));
+	CHECK(cp_good(codeplug_channel_names_each(names_fn, &e, true)));
 	CHECK(e.next == 15 && e.used == 4);
 
 	// Names off: the in-use bitmap alone
 	e = (names_t){ .next = 1, .names_ok = true };
 	reads = 0;
-	codeplug_channel_names_each(names_fn, &e, false);
+	cp_good(codeplug_channel_names_each(names_fn, &e, false));
 	CHECK(e.next == 201 && e.used == 7 && !e.names_ok && reads == 7);	// "" for a name; the nested scan's reads
 
 	fail_at = FL + 0x7B1C0 + 20u;	// in channel 129
 	e = (names_t){ .next = 1, .names_ok = true };
-	CHECK(!codeplug_channel_names_each(names_fn, &e, true));
+	CHECK(!cp_good(codeplug_channel_names_each(names_fn, &e, true)));
 	CHECK(e.next == 129);
 	fail_at = ~0u;
 
 	char name[CODEPLUG_NAME_LEN + 1];
-	CHECK(codeplug_channel_name(2, name) && strcmp(name, "Repeater DMR 16c") == 0);
-	CHECK(codeplug_channel_name(200, name) && strcmp(name, "Bank1") == 0);
-	CHECK(!codeplug_channel_name(3, name) && !codeplug_channel_name(0, name) && !codeplug_channel_name(1025, name));
-	CHECK(codeplug_zone_name(0, name) && strcmp(name, "Zone A") == 0);
-	CHECK(!codeplug_zone_name(1, name));
-	CHECK(codeplug_zone_name(CODEPLUG_ZONE_ALL, name) && strcmp(name, "All channels") == 0);
+	CHECK(cp_good(codeplug_channel_name(2, name)) && strcmp(name, "Repeater DMR 16c") == 0);
+	CHECK(cp_good(codeplug_channel_name(200, name)) && strcmp(name, "Bank1") == 0);
+	CHECK(!cp_good(codeplug_channel_name(3, name)) && !cp_good(codeplug_channel_name(0, name)) && !cp_good(codeplug_channel_name(1025, name)));
+	CHECK(cp_good(codeplug_zone_name(0, name)) && strcmp(name, "Zone A") == 0);
+	CHECK(!cp_good(codeplug_zone_name(1, name)));
+	CHECK(cp_good(codeplug_zone_name(CODEPLUG_ZONE_ALL, name)) && strcmp(name, "All channels") == 0);
 	memset(&image[EE + 0x8010], 0, 0x20);	// no zones stored: All channels only
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	CHECK(!codeplug_zone_name(0, name));
-	CHECK(codeplug_zone_name(CODEPLUG_ZONE_ALL, name) && strcmp(name, "All channels") == 0);
+	CHECK(!cp_good(codeplug_zone_name(0, name)));
+	CHECK(cp_good(codeplug_zone_name(CODEPLUG_ZONE_ALL, name)) && strcmp(name, "All channels") == 0);
 }
 
 // name_field_ok: Latin-1 and 3-byte UTF-8 mix freely (a Chinese name a CPS wrote). A 3-byte lead without its two

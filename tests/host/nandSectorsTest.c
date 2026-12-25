@@ -1680,8 +1680,8 @@ static void test_cps(void)
 	c.mode = RADIO_MODE_FM;
 	c.power = CODEPLUG_POWER_DEFAULT;
 	// The test sectors written above look like another firmware's codeplug: the radio edits only after "Start new"
-	CHECK(!codeplug_foreign() || codeplug_start_new());
-	CHECK(codeplug_set_channel(1, &c));
+	CHECK(!codeplug_foreign() || cp_done(codeplug_start_new()));
+	CHECK(cp_done(codeplug_set_channel(1, &c)));
 	static uint8_t sec3[STORAGE_SECTOR];
 	CHECK(cps_ctl(0, 0));
 	CHECK(cps_read(0x3000u, sec3, 2048) && cps_read(0x3800u, sec3 + 2048, 2048));
@@ -1697,9 +1697,9 @@ static void test_cps(void)
 	uint32_t serial = codeplug_serial();
 	CHECK(cps_ctl(5, 0));
 	CHECK(codeplug_serial() != serial);
-	CHECK(codeplug_channel(1, &c));
+	CHECK(cp_good(codeplug_channel(1, &c)));
 	CHECK(strcmp(c.name, "Test DMR TG123") == 0 && c.rx_hz == 462000000u && c.mode == RADIO_MODE_DMR && c.color_code == 2);
-	CHECK(boot_big() && codeplug_channel(1, &c) && strcmp(c.name, "Test DMR TG123") == 0);
+	CHECK(boot_big() && cp_good(codeplug_channel(1, &c)) && strcmp(c.name, "Test DMR TG123") == 0);
 	CHECK(nand.violations == 0);
 }
 

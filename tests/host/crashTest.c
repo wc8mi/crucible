@@ -15,6 +15,7 @@
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_frame.h"
 #include "radio/radio.h"
+#include "sim/cp_stub.h"
 
 static int failures;
 
@@ -417,12 +418,12 @@ int32_t ui_svc_setting_get(uint8_t id)
 	return id == UI_SET_CRASH_CONTACT ? fake_contact_num : 0;
 }
 
-bool codeplug_contact(uint16_t index, contact_t *out)
+cp_got_t codeplug_contact(uint16_t index, contact_t *out)
 {
 	if (!fake_contact_ok || index != fake_contact_num)
-		return false;
+		return stub_bool(false);
 	*out = fake_contact;
-	return true;
+	return stub_bool(true);
 }
 
 bool dmr_data_send_udp(uint32_t dst, bool group, uint16_t src_port, uint16_t dst_port, const uint8_t *payload, size_t len)

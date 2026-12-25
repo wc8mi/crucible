@@ -12,6 +12,7 @@
 #include "dmr/dmrData.h"
 #include "dmr/ipGateway.h"
 #include "codeplug/codeplug_kv.h"
+#include "sim/cp_stub.h"
 
 static int failures, checks;
 
@@ -85,13 +86,13 @@ static struct {
 	uint32_t id;
 	int writes;
 } kv;
-int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
 	if (key != CODEPLUG_KEY_IP_GATEWAY || !kv.present) {
-		return -1;
+		return stub_len(-1);
 	}
 	memcpy(buf, &kv.id, max < 4 ? max : 4);
-	return 4;
+	return stub_len(4);
 }
 static bool kv_set_u32(uint16_t key, uint32_t value)
 {
@@ -103,23 +104,23 @@ static bool kv_set_u32(uint16_t key, uint32_t value)
 	kv.writes++;
 	return true;
 }
-bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
+cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
 {
 	// each op a u32 set, through the one-key fake
 	for (uint8_t i = 0; i < n; i++) {
 		const uint8_t *v = ops[i].value;
 		if (ops[i].len != 4 ||
 		    !kv_set_u32(ops[i].key, v[0] | (uint32_t)v[1] << 8 | (uint32_t)v[2] << 16 | (uint32_t)v[3] << 24)) {
-			return false;
+			return stub_put(false);
 		}
 	}
-	return true;
+	return stub_put(true);
 }
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) { (void)c; (void)lo; (void)hi; }	// no walk here
-int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+cp_got_t codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 {
 	(void)c; (void)key; (void)buf; (void)max;
-	return -1;
+	return stub_len(-1);
 }
 codeplug_kv_state_t codeplug_kv_info(uint16_t *length, uint16_t *entries)
 {

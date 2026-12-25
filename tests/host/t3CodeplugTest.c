@@ -59,7 +59,7 @@ static void contact(uint16_t i, const char *name, uint32_t id, uint8_t type)
 	strcpy(c.name, name);
 	c.id = id;
 	c.type = type;
-	CHECK(codeplug_set_contact(i, &c));
+	CHECK(cp_done(codeplug_set_contact(i, &c)));
 }
 
 // A system record as a codeplug tool writes it (dmr-trunking-codeplug.md 1): the generic header with these flags, then
@@ -104,11 +104,11 @@ static void ch_rec(uint16_t number, const char *name, uint16_t contact, uint16_t
 	ch.timeslot = 1;
 	ch.contact = contact;
 	ch.listen_list = list;
-	CHECK(codeplug_set_channel(number, &ch));
+	CHECK(cp_done(codeplug_set_channel(number, &ch)));
 	if (sys >= 0) {
 		codeplug_tag_t t = { .kind = CODEPLUG_KIND_DMR_TRUNK, .system = (uint8_t)sys, .flags = flags,
 				     .fb_chan = fb_chan, .fb_check = fb_check };
-		CHECK(codeplug_tag_write(number, name, &t, NULL, 0));
+		CHECK(cp_done(codeplug_tag_write(number, name, &t, NULL, 0)));
 	}
 }
 
@@ -124,7 +124,7 @@ static void chan(uint16_t key, uint8_t sys, bool ctrl, uint16_t lcn, uint32_t rx
 	put32(&r[6], rx);
 	put32(&r[10], tx);
 	r[14] = 0xFF;
-	CHECK(codeplug_kv_set(key, r, sizeof r));
+	CHECK(cp_done(codeplug_kv_set(key, r, sizeof r)));
 }
 
 static void fresh(void)
@@ -143,7 +143,7 @@ static void fresh(void)
 	l.contacts[0] = 1;
 	l.contacts[1] = 2;
 	l.contacts[2] = 4;
-	CHECK(codeplug_set_listen_list(1, &l));
+	CHECK(cp_done(codeplug_set_listen_list(1, &l)));
 }
 
 static void test_load(void)
@@ -157,7 +157,7 @@ static void test_load(void)
 	// every talkgroup (0x0008) and learning the system code (0x0010) are a codeplug's
 	sys_rec(v, "Metro", TX, T3_OPT_PRIVATE | T3_OPT_NO_ROAM | T3_OPT_STUN | T3_OPT_MONITOR | T3_OPT_LEARN_SYSCODE |
 		0x0001 | 0x0800, 9, 0x1234);
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	// Written out of entry order, with another system's channel among them
 	chan(ENTRY(5), 0, true, 1, 450012500, 455012500);
 	chan(ENTRY(1), 0, false, 2, 461337500, 461237500);
@@ -185,12 +185,12 @@ static void test_load(void)
 	// options say; its own ID and the IP gateway option
 	sys_rec(v, "Other", 0, 0x1000, 0, 0);
 	put32(&v[4], 3100077);
-	CHECK(codeplug_kv_set(SYS(1), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(1), v, sizeof v)));
 	CHECK(radio_t3_load(1, &s) && s.nchans == 1 && s.cfg.nctrl == 1 && s.chans[0].lcn == 7 && s.cfg.ntg == 0);
 	CHECK(s.cfg.opts == T3_OPT_LISTEN_ONLY && s.cfg.own_id == 3100077 && s.ip_gw);
 	// An ID DMR can't carry reads as the radio's
 	put32(&v[4], 0x01000000);
-	CHECK(codeplug_kv_set(SYS(1), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(1), v, sizeof v)));
 	CHECK(radio_t3_load(1, &s) && s.cfg.own_id == 0);
 	CHECK(sim_flash_violations() == 0);
 }
@@ -204,16 +204,16 @@ static void test_supl(void)
 	radio_t3_setup_t s;
 	fresh();
 	sys_rec(v, "Metro", TX, T3_OPT_PRIVATE, 0, 0);
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	chan(ENTRY(0), 0, true, 1, 450012500, 455012500);
 	CHECK(radio_t3_load(0, &s) && s.cfg.supl_len == 0);
 
 	const uint8_t rec[] = { T3_UDTF_ISO8, 'U', 'n', 'i', 't', ' ', '7' };
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_T3_SUPL, rec, sizeof rec));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_T3_SUPL, rec, sizeof rec)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.supl_format == T3_UDTF_ISO8 && s.cfg.supl_len == 6);
 	CHECK(s.cfg.supl_data == s.supl && memcmp(s.supl, "Unit 7", 6) == 0);
 	// another system's record isn't this one's
-	CHECK(codeplug_kv_set(SYS(1), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(1), v, sizeof v)));
 	chan(ENTRY(1), 1, true, 2, 451000000, 456000000);
 	CHECK(radio_t3_load(1, &s) && s.cfg.supl_len == 0);
 
@@ -221,10 +221,10 @@ static void test_supl(void)
 	uint8_t big[1 + T3_UDT_MAX + 4];
 	memset(big, 'x', sizeof big);
 	big[0] = 0x10u | T3_UDTF_BINARY;		// the format's low four bits
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_T3_SUPL, big, sizeof big));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_T3_SUPL, big, sizeof big)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.supl_format == T3_UDTF_BINARY && s.cfg.supl_len == T3_UDT_MAX);
 	// the format alone: none offered
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_T3_SUPL, rec, 1));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_T3_SUPL, rec, 1)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.supl_len == 0);
 	CHECK(sim_flash_violations() == 0);
 }
@@ -238,13 +238,13 @@ static void test_poll_long(void)
 	radio_t3_setup_t s;
 	fresh();
 	sys_rec(v, "Metro", TX, T3_OPT_PRIVATE, 0, 0);
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	chan(ENTRY(0), 0, true, 1, 450012500, 455012500);
 	uint8_t big[2 + T3_UDT_MAX + 20];
 	memset(big, 'y', sizeof big);
 	big[0] = T3_UDTF_ISO8;
 	big[1] = 4;
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_T3_POLL, big, sizeof big));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_T3_POLL, big, sizeof big)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.poll_len == T3_UDT_MAX && s.poll_reply[T3_UDT_MAX - 1] == 'y');
 }
 
@@ -302,7 +302,7 @@ static void test_talk(void)
 		contact((uint16_t)(10 + i), "G", 1000u + i, CONTACT_GROUP);
 		l.contacts[i] = (uint16_t)(10 + i);
 	}
-	CHECK(codeplug_set_listen_list(2, &l));
+	CHECK(cp_done(codeplug_set_listen_list(2, &l)));
 	contact(10 + CODEPLUG_LIST_LEN, "Talk", 5000, CONTACT_GROUP);
 	ch.contact = 10 + CODEPLUG_LIST_LEN;
 	ch.listen_list = 2;
@@ -319,7 +319,7 @@ static void test_chan_limit(void)
 
 	fresh();
 	sys_rec(v, "Many", TX, 0, 0, 0);
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	for (uint16_t i = 0; i < RADIO_T3_CHANS; i++) {
 		chan(ENTRY(i), 0, false, (uint16_t)(10 + i), 461000000 + i, 462000000 + i);
 	}
@@ -337,32 +337,32 @@ static void test_key(void)
 
 	fresh();
 	sys_rec(v, "Auth", TX | NEEDS_KEY, 0, 0, 0);
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	chan(ENTRY(0), 0, true, 1, 450012500, 455012500);
 	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &s));		// it authenticates: no key, not usable
 	for (int i = 0; i < 16; i++) {
 		k[i] = (uint8_t)(0xA0 + i);
 	}
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, 16));		// K, no PSN
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, 16)));		// K, no PSN
 	CHECK(radio_t3_usable(0) && radio_t3_load(0, &s) && s.cfg.auth_key_set && s.cfg.auth_key[0] == 0xA0 &&
 	      s.cfg.auth_key[15] == 0xAF && s.cfg.psn == 0);
 	CHECK(s.cfg.opts == 0);						// the header's flags are no engine options
 	k[16] = 0x12;
 	k[17] = 0x34;
 	k[18] = 0x56;
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, sizeof k));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, sizeof k)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.psn == 0x123456);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, 15));		// too short: no key
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, 15)));		// too short: no key
 	CHECK(!radio_t3_usable(0) && !radio_t3_load(0, &s));
 	sys_rec(v, "Open", TX, 0, 0, 0);				// needs none: usable, a key still taken
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	CHECK(radio_t3_usable(0) && radio_t3_load(0, &s) && !s.cfg.auth_key_set);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, sizeof k));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY, k, sizeof k)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.auth_key_set);
 	// The old place of the flag, option 0x0800, is reserved: it asks for no key
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_SYS_KEY));
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_SYS_KEY)));
 	sys_rec(v, "Open", TX, 0x0800, 0, 0);
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	CHECK(radio_t3_usable(0) && radio_t3_load(0, &s) && s.cfg.opts == 0);
 }
 
@@ -377,15 +377,15 @@ static void test_tag(void)
 	ch_rec(6, "Plain", 0, 0, -1, 0, 0, 0);
 	ch_rec(7, "Listen", 2, 1, 0, 0, 0, 0);				// a zeroed flags byte: receive only
 	ch_rec(8, "Nowhere", 2, 1, CODEPLUG_SYSTEM_NONE, CODEPLUG_TAG_TX, 0, 0);
-	CHECK(codeplug_channel(5, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == 3 && !ch.rx_only &&
+	CHECK(cp_good(codeplug_channel(5, &ch)) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == 3 && !ch.rx_only &&
 	      ch.contact == 2 && ch.listen_list == 1);
-	CHECK(codeplug_channel(6, &ch) && ch.kind == CODEPLUG_KIND_NONE && ch.rx_only);
-	CHECK(codeplug_channel(7, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == 0 && ch.rx_only);
-	CHECK(codeplug_channel(8, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == CODEPLUG_SYSTEM_NONE);
+	CHECK(cp_good(codeplug_channel(6, &ch)) && ch.kind == CODEPLUG_KIND_NONE && ch.rx_only);
+	CHECK(cp_good(codeplug_channel(7, &ch)) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == 0 && ch.rx_only);
+	CHECK(cp_good(codeplug_channel(8, &ch)) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == CODEPLUG_SYSTEM_NONE);
 	CHECK(!radio_t3_usable(3) && !radio_t3_usable(CODEPLUG_SYSTEM_NONE));
 	// The last channel number has a key
 	ch_rec(CODEPLUG_CHANNELS_MAX, "Last", 0, 0, 1, CODEPLUG_TAG_TX, 0, 0);
-	CHECK(codeplug_channel(CODEPLUG_CHANNELS_MAX, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == 1);
+	CHECK(cp_good(codeplug_channel(CODEPLUG_CHANNELS_MAX, &ch)) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == 1);
 }
 
 // The fallback channel (dmr-trunking.md 12): the channel's own, else the system's; none when the tag says so, when it
@@ -432,35 +432,35 @@ static void test_refused(void)
 	fresh();
 	CHECK(!radio_t3_load(0, &s) && s.nchans == 0 && !radio_t3_name(0, name) && name[0] == '\0');
 	sys_rec(v, "NoCtrl", TX, 0, 0, 0);
-	CHECK(codeplug_kv_set(SYS(0), v, SYS_LEN));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, SYS_LEN)));
 	chan(ENTRY(0), 0, false, 2, 461337500, 461237500);
 	CHECK(!radio_t3_load(0, &s) && !radio_t3_usable(0));	// no control channel
 	CHECK(radio_t3_name(0, name) && strcmp(name, "NoCtrl") == 0);
 	chan(ENTRY(1), 0, true, 1, 450012500, 455012500);
 	CHECK(radio_t3_load(0, &s) && radio_t3_usable(0));
 	// A block shorter than the fields read: named, not usable. One with no site values names no sites
-	CHECK(codeplug_kv_set(SYS(0), v, BLOCK + BLOCK_MIN - 1));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, BLOCK + BLOCK_MIN - 1)));
 	CHECK(!radio_t3_load(0, &s) && !radio_t3_usable(0) && radio_t3_name(0, name));
-	CHECK(codeplug_kv_set(SYS(0), v, BLOCK + BLOCK_MIN + 2));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, BLOCK + BLOCK_MIN + 2)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.auth.nsites == 1 && s.cfg.sites[0] == 1);
-	CHECK(codeplug_kv_set(SYS(0), v, BLOCK - 1));		// no whole header: no system
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, BLOCK - 1)));		// no whole header: no system
 	CHECK(!radio_t3_load(0, &s) && !radio_t3_name(0, name));
 	memset(v + SYS_LEN, 0xA5, 8);			// a later writer's appended fields
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	CHECK(radio_t3_load(0, &s) && s.cfg.auth.net == 5 && s.cfg.auth.nsites == 2);
 	// A system of another type at the number is no Tier III system
 	v[0] = CODEPLUG_SYSTYPE_P25_TRUNK;
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	CHECK(!radio_t3_load(0, &s) && !radio_t3_usable(0) && !radio_t3_name(0, name));
 	v[0] = CODEPLUG_SYSTYPE_DMR_TRUNK;
-	CHECK(codeplug_kv_set(SYS(0), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(0), v, sizeof v)));
 	uint8_t shortc[CHAN_LEN - 1] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL, 9, 0 };
-	CHECK(codeplug_kv_set(ENTRY(0x10), shortc, sizeof shortc));	// a channel entry too short: skipped
+	CHECK(cp_done(codeplug_kv_set(ENTRY(0x10), shortc, sizeof shortc)));	// a channel entry too short: skipped
 	// An entry of another class isn't a channel
 	uint8_t site[CHAN_LEN] = { 0, CODEPLUG_ENTRY_SITE, 0, CODEPLUG_ENTRY_CONTROL, 8, 0 };
-	CHECK(codeplug_kv_set(ENTRY(0x11), site, sizeof site));
+	CHECK(cp_done(codeplug_kv_set(ENTRY(0x11), site, sizeof site)));
 	CHECK(radio_t3_load(0, &s) && s.nchans == 2);
-	CHECK(codeplug_kv_set(SYS(RADIO_T3_SYSTEMS), v, sizeof v));
+	CHECK(cp_done(codeplug_kv_set(SYS(RADIO_T3_SYSTEMS), v, sizeof v)));
 	CHECK(!radio_t3_load(RADIO_T3_SYSTEMS, &s) && !radio_t3_usable(RADIO_T3_SYSTEMS));	// past the systems the radio runs
 	// More channels than the table holds: the first RADIO_T3_CHANS by entry, control channels to T3_CTRL_MAX
 	for (uint16_t i = 0; i < 12; i++) {
@@ -492,7 +492,7 @@ static void test_debuglink(void)
 	// A record longer than one request goes in two: the first part, then a patch from where it ended
 	CHECK(cpkv(DL_CPKV_SET, SYS(0), 0, v, 40, out) == 1 && out[0] == DL_ST_OK);
 	CHECK(cpkv(DL_CPKV_SET, SYS(0), 40, v + 40, SYS_LEN - 40, out) == 1 && out[0] == DL_ST_OK);
-	CHECK(codeplug_kv_get(SYS(0), back, sizeof back) == SYS_LEN && memcmp(back, v, SYS_LEN) == 0);
+	CHECK(unread_as_no_length(codeplug_kv_get(SYS(0), back, sizeof back)) == SYS_LEN && memcmp(back, v, SYS_LEN) == 0);
 	CHECK(cpkv(DL_CPKV_GET, SYS(0), 16, NULL, 0, out) == 3u + SYS_LEN - 16u && out[0] == DL_ST_OK &&
 	      out[1] == SYS_LEN && out[2] == 0 && memcmp(out + 3, v + 16, SYS_LEN - 16) == 0);
 	// The debug interface can provision keys but cannot return their values.
@@ -504,7 +504,7 @@ static void test_debuglink(void)
 	// A patch inside the value keeps the rest; one past its end is refused
 	uint8_t cc = 7;
 	CHECK(cpkv(DL_CPKV_SET, SYS(0), BLOCK + 4, &cc, 1, out) == 1 && out[0] == DL_ST_OK);
-	CHECK(codeplug_kv_get(SYS(0), back, sizeof back) == SYS_LEN && back[BLOCK + 4] == 7 && back[BLOCK + 22] == 2);
+	CHECK(unread_as_no_length(codeplug_kv_get(SYS(0), back, sizeof back)) == SYS_LEN && back[BLOCK + 4] == 7 && back[BLOCK + 22] == 2);
 	CHECK(cpkv(DL_CPKV_SET, SYS(0), SYS_LEN + 1, &cc, 1, out) == 1 && out[0] == DL_ST_BAD_ARG);
 	CHECK(cpkv(DL_CPKV_SET, 0x7F00, 4, &cc, 1, out) == 1 && out[0] == DL_ST_BAD_ARG);	// a patch of no value
 	// The channel and the load over the link (DL_T3_LOAD's call)

@@ -85,12 +85,12 @@ static void with_zones(void)
 	channel_t ch = make("Home", 146520000, 146520000, false);
 	zone_t z;
 
-	CHECK(codeplug_set_channel(1, &ch));
+	CHECK(cp_done(codeplug_set_channel(1, &ch)));
 	memset(&z, 0, sizeof(z));
 	strcpy(z.name, "Home");
 	z.count = 1;
 	z.channels[0] = 1;
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	CHECK(codeplug_zones_stored());
 }
 
@@ -100,7 +100,7 @@ static int used_channels(void)
 	int n = 0;
 
 	for (uint16_t i = 1; i <= CODEPLUG_CHANNELS_MAX; i++) {
-		n += codeplug_channel(i, &ch);
+		n += cp_good(codeplug_channel(i, &ch));
 	}
 	return n;
 }
@@ -111,7 +111,7 @@ static int used_contacts(void)
 	int n = 0;
 
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
-		n += codeplug_contact(i, &c);
+		n += cp_good(codeplug_contact(i, &c));
 	}
 	return n;
 }
@@ -195,7 +195,7 @@ static void test_import(void)
 	fresh();
 	with_zones();
 	contact_t mine = contact("Worldwide", 91, CONTACT_GROUP);
-	CHECK(codeplug_set_contact(5, &mine));
+	CHECK(cp_done(codeplug_set_contact(5, &mine)));
 	int len = build_record(0x11223344, "Club", recbuf);
 
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK);
@@ -204,12 +204,12 @@ static void test_import(void)
 	// TG 91 (twice in the record) is the user's contact; USA is new; Bob, only used out of band, isn't added
 	CHECK(r.contacts_added == 1);
 	CHECK(used_contacts() == 2);
-	CHECK(codeplug_contact(5, &c) && strcmp(c.name, "Worldwide") == 0);
-	CHECK(codeplug_zone_count() == 2 && codeplug_zone(1, &z) && z.count == 4 && strcmp(z.name, "Club") == 0);
+	CHECK(cp_good(codeplug_contact(5, &c)) && strcmp(c.name, "Worldwide") == 0);
+	CHECK(codeplug_zone_count() == 2 && cp_good(codeplug_zone(1, &z)) && z.count == 4 && strcmp(z.name, "Club") == 0);
 	uint16_t usa = 0;
 
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
-		if (codeplug_contact(i, &c) && c.id == 3100) {
+		if (cp_good(codeplug_contact(i, &c)) && c.id == 3100) {
 			usa = i;
 			CHECK(strcmp(c.name, "USA") == 0 && c.type == CONTACT_GROUP);
 		}
@@ -217,20 +217,20 @@ static void test_import(void)
 	CHECK(usa != 0);
 	// Every channel receive only; values carried
 	for (uint16_t k = 0; k < z.count; k++) {
-		CHECK(codeplug_channel(z.channels[k], &ch) && ch.rx_only);
+		CHECK(cp_good(codeplug_channel(z.channels[k], &ch)) && ch.rx_only);
 		CHECK(board_in_band(ch.rx_hz, false));
 	}
-	CHECK(codeplug_channel(z.channels[0], &ch));
+	CHECK(cp_good(codeplug_channel(z.channels[0], &ch)));
 	CHECK(strcmp(ch.name, "Rpt FM") == 0 && ch.rx_hz == 146940000 && ch.tx_hz == 146340000);
 	CHECK(ch.mode == RADIO_MODE_FM && ch.bw == RADIO_BW_25K && ch.power == 4);
 	CHECK(ch.rx_tone.type == TONE_CTCSS && ch.rx_tone.value == 1000 && ch.tx_tone.type == TONE_DCS && ch.tx_tone.value == 023);
-	CHECK(codeplug_channel(z.channels[1], &ch));
+	CHECK(cp_good(codeplug_channel(z.channels[1], &ch)));
 	CHECK(ch.mode == RADIO_MODE_DMR && ch.color_code == 3 && ch.timeslot == 2 && ch.contact == 5 && ch.tx_hz == 446000000);
-	CHECK(codeplug_channel(z.channels[2], &ch) && ch.contact == 5);// the duplicate folded into the same contact
-	CHECK(codeplug_channel(z.channels[3], &ch) && ch.contact == usa);
+	CHECK(cp_good(codeplug_channel(z.channels[2], &ch)) && ch.contact == 5);// the duplicate folded into the same contact
+	CHECK(cp_good(codeplug_channel(z.channels[3], &ch)) && ch.contact == usa);
 	CHECK(imports[0].key == zone_import_key(9996543, 0x11223344) && memcmp(imports[0].zone, "Club", 5) == 0);
 	// Home untouched
-	CHECK(codeplug_zone(0, &z) && z.count == 1 && z.channels[0] == 1 && strcmp(z.name, "Home") == 0);
+	CHECK(cp_good(codeplug_zone(0, &z)) && z.count == 1 && z.channels[0] == 1 && strcmp(z.name, "Home") == 0);
 }
 
 // A contact block that can't be read fails the import, with nothing written: the match it hid would be added twice
@@ -241,7 +241,7 @@ static void test_contacts_unread(void)
 	fresh();
 	with_zones();
 	contact_t mine = contact("Worldwide", 91, CONTACT_GROUP);
-	CHECK(codeplug_set_contact(300, &mine));
+	CHECK(cp_done(codeplug_set_contact(300, &mine)));
 	int len = build_record(0x11223344, "Club", recbuf);
 	int channels = used_channels();
 
@@ -268,22 +268,22 @@ static void test_update(void)
 	int len = build_record(0x11223344, "Club", recbuf);
 
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK);
-	CHECK(codeplug_zone(1, &before) && before.count == 4);
+	CHECK(cp_good(codeplug_zone(1, &before)) && before.count == 4);
 	int channels = used_channels(), contacts = used_contacts();
 
 	// The user also put one of the imported channels in Home: an update keeps it
-	CHECK(codeplug_zone(0, &z));
+	CHECK(cp_good(codeplug_zone(0, &z)));
 	z.channels[z.count++] = before.channels[3];
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	// and added a channel of their own to the import's zone, at the end: the update keeps it, after the new ones
 	channel_t ch = make("Mine", 146550000, 146550000, false);
-	uint16_t mine = codeplug_free_channel();
+	uint16_t mine = unread_as_none(codeplug_free_channel());
 
 	ch.rx_only = true;// shaped like an imported one: still the user's
-	CHECK(mine != 0 && codeplug_set_channel(mine, &ch));
-	CHECK(codeplug_zone(1, &z));
+	CHECK(mine != 0 && cp_done(codeplug_set_channel(mine, &ch)));
+	CHECK(cp_good(codeplug_zone(1, &z)));
 	z.channels[z.count++] = mine;
-	CHECK(codeplug_set_zone(1, &z));
+	CHECK(cp_done(codeplug_set_zone(1, &z)));
 	channels = used_channels();
 	// Another zone in between, so the import's zone isn't the last
 	zone_t other;
@@ -292,7 +292,7 @@ static void test_update(void)
 	strcpy(other.name, "Other");
 	other.count = 1;
 	other.channels[0] = 1;
-	CHECK(codeplug_set_zone(2, &other));
+	CHECK(cp_done(codeplug_set_zone(2, &other)));
 	// The same zone from the same sender, now two channels
 	zsWriterBegin(&w, recbuf, sizeof(recbuf), 0x11223344, 0, "Club v2");
 	zc = zch("New A", 145500000, 0, false, 0);
@@ -304,20 +304,20 @@ static void test_update(void)
 	CHECK(r.updated && r.zone == 1 && r.channels == 2);
 	CHECK(strcmp(r.name, "Club") == 0);// the name it got here stays
 	CHECK(codeplug_zone_count() == 3);
-	CHECK(codeplug_zone(1, &z) && z.count == 3 && strcmp(z.name, "Club") == 0);
-	CHECK(z.channels[2] == mine && codeplug_channel(mine, &ch) && strcmp(ch.name, "Mine") == 0);
+	CHECK(cp_good(codeplug_zone(1, &z)) && z.count == 3 && strcmp(z.name, "Club") == 0);
+	CHECK(z.channels[2] == mine && cp_good(codeplug_channel(mine, &ch)) && strcmp(ch.name, "Mine") == 0);
 	// The import's four go except the one Home holds; the new two added
 	CHECK(used_channels() == channels - 4 + 1 + 2);
 
-	CHECK(codeplug_channel(before.channels[3], &ch) && strcmp(ch.name, "DMR USA") == 0);
-	CHECK(!codeplug_channel(before.channels[0], &ch) || strcmp(ch.name, "Rpt FM") != 0);
+	CHECK(cp_good(codeplug_channel(before.channels[3], &ch)) && strcmp(ch.name, "DMR USA") == 0);
+	CHECK(!cp_good(codeplug_channel(before.channels[0], &ch)) || strcmp(ch.name, "Rpt FM") != 0);
 	CHECK(used_contacts() == contacts);// contacts are never deleted by an update
 	CHECK(imports[0].key == zone_import_key(9996543, 0x11223344) && imports[1].key == 0);
 	CHECK(imports[0].count == 2);
 	// Sent once more: the two it wrote lead the zone untouched, so they are replaced and Mine stays again
 	channels = used_channels();
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK && r.updated);
-	CHECK(codeplug_zone(1, &z) && z.count == 3 && z.channels[2] == mine && codeplug_channel(mine, &ch));
+	CHECK(cp_good(codeplug_zone(1, &z)) && z.count == 3 && z.channels[2] == mine && cp_good(codeplug_channel(mine, &ch)));
 	CHECK(used_channels() == channels);
 	// The same zone ID from another sender is another zone; its name is taken, so it gets a suffix
 	CHECK(zone_import_zone(recbuf, len, 9991277, imports, &r) == ZI_OK);
@@ -327,9 +327,9 @@ static void test_update(void)
 	CHECK(imports[0].key == zone_import_key(9991278, 0x11223344));
 	CHECK(imports[2].key == zone_import_key(9996543, 0x11223344));
 	// The user renamed the import: sent again, it comes in as a new zone
-	CHECK(codeplug_zone(1, &z));
+	CHECK(cp_good(codeplug_zone(1, &z)));
 	strcpy(z.name, "Mine");
-	CHECK(codeplug_set_zone(1, &z));
+	CHECK(cp_done(codeplug_set_zone(1, &z)));
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK);
 	CHECK(!r.updated && r.zone == 5);
 }
@@ -347,34 +347,34 @@ static void test_update_user_changes(void)
 	int len = build_record(0x5555, "Club", recbuf);
 
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK);
-	CHECK(codeplug_zone(1, &before) && before.count == 4);
+	CHECK(cp_good(codeplug_zone(1, &before)) && before.count == 4);
 	// Transmit on for the second
-	CHECK(codeplug_channel(before.channels[1], &ch) && ch.rx_only);
+	CHECK(cp_good(codeplug_channel(before.channels[1], &ch)) && ch.rx_only);
 	ch.rx_only = false;
-	CHECK(codeplug_set_channel(before.channels[1], &ch));
+	CHECK(cp_done(codeplug_set_channel(before.channels[1], &ch)));
 	// A channel of the user's, first in the zone
 	ch = make("Mine", 146550000, 146550000, false);
 	ch.rx_only = true;
-	uint16_t mine = codeplug_free_channel();
+	uint16_t mine = unread_as_none(codeplug_free_channel());
 
-	CHECK(mine != 0 && codeplug_set_channel(mine, &ch));
+	CHECK(mine != 0 && cp_done(codeplug_set_channel(mine, &ch)));
 	z = before;
 	memmove(&z.channels[1], &z.channels[0], z.count * sizeof(z.channels[0]));
 	z.channels[0] = mine;
 	z.count++;
-	CHECK(codeplug_set_zone(1, &z));
+	CHECK(cp_done(codeplug_set_zone(1, &z)));
 	int channels = used_channels();
 
 	// The same record again: three of the earlier channels are identical to new ones and go; the changed one and Mine
 	// stay, after the new four, in their order
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK && r.updated && r.channels == 4);
-	CHECK(codeplug_zone(1, &z) && z.count == 6);
+	CHECK(cp_good(codeplug_zone(1, &z)) && z.count == 6);
 	CHECK(z.channels[4] == mine && z.channels[5] == before.channels[1]);
-	CHECK(codeplug_channel(mine, &ch) && strcmp(ch.name, "Mine") == 0);
-	CHECK(codeplug_channel(before.channels[1], &ch) && !ch.rx_only);
+	CHECK(cp_good(codeplug_channel(mine, &ch)) && strcmp(ch.name, "Mine") == 0);
+	CHECK(cp_good(codeplug_channel(before.channels[1], &ch)) && !ch.rx_only);
 	CHECK(used_channels() == channels - 3 + 4);
 	for (int k = 0; k < 4; k++) {
-		CHECK(codeplug_channel(z.channels[k], &ch) && ch.rx_only);
+		CHECK(cp_good(codeplug_channel(z.channels[k], &ch)) && ch.rx_only);
 	}
 	// From here the new four lead the zone untouched: a different record replaces exactly them
 	zsWriter_t w;
@@ -385,7 +385,7 @@ static void test_update_user_changes(void)
 	len = zsWriterEnd(&w);
 	channels = used_channels();
 	CHECK(zone_import_zone(recbuf, len, 9996543, imports, &r) == ZI_OK && r.updated);
-	CHECK(codeplug_zone(1, &z) && z.count == 3 && z.channels[1] == mine && z.channels[2] == before.channels[1]);
+	CHECK(cp_good(codeplug_zone(1, &z)) && z.count == 3 && z.channels[1] == mine && z.channels[2] == before.channels[1]);
 	CHECK(used_channels() == channels - 4 + 1);
 }
 
@@ -418,11 +418,11 @@ static void test_default_names(void)
 
 	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK);
 	CHECK(r.channels == 2 && r.out_of_band == 1 && r.contacts_added == 2);
-	CHECK(codeplug_zone(r.zone, &z) && z.count == 2);
-	CHECK(codeplug_channel(z.channels[0], &ch) && strcmp(ch.name, "Channel 1") == 0);
-	CHECK(codeplug_contact(ch.contact, &ct) && strcmp(ct.name, "TG 3100") == 0);
-	CHECK(codeplug_channel(z.channels[1], &ch) && strcmp(ch.name, "Channel 3") == 0);
-	CHECK(codeplug_contact(ch.contact, &ct) && strcmp(ct.name, "ID 9997001") == 0);
+	CHECK(cp_good(codeplug_zone(r.zone, &z)) && z.count == 2);
+	CHECK(cp_good(codeplug_channel(z.channels[0], &ch)) && strcmp(ch.name, "Channel 1") == 0);
+	CHECK(cp_good(codeplug_contact(ch.contact, &ct)) && strcmp(ct.name, "TG 3100") == 0);
+	CHECK(cp_good(codeplug_channel(z.channels[1], &ch)) && strcmp(ch.name, "Channel 3") == 0);
+	CHECK(cp_good(codeplug_contact(ch.contact, &ct)) && strcmp(ct.name, "ID 9997001") == 0);
 }
 
 static void test_names_and_list(void)
@@ -443,9 +443,9 @@ static void test_names_and_list(void)
 	}
 	zone_t z;
 
-	CHECK(codeplug_zone(1, &z) && strcmp(z.name, "Sixteen chars ok") == 0);
-	CHECK(codeplug_zone(2, &z) && strcmp(z.name, "Sixteen chars 2") == 0);
-	CHECK(codeplug_zone(3, &z) && strcmp(z.name, "Sixteen chars 3") == 0);
+	CHECK(cp_good(codeplug_zone(1, &z)) && strcmp(z.name, "Sixteen chars ok") == 0);
+	CHECK(cp_good(codeplug_zone(2, &z)) && strcmp(z.name, "Sixteen chars 2") == 0);
+	CHECK(cp_good(codeplug_zone(3, &z)) && strcmp(z.name, "Sixteen chars 3") == 0);
 	// The list keeps the newest SETTINGS_ZS_IMPORTS
 	for (int i = 3; i < 6; i++) {
 		zsWriterBegin(&w, recbuf, sizeof(recbuf), 7, 0, "Z");
@@ -495,9 +495,9 @@ static void test_band_and_room(void)
 	channel_t fill = make("Fill", 146000000, 146000000, false);
 
 	for (uint16_t n = 2; n < CODEPLUG_CHANNELS_MAX; n++) {
-		CHECK(codeplug_set_channel(n, &fill));
+		CHECK(cp_done(codeplug_set_channel(n, &fill)));
 	}
-	CHECK(codeplug_free_channel() == CODEPLUG_CHANNELS_MAX);
+	CHECK(unread_as_none(codeplug_free_channel()) == CODEPLUG_CHANNELS_MAX);
 	zsWriterBegin(&w, recbuf, sizeof(recbuf), 10, 0, "Two");
 	c = zct("TG", 9, ZS_CONTACT_GROUP);
 	zsWriterContact(&w, &c);
@@ -507,7 +507,7 @@ static void test_band_and_room(void)
 	zsWriterChannel(&w, &zc);
 	len = zsWriterEnd(&w);
 	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_NO_CHANNELS);
-	CHECK(codeplug_free_channel() == CODEPLUG_CHANNELS_MAX && used_contacts() == 0 && codeplug_zone_count() == 1);
+	CHECK(unread_as_none(codeplug_free_channel()) == CODEPLUG_CHANNELS_MAX && used_contacts() == 0 && codeplug_zone_count() == 1);
 	CHECK(imports[0].key == 0);
 
 	// No free contact: refused before any channel is written
@@ -517,14 +517,14 @@ static void test_band_and_room(void)
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
 		contact_t k = contact("K", 1000 + i, CONTACT_GROUP);
 
-		CHECK(codeplug_set_contact(i, &k));
+		CHECK(cp_done(codeplug_set_contact(i, &k)));
 	}
 	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_NO_CONTACTS);
 	CHECK(used_channels() == channels && codeplug_zone_count() == 1);
 	// ... but a contact that is there by ID needs no room
 	contact_t k = contact("Mine", 9, CONTACT_GROUP);
 
-	CHECK(codeplug_set_contact(7, &k));
+	CHECK(cp_done(codeplug_set_contact(7, &k)));
 	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK);
 	CHECK(r.contacts_matched == 1 && r.contacts_added == 0);
 }
@@ -536,20 +536,20 @@ static void test_virtual_zone(void)
 	channel_t ch = make("Only", 146520000, 146520000, false);
 
 	fresh();
-	CHECK(codeplug_set_channel(1, &ch));// the first edit stores the built-in channels too
+	CHECK(cp_done(codeplug_set_channel(1, &ch)));// the first edit stores the built-in channels too
 	CHECK(!codeplug_zones_stored() && codeplug_zone_count() == 0);
 	zone_t all;
 
-	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &all) && codeplug_zone_len(&all) > 1);
+	CHECK(cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &all)) && codeplug_zone_len(&all) > 1);
 	uint16_t before = codeplug_zone_len(&all);
 	int len = build_record(0x55, "Club", recbuf);
 
 	// The first stored zone is ours, at 0: All channels stays virtual, never stored, and now lists our channels too
 	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK);
 	CHECK(codeplug_zones_stored() && codeplug_zone_count() == 1);
-	CHECK(codeplug_zone(0, &z) && strcmp(z.name, "All channels") != 0 && z.count == 4 && r.zone == 0);
-	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &all) && codeplug_zone_len(&all) == before + 4u);
-	CHECK(!codeplug_zone(1, &z));
+	CHECK(cp_good(codeplug_zone(0, &z)) && strcmp(z.name, "All channels") != 0 && z.count == 4 && r.zone == 0);
+	CHECK(cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &all)) && codeplug_zone_len(&all) == before + 4u);
+	CHECK(!cp_good(codeplug_zone(1, &z)));
 
 	// A channel into All channels: written, no zone changes
 	fresh();
@@ -584,10 +584,10 @@ static void test_lands_ahead(void)
 	int len = build_record(0x77, "Club", recbuf);
 
 	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK);
-	CHECK(r.zone == 1 && codeplug_zone(1, &z) && strcmp(z.name, "Club") == 0 && z.count == 4);
+	CHECK(r.zone == 1 && cp_good(codeplug_zone(1, &z)) && strcmp(z.name, "Club") == 0 && z.count == 4);
 	CHECK(zone_edit_shifts() == s0 + 1u);
 	CHECK(zone_edit_map(s0, zone_edit_shifts(), 1, &out) == ZONE_MAP_KEPT && out == 2);// Two follows
-	CHECK(codeplug_zone(2, &z) && strcmp(z.name, "Two") == 0);
+	CHECK(cp_good(codeplug_zone(2, &z)) && strcmp(z.name, "Two") == 0);
 	// An update of it rewrites the zone in place: nothing moves
 	uint32_t s1 = zone_edit_shifts();
 
@@ -596,7 +596,7 @@ static void test_lands_ahead(void)
 	// One channel (Home's, sent back as a copy), to the end of Two
 	len = zone_export_channel(1, recbuf, sizeof(recbuf));
 	CHECK(len > 0 && zone_import_channel(recbuf, len, 2, &r) == ZI_OK && r.zone == 2);
-	CHECK(codeplug_zone(2, &z) && z.count == 2 && z.channels[0] == 1 && z.channels[1] != 1);
+	CHECK(cp_good(codeplug_zone(2, &z)) && z.count == 2 && z.channels[0] == 1 && z.channels[1] != 1);
 	CHECK(zone_edit_shifts() == s1);
 }
 
@@ -611,7 +611,7 @@ static void test_export(void)
 	fresh();
 	contact_t tg = contact("Local", 3100, CONTACT_GROUP);
 
-	CHECK(codeplug_set_contact(1, &tg));
+	CHECK(cp_done(codeplug_set_contact(1, &tg)));
 	// 80 channels with long names: they don't all fit; every DMR one talks to the same contact (one in the record)
 	memset(&z, 0, sizeof(z));
 	strcpy(z.name, "Big");
@@ -629,10 +629,10 @@ static void test_export(void)
 			ch.rx_tone = (subtone_t){ TONE_CTCSS, 885 };
 			ch.power = 0;
 		}
-		CHECK(codeplug_set_channel(n, &ch));
+		CHECK(cp_done(codeplug_set_channel(n, &ch)));
 		z.channels[z.count++] = n;
 	}
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	int len = zone_export_zone(0, recbuf, sizeof(recbuf), &included);
 
 	CHECK(len > 0 && len <= ZS_RECORD_MAX);
@@ -664,16 +664,16 @@ static void test_export(void)
 
 	CHECK(zone_import_channel(copy, len, 0, &r) == ZI_OK);
 	CHECK(r.channels == 1 && r.zone == 0 && r.contacts_added == 1);
-	CHECK(codeplug_zone(0, &z) && z.count == 2);
+	CHECK(cp_good(codeplug_zone(0, &z)) && z.count == 2);
 	channel_t ch;
 
-	CHECK(codeplug_channel(z.channels[1], &ch) && ch.rx_only && ch.mode == RADIO_MODE_DMR && ch.contact != 0);
+	CHECK(cp_good(codeplug_channel(z.channels[1], &ch)) && ch.rx_only && ch.mode == RADIO_MODE_DMR && ch.contact != 0);
 	CHECK(zone_import_channel(copy, len, 1, &r) == ZI_NO_ZONE);
 	// A full zone
 	for (uint16_t n = z.count; n < CODEPLUG_ZONE_MAX; n++) {
 		z.channels[z.count++] = 1;
 	}
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	CHECK(zone_import_channel(copy, len, 0, &r) == ZI_ZONE_FULL);
 	// A zone record is not a channel record
 	len = build_record(1, "Z", copy);
@@ -697,7 +697,7 @@ static void put_system(uint8_t n, uint8_t type, uint8_t flags, uint8_t level, co
 	v[8] = 2;		// a fallback channel, never shared
 	strncpy((char *)&v[12], name, CODEPLUG_NAME_LEN);
 	memcpy(&v[CODEPLUG_SYS_HDR], block, len);
-	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_SYSTEM + n), v, (uint16_t)(CODEPLUG_SYS_HDR + len)));
+	CHECK(cp_done(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_SYSTEM + n), v, (uint16_t)(CODEPLUG_SYS_HDR + len))));
 }
 
 // Channel number of kind on system (CODEPLUG_SYSTEM_NONE: none), its stand-in record DMR and receive only
@@ -708,12 +708,12 @@ static void put_kind(uint16_t number, const char *name, uint32_t rx, uint8_t kin
 	codeplug_tag_t t;
 
 	ch.rx_only = true;
-	CHECK(codeplug_set_channel(number, &ch));
+	CHECK(cp_done(codeplug_set_channel(number, &ch)));
 	memset(&t, 0, sizeof(t));
 	t.kind = kind;
 	t.system = system;
 	t.flags = flags;
-	CHECK(codeplug_tag_write(number, name, &t, params, sizeof(params)));
+	CHECK(cp_done(codeplug_tag_write(number, name, &t, params, sizeof(params))));
 }
 
 static const uint8_t p25_block[] = { 0xBE, 0xE0, 0x01, 0xA2, 0x00, 0x09 }, t3_block[] = { 0x05, 0x00, 0x01 };
@@ -727,13 +727,13 @@ static void modes_zone(void)
 
 	fresh();
 	channel_t fm = make("Plain", 146520000, 146520000, false);
-	CHECK(codeplug_set_channel(1, &fm));
+	CHECK(cp_done(codeplug_set_channel(1, &fm)));
 	put_system(0, 3, CODEPLUG_SYS_TX, CODEPLUG_SHARE_WHOLE, "County", p25_block, 5, sizeof(p25_block));
 	put_system(1, 1, CODEPLUG_SYS_TX, CODEPLUG_SHARE_IDENTITY, "Site net", t3_block, 3, sizeof(t3_block));
 	put_system(2, 1, 0, CODEPLUG_SHARE_OFF, "Private", t3_block, 2, sizeof(t3_block));
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYS_CHAN + 0, e1, sizeof(e1)));
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYS_CHAN + 1, e2, sizeof(e2)));
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY + 0, key, sizeof(key)));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYS_CHAN + 0, e1, sizeof(e1))));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYS_CHAN + 1, e2, sizeof(e2))));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYS_KEY + 0, key, sizeof(key))));
 	put_kind(2, "Trunk", 453012500, 3, 0, CODEPLUG_TAG_TX | 0x10);
 	put_kind(3, "T3 ops", 451000000, 1, 1, CODEPLUG_TAG_TX);
 	put_kind(4, "Hidden", 452000000, 1, 2, CODEPLUG_TAG_TX);
@@ -743,7 +743,7 @@ static void modes_zone(void)
 	for (uint16_t i = 0; i < 4; i++) {
 		z.channels[i] = (uint16_t)(i + 1);
 	}
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 }
 
 static void test_modes(void)
@@ -779,28 +779,28 @@ static void test_modes(void)
 	      res.unavailable == 2);
 	codeplug_system_t sys;
 	uint8_t block[64];
-	CHECK(codeplug_system(0, &sys, block, sizeof(block)) == (int)sizeof(p25_block) && sys.type == 3 &&
+	CHECK(unread_as_no_length(codeplug_system(0, &sys, block, sizeof(block))) == (int)sizeof(p25_block) && sys.type == 3 &&
 	      sys.flags == CODEPLUG_SYS_TX && sys.own_id == 0 && sys.fb_chan == 0 && strcmp(sys.name, "County") == 0 &&
 	      block[5] == 0x09);
-	CHECK(codeplug_system(1, &sys, block, sizeof(block)) < 0);
-	CHECK(codeplug_system_secret(0, block, sizeof(block)) < 0);
+	CHECK(unread_as_no_length(codeplug_system(1, &sys, block, sizeof(block))) < 0);
+	CHECK(unread_as_no_length(codeplug_system_secret(0, block, sizeof(block))) < 0);
 	int at = -1, entries = 0;
 	codeplug_sys_entry_t ent;
 	for (uint8_t cls = 0; cls <= 1; cls++) {
-		for (at = -1; codeplug_sys_entry_next(&at, 0, cls, &ent, block, sizeof(block)) >= 0;) {
+		for (at = -1; unread_as_no_length(codeplug_sys_entry_next(&at, 0, cls, &ent, block, sizeof(block))) >= 0;) {
 			entries++;
 		}
 	}
 	CHECK(entries == 2);
 	zone_t z;
 	channel_t ch;
-	CHECK(codeplug_zone(res.zone, &z) && z.count == 4);
-	CHECK(codeplug_channel(z.channels[0], &ch) && ch.kind == 0 && ch.rx_only);
-	CHECK(codeplug_channel(z.channels[1], &ch) && ch.kind == 3 && ch.system == 0 && !ch.rx_only);
+	CHECK(cp_good(codeplug_zone(res.zone, &z)) && z.count == 4);
+	CHECK(cp_good(codeplug_channel(z.channels[0], &ch)) && ch.kind == 0 && ch.rx_only);
+	CHECK(cp_good(codeplug_channel(z.channels[1], &ch)) && ch.kind == 3 && ch.system == 0 && !ch.rx_only);
 	uint8_t params[16];
-	CHECK(codeplug_tag_params(z.channels[1], &ch, params, 8) == 3 && params[0] == 0x7B);
-	CHECK(codeplug_channel(z.channels[2], &ch) && ch.kind == 1 && ch.system == CODEPLUG_SYSTEM_NONE && ch.rx_only);
-	CHECK(codeplug_channel(z.channels[3], &ch) && ch.kind == 1 && ch.system == CODEPLUG_SYSTEM_NONE && ch.rx_only);
+	CHECK(unread_as_no_length(codeplug_tag_params(z.channels[1], &ch, params, 8)) == 3 && params[0] == 0x7B);
+	CHECK(cp_good(codeplug_channel(z.channels[2], &ch)) && ch.kind == 1 && ch.system == CODEPLUG_SYSTEM_NONE && ch.rx_only);
+	CHECK(cp_good(codeplug_channel(z.channels[3], &ch)) && ch.kind == 1 && ch.system == CODEPLUG_SYSTEM_NONE && ch.rx_only);
 
 	// A radio that has the identity-only system (its own, listen only, kept as it is) and the whole one: nothing added
 	fresh();
@@ -808,10 +808,10 @@ static void test_modes(void)
 	put_system(4, 1, 0, CODEPLUG_SHARE_OFF, "Mine", t3_block, 3, sizeof(t3_block));
 	put_system(5, 3, 0, CODEPLUG_SHARE_OFF, "Mine too", p25_block, 5, 5);
 	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_OK && res.systems_added == 0 && res.unavailable == 1);
-	CHECK(codeplug_zone(res.zone, &z) && z.count == 4);
-	CHECK(codeplug_channel(z.channels[1], &ch) && ch.kind == 3 && ch.system == 5 && !ch.rx_only);
-	CHECK(codeplug_channel(z.channels[2], &ch) && ch.kind == 1 && ch.system == 4 && !ch.rx_only);
-	CHECK(codeplug_system(4, &sys, block, sizeof(block)) == 3 && sys.flags == 0 && strcmp(sys.name, "Mine") == 0);
+	CHECK(cp_good(codeplug_zone(res.zone, &z)) && z.count == 4);
+	CHECK(cp_good(codeplug_channel(z.channels[1], &ch)) && ch.kind == 3 && ch.system == 5 && !ch.rx_only);
+	CHECK(cp_good(codeplug_channel(z.channels[2], &ch)) && ch.kind == 1 && ch.system == 4 && !ch.rx_only);
+	CHECK(unread_as_no_length(codeplug_system(4, &sys, block, sizeof(block))) == 3 && sys.flags == 0 && strcmp(sys.name, "Mine") == 0);
 
 	// A whole system none of the imported channels uses (its one channel out of this radio's bands) isn't added
 	fresh();
@@ -821,9 +821,9 @@ static void test_modes(void)
 	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_OK && res.channels == 3 && res.out_of_band == 1 &&
 	      res.systems_added == 0 && res.unavailable == 2);
 	bands[1].hi_hz = hi;
-	CHECK(codeplug_system(0, &sys, block, sizeof(block)) < 0);
+	CHECK(unread_as_no_length(codeplug_system(0, &sys, block, sizeof(block))) < 0);
 	at = -1;
-	CHECK(codeplug_sys_entry_next(&at, 0, 0, &ent, block, sizeof(block)) < 0);
+	CHECK(unread_as_no_length(codeplug_sys_entry_next(&at, 0, 0, &ent, block, sizeof(block))) < 0);
 
 	// Systems 0-7 all taken (none of them the record's): the whole system isn't added past the eight a radio runs, and
 	// the preview says so
@@ -836,8 +836,8 @@ static void test_modes(void)
 	}
 	CHECK(zone_import_unavailable(&rec, 1));
 	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_OK && res.systems_added == 0);
-	CHECK(codeplug_system(CODEPLUG_SYSTEMS_RUN, &sys, block, sizeof(block)) < 0);
-	CHECK(codeplug_zone(res.zone, &z) && codeplug_channel(z.channels[1], &ch) && ch.kind == 3 &&
+	CHECK(unread_as_no_length(codeplug_system(CODEPLUG_SYSTEMS_RUN, &sys, block, sizeof(block))) < 0);
+	CHECK(cp_good(codeplug_zone(res.zone, &z)) && cp_good(codeplug_channel(z.channels[1], &ch)) && ch.kind == 3 &&
 	      ch.system == CODEPLUG_SYSTEM_NONE && ch.rx_only);
 
 	// The undo takes the added system with the channels: a codeplug with no room for the last channel
@@ -845,14 +845,14 @@ static void test_modes(void)
 	with_zones();
 	for (uint16_t n = 2; n <= CODEPLUG_CHANNELS_MAX - 3; n++) {
 		channel_t fill = make("Fill", 146000000, 146000000, false);
-		CHECK(codeplug_set_channel(n, &fill));
+		CHECK(cp_done(codeplug_set_channel(n, &fill)));
 	}
 	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_NO_CHANNELS);
-	CHECK(codeplug_system(0, &sys, block, sizeof(block)) < 0);
+	CHECK(unread_as_no_length(codeplug_system(0, &sys, block, sizeof(block))) < 0);
 	at = -1;
-	CHECK(codeplug_sys_entry_next(&at, 0, 1, &ent, block, sizeof(block)) < 0);
+	CHECK(unread_as_no_length(codeplug_sys_entry_next(&at, 0, 1, &ent, block, sizeof(block))) < 0);
 	at = -1;
-	CHECK(codeplug_sys_entry_next(&at, 0, 0, &ent, block, sizeof(block)) < 0);
+	CHECK(unread_as_no_length(codeplug_sys_entry_next(&at, 0, 0, &ent, block, sizeof(block))) < 0);
 #else
 	// Without the modes part only the plain channel goes: a stand-in record isn't a channel to the receiver
 	CHECK(len > 0 && included == 1 && zsParse(recbuf, len, &rec) && rec.channels == 1 && !(rec.flags & 0x02));
@@ -876,17 +876,17 @@ static void share_conv(uint8_t kind, const uint8_t *blk, int blk_len)
 	fresh();
 	ch = make("Conv ops", 451500000, 456500000, true);
 	ch.rx_only = true;	// the safe stand-in: the tag carries transmit allowed
-	CHECK(codeplug_set_channel(1, &ch));
+	CHECK(cp_done(codeplug_set_channel(1, &ch)));
 	memset(&tag, 0, sizeof(tag));
 	tag.kind = kind;
 	tag.system = CODEPLUG_SYSTEM_NONE;
 	tag.flags = CODEPLUG_TAG_TX;
-	CHECK(codeplug_tag_write(1, "Conv ops", &tag, blk, blk_len));
+	CHECK(cp_done(codeplug_tag_write(1, "Conv ops", &tag, blk, blk_len)));
 	memset(&z, 0, sizeof(z));
 	strcpy(z.name, "Conv");
 	z.count = 1;
 	z.channels[0] = 1;
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	int len = zone_export_zone(0, recbuf, sizeof(recbuf), &included);
 	CHECK(len > 0 && included == 1 && zsParse(recbuf, len, &rec) && rec.systems == 0 && rec.tags == 1);
 	CHECK(zsTagAt(&rec, 0, &t) && t.kind == kind && t.system == 0 && t.len == (uint8_t)blk_len);
@@ -896,16 +896,16 @@ static void share_conv(uint8_t kind, const uint8_t *blk, int blk_len)
 	fresh();
 	with_zones();
 	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_OK && res.channels == 1 && res.unavailable == 0);
-	CHECK(codeplug_zone(res.zone, &z) && z.count == 1);
-	CHECK(codeplug_channel(z.channels[0], &ch) && ch.kind == kind && ch.system == CODEPLUG_SYSTEM_NONE &&
+	CHECK(cp_good(codeplug_zone(res.zone, &z)) && z.count == 1);
+	CHECK(cp_good(codeplug_channel(z.channels[0], &ch)) && ch.kind == kind && ch.system == CODEPLUG_SYSTEM_NONE &&
 	      ch.rx_only && ch.mode == RADIO_MODE_DMR && ch.tx_hz == 456500000);
 	uint8_t params[16];
-	CHECK(codeplug_tag_params(z.channels[0], &ch, params, 8) == blk_len && memcmp(params, blk, (size_t)blk_len) == 0);
+	CHECK(unread_as_no_length(codeplug_tag_params(z.channels[0], &ch, params, 8)) == blk_len && memcmp(params, blk, (size_t)blk_len) == 0);
 	// Receive only as every imported channel with no system (5.3); the user turns transmit on and the tag follows
 	ch.rx_only = false;
-	CHECK(codeplug_set_channel(z.channels[0], &ch));
-	CHECK(codeplug_channel(z.channels[0], &ch) && ch.kind == kind && !ch.rx_only);
-	CHECK(codeplug_tag_params(z.channels[0], &ch, params, 8) == blk_len && memcmp(params, blk, (size_t)blk_len) == 0);
+	CHECK(cp_done(codeplug_set_channel(z.channels[0], &ch)));
+	CHECK(cp_good(codeplug_channel(z.channels[0], &ch)) && ch.kind == kind && !ch.rx_only);
+	CHECK(unread_as_no_length(codeplug_tag_params(z.channels[0], &ch, params, 8)) == blk_len && memcmp(params, blk, (size_t)blk_len) == 0);
 }
 
 // P25 conventional (kind 2; p25-codeplug.md 2): NAC 2A0 both ways, selective
@@ -939,9 +939,9 @@ static void test_identityless_nxdn_system(void)
 
 	fresh();
 	put_system(0, CODEPLUG_SYSTYPE_NXDN, CODEPLUG_SYS_TX, CODEPLUG_SHARE_WHOLE, "Sender", block, 0, 0);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC, traffic, sizeof traffic));
-	CHECK(codeplug_set_channel(1, &ch) && codeplug_tag_write(1, ch.name, &tag, block, sizeof block));
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC, traffic, sizeof traffic)));
+	CHECK(cp_done(codeplug_set_channel(1, &ch)) && cp_done(codeplug_tag_write(1, ch.name, &tag, block, sizeof block)));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	int len = zone_export_zone(0, sent, sizeof sent, &included);
 	CHECK(len > 0 && included == 1 && zsParse(sent, len, &rec));
 	CHECK(zsSystemAt(&rec, 0, &shared) && shared.idLen == 0 && shared.secretLen == 0);
@@ -949,12 +949,12 @@ static void test_identityless_nxdn_system(void)
 	fresh();
 	with_zones();
 	put_system(0, CODEPLUG_SYSTYPE_NXDN, CODEPLUG_SYS_TX, CODEPLUG_SHARE_WHOLE, "Local", block, 0, 0);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC, traffic, sizeof traffic));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC, traffic, sizeof traffic)));
 	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_OK && res.systems_added == 1);
-	CHECK(codeplug_zone(res.zone, &z) && codeplug_channel(z.channels[0], &ch) && ch.system == 1);
+	CHECK(cp_good(codeplug_zone(res.zone, &z)) && cp_good(codeplug_channel(z.channels[0], &ch)) && ch.system == 1);
 	uint8_t key[2];
-	CHECK(codeplug_traffic_key(0, 1, 7, key, sizeof key) == 2);
-	CHECK(codeplug_traffic_key(1, 1, 7, key, sizeof key) == -1);
+	CHECK(unread_as_no_length(codeplug_traffic_key(0, 1, 7, key, sizeof key)) == 2);
+	CHECK(unread_as_no_length(codeplug_traffic_key(1, 1, 7, key, sizeof key)) == -1);
 }
 #endif
 #endif

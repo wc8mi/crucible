@@ -129,7 +129,7 @@ static void add_contact(uint16_t index, const char *name, uint32_t id, contact_t
 	strncpy(ct.name, name, sizeof ct.name - 1);
 	ct.id = id;
 	ct.type = type;
-	CHECK(codeplug_set_contact(index, &ct));
+	CHECK(cp_done(codeplug_set_contact(index, &ct)));
 }
 
 static void test_conv_load(void)
@@ -141,12 +141,12 @@ static void test_conv_load(void)
 	channel_t c;
 
 	fresh();
-	CHECK(codeplug_set_dmr_id(1000));
+	CHECK(cp_done(codeplug_set_dmr_id(1000)));
 	c = make("NXDN Ops", 453100000, 458100000);
-	CHECK(codeplug_set_channel(10, &c));
+	CHECK(cp_done(codeplug_set_channel(10, &c)));
 	nxdn_conv_encode(&nc, blk);
-	CHECK(codeplug_tag_write(10, "NXDN Ops", &t, blk, sizeof blk));
-	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_NXDN && !c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(10, "NXDN Ops", &t, blk, sizeof blk)));
+	CHECK(cp_good(codeplug_channel(10, &c)) && c.kind == CODEPLUG_KIND_NXDN && !c.rx_only);
 	// Run where the board's air interface carries NXDN, parked elsewhere, whatever the codec says
 	fits = false;
 	CHECK(!codeplug_kind_built(CODEPLUG_KIND_NXDN) && strcmp(codeplug_kind_name(c.kind), "NXDN") == 0);
@@ -159,16 +159,16 @@ static void test_conv_load(void)
 	// No contact: a RAN-only call, the Null Group ID (TS 1-B 8.1.1.1)
 	CHECK(cfg.unit_id == 1000 && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit && nxdn_radio_unit_id() == 1000);
 	// A DMR ID too long for NXDN: unit 1; the radio-wide unit ID, then the channel's own where it fits
-	CHECK(codeplug_set_dmr_id(3101276));
+	CHECK(cp_done(codeplug_set_dmr_id(3101276)));
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 1 && nxdn_radio_unit_id() == 1);
 	CHECK(nxdn_radio_unit_id_stored() == 0);	// Settings > My radio: "Same as DMR ID"
 	uint8_t u[2];
 	nxdn_unit_id_encode(65520, u);		// a special ID: read as none stored
-	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN), u, 2));
+	CHECK(cp_done(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN), u, 2)));
 	CHECK(nxdn_radio_unit_id_stored() == 0 && nxdn_radio_unit_id() == 1);
 	nxdn_unit_id_encode(12345, u);
 	CHECK(u[0] == 0x39 && u[1] == 0x30);
-	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN), u, 2));
+	CHECK(cp_done(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN), u, 2)));
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 12345 && nxdn_radio_unit_id() == 12345);
 	CHECK(nxdn_radio_unit_id_stored() == 12345);
 	c.dmr_id = 7654321;		// out of range: not the channel's NXDN ID
@@ -202,14 +202,14 @@ static void test_conv_load(void)
 		CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == want[i].target && cfg.target_unit == want[i].unit);
 		// The channel editor's check (nxdn_cp_contact_fits): a contact fits when it calls its own ID, or is all call
 		contact_t k;
-		CHECK(codeplug_contact(want[i].contact, &k));
+		CHECK(cp_good(codeplug_contact(want[i].contact, &k)));
 		CHECK(nxdn_cp_contact_fits(&k) == (k.type == CONTACT_ALL_CALL || k.id == want[i].target));
 	}
 	{
 		contact_t k;
-		CHECK(codeplug_contact(42, &k) && !nxdn_cp_contact_fits(&k));
-		CHECK(codeplug_contact(41, &k) && nxdn_cp_contact_fits(&k));
-		CHECK(codeplug_contact(44, &k) && nxdn_cp_contact_fits(&k));
+		CHECK(cp_good(codeplug_contact(42, &k)) && !nxdn_cp_contact_fits(&k));
+		CHECK(cp_good(codeplug_contact(41, &k)) && nxdn_cp_contact_fits(&k));
+		CHECK(cp_good(codeplug_contact(44, &k)) && nxdn_cp_contact_fits(&k));
 	}
 	// A blank contact with an RX group list (as qdmr writes a channel): the list's first group, heard by selective
 	// squelch as that group (radio_nxdn.c params: rx_gid = the target, not RAN only). Only both blank is RAN only
@@ -218,7 +218,7 @@ static void test_conv_load(void)
 	strcpy(gl.name, "TGs");
 	gl.count = 1;
 	gl.contacts[0] = 1;
-	CHECK(codeplug_set_listen_list(1, &gl));
+	CHECK(cp_done(codeplug_set_listen_list(1, &gl)));
 	c.contact = 0;
 	c.listen_list = 1;
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 20 && !cfg.target_unit &&
@@ -230,7 +230,7 @@ static void test_conv_load(void)
 	gl.contacts[0] = 2;
 	gl.contacts[1] = 1;
 	gl.contacts[2] = 5;
-	CHECK(codeplug_set_listen_list(1, &gl));
+	CHECK(cp_done(codeplug_set_listen_list(1, &gl)));
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 20 && !cfg.target_unit);
 	c.contact = 2;
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == 2001 && cfg.target_unit);
@@ -240,32 +240,32 @@ static void test_conv_load(void)
 	c.contact = 0;
 	gl.count = 1;
 	gl.contacts[0] = 2;
-	CHECK(codeplug_set_listen_list(1, &gl));
+	CHECK(cp_done(codeplug_set_listen_list(1, &gl)));
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit);
 	c.listen_list = 0;
 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.target == NXDN_CP_GROUP_NULL && !cfg.target_unit);
 
 	// A tag without a block: the defaults, receive only
 	c = make("Zeroed", 453200000, 453200000);
-	CHECK(codeplug_set_channel(11, &c));
+	CHECK(cp_done(codeplug_set_channel(11, &c)));
 	t.flags = 0;
-	CHECK(codeplug_tag_write(11, "Zeroed", &t, NULL, 0));
-	CHECK(codeplug_channel(11, &c) && c.kind == CODEPLUG_KIND_NXDN && c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(11, "Zeroed", &t, NULL, 0)));
+	CHECK(cp_good(codeplug_channel(11, &c)) && c.kind == CODEPLUG_KIND_NXDN && c.rx_only);
 	CHECK(nxdn_conv_load(11, &c, &cfg) && cfg.conv.rate9600 && cfg.conv.rx_ran == 0 && cfg.conv.tx_ran == 1 &&
 	      cfg.conv.squelch == NXDN_SQUELCH_RAN);
 	// A longer block from a newer writer: the fields known read as usual
 	uint8_t longer[12] = { 0x01, 0x07, 0x00, 0xAA, 0xBB, 0xCC, 1, 2, 3, 4, 5, 6 };
 	t.flags = CODEPLUG_TAG_TX;
-	CHECK(codeplug_tag_write(11, "Zeroed", &t, longer, sizeof longer));
-	CHECK(codeplug_channel(11, &c) && nxdn_conv_load(11, &c, &cfg) && cfg.conv.rx_ran == 7 && cfg.conv.tx_ran == 7 &&
+	CHECK(cp_done(codeplug_tag_write(11, "Zeroed", &t, longer, sizeof longer)));
+	CHECK(cp_good(codeplug_channel(11, &c)) && nxdn_conv_load(11, &c, &cfg) && cfg.conv.rx_ran == 7 && cfg.conv.tx_ran == 7 &&
 	      cfg.conv.squelch == NXDN_SQUELCH_SELECTIVE);
 	// Another kind's channel, or a plain one: no set-up
 	channel_t plain = make("Plain", 453300000, 453300000);
-	CHECK(codeplug_set_channel(12, &plain) && codeplug_channel(12, &plain) && !nxdn_conv_load(12, &plain, &cfg));
+	CHECK(cp_done(codeplug_set_channel(12, &plain)) && cp_good(codeplug_channel(12, &plain)) && !nxdn_conv_load(12, &plain, &cfg));
 	t.kind = CODEPLUG_KIND_P25;
 	plain = make("P25", 453400000, 453400000);
-	CHECK(codeplug_set_channel(13, &plain) && codeplug_tag_write(13, "P25", &t, NULL, 0));
-	CHECK(codeplug_channel(13, &plain) && plain.kind == CODEPLUG_KIND_P25 && !nxdn_conv_load(13, &plain, &cfg));
+	CHECK(cp_done(codeplug_set_channel(13, &plain)) && cp_done(codeplug_tag_write(13, "P25", &t, NULL, 0)));
+	CHECK(cp_good(codeplug_channel(13, &plain)) && plain.kind == CODEPLUG_KIND_P25 && !nxdn_conv_load(13, &plain, &cfg));
 }
 
 // An NXDN channel written from the radio (2.2): the safe stand-in first, then a new tag; an edit after lets it follow
@@ -283,30 +283,30 @@ static void test_conv_save(void)
 	c.rx_only = false;
 	// Over a plain channel with a stale tag of another kind at the number: the tag is replaced
 	old = make("Old", 453100000, 453100000);
-	CHECK(codeplug_set_channel(30, &old));
-	CHECK(codeplug_tag_write(30, "Old", &t, NULL, 0));
-	CHECK(nxdn_conv_save(30, &c, &nc));
-	CHECK(codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_NXDN && !r.rx_only && r.mode == RADIO_MODE_DMR);
-	CHECK(codeplug_tag_read(30, &rt) && rt.kind == CODEPLUG_KIND_NXDN && rt.system == CODEPLUG_SYSTEM_NONE &&
+	CHECK(cp_done(codeplug_set_channel(30, &old)));
+	CHECK(cp_done(codeplug_tag_write(30, "Old", &t, NULL, 0)));
+	CHECK(cp_done(nxdn_conv_save(30, &c, &nc)));
+	CHECK(cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_NXDN && !r.rx_only && r.mode == RADIO_MODE_DMR);
+	CHECK(cp_good(codeplug_tag_read(30, &rt)) && rt.kind == CODEPLUG_KIND_NXDN && rt.system == CODEPLUG_SYSTEM_NONE &&
 	      (rt.flags & CODEPLUG_TAG_TX) != 0 && (rt.flags & CODEPLUG_TAG_BASE_OWN) == 0);
 	CHECK(nxdn_conv_load(30, &r, &back) && back.conv.rate9600 && back.conv.rx_ran == 12 && back.conv.tx_ran == 13 &&
 	      back.conv.squelch == NXDN_SQUELCH_SELECTIVE);
 	// The record underneath is the stand-in: a reader that knows no tags sees DMR, receive only
-	codeplug_tag_remove(30);
-	CHECK(codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_NONE && r.mode == RADIO_MODE_DMR && r.rx_only);
-	CHECK(nxdn_conv_save(30, &c, &nc) && codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_NXDN);
+	cp_done(codeplug_tag_remove(30));
+	CHECK(cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_NONE && r.mode == RADIO_MODE_DMR && r.rx_only);
+	CHECK(cp_done(nxdn_conv_save(30, &c, &nc)) && cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_NXDN);
 	// Renamed from the radio: the tag follows, its block kept
 	strcpy(r.name, "Saved");
 	r.rx_only = true;
-	CHECK(codeplug_set_channel(30, &r) && codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only);
+	CHECK(cp_done(codeplug_set_channel(30, &r)) && cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only);
 	CHECK(nxdn_conv_load(30, &r, &back) && back.conv.rx_ran == 12);
 	// A copy at another number takes the tag
-	CHECK(codeplug_set_channel(31, &r) && codeplug_tag_copy(30, 31, &r));
-	CHECK(codeplug_channel(31, &r) && r.kind == CODEPLUG_KIND_NXDN && nxdn_conv_load(31, &r, &back) &&
+	CHECK(cp_done(codeplug_set_channel_copy(31, &r, 30)));
+	CHECK(cp_good(codeplug_channel(31, &r)) && r.kind == CODEPLUG_KIND_NXDN && nxdn_conv_load(31, &r, &back) &&
 	      back.conv.tx_ran == 13);
 	// Receive only from the radio: the tag says so
 	c.rx_only = true;
-	CHECK(nxdn_conv_save(32, &c, &nc) && codeplug_channel(32, &r) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only);
+	CHECK(cp_done(nxdn_conv_save(32, &c, &nc)) && cp_good(codeplug_channel(32, &r)) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only);
 	// The block edited on a channel that is NXDN already (the channel editor's RAN and rate): the tag keeps its
 	// system, its fallback, its other flags and what its block holds after this firmware's
 	{
@@ -319,19 +319,19 @@ static void test_conv_save(void)
 
 		nxdn_conv_encode(&nc, longer);
 		memcpy(&longer[NXDN_CP_CONV_LEN], "\xA1\xA2\xA3", 3);
-		CHECK(codeplug_set_channel(33, &base) && codeplug_tag_write(33, "Keep", &kt, longer, sizeof longer));
-		CHECK(codeplug_channel(33, &r) && r.kind == CODEPLUG_KIND_NXDN && r.system == 2 && r.rx_only);
+		CHECK(cp_done(codeplug_set_channel(33, &base)) && cp_done(codeplug_tag_write(33, "Keep", &kt, longer, sizeof longer)));
+		CHECK(cp_good(codeplug_channel(33, &r)) && r.kind == CODEPLUG_KIND_NXDN && r.system == 2 && r.rx_only);
 		strcpy(r.name, "Kept");
 		r.rx_only = false;
 		r.mode = RADIO_MODE_NXDN;
-		CHECK(nxdn_conv_save(33, &r, &ed));
-		CHECK(codeplug_channel(33, &r) && r.kind == CODEPLUG_KIND_NXDN && r.system == 2 && !r.rx_only &&
+		CHECK(cp_done(nxdn_conv_save(33, &r, &ed)));
+		CHECK(cp_good(codeplug_channel(33, &r)) && r.kind == CODEPLUG_KIND_NXDN && r.system == 2 && !r.rx_only &&
 		      r.mode == RADIO_MODE_DMR && strcmp(r.name, "Kept") == 0);
-		CHECK(codeplug_tag_read(33, &rt) && rt.flags == (CODEPLUG_TAG_FALLBACK | CODEPLUG_TAG_TX | 0x40u) &&
+		CHECK(cp_good(codeplug_tag_read(33, &rt)) && rt.flags == (CODEPLUG_TAG_FALLBACK | CODEPLUG_TAG_TX | 0x40u) &&
 		      rt.fb_chan == 30 && rt.fb_check == 0x1234 && rt.len == CODEPLUG_TAG_HEAD_MAX + sizeof longer);
 		CHECK(nxdn_conv_load(33, &r, &back) && !back.conv.rate9600 && back.conv.rx_ran == 21 &&
 		      back.conv.tx_ran == 22 && back.conv.squelch == NXDN_SQUELCH_RAN);
-		CHECK(codeplug_tag_params(33, &r, raw, sizeof longer) == (int)sizeof longer &&
+		CHECK(unread_as_no_length(codeplug_tag_params(33, &r, raw, sizeof longer)) == (int)sizeof longer &&
 		      memcmp(&raw[NXDN_CP_CONV_LEN], "\xA1\xA2\xA3", 3) == 0);
 	}
 	// A mixed channel: its record is an FM channel of its own (wide, transmitting), its tag the NXDN side (receive
@@ -347,17 +347,17 @@ static void test_conv_save(void)
 		fm.bw = RADIO_BW_25K;
 		fm.rx_only = false;
 		nxdn_conv_encode(&nc, blk);
-		CHECK(codeplug_set_channel(34, &fm) && codeplug_tag_write(34, "Mixed", &mt, blk, sizeof blk));
-		CHECK(codeplug_channel(34, &r) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only && r.mode == RADIO_MODE_FM &&
+		CHECK(cp_done(codeplug_set_channel(34, &fm)) && cp_done(codeplug_tag_write(34, "Mixed", &mt, blk, sizeof blk)));
+		CHECK(cp_good(codeplug_channel(34, &r)) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only && r.mode == RADIO_MODE_FM &&
 		      r.bw == RADIO_BW_25K);
 		r.mode = RADIO_MODE_NXDN;
 		r.bw = RADIO_BW_12K5;
-		CHECK(nxdn_conv_save(34, &r, &ed));
-		CHECK(codeplug_channel(34, &r) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only && r.mode == RADIO_MODE_FM &&
+		CHECK(cp_done(nxdn_conv_save(34, &r, &ed)));
+		CHECK(cp_good(codeplug_channel(34, &r)) && r.kind == CODEPLUG_KIND_NXDN && r.rx_only && r.mode == RADIO_MODE_FM &&
 		      r.bw == RADIO_BW_25K && r.tx_hz == 458200000);
-		CHECK(codeplug_tag_read(34, &rt) && rt.flags == CODEPLUG_TAG_BASE_OWN);
+		CHECK(cp_good(codeplug_tag_read(34, &rt)) && rt.flags == CODEPLUG_TAG_BASE_OWN);
 		CHECK(nxdn_conv_load(34, &r, &back) && back.conv.rx_ran == 21 && back.conv.tx_ran == 22);
-		CHECK(codeplug_tag_remove(34) && codeplug_channel(34, &r) && r.kind == CODEPLUG_KIND_NONE && !r.rx_only &&
+		CHECK(cp_done(codeplug_tag_remove(34)) && cp_good(codeplug_channel(34, &r)) && r.kind == CODEPLUG_KIND_NONE && !r.rx_only &&
 		      r.mode == RADIO_MODE_FM && r.bw == RADIO_BW_25K);
 	}
 }
@@ -374,32 +374,32 @@ static void test_traffic_keys(void)
 	system[4] = 0x37;
 	system[5] = 0x13;
 
-	CHECK(codeplug_set_channel(35, &ch) && codeplug_tag_write(35, ch.name, &tag, params, sizeof params));
-	CHECK(codeplug_channel(35, &ch) && nxdn_conv_load(35, &ch, &cfg));
+	CHECK(cp_done(codeplug_set_channel(35, &ch)) && cp_done(codeplug_tag_write(35, ch.name, &tag, params, sizeof params)));
+	CHECK(cp_good(codeplug_channel(35, &ch)) && nxdn_conv_load(35, &ch, &cfg));
 	CHECK(ch.system == 2 && cfg.tx_cipher == NXDN_CIPHER_SCRAMBLE && cfg.tx_key_id == 63);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, system, sizeof system));
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC, key, sizeof key));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, system, sizeof system)));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC, key, sizeof key)));
 	key[2] = 0;
 	key[5] = 0x78;
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 1, key, sizeof key));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 1, key, sizeof key)));
 	key[0] = 1;
 	key[2] = 2;
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 2, key, sizeof key));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 2, key, sizeof key)));
 	key[0] = 2;
 	key[1] = 2;
 	key[2] = 3;
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 3, key, sizeof key));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 3, key, sizeof key)));
 	key[1] = NXDN_CIPHER_SCRAMBLE;
 	key[2] = 4;
 	key[6] = 0x80;
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 4, key, sizeof key));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 4, key, sizeof key)));
 	CHECK(nxdn_system_load(2, &own_id) && own_id == 0x1337);
 	CHECK(nxdn_system_key(2, NXDN_CIPHER_SCRAMBLE, 0) == 0x1278);
 	CHECK(nxdn_system_key(2, NXDN_CIPHER_SCRAMBLE, 63) == 0x1234);
 	for (uint8_t id = 2; id <= 4; id++)
 		CHECK(!nxdn_system_key(2, NXDN_CIPHER_SCRAMBLE, id));
 	system[1] = 0;
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, system, sizeof system));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 2, system, sizeof system)));
 	CHECK(!nxdn_system_load(2, &own_id) && own_id == 0x1337);
 	CHECK(nxdn_system_key(2, NXDN_CIPHER_SCRAMBLE, 63) == 0x1234);
 }

@@ -178,32 +178,32 @@ static void test_materialize(void)
 	CHECK(codeplug_source() == CODEPLUG_BUILTIN && codeplug_channel_count() == 6);
 	uint32_t s0 = codeplug_serial();
 	channel_t c = make("Added", 145550000, 145550000), back;
-	CHECK(codeplug_free_channel() == 7);
-	CHECK(codeplug_set_channel(10, &c));
+	CHECK(unread_as_none(codeplug_free_channel()) == 7);
+	CHECK(cp_done(codeplug_set_channel(10, &c)));
 	CHECK(codeplug_serial() != s0);
 	CHECK(codeplug_source() == CODEPLUG_OPENFW && codeplug_channel_count() == 10);
-	CHECK(codeplug_channel(2, &back) && strcmp(back.name, "Simplex 146.520") == 0);
-	CHECK(codeplug_channel(10, &back) && same_channel(&c, &back));
-	CHECK(!codeplug_channel(7, &back));
-	CHECK(codeplug_free_channel() == 7);
+	CHECK(cp_good(codeplug_channel(2, &back)) && strcmp(back.name, "Simplex 146.520") == 0);
+	CHECK(cp_good(codeplug_channel(10, &back)) && same_channel(&c, &back));
+	CHECK(!cp_good(codeplug_channel(7, &back)));
+	CHECK(unread_as_none(codeplug_free_channel()) == 7);
 	// The same after a reboot
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	CHECK(codeplug_channel_count() == 10 && codeplug_channel(10, &back) && same_channel(&c, &back));
+	CHECK(codeplug_channel_count() == 10 && cp_good(codeplug_channel(10, &back)) && same_channel(&c, &back));
 	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored());
 	// Delete the top one: the count follows
-	CHECK(codeplug_delete_channel(10));
-	CHECK(codeplug_channel_count() == 6 && !codeplug_channel(10, &back));
+	CHECK(cp_done(codeplug_delete_channel(10)));
+	CHECK(codeplug_channel_count() == 6 && !cp_good(codeplug_channel(10, &back)));
 	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_channel_count() == 6);
 	// Channel 129 and 1024 (flash image banks)
 	c = make("Bank 1", 433000000, 433000000);
-	CHECK(codeplug_set_channel(129, &c) && codeplug_set_channel(1024, &c));
+	CHECK(cp_done(codeplug_set_channel(129, &c)) && cp_done(codeplug_set_channel(1024, &c)));
 	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_channel_count() == 1024);
-	CHECK(codeplug_channel(129, &back) && same_channel(&c, &back));
+	CHECK(cp_good(codeplug_channel(129, &back)) && same_channel(&c, &back));
 	CHECK(sim_flash_data[FL + 0x7B1B0] == 0x01);	// bank 1 bitmap: its channel 0
 	// Refused
 	c.rx_hz = 0;
-	CHECK(!codeplug_set_channel(5, &c));
-	CHECK(!codeplug_set_channel(0, &c) && !codeplug_set_channel(1025, &c));
+	CHECK(!cp_done(codeplug_set_channel(5, &c)));
+	CHECK(!cp_done(codeplug_set_channel(0, &c)) && !cp_done(codeplug_set_channel(1025, &c)));
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -225,20 +225,20 @@ static void test_first_contact(void)
 	fresh();
 	CHECK(codeplug_source() == CODEPLUG_BUILTIN && !codeplug_foreign());
 	uint16_t free_slot = 0;
-	CHECK(codeplug_contacts_each(first_free, &free_slot) && free_slot == 1);
+	CHECK(cp_good(codeplug_contacts_each(first_free, &free_slot)) && free_slot == 1);
 	contact_t k, back;
-	CHECK(!codeplug_contact(1, &back));	// none stored
+	CHECK(!cp_good(codeplug_contact(1, &back)));	// none stored
 	memset(&k, 0, sizeof(k));
 	strcpy(k.name, "TG 91");
 	k.id = 91;
 	k.type = CONTACT_GROUP;
-	CHECK(codeplug_set_contact(free_slot, &k));
+	CHECK(cp_done(codeplug_set_contact(free_slot, &k)));
 	CHECK(codeplug_source() == CODEPLUG_OPENFW);	// the first edit made a stored codeplug
-	CHECK(codeplug_contact(1, &back) && back.id == 91 && strcmp(back.name, "TG 91") == 0);
+	CHECK(cp_good(codeplug_contact(1, &back)) && back.id == 91 && strcmp(back.name, "TG 91") == 0);
 	free_slot = 0;
-	CHECK(codeplug_contacts_each(first_free, &free_slot) && free_slot == 2);
+	CHECK(cp_good(codeplug_contacts_each(first_free, &free_slot)) && free_slot == 2);
 	// The same after a reboot
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_contact(1, &back) && back.id == 91);
+	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_contact(1, &back)) && back.id == 91);
 	CHECK(sim_flash_violations() == 0);
 }
 #endif
@@ -249,29 +249,29 @@ static void test_unread(void)
 {
 	channel_t c = make("Kept", 433000000, 433000000), back;
 	fresh();
-	CHECK(codeplug_set_channel(2, &c) && codeplug_set_channel(129, &c));	// with the built-in 1-6
+	CHECK(cp_done(codeplug_set_channel(2, &c)) && cp_done(codeplug_set_channel(129, &c)));	// with the built-in 1-6
 	// Record 2 unreadable: hidden, its bank unknown. No slot there is offered or taken and nothing deleted, a channel
 	// shown is still saved, and no bitmap is written: it is back at the next index
 	sim_flash_bad_read(EE + 0x3790u + 56u, 56u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	sim_flash_bad_read(0, 0);
-	CHECK(!codeplug_channel(2, &back));
-	CHECK(codeplug_free_channel() == 130);
+	CHECK(!cp_good(codeplug_channel(2, &back)));
+	CHECK(unread_as_none(codeplug_free_channel()) == 130);
 	c = make("Other", 433100000, 433100000);
-	CHECK(!codeplug_set_channel(7, &c) && !codeplug_delete_channel(3));
-	CHECK(codeplug_set_channel(3, &c));
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_channel(2, &back) && strcmp(back.name, "Kept") == 0);
-	CHECK(codeplug_channel(3, &back) && strcmp(back.name, "Other") == 0);
+	CHECK(!cp_done(codeplug_set_channel(7, &c)) && !cp_done(codeplug_delete_channel(3)));
+	CHECK(cp_done(codeplug_set_channel(3, &c)));
+	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_channel(2, &back)) && strcmp(back.name, "Kept") == 0);
+	CHECK(cp_good(codeplug_channel(3, &back)) && strcmp(back.name, "Other") == 0);
 	// Bank 1's bitmap unreadable: its channels unknown, nothing written there
 	uint8_t bits[16];
 	memcpy(bits, &sim_flash_data[FL + 0x7B1B0u], sizeof bits);
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	sim_flash_bad_read(0, 0);
-	CHECK(!codeplug_set_channel(130, &c));
-	CHECK(!codeplug_delete_channel(129));
+	CHECK(!cp_done(codeplug_set_channel(130, &c)));
+	CHECK(!cp_done(codeplug_delete_channel(129)));
 	CHECK(memcmp(bits, &sim_flash_data[FL + 0x7B1B0u], sizeof bits) == 0);
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_channel(129, &back) && strcmp(back.name, "Kept") == 0);
+	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_channel(129, &back)) && strcmp(back.name, "Kept") == 0);
 	// A zone read without bank 1's channels isn't written back without them
 	zone_t z, zb;
 	memset(&z, 0, sizeof z);
@@ -282,33 +282,33 @@ static void test_unread(void)
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	sim_flash_bad_read(0, 0);
-	CHECK(!codeplug_zone(0, &zb));				// no zone stored: All channels only, never stored
-	CHECK(codeplug_zone(CODEPLUG_ZONE_ALL, &zb) && codeplug_all_pos(129) == CODEPLUG_ALL_NONE);	// bank 1 unknown
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_set_zone(0, &z));
+	CHECK(!cp_good(codeplug_zone(0, &zb)));				// no zone stored: All channels only, never stored
+	CHECK(cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &zb)) && codeplug_all_pos(129) == CODEPLUG_ALL_NONE);	// bank 1 unknown
+	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_done(codeplug_set_zone(0, &z)));
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
 	sim_flash_bad_read(0, 0);
-	CHECK(codeplug_zone(0, &zb) && zb.count == 1);
-	CHECK(!codeplug_set_zone(0, &zb));
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_zone(0, &zb) && zb.count == 2 && zb.channels[1] == 129);
-	CHECK(codeplug_delete_zone(0));
+	CHECK(cp_good(codeplug_zone(0, &zb)) && zb.count == 1);
+	CHECK(!cp_done(codeplug_set_zone(0, &zb)));
+	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_zone(0, &zb)) && zb.count == 2 && zb.channels[1] == 129);
+	CHECK(cp_done(codeplug_delete_zone(0)));
 	// The only bank in use unreadable looks blank: the first edit doesn't materialize over it
 	for (uint16_t n = 1; n <= 7; n++) {
-		CHECK(codeplug_delete_channel(n));
+		CHECK(cp_done(codeplug_delete_channel(n)));
 	}
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_BUILTIN);
 	sim_flash_bad_read(0, 0);
-	CHECK(!codeplug_set_channel(1, &c));
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && codeplug_channel(129, &back) && strcmp(back.name, "Kept") == 0);
+	CHECK(!cp_done(codeplug_set_channel(1, &c)));
+	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_channel(129, &back)) && strcmp(back.name, "Kept") == 0);
 	CHECK(sim_flash_violations() == 0);
 	// Blank flash (every bitmap bit set, every record erased): a record that can't be read makes no codeplug of it
 	fresh();
 	sim_flash_bad_read(EE + 0x3790u, 56u);
 	CHECK(codeplug_init() == CODEPLUG_BUILTIN && codeplug_channel_count() == 6);
 	sim_flash_bad_read(0, 0);
-	CHECK(!codeplug_set_channel(10, &c));
-	CHECK(codeplug_init() == CODEPLUG_BUILTIN && codeplug_set_channel(10, &c));
+	CHECK(!cp_done(codeplug_set_channel(10, &c)));
+	CHECK(codeplug_init() == CODEPLUG_BUILTIN && cp_done(codeplug_set_channel(10, &c)));
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -317,40 +317,40 @@ static void test_zones(void)
 	zone_t z, back;
 	fresh();
 	channel_t c = make("A", 145500000, 145500000);
-	CHECK(codeplug_set_channel(20, &c));
+	CHECK(cp_done(codeplug_set_channel(20, &c)));
 	memset(&z, 0, sizeof(z));
 	strcpy(z.name, "Local");
 	z.count = 3;
 	z.channels[0] = 20;
 	z.channels[1] = 1;
 	z.channels[2] = 3;
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	CHECK(codeplug_zones_stored() && codeplug_zone_count() == 1);
 	CHECK(sim_flash_data[EE + 0x806F] == 0x00);	// the 80-channel layout marker
-	CHECK(codeplug_zone(0, &back) && strcmp(back.name, "Local") == 0 && back.count == 3 && back.channels[0] == 20);
+	CHECK(cp_good(codeplug_zone(0, &back)) && strcmp(back.name, "Local") == 0 && back.count == 3 && back.channels[0] == 20);
 	strcpy(z.name, "Second");
 	z.count = 80;
 	for (unsigned i = 0; i < 80; i++) {
 		z.channels[i] = (uint16_t)(1 + i % 6);
 	}
-	CHECK(!codeplug_set_zone(5, &z));		// not the next index
-	CHECK(codeplug_set_zone(1, &z));
-	CHECK(codeplug_zone_count() == 2 && codeplug_zone(1, &back) && back.count == 80);
+	CHECK(!cp_done(codeplug_set_zone(5, &z)));		// not the next index
+	CHECK(cp_done(codeplug_set_zone(1, &z)));
+	CHECK(codeplug_zone_count() == 2 && cp_good(codeplug_zone(1, &back)) && back.count == 80);
 	z.channels[3] = 99;				// not stored
-	CHECK(!codeplug_set_zone(1, &z));
+	CHECK(!cp_done(codeplug_set_zone(1, &z)));
 	z.channels[3] = 20;
 	strcpy(z.name, "Renamed");
 	z.count = 2;
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	CHECK(codeplug_zone_count() == 2 && codeplug_zone(0, &back) && strcmp(back.name, "Renamed") == 0 && back.count == 2);
-	CHECK(codeplug_delete_zone(0));
-	CHECK(codeplug_zone_count() == 1 && codeplug_zone(0, &back) && strcmp(back.name, "Second") == 0);
+	CHECK(codeplug_zone_count() == 2 && cp_good(codeplug_zone(0, &back)) && strcmp(back.name, "Renamed") == 0 && back.count == 2);
+	CHECK(cp_done(codeplug_delete_zone(0)));
+	CHECK(codeplug_zone_count() == 1 && cp_good(codeplug_zone(0, &back)) && strcmp(back.name, "Second") == 0);
 	// A new zone takes the free slot 0 again
 	strcpy(z.name, "Third");
-	CHECK(codeplug_set_zone(1, &z));
+	CHECK(cp_done(codeplug_set_zone(1, &z)));
 	CHECK(sim_flash_data[EE + 0x8010] == 0x03);
-	CHECK(codeplug_delete_zone(0) && codeplug_delete_zone(0));
+	CHECK(cp_done(codeplug_delete_zone(0)) && cp_done(codeplug_delete_zone(0)));
 	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored());
 	CHECK(sim_flash_violations() == 0);
 }
@@ -367,52 +367,52 @@ static void test_dmr(void)
 	strcpy(c.name, "TG 91");
 	c.id = 91;
 	c.type = CONTACT_GROUP;
-	CHECK(codeplug_set_contact(1, &c));
+	CHECK(cp_done(codeplug_set_contact(1, &c)));
 	strcpy(c.name, "Joe");
 	c.id = 9991234;
 	c.type = CONTACT_PRIVATE;
 	c.timeslot = 2;
-	CHECK(codeplug_set_contact(1024, &c));
+	CHECK(cp_done(codeplug_set_contact(1024, &c)));
 	strcpy(c.name, "All");
 	c.type = CONTACT_ALL_CALL;
 	c.timeslot = 1;
 	c.id = 0;
-	CHECK(codeplug_set_contact(3, &c));
-	CHECK(codeplug_contact(1, &back) && back.id == 91 && back.type == CONTACT_GROUP && back.timeslot == 0);
-	CHECK(codeplug_contact(1024, &back) && back.id == 9991234 && back.timeslot == 2 && strcmp(back.name, "Joe") == 0);
-	CHECK(codeplug_contact(3, &back) && back.id == 0xFFFFFF && back.timeslot == 1);
-	CHECK(codeplug_delete_contact(3) && !codeplug_contact(3, &back));
+	CHECK(cp_done(codeplug_set_contact(3, &c)));
+	CHECK(cp_good(codeplug_contact(1, &back)) && back.id == 91 && back.type == CONTACT_GROUP && back.timeslot == 0);
+	CHECK(cp_good(codeplug_contact(1024, &back)) && back.id == 9991234 && back.timeslot == 2 && strcmp(back.name, "Joe") == 0);
+	CHECK(cp_good(codeplug_contact(3, &back)) && back.id == 0xFFFFFF && back.timeslot == 1);
+	CHECK(cp_done(codeplug_delete_contact(3)) && !cp_good(codeplug_contact(3, &back)));
 	c.id = 0;
 	c.type = CONTACT_GROUP;
-	CHECK(!codeplug_set_contact(4, &c));
+	CHECK(!cp_done(codeplug_set_contact(4, &c)));
 
 	memset(&l, 0, sizeof(l));
 	strcpy(l.name, "Local");
 	l.count = 2;
 	l.contacts[0] = 1;
 	l.contacts[1] = 1024;
-	CHECK(codeplug_set_listen_list(76, &l));
-	CHECK(codeplug_listen_list(76, &lb) && lb.count == 2 && lb.contacts[1] == 1024 && strcmp(lb.name, "Local") == 0);
+	CHECK(cp_done(codeplug_set_listen_list(76, &l)));
+	CHECK(cp_good(codeplug_listen_list(76, &lb)) && lb.count == 2 && lb.contacts[1] == 1024 && strcmp(lb.name, "Local") == 0);
 	l.count = 32;
 	for (unsigned i = 0; i < 32; i++) {
 		l.contacts[i] = (uint16_t)(i + 1);
 	}
-	CHECK(codeplug_set_listen_list(1, &l) && codeplug_listen_list(1, &lb) && lb.count == 32);
-	CHECK(codeplug_delete_listen_list(1) && !codeplug_listen_list(1, &lb));
-	CHECK(!codeplug_listen_list(2, &lb));		// cleared by the materialize
+	CHECK(cp_done(codeplug_set_listen_list(1, &l)) && cp_good(codeplug_listen_list(1, &lb)) && lb.count == 32);
+	CHECK(cp_done(codeplug_delete_listen_list(1)) && !cp_good(codeplug_listen_list(1, &lb)));
+	CHECK(!cp_good(codeplug_listen_list(2, &lb)));		// cleared by the materialize
 
-	CHECK(codeplug_set_dmr_id(9996543) && codeplug_dmr_id() == 9996543);
+	CHECK(cp_done(codeplug_set_dmr_id(9996543)) && unread_as_none(codeplug_dmr_id()) == 9996543);
 	CHECK(sim_flash_data[EE + 0xE8] == 0x09 && sim_flash_data[EE + 0xEB] == 0x43);
-	CHECK(codeplug_set_dmr_id(0) && codeplug_dmr_id() == 0);
-	CHECK(codeplug_set_radio_name("Q0TEST-LONGER"));
-	codeplug_radio_name(name);
+	CHECK(cp_done(codeplug_set_dmr_id(0)) && unread_as_none(codeplug_dmr_id()) == 0);
+	CHECK(cp_done(codeplug_set_radio_name("Q0TEST-LONGER")));
+	cp_good(codeplug_radio_name(name));
 	CHECK(strcmp(name, "Q0TEST-L") == 0);
 	char l1[CODEPLUG_NAME_LEN + 1], l2[CODEPLUG_NAME_LEN + 1];
-	CHECK(codeplug_set_boot_text("Charlie Harper", "Q0TEST and more text"));
-	codeplug_boot_text(l1, l2);
+	CHECK(cp_done(codeplug_set_boot_text("Charlie Harper", "Q0TEST and more text")));
+	cp_good(codeplug_boot_text(l1, l2));
 	CHECK(strcmp(l1, "Charlie Harper") == 0 && strcmp(l2, "Q0TEST and more ") == 0);
-	CHECK(codeplug_set_boot_text("", "Line two"));
-	codeplug_boot_text(l1, l2);
+	CHECK(cp_done(codeplug_set_boot_text("", "Line two")));
+	cp_good(codeplug_boot_text(l1, l2));
 	CHECK(l1[0] == 0 && strcmp(l2, "Line two") == 0);
 	CHECK(sim_flash_violations() == 0);
 }
@@ -436,42 +436,42 @@ static void read_model(model_t *m)
 {
 	memset(m, 0, sizeof(*m));
 	for (uint16_t n = 1; n <= CODEPLUG_CHANNELS_MAX; n++) {
-		m->ch_used[n] = codeplug_channel(n, &m->ch[n]);
+		m->ch_used[n] = cp_good(codeplug_channel(n, &m->ch[n]));
 	}
 	m->zones = codeplug_zones_stored() ? codeplug_zone_count() : 0;
 	for (uint16_t i = 0; i < m->zones; i++) {
-		CHECK(codeplug_zone(i, &m->zone[i]));
+		CHECK(cp_good(codeplug_zone(i, &m->zone[i])));
 	}
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
-		m->ct_used[i] = codeplug_contact(i, &m->ct[i]);
+		m->ct_used[i] = cp_good(codeplug_contact(i, &m->ct[i]));
 	}
 	for (uint16_t i = 1; i <= CODEPLUG_LISTS_MAX; i++) {
-		m->ll_used[i] = codeplug_listen_list(i, &m->ll[i]);
+		m->ll_used[i] = cp_good(codeplug_listen_list(i, &m->ll[i]));
 	}
-	m->dmr_id = codeplug_dmr_id();
+	m->dmr_id = unread_as_none(codeplug_dmr_id());
 }
 
 static void write_model(const model_t *m)
 {
 	for (uint16_t n = 1; n <= CODEPLUG_CHANNELS_MAX; n++) {
 		if (m->ch_used[n]) {
-			CHECK(codeplug_set_channel(n, &m->ch[n]));
+			CHECK(cp_done(codeplug_set_channel(n, &m->ch[n])));
 		}
 	}
 	for (uint16_t i = 0; i < m->zones; i++) {
-		CHECK(codeplug_set_zone(i, &m->zone[i]));
+		CHECK(cp_done(codeplug_set_zone(i, &m->zone[i])));
 	}
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i++) {
 		if (m->ct_used[i]) {
-			CHECK(codeplug_set_contact(i, &m->ct[i]));
+			CHECK(cp_done(codeplug_set_contact(i, &m->ct[i])));
 		}
 	}
 	for (uint16_t i = 1; i <= CODEPLUG_LISTS_MAX; i++) {
 		if (m->ll_used[i]) {
-			CHECK(codeplug_set_listen_list(i, &m->ll[i]));
+			CHECK(cp_done(codeplug_set_listen_list(i, &m->ll[i])));
 		}
 	}
-	CHECK(codeplug_set_dmr_id(m->dmr_id));
+	CHECK(cp_done(codeplug_set_dmr_id(m->dmr_id)));
 }
 
 static bool same_model(const model_t *a, const model_t *b)
@@ -514,7 +514,7 @@ static void populate(void)
 		c.contact = (uint16_t)(n % 50);
 		c.listen_list = (uint16_t)(n % 77);
 		c.power = n % 4 == 0 ? CODEPLUG_POWER_DEFAULT : (uint8_t)(n % 9);
-		CHECK(codeplug_set_channel(n, &c));
+		CHECK(cp_done(codeplug_set_channel(n, &c)));
 	}
 	for (uint16_t i = 0; i < 20; i++) {
 		zone_t z;
@@ -524,7 +524,7 @@ static void populate(void)
 		for (uint16_t k = 0; k < z.count; k++) {
 			z.channels[k] = (uint16_t)(1 + (k + i) % 130);
 		}
-		CHECK(codeplug_set_zone(i, &z));
+		CHECK(cp_done(codeplug_set_zone(i, &z)));
 	}
 	for (uint16_t i = 1; i <= CODEPLUG_CONTACTS_MAX; i += 3) {
 		contact_t c;
@@ -533,7 +533,7 @@ static void populate(void)
 		c.id = 9990000u + i;
 		c.type = i % 2 ? CONTACT_GROUP : CONTACT_PRIVATE;
 		c.timeslot = (uint8_t)(i % 3);
-		CHECK(codeplug_set_contact(i, &c));
+		CHECK(cp_done(codeplug_set_contact(i, &c)));
 	}
 	for (uint16_t i = 1; i <= CODEPLUG_LISTS_MAX; i += 2) {
 		listen_list_t l;
@@ -543,9 +543,9 @@ static void populate(void)
 		for (uint8_t k = 0; k < l.count; k++) {
 			l.contacts[k] = (uint16_t)(1 + 3 * k);
 		}
-		CHECK(codeplug_set_listen_list(i, &l));
+		CHECK(cp_done(codeplug_set_listen_list(i, &l)));
 	}
-	CHECK(codeplug_set_dmr_id(9997030));
+	CHECK(cp_done(codeplug_set_dmr_id(9997030)));
 }
 
 // A name saves and reads back byte for byte: ASCII, Latin-1, 3-byte UTF-8 and the fonts' glyph bytes mix freely in one name,
@@ -557,32 +557,32 @@ static void test_name_round_trip(void)
 	char name[CODEPLUG_NAME_LEN + 1], l1[CODEPLUG_NAME_LEN + 1], l2[CODEPLUG_NAME_LEN + 1];
 
 	// the radio name (8 bytes): two 3-byte UTF-8 characters
-	CHECK(codeplug_set_radio_name("\xE4\xB8\xAD\xE9\x81\x93"));
-	codeplug_radio_name(name);
+	CHECK(cp_done(codeplug_set_radio_name("\xE4\xB8\xAD\xE9\x81\x93")));
+	cp_good(codeplug_radio_name(name));
 	CHECK(strcmp(name, "\xE4\xB8\xAD\xE9\x81\x93") == 0);
 	// Latin-1 is one byte, as it stands
-	CHECK(codeplug_set_radio_name("Caf\xE9"));
-	codeplug_radio_name(name);
+	CHECK(cp_done(codeplug_set_radio_name("Caf\xE9")));
+	cp_good(codeplug_radio_name(name));
 	CHECK(strcmp(name, "Caf\xE9") == 0);
 	// each of the fonts' six glyph bytes (0x80..0x85) is one byte and comes back the same
 	for (uint8_t g = 0x80; g <= 0x85; g++) {
 		char glyph[2] = { (char)g, '\0' };
-		CHECK(codeplug_set_radio_name(glyph));
-		codeplug_radio_name(name);
+		CHECK(cp_done(codeplug_set_radio_name(glyph)));
+		cp_good(codeplug_radio_name(name));
 		CHECK(strcmp(name, glyph) == 0);
 	}
 	// U+00FF, the byte 0xFF, saves as '?' rather than ending the name at its first byte
-	CHECK(codeplug_set_radio_name("A\xFF" "B"));
-	codeplug_radio_name(name);
+	CHECK(cp_done(codeplug_set_radio_name("A\xFF" "B")));
+	cp_good(codeplug_radio_name(name));
 	CHECK(strcmp(name, "A?B") == 0);
 
 	// the boot lines (16 bytes) and a channel name follow the same rules
-	CHECK(codeplug_set_boot_text("\xE4\xB8\xAD\xE9\x81\x93", "\xFF" "x"));
-	codeplug_boot_text(l1, l2);
+	CHECK(cp_done(codeplug_set_boot_text("\xE4\xB8\xAD\xE9\x81\x93", "\xFF" "x")));
+	cp_good(codeplug_boot_text(l1, l2));
 	CHECK(strcmp(l1, "\xE4\xB8\xAD\xE9\x81\x93") == 0 && strcmp(l2, "?x") == 0);
 	channel_t c = make("A\xE4\xB8\xAD" "\x81\xFF" "B", 145500000, 145500000), back;
-	CHECK(codeplug_set_channel(7, &c));
-	CHECK(codeplug_channel(7, &back) && strcmp(back.name, "A\xE4\xB8\xAD" "\x81?B") == 0);
+	CHECK(cp_done(codeplug_set_channel(7, &c)));
+	CHECK(cp_good(codeplug_channel(7, &back)) && strcmp(back.name, "A\xE4\xB8\xAD" "\x81?B") == 0);
 	CHECK(sim_flash_violations() == 0);
 }
 
@@ -634,11 +634,11 @@ static void edit_cuts(uint16_t ch)
 	neu.contact = 3;
 	neu.rx_only = true;
 	fresh();
-	CHECK(codeplug_set_channel(ch, &old));
+	CHECK(cp_done(codeplug_set_channel(ch, &old)));
 	uint8_t *snap = malloc(FLASH_SIZE);
 	memcpy(snap, sim_flash_data, FLASH_SIZE);
 	uint32_t u0 = sim_flash_units();
-	CHECK(codeplug_set_channel(ch, &neu));
+	CHECK(cp_done(codeplug_set_channel(ch, &neu)));
 	uint32_t total = sim_flash_units() - u0;
 	int o = 0, n = 0;
 	for (uint32_t cut = 1; cut <= total; cut += cut < 300 ? 1 : 61) {
@@ -647,11 +647,11 @@ static void edit_cuts(uint16_t ch)
 		storage_init();
 		codeplug_init();
 		sim_flash_cut_after(cut);
-		codeplug_set_channel(ch, &neu);
+		cp_done(codeplug_set_channel(ch, &neu));
 		sim_flash_power_on();
 		storage_init();
 		codeplug_init();
-		bool ok = codeplug_channel(ch, &back);
+		bool ok = cp_good(codeplug_channel(ch, &back));
 		if (ok && same_channel(&back, &neu)) {
 			n++;
 		} else if (ok && same_channel(&back, &old)) {
@@ -660,7 +660,7 @@ static void edit_cuts(uint16_t ch)
 			printf("FAIL edit of channel %u: cut after %u of %u units\n", ch, cut, total);
 			failures++;
 		}
-		CHECK(codeplug_channel(1, &back) && strcmp(back.name, "Simplex 145.500") == 0);
+		CHECK(cp_good(codeplug_channel(1, &back)) && strcmp(back.name, "Simplex 145.500") == 0);
 	}
 	CHECK(o > 0 && n > 0);
 	free(snap);
@@ -679,7 +679,7 @@ static void test_aprs_path(void)
 {
 	codeplug_aprs_t a;
 	fresh();
-	CHECK(codeplug_set_radio_name("Q0TEST"));	// a stored codeplug
+	CHECK(cp_done(codeplug_set_radio_name("Q0TEST")));	// a stored codeplug
 	uint8_t r[0x40];
 	memset(r, 0, sizeof(r));
 	memcpy(r, "APRS1", 5);
@@ -692,31 +692,31 @@ static void test_aprs_path(void)
 	CHECK(storage_write(EE + 0x1588u, r, sizeof(r)));
 	codeplug_reload();
 	uint32_t ser = codeplug_serial();
-	CHECK(codeplug_set_aprs_path(1, "WIDE2-2", ""));
+	CHECK(cp_done(codeplug_set_aprs_path(1, "WIDE2-2", "")));
 	CHECK(codeplug_serial() == ser + 1u);
 	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x0F], "WIDE2 \x02      \x00", 14) == 0);
-	CHECK(codeplug_aprs(1, &a) && strcmp(a.path[0], "WIDE2-2") == 0 && a.path[1][0] == '\0' && a.ssid == 9 &&
+	CHECK(cp_good(codeplug_aprs(1, &a)) && strcmp(a.path[0], "WIDE2-2") == 0 && a.path[1][0] == '\0' && a.ssid == 9 &&
 	      strcmp(a.comment, "Mobile") == 0);
-	CHECK(codeplug_set_aprs_path(1, "WIDE1-1", "WIDE2-1") && codeplug_aprs(1, &a) &&
+	CHECK(cp_done(codeplug_set_aprs_path(1, "WIDE1-1", "WIDE2-1")) && cp_good(codeplug_aprs(1, &a)) &&
 	      strcmp(a.path[0], "WIDE1-1") == 0 && strcmp(a.path[1], "WIDE2-1") == 0);
-	CHECK(!codeplug_set_aprs_path(2, "WIDE1-1", "") && !codeplug_set_aprs_path(0, "", ""));	// no record: none made
+	CHECK(!cp_done(codeplug_set_aprs_path(2, "WIDE1-1", "")) && !cp_done(codeplug_set_aprs_path(0, "", "")));	// no record: none made
 	ser = codeplug_serial();
-	CHECK(codeplug_set_aprs_ssid(1, 12) && codeplug_serial() == ser + 1u && codeplug_aprs(1, &a) && a.ssid == 12 &&
+	CHECK(cp_done(codeplug_set_aprs_ssid(1, 12)) && codeplug_serial() == ser + 1u && cp_good(codeplug_aprs(1, &a)) && a.ssid == 12 &&
 	      strcmp(a.path[0], "WIDE1-1") == 0 && strcmp(a.comment, "Mobile") == 0);
 	CHECK(sim_flash_data[EE + 0x1588u + 0x08] == 12 && sim_flash_data[EE + 0x1588u + 0x07] == 0 &&
 	      sim_flash_data[EE + 0x1588u + 0x09] == 0);	// one byte written
-	CHECK(!codeplug_set_aprs_ssid(1, 16) && !codeplug_set_aprs_ssid(2, 3) && !codeplug_set_aprs_ssid(0, 3));
+	CHECK(!cp_done(codeplug_set_aprs_ssid(1, 16)) && !cp_done(codeplug_set_aprs_ssid(2, 3)) && !cp_done(codeplug_set_aprs_ssid(0, 3)));
 	CHECK(sim_flash_data[EE + 0x1588u + 0x40u] == 0xFF);
 	// The frequency at 0x37: BCD of 10 Hz units, LE; none (0) in this record
-	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
+	CHECK(cp_good(codeplug_aprs(1, &a)) && a.tx_hz == 0);
 	ser = codeplug_serial();
-	CHECK(codeplug_set_aprs_freq(1, 145570000u) && codeplug_serial() == ser + 1u);
+	CHECK(cp_done(codeplug_set_aprs_freq(1, 145570000u)) && codeplug_serial() == ser + 1u);
 	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x37], "\x00\x70\x55\x14", 4) == 0);
 	CHECK(sim_flash_data[EE + 0x1588u + 0x36] == 0xFF && sim_flash_data[EE + 0x1588u + 0x3B] == 0);	// 4 bytes written
-	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 145570000u && a.ssid == 12 && strcmp(a.comment, "Mobile") == 0);
-	CHECK(!codeplug_set_aprs_freq(2, 145570000u));	// no record: none made
+	CHECK(cp_good(codeplug_aprs(1, &a)) && a.tx_hz == 145570000u && a.ssid == 12 && strcmp(a.comment, "Mobile") == 0);
+	CHECK(!cp_done(codeplug_set_aprs_freq(2, 145570000u)));	// no record: none made
 	sim_flash_data[EE + 0x1588u + 0x37] = 0x0A;	// not BCD: no frequency
-	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
+	CHECK(cp_good(codeplug_aprs(1, &a)) && a.tx_hz == 0);
 }
 #endif
 
@@ -726,14 +726,14 @@ static void test_quick_keys(void)
 {
 	uint16_t k[CODEPLUG_QUICK_KEYS], back[CODEPLUG_QUICK_KEYS];
 	fresh();
-	CHECK(!codeplug_quick_keys(back) && back[0] == 0 && back[CODEPLUG_QUICK_KEYS - 1u] == 0);
+	CHECK(!cp_good(codeplug_quick_keys(back)) && back[0] == 0 && back[CODEPLUG_QUICK_KEYS - 1u] == 0);
 	for (unsigned i = 0; i < CODEPLUG_QUICK_KEYS; i++) {
 		k[i] = (uint16_t)(0x4B01u + i * 0x0101u);
 	}
 	uint32_t ser = codeplug_serial();
-	CHECK(codeplug_set_quick_keys(k));
+	CHECK(cp_done(codeplug_set_quick_keys(k)));
 	CHECK(codeplug_source() == CODEPLUG_OPENFW && codeplug_serial() != ser);
-	CHECK(codeplug_quick_keys(back) && memcmp(back, k, sizeof(k)) == 0);
+	CHECK(cp_good(codeplug_quick_keys(back)) && memcmp(back, k, sizeof(k)) == 0);
 	CHECK(sim_flash_data[EE + 0x7524] == 0x01 && sim_flash_data[EE + 0x7525] == 0x4B);	// little endian
 	CHECK(sim_flash_data[EE + 0x7523] == 0xFF && sim_flash_data[EE + 0x753E] == 0xFF);	// nothing around them
 }
@@ -782,9 +782,9 @@ static void test_foreign(void)
 	codeplug_accept(false);
 	CHECK(codeplug_init() == CODEPLUG_BUILTIN && codeplug_foreign() && codeplug_channel_count() == 6);
 	// Reading writes nothing, and no edit starts on its own (Cancel: nothing changes)
-	CHECK(codeplug_channel(1, &back) && codeplug_reload() == CODEPLUG_BUILTIN);
-	CHECK(!codeplug_set_channel(10, &c) && !codeplug_set_dmr_id(9996543) && !codeplug_set_radio_name("Q0TEST"));
-	CHECK(!codeplug_set_zone(0, &(zone_t){ .name = "Zone", .count = 1, .channels = { 1 } }));
+	CHECK(cp_good(codeplug_channel(1, &back)) && codeplug_reload() == CODEPLUG_BUILTIN);
+	CHECK(!cp_done(codeplug_set_channel(10, &c)) && !cp_done(codeplug_set_dmr_id(9996543)) && !cp_done(codeplug_set_radio_name("Q0TEST")));
+	CHECK(!cp_done(codeplug_set_zone(0, &(zone_t){ .name = "Zone", .count = 1, .channels = { 1 } })));
 	CHECK(codeplug_source() == CODEPLUG_BUILTIN && codeplug_foreign() && images_same(before));
 
 	// Use anyway: the verdict off, the old records shown, nothing erased; an edit writes only what it changes
@@ -795,10 +795,10 @@ static void test_foreign(void)
 	codeplug_evidence(&good, &bad);
 	CHECK(bad > 0 && (uint32_t)bad * 4u > good);	// still counted: the view shows why it was asked
 	CHECK(codeplug_source() == CODEPLUG_OPENFW && codeplug_channel_count() >= 16);
-	CHECK(codeplug_channel(16, &back) && back.rx_hz == 438500000u);
-	uint16_t n = codeplug_free_channel();
-	CHECK(n > 16 && codeplug_set_channel(n, &c) && codeplug_channel(n, &back) && same_channel(&c, &back));
-	CHECK(codeplug_channel(1, &back) && back.rx_hz == 438500000u);	// the old channels stay
+	CHECK(cp_good(codeplug_channel(16, &back)) && back.rx_hz == 438500000u);
+	uint16_t n = unread_as_none(codeplug_free_channel());
+	CHECK(n > 16 && cp_done(codeplug_set_channel(n, &c)) && cp_good(codeplug_channel(n, &back)) && same_channel(&c, &back));
+	CHECK(cp_good(codeplug_channel(1, &back)) && back.rx_hz == 438500000u);	// the old channels stay
 	CHECK(memcmp(before + 0x7524u, sim_flash_data + 0x7524u, 0x753Eu - 0x7524u) == 0);	// the quick keys
 	CHECK(memcmp(before + FL + 0x87620u, sim_flash_data + FL + 0x87620u, 24u * 1024u) == 0);	// the contacts
 	CHECK(memcmp(before + 0xE0u, sim_flash_data + 0xE0u, 0x1Au) == 0);	// the callsign, the DMR ID
@@ -814,7 +814,7 @@ static void test_foreign(void)
 	// area goes too: keys from before the other firmware don't come back in the clean codeplug
 	memset(&sim_flash_data[EE + 0xE000], 0x00, 64);
 	sim_flash_data[EE + 0xEFFF] = 0x00;
-	CHECK(codeplug_start_new() && codeplug_set_channel(10, &c));
+	CHECK(cp_done(codeplug_start_new()) && cp_done(codeplug_set_channel(10, &c)));
 	for (uint32_t i = 0; i < 0x1000; i++) {
 		if (sim_flash_data[EE + 0xE000 + i] != 0xFF) {
 			CHECK(!"the settings area erased by Start new");
@@ -825,15 +825,15 @@ static void test_foreign(void)
 	CHECK(codeplug_init() == CODEPLUG_OPENFW && !codeplug_foreign());
 	codeplug_evidence(&good, &bad);
 	CHECK(good == 7 && bad == 0);
-	CHECK(codeplug_channel(10, &back) && same_channel(&c, &back) && !back.roam && back.sfr_flag1 == 0);
-	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored() && codeplug_zone(CODEPLUG_ZONE_ALL, &z));
+	CHECK(cp_good(codeplug_channel(10, &back)) && same_channel(&c, &back) && !back.roam && back.sfr_flag1 == 0);
+	CHECK(codeplug_zone_count() == 0 && !codeplug_zones_stored() && cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &z)));
 	char name[CODEPLUG_NAME_LEN + 1], l2[CODEPLUG_NAME_LEN + 1];
-	codeplug_radio_name(name);
+	cp_good(codeplug_radio_name(name));
 	CHECK(name[0] == '\0');
-	codeplug_boot_text(name, l2);
+	cp_good(codeplug_boot_text(name, l2));
 	CHECK(name[0] == '\0' && l2[0] == '\0');
 	uint16_t keys[CODEPLUG_QUICK_KEYS];
-	CHECK(codeplug_quick_keys(keys) && keys[0] == 0 && keys[CODEPLUG_QUICK_KEYS - 1u] == 0);
+	CHECK(cp_good(codeplug_quick_keys(keys)) && keys[0] == 0 && keys[CODEPLUG_QUICK_KEYS - 1u] == 0);
 	// Only what the radio reads is cleared: the general settings past the hang times and the bytes between the quick
 	// keys and the boot text keep the old bytes
 	CHECK(memcmp(&sim_flash_data[EE + 0xE0 + 0x1A], &before[EE + 0xE0 + 0x1A], 0x28 - 0x1A) == 0);
@@ -842,11 +842,11 @@ static void test_foreign(void)
 	contact_t ct;
 	listen_list_t ll;
 	codeplug_dmr_settings_t ds;
-	CHECK(codeplug_dmr_settings(&ds) && ds.group_hang_ms == 0 && ds.private_hang_ms == 0);	// not the old bytes
-	CHECK(codeplug_dmr_id() == 0 && !codeplug_contact(1, &ct) && !codeplug_contact(1024, &ct));
-	CHECK(!codeplug_listen_list(1, &ll) && !codeplug_listen_list(76, &ll));
+	CHECK(cp_good(codeplug_dmr_settings(&ds)) && ds.group_hang_ms == 0 && ds.private_hang_ms == 0);	// not the old bytes
+	CHECK(unread_as_none(codeplug_dmr_id()) == 0 && !cp_good(codeplug_contact(1, &ct)) && !cp_good(codeplug_contact(1024, &ct)));
+	CHECK(!cp_good(codeplug_listen_list(1, &ll)) && !cp_good(codeplug_listen_list(76, &ll)));
 #endif
-	CHECK(codeplug_start_new());	// ours now: nothing to clear
+	CHECK(cp_done(codeplug_start_new()));	// ours now: nothing to clear
 	CHECK(sim_flash_violations() == 0);
 
 	// A CPS write over the foreign bytes (here, the image of a fresh codeplug put underneath) flips it on reload
@@ -859,7 +859,7 @@ static void test_foreign(void)
 	memcpy(sim_flash_data, ours, 0x10000u);
 	memcpy(sim_flash_data + FL, ours + FL, 0x90000u);
 	CHECK(codeplug_written() == CODEPLUG_OPENFW && !codeplug_foreign() && codeplug_serial() != ser);
-	CHECK(codeplug_channel(10, &back) && same_channel(&c, &back));
+	CHECK(cp_good(codeplug_channel(10, &back)) && same_channel(&c, &back));
 	codeplug_accept(false);
 	free(ours);
 	free(before);

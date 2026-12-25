@@ -568,9 +568,9 @@ static void populate(void)
 		c.rx_hz = c.tx_hz = 145000000u + n * 12500u;
 		c.power = CODEPLUG_POWER_DEFAULT;
 		c.timeslot = 1;
-		CHECK(codeplug_set_channel(n, &c));
+		CHECK(cp_done(codeplug_set_channel(n, &c)));
 	}
-	CHECK(codeplug_set_dmr_id(9990001));
+	CHECK(cp_done(codeplug_set_dmr_id(9990001)));
 	for (unsigned i = 0; i < 20; i++) {
 		sim_flash_data[EE + 0x7524 + i] = (uint8_t)(0x40 + i);	// the quick-key slots as the radio had them
 	}
@@ -639,8 +639,8 @@ static void test_codeplug(void)
 	CHECK(sim_flash_data[EE + 0x7524] == 0x11 && sim_flash_data[EE + 0x7537] == 0x11);
 	CHECK(codeplug_serial() > serial && codeplug_acceptance() == CODEPLUG_ACCEPT_DROPPED);
 	codeplug_accept(false);
-	CHECK(codeplug_channel(8, &ch) && strcmp(ch.name, "Renamed") == 0);
-	CHECK(codeplug_channel(260, &ch) && strcmp(ch.name, "Far one") == 0);
+	CHECK(cp_good(codeplug_channel(8, &ch)) && strcmp(ch.name, "Renamed") == 0);
+	CHECK(cp_good(codeplug_channel(260, &ch)) && strcmp(ch.name, "Far one") == 0);
 	CHECK(sim_flash_data[0x40000] == 0x77);			// outside the regions: untouched
 	CHECK(sim_flash_data[STAGING] == 0xFF);			// the commit record is gone
 	CHECK(sim_flash_violations() == 0);
@@ -649,7 +649,7 @@ static void test_codeplug(void)
 	memset(img + TFTP_CODEPLUG_SIZE, 0xFF, TFTP_CODEPLUG_FULL - TFTP_CODEPLUG_SIZE);
 	rename_channel(img, 1, "First");
 	CHECK(put("codeplug.bin", NULL, img, TFTP_CODEPLUG_FULL, 512) == 0);
-	CHECK(codeplug_channel(1, &ch) && strcmp(ch.name, "First") == 0);
+	CHECK(cp_good(codeplug_channel(1, &ch)) && strcmp(ch.name, "First") == 0);
 
 	// Refusals leave the flash as it was
 	memcpy(before, sim_flash_data, FLASH_SIZE);
@@ -688,24 +688,24 @@ static void test_settings_area(void)
 	uint32_t id;
 	capture = false;
 	populate();
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111)));
 	CHECK(get("codeplug.bin", NULL, img, sizeof(img), 512) == (long)TFTP_CODEPLUG_SIZE);
 	CHECK(codeplug_kv_check(img + CODEPLUG_KV_ADDR) == CODEPLUG_KV_VALID);
 
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100222));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100222)));
 	CHECK(put("codeplug.bin", NULL, img, sizeof(img), 512) == 0);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100111);	// the file's
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100111);	// the file's
 
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100333));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100333)));
 	static uint8_t other[TFTP_CODEPLUG_SIZE];
 	memcpy(other, img, sizeof(other));
 	memset(other + CODEPLUG_KV_ADDR, 0xFF, 0x1000);				// a file from before the area
 	CHECK(put("codeplug.bin", NULL, other, sizeof(other), 512) == 0);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100333);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100333);
 	memcpy(other, img, sizeof(other));
 	other[CODEPLUG_KV_ADDR + CODEPLUG_KV_HDR + 4] ^= 1;			// a value byte: the CRC fails
 	CHECK(put("codeplug.bin", NULL, other, sizeof(other), 512) == 0);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100333);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100333);
 
 	sim_flash_data[EE + CODEPLUG_KV_ADDR + 4] = CODEPLUG_KV_VERSION + 1;	// a later firmware's area
 	CHECK(put("codeplug.bin", NULL, img, sizeof(img), 512) == 0);
@@ -820,7 +820,7 @@ static void test_codeplug_edges(void)
 	}
 	tick(3000);
 	drain();
-	CHECK(acks > (int)blocks - 2 && regions_equal(img) && codeplug_channel(3, &ch) && strcmp(ch.name, "Dup test") == 0);
+	CHECK(acks > (int)blocks - 2 && regions_equal(img) && cp_good(codeplug_channel(3, &ch)) && strcmp(ch.name, "Dup test") == 0);
 	CHECK(sim_flash_data[STAGING] == 0xFF && sim_flash_violations() == 0);
 
 	// blksize 8: 89548 blocks, the block number rolls over (65535 -> 0) in the middle of the image
@@ -828,8 +828,8 @@ static void test_codeplug_edges(void)
 	rename_channel(img, 260, "Rollover far");	// in the flash part, after the roll-over
 	const char *tiny[] = { "blksize", "8", NULL };
 	CHECK(put("codeplug.bin", tiny, img, TFTP_CODEPLUG_SIZE, 8) == 0);
-	CHECK(regions_equal(img) && codeplug_channel(5, &ch) && strcmp(ch.name, "Rollover") == 0);
-	CHECK(codeplug_channel(260, &ch) && strcmp(ch.name, "Rollover far") == 0);
+	CHECK(regions_equal(img) && cp_good(codeplug_channel(5, &ch)) && strcmp(ch.name, "Rollover") == 0);
+	CHECK(cp_good(codeplug_channel(260, &ch)) && strcmp(ch.name, "Rollover far") == 0);
 	tftp_stats_t st;
 	tftpStats(&st);
 	CHECK(st.state == TFTP_DALLYING || st.state == TFTP_IDLE);
@@ -1006,7 +1006,7 @@ static void test_iddb(void)
 	snprintf(tsize, sizeof(tsize), "%u", (unsigned)end);
 	const char *copts[] = { "blksize", "1428", "tsize", tsize, NULL };
 	CHECK(put("codeplug.bin", copts, img, end, 512) == 0);
-	CHECK(codeplug_channel(8, &ch) && strcmp(ch.name, "Combined") == 0);
+	CHECK(cp_good(codeplug_channel(8, &ch)) && strcmp(ch.name, "Combined") == 0);
 	CHECK(dmr_iddb_count() == 40000 && iddb_has(0, 4) && iddb_has(IDDB_PER1, 4) && iddb_has(39999, 4));
 	CHECK(get("iddb.bin", NULL, back, sizeof(back), 512) == (long)n && memcmp(back, db, n) == 0);
 	CHECK(get("codeplug.bin", NULL, back, sizeof(back), 512) == (long)TFTP_CODEPLUG_SIZE);	// reads stay the image
@@ -1019,17 +1019,17 @@ static void test_iddb(void)
 	memset(plain + TFTP_CODEPLUG_SIZE, 0xFF, sizeof(plain) - TFTP_CODEPLUG_SIZE);
 	rename_channel(plain, 8, "Old size");
 	CHECK(put("codeplug.bin", NULL, plain, TFTP_CODEPLUG_SIZE, 512) == 0);
-	CHECK(codeplug_channel(8, &ch) && strcmp(ch.name, "Old size") == 0 && dmr_iddb_count() == 40000 && iddb_has(39999, 4));
+	CHECK(cp_good(codeplug_channel(8, &ch)) && strcmp(ch.name, "Old size") == 0 && dmr_iddb_count() == 40000 && iddb_has(39999, 4));
 	make_db(db, 40000, 5);
 	db_into_image(img, db, 40000);
 	rename_channel(img, 8, "No tsize");
 	CHECK(put("codeplug.bin", NULL, img, end, 512) == 0);
-	CHECK(codeplug_channel(8, &ch) && strcmp(ch.name, "No tsize") == 0 && iddb_has(39999, 4));
+	CHECK(cp_good(codeplug_channel(8, &ch)) && strcmp(ch.name, "No tsize") == 0 && iddb_has(39999, 4));
 	rename_channel(img, 8, "Cut short");
 	snprintf(tsize, sizeof(tsize), "%u", TFTP_CODEPLUG_FULL);
 	const char *full[] = { "tsize", tsize, NULL };
 	CHECK(put("codeplug.bin", full, img, TFTP_CODEPLUG_FULL, 512) == 0);
-	CHECK(codeplug_channel(8, &ch) && strcmp(ch.name, "Cut short") == 0 && iddb_has(39999, 4));
+	CHECK(cp_good(codeplug_channel(8, &ch)) && strcmp(ch.name, "Cut short") == 0 && iddb_has(39999, 4));
 	CHECK(memcmp(before + A1_PHYS, sim_flash_data + A1_PHYS, 0x40000) == 0);
 	CHECK(memcmp(before + A2_PHYS, sim_flash_data + A2_PHYS, 0x1C0000u - A2_PHYS) == 0);
 
@@ -1040,7 +1040,7 @@ static void test_iddb(void)
 	snprintf(tsize, sizeof(tsize), "%u", TFTP_CODEPLUG_SIZE);
 	const char *jopts[] = { "tsize", tsize, NULL };
 	CHECK(put("codeplug.bin", jopts, junk, TFTP_CODEPLUG_SIZE, 512) == -(TFTP_ERR_OTHER + 1));
-	CHECK(dmr_iddb_count() == 500 && iddb_has(499, 6) && codeplug_channel(8, &ch) && strcmp(ch.name, "Cut short") == 0);
+	CHECK(dmr_iddb_count() == 500 && iddb_has(499, 6) && cp_good(codeplug_channel(8, &ch)) && strcmp(ch.name, "Cut short") == 0);
 	CHECK(sim_flash_violations() == 0);
 	capture = true;
 }

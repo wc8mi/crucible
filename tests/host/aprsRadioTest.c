@@ -20,6 +20,7 @@
 #include "aprs/hdlc.h"
 #include "aprs/kiss.h"
 #include "aprs/afsk.h"
+#include "sim/cp_stub.h"
 #if CONFIG_MDC1200
 #include "mdc/mdc1200.h"
 #endif
@@ -311,86 +312,86 @@ static uint8_t cp_ssid;			// ... and its SSID
 static uint32_t cp_hz;			// ... and its frequency (0 = none)
 uint32_t codeplug_serial(void) { return cp_serial; }
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) { (void)c; (void)lo; (void)hi; }	// no settings area
-int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
-	{ (void)c; (void)key; (void)buf; (void)max; return -1; }
+cp_got_t codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+	{ (void)c; (void)key; (void)buf; (void)max; return stub_len(-1); }
 uint8_t codeplug_kv_serial(void) { return 0; }
-int codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return -1; }
-bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return false; }
+cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return stub_len(-1); }
+cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return stub_put(false); }
 void storage_lock(void) {}
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 uint16_t codeplug_channel_count(void) { return 2; }
-bool codeplug_channel(uint16_t n, channel_t *out)
+cp_got_t codeplug_channel(uint16_t n, channel_t *out)
 {
 	if (n == 1) {
 		*out = chan;
-		return true;
+		return stub_bool(true);
 	}
 	if (n == 2) {
 		*out = chan2;
-		return true;
+		return stub_bool(true);
 	}
-	return false;
+	return stub_bool(false);
 }
 uint16_t codeplug_zone_count(void) { return 1; }
 bool codeplug_zones_stored(void) { return true; }
-bool codeplug_zone(uint16_t i, zone_t *out)
+cp_got_t codeplug_zone(uint16_t i, zone_t *out)
 {
 	if (i == CODEPLUG_ZONE_ALL) {	// All channels: the virtual zone (codeplug_all_fake.h)
 		memset(out, 0, sizeof(*out));
 		strcpy(out->name, "All channels");
 		out->all = true;
-		return true;
+		return stub_bool(true);
 	}
 	if (i != 0) {
-		return false;
+		return stub_bool(false);
 	}
 	*out = zone;
-	return true;
+	return stub_bool(true);
 }
 #include "sim/codeplug_all_fake.h"
-void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { memcpy(out, cp_name, sizeof(cp_name)); }
-bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
+cp_got_t codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { memcpy(out, cp_name, sizeof(cp_name)); return stub_bool(true); }
+cp_got_t codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 {
 	memset(out, 0, sizeof(*out));
 	if (n != 1) {
-		return false;
+		return stub_bool(false);
 	}
 	strcpy(out->comment, "RadioFoundry test");
 	strcpy(out->path[0], cp_path[0]);
 	strcpy(out->path[1], cp_path[1]);
 	out->ssid = cp_ssid;
 	out->tx_hz = cp_hz;
-	return true;
+	return stub_bool(true);
 }
-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
+cp_put_t codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
 {
 	if (n != 1) {
-		return false;
+		return stub_put(false);
 	}
 	strcpy(cp_path[0], path1);
 	strcpy(cp_path[1], path2);
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
 static unsigned cp_ssid_writes;
-bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
+cp_put_t codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
 {
 	if (n != 1 || ssid > 15) {
-		return false;
+		return stub_put(false);
 	}
 	cp_ssid = ssid;
 	cp_ssid_writes++;
 	cp_serial++;
-	return true;
+	return stub_put(true);
 }
 static unsigned cp_hz_writes;
 static void (*cp_hz_hook)(void);	// once, after a frequency write: what another task does meanwhile
-bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
+cp_put_t codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
 {
 	if (n != 1) {
-		return false;
+		return stub_put(false);
 	}
 	cp_hz = hz;
 	cp_hz_writes++;
@@ -400,11 +401,12 @@ bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
 	if (hook != NULL) {
 		hook();
 	}
-	return true;
+	return stub_put(true);
 }
-void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1])
+cp_got_t codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1])
 {
 	line1[0] = line2[0] = '\0';
+	return stub_bool(true);
 }
 
 // The host link isn't here: aprs_host.c registers with it

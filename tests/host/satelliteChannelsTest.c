@@ -11,6 +11,7 @@
 #include "satellite/frequency.h"
 #include "satellite/store.h"
 #include "storage/storage.h"
+#include "sim/cp_stub.h"
 
 static satellite_record_t records[SATELLITE_STORE_MAX_RECORDS];
 static uint8_t record_count;
@@ -91,29 +92,29 @@ uint16_t codeplug_zone_count(void)
 	return zone_count;
 }
 
-bool codeplug_zone(uint16_t index, zone_t *zone)
+cp_got_t codeplug_zone(uint16_t index, zone_t *zone)
 {
 	if (index >= zone_count)
-		return false;
+		return stub_bool(false);
 	*zone = zones[index];
-	return true;
+	return stub_bool(true);
 }
 
-bool codeplug_channel(uint16_t number, channel_t *channel)
+cp_got_t codeplug_channel(uint16_t number, channel_t *channel)
 {
 	if (number == 0u || number >= sizeof(channel_used) / sizeof(channel_used[0]) || !channel_used[number])
-		return false;
+		return stub_bool(false);
 	*channel = channels[number];
-	return true;
+	return stub_bool(true);
 }
 
-bool codeplug_channel_names_each(codeplug_name_fn callback, void *ctx, bool names)
+cp_got_t codeplug_channel_names_each(codeplug_name_fn callback, void *ctx, bool names)
 {
 	for (uint16_t i = 1u; i < sizeof(channel_used) / sizeof(channel_used[0]); i++) {
 		if (channel_used[i] && !callback(i, names ? channels[i].name : "", ctx))
 			break;
 	}
-	return true;
+	return stub_bool(true);
 }
 
 uint16_t codeplug_zone_capacity(void)
@@ -121,13 +122,13 @@ uint16_t codeplug_zone_capacity(void)
 	return CODEPLUG_ZONE_MAX;
 }
 
-uint16_t codeplug_free_channel(void)
+cp_got_t codeplug_free_channel(void)
 {
 	for (uint16_t i = 1u; i < sizeof(channel_used) / sizeof(channel_used[0]); i++) {
 		if (!channel_used[i])
-			return i;
+			return stub_num(i);
 	}
-	return 0u;
+	return stub_num(0u);
 }
 
 zone_edit_result_t zone_edit_new(const char *name, uint16_t *index)
@@ -141,8 +142,10 @@ zone_edit_result_t zone_edit_new(const char *name, uint16_t *index)
 	return ZONE_EDIT_OK;
 }
 
-zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *channel)
+zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *channel,
+				     uint16_t from)
 {
+	(void)from;
 	if (zone >= zone_count || pos > zones[zone].count || number == 0u ||
 	    number >= sizeof(channel_used) / sizeof(channel_used[0]) || channel_used[number])
 		return ZONE_EDIT_FAILED;
@@ -239,8 +242,8 @@ static void test_sync_creates_zone_and_safe_editable_channels(void)
 	CHECK(zone_count == 1u && strcmp(zones[0].name, "Satellites") == 0);
 	CHECK(zones[0].count == 2u && channel_writes == 2u);
 	channel_t iss, hubble;
-	CHECK(codeplug_channel(zones[0].channels[0], &iss));
-	CHECK(codeplug_channel(zones[0].channels[1], &hubble));
+	CHECK(cp_good(codeplug_channel(zones[0].channels[0], &iss)));
+	CHECK(cp_good(codeplug_channel(zones[0].channels[1], &hubble)));
 	CHECK(strcmp(iss.name, "ISS (ZARYA)") == 0);
 	CHECK(strcmp(hubble.name, "HUBBLE SPACE TEL") == 0);
 	CHECK(iss.rx_hz == 437800000u && iss.tx_hz == 145990000u);
@@ -255,7 +258,7 @@ static void test_sync_listen_only_channel_is_rx_only(void)
 	add_record(59112u, "SONATE-2");
 	CHECK(satellite_channels_sync());
 	channel_t sonate;
-	CHECK(zone_count == 1u && codeplug_channel(zones[0].channels[0], &sonate));
+	CHECK(zone_count == 1u && cp_good(codeplug_channel(zones[0].channels[0], &sonate)));
 	CHECK(sonate.rx_hz == 145880000u && sonate.tx_hz == 145880000u && sonate.rx_only);
 	CHECK(sonate.tx_tone.type == TONE_NONE);
 }

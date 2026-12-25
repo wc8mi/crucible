@@ -153,15 +153,15 @@ static channel_t make(const char *name, uint32_t rx, uint32_t tx)
 static void test_conv_load(void)
 {
 	fresh();
-	CHECK(codeplug_set_dmr_id(1234567));
+	CHECK(cp_done(codeplug_set_dmr_id(1234567)));
 	channel_t c = make("P25 Ops", 453100000, 458100000);
-	CHECK(codeplug_set_channel(10, &c));
+	CHECK(cp_done(codeplug_set_channel(10, &c)));
 	p25_conv_t pc = { 0x34, 0x293, P25_SQUELCH_SELECTIVE };
 	uint8_t blk[P25_CP_CONV_LEN];
 	p25_conv_encode(&pc, blk);
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX };
-	CHECK(codeplug_tag_write(10, "P25 Ops", &t, blk, sizeof blk));
-	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_P25 && !c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(10, "P25 Ops", &t, blk, sizeof blk)));
+	CHECK(cp_good(codeplug_channel(10, &c)) && c.kind == CODEPLUG_KIND_P25 && !c.rx_only);
 	// Run where the board's air interface carries P25, parked elsewhere, whatever the codec says
 	fits = false;
 	CHECK(!codeplug_kind_built(CODEPLUG_KIND_P25) && strcmp(codeplug_kind_name(c.kind), "P25") == 0);
@@ -177,7 +177,7 @@ static void test_conv_load(void)
 	// The radio-wide unit ID, then the channel's own
 	uint8_t u[4] = { 0x40, 0xE2, 0x01, 0x00 };	// 123456
 	CHECK(p25_radio_unit_id(3101276) == 3101276);
-	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_P25), u, 4));
+	CHECK(cp_done(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_P25), u, 4)));
 	CHECK(p25_conv_load(10, &c, &cfg) && cfg.unit_id == 123456);
 	CHECK(p25_radio_unit_id(3101276) == 123456);
 	c.dmr_id = 7654321;
@@ -189,25 +189,25 @@ static void test_conv_load(void)
 	channel_t big = make("P25 Big ID", 453400000, 458400000);
 	big.mode = RADIO_MODE_FM;
 	big.dmr_id = 0x911A2B;
-	CHECK(codeplug_set_channel(14, &big));
+	CHECK(cp_done(codeplug_set_channel(14, &big)));
 	codeplug_tag_t tb = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE,
 			      .flags = CODEPLUG_TAG_TX | CODEPLUG_TAG_BASE_OWN };
-	CHECK(codeplug_tag_write(14, "P25 Big ID", &tb, blk, sizeof blk));
+	CHECK(cp_done(codeplug_tag_write(14, "P25 Big ID", &tb, blk, sizeof blk)));
 	channel_t got;
-	CHECK(codeplug_channel(14, &got) && got.kind == CODEPLUG_KIND_P25);
+	CHECK(cp_good(codeplug_channel(14, &got)) && got.kind == CODEPLUG_KIND_P25);
 	CHECK(got.dmr_id == 0x911A2B && got.ani_type == CODEPLUG_ANI_NONE && got.ani_id == 0 && got.ani_opts == 0);
 
 	// A tag without a block: the defaults, receive only
 	c = make("Zeroed", 453200000, 453200000);
-	CHECK(codeplug_set_channel(11, &c));
+	CHECK(cp_done(codeplug_set_channel(11, &c)));
 	t.flags = 0;
-	CHECK(codeplug_tag_write(11, "Zeroed", &t, NULL, 0));
-	CHECK(codeplug_channel(11, &c) && c.kind == CODEPLUG_KIND_P25 && c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(11, "Zeroed", &t, NULL, 0)));
+	CHECK(cp_good(codeplug_channel(11, &c)) && c.kind == CODEPLUG_KIND_P25 && c.rx_only);
 	CHECK(p25_conv_load(11, &c, &cfg) && cfg.conv.rx_nac == P25_NAC_DEFAULT && cfg.conv.tx_nac == P25_NAC_DEFAULT &&
 	      cfg.conv.squelch == P25_SQUELCH_NORMAL && cfg.talkaround);
 	// Another kind's channel, or a plain one: no set-up
 	channel_t plain = make("Plain", 453300000, 453300000);
-	CHECK(codeplug_set_channel(12, &plain) && codeplug_channel(12, &plain) && !p25_conv_load(12, &plain, &cfg));
+	CHECK(cp_done(codeplug_set_channel(12, &plain)) && cp_good(codeplug_channel(12, &plain)) && !p25_conv_load(12, &plain, &cfg));
 	CHECK(!p25_conv_params(12, &plain, &only));
 	CHECK(!p25_conv_encrypted(10, &c) && !p25_conv_encrypted(11, &c) && !p25_conv_encrypted(12, &plain));
 }
@@ -224,19 +224,19 @@ static void test_conv_encrypted(void)
 	uint8_t v[32];
 
 	fresh();
-	CHECK(codeplug_set_channel(10, &c) && codeplug_tag_write(10, "Enc", &t, des, sizeof des));
-	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_P25 && !c.rx_only);
+	CHECK(cp_done(codeplug_set_channel(10, &c)) && cp_done(codeplug_tag_write(10, "Enc", &t, des, sizeof des)));
+	CHECK(cp_good(codeplug_channel(10, &c)) && c.kind == CODEPLUG_KIND_P25 && !c.rx_only);
 	CHECK(p25_conv_encrypted(10, &c));
 	CHECK(p25_conv_params(10, &c, &only) && only.rx_nac == 0x034 && only.tx_nac == 0x293);
 	only.rx_nac = 0x2A0;
-	CHECK(p25_conv_save(10, &c, &only));
-	CHECK(codeplug_channel(10, &c) && p25_conv_encrypted(10, &c));
-	int n = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_CH_TAG + 9u), v, sizeof v);
+	CHECK(cp_done(p25_conv_save(10, &c, &only)));
+	CHECK(cp_good(codeplug_channel(10, &c)) && p25_conv_encrypted(10, &c));
+	int n = unread_as_no_length(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_CH_TAG + 9u), v, sizeof v));
 	CHECK(n == (int)(CODEPLUG_TAG_HDR + sizeof des) && memcmp(&v[CODEPLUG_TAG_HDR + 5], &des[5], 3) == 0);
 
 	c = make("Enc2", 453200000, 453200000);
-	CHECK(codeplug_set_channel(11, &c) && codeplug_tag_write(11, "Enc2", &t, bit1, sizeof bit1));
-	CHECK(codeplug_channel(11, &c) && !p25_conv_encrypted(11, &c));
+	CHECK(cp_done(codeplug_set_channel(11, &c)) && cp_done(codeplug_tag_write(11, "Enc2", &t, bit1, sizeof bit1)));
+	CHECK(cp_good(codeplug_channel(11, &c)) && !p25_conv_encrypted(11, &c));
 }
 
 // A P25 channel written from the radio (2.3): the safe stand-in first, then a new tag; an edit after lets it follow
@@ -250,30 +250,30 @@ static void test_conv_save(void)
 	p25_conv_t pc = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE };
 	// Over a plain channel with a stale tag of another kind at the number: the tag is replaced
 	channel_t old = make("Old", 453100000, 453100000);
-	CHECK(codeplug_set_channel(30, &old));
+	CHECK(cp_done(codeplug_set_channel(30, &old)));
 	codeplug_tag_t t = { .kind = 0x77, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX };
-	CHECK(codeplug_tag_write(30, "Old", &t, NULL, 0));
-	CHECK(p25_conv_save(30, &c, &pc));
+	CHECK(cp_done(codeplug_tag_write(30, "Old", &t, NULL, 0)));
+	CHECK(cp_done(p25_conv_save(30, &c, &pc)));
 	channel_t r;
-	CHECK(codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_P25 && !r.rx_only && r.mode == RADIO_MODE_DMR);
+	CHECK(cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_P25 && !r.rx_only && r.mode == RADIO_MODE_DMR);
 	codeplug_tag_t rt;
-	CHECK(codeplug_tag_read(30, &rt) && rt.kind == CODEPLUG_KIND_P25 && rt.system == CODEPLUG_SYSTEM_NONE &&
+	CHECK(cp_good(codeplug_tag_read(30, &rt)) && rt.kind == CODEPLUG_KIND_P25 && rt.system == CODEPLUG_SYSTEM_NONE &&
 	      (rt.flags & CODEPLUG_TAG_TX) != 0 && (rt.flags & CODEPLUG_TAG_BASE_OWN) == 0);
 	p25_conv_t back;
 	CHECK(p25_conv_params(30, &r, &back) && back.rx_nac == 0x2A0 && back.tx_nac == 0x2A1 &&
 	      back.squelch == P25_SQUELCH_SELECTIVE);
 	// The record underneath is the stand-in: a reader that knows no tags sees DMR, receive only
-	codeplug_tag_remove(30);
-	CHECK(codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_NONE && r.mode == RADIO_MODE_DMR && r.rx_only);
-	CHECK(p25_conv_save(30, &c, &pc) && codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_P25);
+	cp_done(codeplug_tag_remove(30));
+	CHECK(cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_NONE && r.mode == RADIO_MODE_DMR && r.rx_only);
+	CHECK(cp_done(p25_conv_save(30, &c, &pc)) && cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_P25);
 	// Renamed from the radio: the tag follows, its block kept
 	strcpy(r.name, "Saved");
 	r.rx_only = true;
-	CHECK(codeplug_set_channel(30, &r) && codeplug_channel(30, &r) && r.kind == CODEPLUG_KIND_P25 && r.rx_only);
+	CHECK(cp_done(codeplug_set_channel(30, &r)) && cp_good(codeplug_channel(30, &r)) && r.kind == CODEPLUG_KIND_P25 && r.rx_only);
 	CHECK(p25_conv_params(30, &r, &back) && back.rx_nac == 0x2A0);
 	// Receive only from the radio: the tag says so
 	c.rx_only = true;
-	CHECK(p25_conv_save(31, &c, &pc) && codeplug_channel(31, &r) && r.kind == CODEPLUG_KIND_P25 && r.rx_only);
+	CHECK(cp_done(p25_conv_save(31, &c, &pc)) && cp_good(codeplug_channel(31, &r)) && r.kind == CODEPLUG_KIND_P25 && r.rx_only);
 	// The block edited on a channel that is P25 already (the channel editor's NAC): the tag keeps its system, its
 	// fallback, its other flags and what its block holds after this firmware's; transmit allowed from the channel
 	uint8_t longer[P25_CP_CONV_LEN + 3];
@@ -281,23 +281,23 @@ static void test_conv_save(void)
 	p25_conv_encode(&pc, longer);
 	memcpy(&longer[P25_CP_CONV_LEN], "\xA1\xA2\xA3", 3);
 	channel_t base = make("Keep", 453100000, 458100000);
-	CHECK(codeplug_set_channel(33, &base));
+	CHECK(cp_done(codeplug_set_channel(33, &base)));
 	codeplug_tag_t kt = { .kind = CODEPLUG_KIND_P25, .system = 2, .fb_chan = 30, .fb_check = 0x1234,
 			      .flags = CODEPLUG_TAG_FALLBACK | 0x40u };
-	CHECK(codeplug_tag_write(33, "Keep", &kt, longer, sizeof longer));
-	CHECK(codeplug_channel(33, &r) && r.kind == CODEPLUG_KIND_P25 && r.system == 2 && r.rx_only);
+	CHECK(cp_done(codeplug_tag_write(33, "Keep", &kt, longer, sizeof longer)));
+	CHECK(cp_good(codeplug_channel(33, &r)) && r.kind == CODEPLUG_KIND_P25 && r.system == 2 && r.rx_only);
 	strcpy(r.name, "Kept");
 	r.rx_only = false;
 	r.mode = RADIO_MODE_P25;
 	p25_conv_t ed = { 0x123, 0x124, P25_SQUELCH_NORMAL };
-	CHECK(p25_conv_save(33, &r, &ed));
-	CHECK(codeplug_channel(33, &r) && r.kind == CODEPLUG_KIND_P25 && r.system == 2 && !r.rx_only &&
+	CHECK(cp_done(p25_conv_save(33, &r, &ed)));
+	CHECK(cp_good(codeplug_channel(33, &r)) && r.kind == CODEPLUG_KIND_P25 && r.system == 2 && !r.rx_only &&
 	      r.mode == RADIO_MODE_DMR && strcmp(r.name, "Kept") == 0);
-	CHECK(codeplug_tag_read(33, &rt) && rt.flags == (CODEPLUG_TAG_FALLBACK | CODEPLUG_TAG_TX | 0x40u) &&
+	CHECK(cp_good(codeplug_tag_read(33, &rt)) && rt.flags == (CODEPLUG_TAG_FALLBACK | CODEPLUG_TAG_TX | 0x40u) &&
 	      rt.fb_chan == 30 && rt.fb_check == 0x1234 && rt.len == CODEPLUG_TAG_HEAD_MAX + sizeof longer);
 	CHECK(p25_conv_params(33, &r, &back) && back.rx_nac == 0x123 && back.tx_nac == 0x124 &&
 	      back.squelch == P25_SQUELCH_NORMAL);
-	CHECK(codeplug_tag_params(33, &r, raw, sizeof longer) == (int)sizeof longer &&
+	CHECK(unread_as_no_length(codeplug_tag_params(33, &r, raw, sizeof longer)) == (int)sizeof longer &&
 	      memcmp(&raw[P25_CP_CONV_LEN], "\xA1\xA2\xA3", 3) == 0);
 	// A mixed channel: its record is an FM channel of its own (wide, transmitting), its tag the P25 side (receive
 	// only). The NAC edited on the radio, which holds the channel as it runs (P25, narrow, the tag's receive only):
@@ -306,20 +306,20 @@ static void test_conv_save(void)
 	fm.mode = RADIO_MODE_FM;
 	fm.bw = RADIO_BW_25K;
 	fm.rx_only = false;
-	CHECK(codeplug_set_channel(34, &fm));
+	CHECK(cp_done(codeplug_set_channel(34, &fm)));
 	codeplug_tag_t mt = { .kind = CODEPLUG_KIND_P25, .flags = CODEPLUG_TAG_BASE_OWN };
 	p25_conv_encode(&pc, longer);
-	CHECK(codeplug_tag_write(34, "Mixed", &mt, longer, P25_CP_CONV_LEN));
-	CHECK(codeplug_channel(34, &r) && r.kind == CODEPLUG_KIND_P25 && r.rx_only && r.mode == RADIO_MODE_FM &&
+	CHECK(cp_done(codeplug_tag_write(34, "Mixed", &mt, longer, P25_CP_CONV_LEN)));
+	CHECK(cp_good(codeplug_channel(34, &r)) && r.kind == CODEPLUG_KIND_P25 && r.rx_only && r.mode == RADIO_MODE_FM &&
 	      r.bw == RADIO_BW_25K);
 	r.mode = RADIO_MODE_P25;
 	r.bw = RADIO_BW_12K5;
-	CHECK(p25_conv_save(34, &r, &ed));
-	CHECK(codeplug_channel(34, &r) && r.kind == CODEPLUG_KIND_P25 && r.rx_only && r.mode == RADIO_MODE_FM &&
+	CHECK(cp_done(p25_conv_save(34, &r, &ed)));
+	CHECK(cp_good(codeplug_channel(34, &r)) && r.kind == CODEPLUG_KIND_P25 && r.rx_only && r.mode == RADIO_MODE_FM &&
 	      r.bw == RADIO_BW_25K && r.tx_hz == 458200000);
-	CHECK(codeplug_tag_read(34, &rt) && rt.flags == CODEPLUG_TAG_BASE_OWN);
+	CHECK(cp_good(codeplug_tag_read(34, &rt)) && rt.flags == CODEPLUG_TAG_BASE_OWN);
 	CHECK(p25_conv_params(34, &r, &back) && back.rx_nac == 0x123 && back.tx_nac == 0x124);
-	CHECK(codeplug_tag_remove(34) && codeplug_channel(34, &r) && r.kind == CODEPLUG_KIND_NONE && !r.rx_only &&
+	CHECK(cp_done(codeplug_tag_remove(34)) && cp_good(codeplug_channel(34, &r)) && r.kind == CODEPLUG_KIND_NONE && !r.rx_only &&
 	      r.mode == RADIO_MODE_FM && r.bw == RADIO_BW_25K);
 }
 
@@ -329,7 +329,7 @@ static void put(uint16_t key, const uint8_t *head, unsigned hlen, const uint8_t 
 	uint8_t v[96];
 	memcpy(v, head, hlen);
 	memcpy(&v[hlen], body, blen);
-	CHECK(codeplug_kv_set(key, v, (uint16_t)(hlen + blen)));
+	CHECK(cp_done(codeplug_kv_set(key, v, (uint16_t)(hlen + blen))));
 }
 
 static void put_ctl(uint8_t n, uint8_t site, uint32_t rx)
@@ -345,7 +345,7 @@ static void put_ctl(uint8_t n, uint8_t site, uint32_t rx)
 static void test_trunk_load(void)
 {
 	fresh();
-	CHECK(codeplug_set_dmr_id(1234567));
+	CHECK(cp_done(codeplug_set_dmr_id(1234567)));
 	// System 2: listen only (flag bit 1 clear), its own unit ID, a fallback
 	uint8_t hd[CODEPLUG_SYS_HDR];
 	memset(hd, 0, sizeof hd);
@@ -387,13 +387,13 @@ static void test_trunk_load(void)
 	channel_t fb = make("Fallback", 453500000, 453500000);
 	fb.mode = RADIO_MODE_FM;
 	fb.rx_only = false;
-	CHECK(codeplug_set_channel(20, &fb));
+	CHECK(cp_done(codeplug_set_channel(20, &fb)));
 	channel_t c = make("County TG", 851012500, 806012500);
-	CHECK(codeplug_set_channel(21, &c));
+	CHECK(cp_done(codeplug_set_channel(21, &c)));
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25_TRUNK, .system = 2 };
 	uint8_t p = P25_TCH_FOLLOW_ALL;
-	CHECK(codeplug_tag_write(21, "County TG", &t, &p, 1));
-	CHECK(codeplug_channel(21, &c) && c.kind == CODEPLUG_KIND_P25_TRUNK && c.system == 2 && c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(21, "County TG", &t, &p, 1)));
+	CHECK(cp_good(codeplug_channel(21, &c)) && c.kind == CODEPLUG_KIND_P25_TRUNK && c.system == 2 && c.rx_only);
 
 	static p25_trunk_cfg_t cfg;
 	CHECK(p25_trunk_load(21, &c, &cfg));
@@ -407,12 +407,12 @@ static void test_trunk_load(void)
 
 	// The channel's own "no fallback"; a fallback renamed under the system: none
 	t.flags = P25_TAG_NO_FALLBACK;
-	CHECK(codeplug_tag_write(21, "County TG", &t, NULL, 0));
+	CHECK(cp_done(codeplug_tag_write(21, "County TG", &t, NULL, 0)));
 	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.fallback == 0 && !cfg.follow_all);
 	t.flags = 0;
-	CHECK(codeplug_tag_write(21, "County TG", &t, NULL, 0));
+	CHECK(cp_done(codeplug_tag_write(21, "County TG", &t, NULL, 0)));
 	strcpy(fb.name, "Renamed");
-	CHECK(codeplug_set_channel(20, &fb));
+	CHECK(cp_done(codeplug_set_channel(20, &fb)));
 	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.fallback == 0);
 
 	// A zeroed system block: any identity, any NAC, the radio's defaults; the system's transmit side allowed
@@ -423,7 +423,7 @@ static void test_trunk_load(void)
 	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.sys.wacn == 0 && cfg.sys.cc_nac == P25_NAC_ANY && !cfg.listen_only);
 	CHECK(cfg.unit_id == 1234567);
 	// No system: no set-up
-	CHECK(codeplug_kv_remove(CODEPLUG_KEY_SYSTEM + 2));
+	CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_SYSTEM + 2)));
 	CHECK(!p25_trunk_load(21, &c, &cfg));
 }
 #endif

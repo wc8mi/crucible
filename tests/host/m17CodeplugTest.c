@@ -117,10 +117,10 @@ static void test_load(void)
 	fresh();
 	strcpy(mc.dest, "W1AW");
 	c = make("M17", 438900000, 438900000);
-	CHECK(codeplug_set_channel(10, &c));
+	CHECK(cp_done(codeplug_set_channel(10, &c)));
 	m17_chan_encode(&mc, blk);
-	CHECK(codeplug_tag_write(10, "M17", &t, blk, sizeof blk));
-	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_M17 && !c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(10, "M17", &t, blk, sizeof blk)));
+	CHECK(cp_good(codeplug_channel(10, &c)) && c.kind == CODEPLUG_KIND_M17 && !c.rx_only);
 	fits = false;
 	CHECK(!codeplug_kind_built(CODEPLUG_KIND_M17) && strcmp(codeplug_kind_name(c.kind), "M17") == 0);
 	fits = true;
@@ -128,19 +128,19 @@ static void test_load(void)
 	CHECK(m17_chan_load(10, &c, &back) && back.can == 7 && !back.hear_any && strcmp(back.dest, "W1AW") == 0);
 	// No block: CAN 0, BROADCAST; receive only with the tag's flag clear
 	c = make("Bare", 438925000, 438925000);
-	CHECK(codeplug_set_channel(11, &c));
+	CHECK(cp_done(codeplug_set_channel(11, &c)));
 	t.flags = 0;
-	CHECK(codeplug_tag_write(11, "Bare", &t, NULL, 0));
-	CHECK(codeplug_channel(11, &c) && c.kind == CODEPLUG_KIND_M17 && c.rx_only);
+	CHECK(cp_done(codeplug_tag_write(11, "Bare", &t, NULL, 0)));
+	CHECK(cp_good(codeplug_channel(11, &c)) && c.kind == CODEPLUG_KIND_M17 && c.rx_only);
 	CHECK(m17_chan_load(11, &c, &back) && back.can == 0 && !back.hear_any && back.dest[0] == '\0');
 	// A plain channel is not M17
 	channel_t plain = make("Plain", 438950000, 438950000);
-	CHECK(codeplug_set_channel(12, &plain) && codeplug_channel(12, &plain) && !m17_chan_load(12, &plain, &back));
+	CHECK(cp_done(codeplug_set_channel(12, &plain)) && cp_good(codeplug_channel(12, &plain)) && !m17_chan_load(12, &plain, &back));
 }
 
 static void set_rec(uint8_t kind, const char *s, uint16_t n)
 {
-	CHECK(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + kind), (const uint8_t *)s, n));
+	CHECK(cp_done(codeplug_kv_set((uint16_t)(CODEPLUG_KEY_MODE_SET + kind), (const uint8_t *)s, n)));
 }
 
 static void test_callsign(void)
@@ -196,7 +196,7 @@ static void test_record_and_save(void)
 	// The record: the callsign NUL padded, read back and sent
 	m17_radio_encode(&r, rec);
 	CHECK(memcmp(rec, "KF8S/M\0\0\0", 9) == 0);
-	CHECK(codeplug_kv_set(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_M17, rec, sizeof rec));
+	CHECK(cp_done(codeplug_kv_set(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_M17, rec, sizeof rec)));
 	m17_radio_load(&back);
 	CHECK(strcmp(back.callsign, "KF8S/M") == 0);
 	m17_callsign("N0CALL", out);
@@ -230,21 +230,21 @@ static void test_record_and_save(void)
 	c = make("Refl C", 438900000, 438900000);
 	c.mode = RADIO_MODE_M17;	// as the radio core runs it
 	c.rx_only = false;
-	CHECK(m17_chan_save(30, &c, &mc));
-	CHECK(codeplug_channel(30, &rd) && rd.kind == CODEPLUG_KIND_M17 && !rd.rx_only && rd.mode == RADIO_MODE_DMR);
-	CHECK(codeplug_tag_read(30, &rt) && rt.kind == CODEPLUG_KIND_M17 && (rt.flags & CODEPLUG_TAG_TX) != 0);
+	CHECK(cp_done(m17_chan_save(30, &c, &mc)));
+	CHECK(cp_good(codeplug_channel(30, &rd)) && rd.kind == CODEPLUG_KIND_M17 && !rd.rx_only && rd.mode == RADIO_MODE_DMR);
+	CHECK(cp_good(codeplug_tag_read(30, &rt)) && rt.kind == CODEPLUG_KIND_M17 && (rt.flags & CODEPLUG_TAG_TX) != 0);
 	CHECK(m17_chan_load(30, &rd, &got) && got.can == 4 && got.hear_any && strcmp(got.dest, "M17-M17 C") == 0);
 	// Saved again over it: the block changes
 	got.can = 0;
 	got.hear_any = false;
 	got.dest[0] = '\0';
-	CHECK(m17_chan_save(30, &rd, &got) && codeplug_channel(30, &rd) && m17_chan_load(30, &rd, &got) && got.can == 0 &&
+	CHECK(cp_done(m17_chan_save(30, &rd, &got)) && cp_good(codeplug_channel(30, &rd)) && m17_chan_load(30, &rd, &got) && got.can == 0 &&
 	      !got.hear_any && got.dest[0] == '\0');
 	// Receive only stays receive only
 	c.rx_only = true;
-	CHECK(m17_chan_save(31, &c, &mc) && codeplug_channel(31, &rd) && rd.rx_only);
-	codeplug_tag_remove(30);
-	CHECK(codeplug_channel(30, &rd) && rd.kind == CODEPLUG_KIND_NONE && rd.mode == RADIO_MODE_DMR && rd.rx_only);
+	CHECK(cp_done(m17_chan_save(31, &c, &mc)) && cp_good(codeplug_channel(31, &rd)) && rd.rx_only);
+	cp_done(codeplug_tag_remove(30));
+	CHECK(cp_good(codeplug_channel(30, &rd)) && rd.kind == CODEPLUG_KIND_NONE && rd.mode == RADIO_MODE_DMR && rd.rx_only);
 }
 
 int main(void)

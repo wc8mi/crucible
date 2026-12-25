@@ -6,6 +6,7 @@
 #include "ui/ui_svc.h"
 #include "codeplug/contact_name.h"
 #include "storage/storage.h"
+#include "sim/cp_stub.h"
 
 static unsigned checks, fails, contacts, database;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %d: %s\n", __LINE__, #c); } } while (0)
@@ -25,15 +26,15 @@ bool storage_job_post(storage_job_fn fn, void *ctx)
 	pending = fn;
 	return true;
 }
-bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	contacts++;
 	if (((id == 100 || id == 0xFFFFFCu) && !group) || (id == 200 && group)) {
 		memset(out, 0, sizeof(*out));
 		strcpy(out->name, group ? "Group only" : "Local caller");
-		return true;
+		return stub_bool(true);
 	}
-	return false;
+	return stub_bool(false);
 }
 bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 {

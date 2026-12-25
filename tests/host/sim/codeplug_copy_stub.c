@@ -3,19 +3,19 @@
 // See codeplug_copy_stub.h
 #include "codeplug/codeplug.h"
 #include "codeplug_copy_stub.h"
+#include "cp_stub.h"
 
 uint16_t sim_tag_copy_from;
 
-bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
+cp_got_t codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
 {
-	sim_tag_copy_from = number;
+	(void)number;
 	out[0] = '\0';
-	return false;
+	return stub_bool(false);
 }
 
-bool codeplug_base_copy(uint16_t from, uint16_t to)
+cp_put_t codeplug_set_channel_copy(uint16_t number, const channel_t *ch, uint16_t of)
 {
-	(void)from;
-	(void)to;
-	return false;
+	sim_tag_copy_from = of;
+	return codeplug_set_channel(number, ch);
 }

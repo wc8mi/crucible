@@ -944,26 +944,26 @@ static void test_settings_area(void)
 	for (unsigned w = 0; w < sizeof(ways) / sizeof(ways[0]); w++) {
 		boot(&dm1701_map, true);
 		uint8_t *area = &sim_flash_data[CODEPLUG_KV_ADDR];
-		CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1) && codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER));
+		CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)) && cp_done(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER)));
 		memcpy(empty, area, BLOCK);
-		CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 3100222));
+		CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 3100222)));
 		memcpy(other, area, BLOCK);
-		CHECK(codeplug_kv_remove(CODEPLUG_KEY_IP_GATEWAY) && codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111));
+		CHECK(cp_done(codeplug_kv_remove(CODEPLUG_KEY_IP_GATEWAY)) && cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111)));
 		memcpy(radio, area, BLOCK);
 
 		kv_send(ways[w].mode, ff, ways[w].cut);		// a blank block: the radio's area stays
 		CHECK(memcmp(area, radio, BLOCK) == 0);
-		CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100111);
+		CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100111);
 		memcpy(other + 200, "junk", 4);		// past the data: still a valid area
 		kv_send(ways[w].mode, other, ways[w].cut);	// a valid area: taken
 		CHECK(memcmp(area, other, BLOCK) == 0);
-		CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id));
+		CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)));
 		other[20] ^= 0xFF;				// its CRC fails now: the radio's stays
 		kv_send(ways[w].mode, other, ways[w].cut);
-		CHECK(memcmp(area, other, BLOCK) != 0 && codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id) && id == 3100222);
+		CHECK(memcmp(area, other, BLOCK) != 0 && cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)) && id == 3100222);
 		kv_send(ways[w].mode, empty, ways[w].cut);	// a valid empty area: every key gone
 		CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_VALID && n == 0);
-		CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id));
+		CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)));
 		area[4] = 2;					// a newer radio area: never written
 		memcpy(other, area, BLOCK);
 		kv_send(ways[w].mode, radio, ways[w].cut);
@@ -973,11 +973,11 @@ static void test_settings_area(void)
 	// The image at an offset: the rule follows the area's physical address
 	boot(&offset_map, true);
 	uint8_t *area = &sim_flash_data[offset_map.openfw_eeprom + CODEPLUG_KV_ADDR];
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111)));
 	memcpy(radio, area, BLOCK);
 	CHECK(begin(CPSF_MODE_DIRECT) == DL_ST_OK && write_block(CODEPLUG_KV_ADDR, ff, 61) == DL_ST_OK &&
 	      write_block(CODEPLUG_KV_ADDR - BLOCK, other, 61) == DL_ST_OK && op(CPSF_OP_COMMIT) == DL_ST_OK);
-	CHECK(memcmp(area, radio, BLOCK) == 0 && codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100111);
+	CHECK(memcmp(area, radio, BLOCK) == 0 && cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100111);
 	CHECK(memcmp(area - BLOCK, other, BLOCK) == 0);	// the sector before it: written as sent
 }
 

@@ -208,16 +208,16 @@ static void populate(void)
 		c.rx_hz = c.tx_hz = 145000000u + n * 12500u;
 		c.power = CODEPLUG_POWER_DEFAULT;
 		c.timeslot = 1;
-		CHECK(codeplug_set_channel(n, &c));
+		CHECK(cp_done(codeplug_set_channel(n, &c)));
 	}
 	zone_t z;
 	memset(&z, 0, sizeof(z));
 	strcpy(z.name, "Zone");
 	z.count = 3;
 	z.channels[0] = 1; z.channels[1] = 8; z.channels[2] = 295;
-	CHECK(codeplug_set_zone(0, &z));
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	contact_t ct = { "TG 9", 9, CONTACT_GROUP, 0 };
-	CHECK(codeplug_set_contact(1, &ct));
+	CHECK(cp_done(codeplug_set_contact(1, &ct)));
 	// Quick keys and a calibration table in place, as on a radio that ran the aftermarket firmware
 	for (unsigned i = 0; i < 20; i++) {
 		sim_flash_data[EE + 0x7524 + i] = (uint8_t)(0x40 + i);
@@ -331,10 +331,10 @@ static void test_write_session(void)
 	CHECK(codeplug_serial() != serial);
 	CHECK(codeplug_acceptance() == CODEPLUG_ACCEPT_DROPPED);	// a codeplug written: the choice doesn't carry over
 	codeplug_accept(false);
-	CHECK(codeplug_channel(8, &ch) && strcmp(ch.name, "Renamed") == 0);
-	CHECK(codeplug_channel(2, &ch) && strcmp(ch.name, "Copy") == 0 && ch.rx_hz == 145012500u);
+	CHECK(cp_good(codeplug_channel(8, &ch)) && strcmp(ch.name, "Renamed") == 0);
+	CHECK(cp_good(codeplug_channel(2, &ch)) && strcmp(ch.name, "Copy") == 0 && ch.rx_hz == 145012500u);
 	zone_t z;
-	CHECK(codeplug_zone(0, &z) && strcmp(z.name, "Mine") == 0);
+	CHECK(cp_good(codeplug_zone(0, &z)) && strcmp(z.name, "Mine") == 0);
 	for (unsigned i = 0; i < 20; i++) {
 		CHECK(sim_flash_data[EE + 0x7524 + i] == 0x10 + i);	// the quick-key slots written
 	}
@@ -378,14 +378,14 @@ static void test_key_assignment_round_trip(void)
 	}
 	CHECK(qdmr_write(img, true));
 	codeplug_accept(false);
-	CHECK(codeplug_quick_keys(slots) && memcmp(slots, cps, sizeof slots) == 0);
+	CHECK(cp_good(codeplug_quick_keys(slots)) && memcmp(slots, cps, sizeof slots) == 0);
 	CHECK(keyassign_get(slots, 0, false) == KEYFN_SCAN && keyassign_get(slots, 0, true) == KEYFN_POWER);
 	CHECK(keyassign_get(slots, 1, false) == KEYFN_YSF_DGID_UP && keyassign_get(slots, 1, true) == KEYFN_YSF_DGID_DOWN);
 	CHECK(keyassign_get(slots, 2, false) == KEYFN_MONITOR && keyassign_get(slots, 2, true) == KEYFN_EMERGENCY);
 	CHECK(keyassign_get(slots, 3, false) == KEYFN_DEFAULT && keyassign_get(slots, 3, true) == KEYFN_DEFAULT);
 	// Settings > Keys on the radio: SK1 press set to DG-ID down; the rest stays
 	keyassign_set(slots, 0, false, KEYFN_YSF_DGID_DOWN);
-	CHECK(codeplug_set_quick_keys(slots));
+	CHECK(cp_done(codeplug_set_quick_keys(slots)));
 	CHECK(qdmr_read(back));
 	CHECK(back[EE + 0x7524] == 0x02 && back[EE + 0x7525] == 0x4B);
 	CHECK(back[EE + 0x7526] == KEYFN_YSF_DGID_DOWN && back[EE + 0x7527] == KEYFN_POWER);
@@ -393,7 +393,7 @@ static void test_key_assignment_round_trip(void)
 	CHECK(back[EE + 0x752A] == KEYFN_MONITOR && back[EE + 0x752B] == KEYFN_EMERGENCY);
 	// Written back as read: the radio's slots are unchanged
 	CHECK(qdmr_write(back, true));
-	CHECK(codeplug_quick_keys(slots) && keyassign_get(slots, 0, false) == KEYFN_YSF_DGID_DOWN &&
+	CHECK(cp_good(codeplug_quick_keys(slots)) && keyassign_get(slots, 0, false) == KEYFN_YSF_DGID_DOWN &&
 	      keyassign_get(slots, 1, false) == KEYFN_YSF_DGID_UP && keyassign_get(slots, 1, true) == KEYFN_YSF_DGID_DOWN);
 	CHECK(sim_flash_violations() == 0);
 	free(img);
@@ -657,7 +657,7 @@ static void test_foreign(void)
 	memset(&c, 0, sizeof(c));
 	strcpy(c.name, "X");
 	c.rx_hz = c.tx_hz = 145500000u;
-	CHECK(!codeplug_set_channel(2, &c));		// nor a radio-side edit
+	CHECK(!cp_done(codeplug_set_channel(2, &c)));		// nor a radio-side edit
 	CHECK(control(6, 2));				// "save the settings": answered, nothing written
 	CHECK(memcmp(snap, sim_flash_data, FLASH_SIZE) == 0);
 	// Claimed (the debug link), erased by the housekeeping: writes work again
@@ -693,11 +693,11 @@ static void test_settings_area(void)
 	uint8_t *area = &sim_flash_data[EE + CODEPLUG_KV_ADDR];	// after populate: it makes the flash anew
 	memset(ff, 0xFF, sizeof(ff));
 	// The areas to send, made by the radio's own writer, then the radio's put back
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1) && codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 1)) && cp_done(codeplug_kv_remove(CODEPLUG_KEY_ARS_SERVER)));
 	memcpy(empty, area, STORAGE_SECTOR);
-	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100222) && codeplug_kv_set(0x7100, "new", 3));
+	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100222)) && cp_done(codeplug_kv_set(0x7100, "new", 3)));
 	memcpy(fresh_area, area, STORAGE_SECTOR);
-	CHECK(codeplug_kv_remove(0x7100) && codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111) && codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 9));
+	CHECK(cp_done(codeplug_kv_remove(0x7100)) && cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100111)) && cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_IP_GATEWAY, 9)));
 	memcpy(radio, area, STORAGE_SECTOR);
 
 	// 0xFF over the whole sector (a tool that doesn't carry the area): acknowledged, the radio's sector stays
@@ -705,7 +705,7 @@ static void test_settings_area(void)
 	uint32_t commits = st.commits;
 	CHECK(kv_write(ff, 32, 0, STORAGE_SECTOR));
 	CHECK(memcmp(area, radio, STORAGE_SECTOR) == 0);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100111);
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100111);
 	cps_get_stats(&st);
 	CHECK(st.commits == commits + 1 && st.refused == 0);
 	// A part of it (the header only, or the entries only): the sector isn't a valid area any more, so it stays
@@ -714,7 +714,7 @@ static void test_settings_area(void)
 
 	// A valid new area, in 32-byte blocks and in large ones: taken
 	CHECK(kv_write(fresh_area, 32, 0, STORAGE_SECTOR) && memcmp(area, fresh_area, STORAGE_SECTOR) == 0);
-	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 3100222 && !codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id));
+	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100222 && !cp_good(codeplug_kv_get_id(CODEPLUG_KEY_IP_GATEWAY, &id)));
 	CHECK(kv_write(radio, 1024, 0, STORAGE_SECTOR) && memcmp(area, radio, STORAGE_SECTOR) == 0);
 	// Only the bytes that differ (a tool that sends what changed): the result is valid, taken
 	uint32_t from = 0, to = STORAGE_SECTOR;
@@ -727,7 +727,7 @@ static void test_settings_area(void)
 	CHECK(kv_write(fresh_area, 32, from, to) && memcmp(area, fresh_area, STORAGE_SECTOR) == 0);
 	// A valid area with no entries erases every key
 	CHECK(kv_write(empty, 32, 0, STORAGE_SECTOR) && memcmp(area, empty, STORAGE_SECTOR) == 0);
-	CHECK(!codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id));
+	CHECK(!cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)));
 	uint16_t len, n;
 	CHECK(codeplug_kv_info(&len, &n) == CODEPLUG_KV_VALID && n == 0);
 	// Over an erased area anything goes in as sent
