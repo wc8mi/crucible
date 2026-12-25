@@ -51,8 +51,14 @@ static void qw_set_resting(bool on)
 	(void)ui_svc_setting_set(UI_SET_QW_RESTING, on ? 1 : 0);
 }
 
+// A list that couldn't be read is not replaced by the pins made since: the radio reads it again, without them
 static void qw_persist_local(void)
 {
+	if (qw.unread) {
+		ui_svc_save_refused();
+		radio_req_quickwatch_load();
+		return;
+	}
 	uint8_t rec[QUICKWATCH_REC_LEN];
 	uint16_t n = quickwatch_pack(&qw, rec, sizeof rec);
 	if (n == 0)

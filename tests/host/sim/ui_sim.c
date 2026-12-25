@@ -159,6 +159,7 @@ void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pa
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#include "sim/codeplug_reads_sim.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/scan.h"
 #include "radio/scan_heard.h"
@@ -1255,6 +1256,8 @@ uint16_t codeplug_channel_count(void)
 
 bool codeplug_channel(uint16_t number, channel_t *out)
 {
+	if (sim_codeplug_unread)
+		return false;
 	const channel_t *e = sim_edit(number);
 	if (e != NULL) {
 		*out = *e;
@@ -1522,6 +1525,8 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 }
 int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
 {
+	if (sim_codeplug_unread)
+		return CODEPLUG_UNREAD;
 	if (sim_wx_fav_dirty) {
 		uint16_t n = sim_wx_fav_stage_len < max ? sim_wx_fav_stage_len : max;
 		if (n != 0)
@@ -1582,6 +1587,8 @@ uint32_t codeplug_serial(void) { return sim_cp_serial; }
 
 bool codeplug_zone(uint16_t index, zone_t *out)
 {
+	if (sim_codeplug_unread)
+		return false;
 	if (index == CODEPLUG_ZONE_ALL) {	// All channels: every channel codeplug_channel reads (codeplug_all_fake.h)
 		memset(out, 0, sizeof *out);
 		strcpy(out->name, "All channels");
@@ -1684,6 +1691,14 @@ void storage_unlock(void) { }
 static radio_view_t view;
 static void load_channel(void);
 static ui_dual_ref_t sim_dual[2];
+
+void ui_svc_save_refused(void)
+{
+	ui_event_t ev;
+	memset(&ev, 0, sizeof ev);
+	ev.kind = UI_EV_SAVE_FAILED;
+	ui_notify(&ev);
+}
 
 // The zone editor's job, run at once. The radio follows its zone through zone_edit's log as the radio core's reload
 // does, and stays on its channel (by number); a refusal is the job's failure toast
@@ -2909,7 +2924,7 @@ static void sim_names_reset(void)
 }
 void ui_svc_name_get(uint8_t which, char out[17])
 {
-	strcpy(out, which < UI_NAME_COUNT ? sim_names[which] : "");
+	strcpy(out, which < UI_NAME_COUNT && !sim_codeplug_unread ? sim_names[which] : "");
 }
 bool ui_svc_name_set(uint8_t which, const char *text)
 {
@@ -4151,6 +4166,7 @@ void ui_svc_next_aes_key(channel_t *c)
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+	sim_codeplug_unread = false;
 #if CONFIG_LCD_CLOCK
 	lcd_resets = 0;
 	lcd_slow = false;
@@ -5533,6 +5549,16 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();
 		return true;
 	}
+	if (strcmp(t, "unread") == 0 && arg != NULL) {	// 1: every read of the codeplug fails; 0: reads work again
+		sim_codeplug_unread = atoi(arg) != 0;
+		return true;
+	}
+#if CONFIG_QUICK_WATCH
+	if (strcmp(t, "qwunread") == 0) {	// the radio's Quick Watch list wasn't read at the start; it reads it when asked
+		sim_quickwatch.unread = true;
+		return true;
+	}
+#endif
 	if (strcmp(t, "cpwrite") == 0 || (strcmp(t, "cpdel") == 0 && arg != NULL) ||
 			(strcmp(t, "zonesize") == 0 && arg != NULL)) {	// the codeplug changes under the radio
 		if (t[2] == 'w') {

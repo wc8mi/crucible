@@ -75,6 +75,7 @@ typedef struct {
 	uint8_t ptt_at;		// marker: where PTT talks (and Auto follows calls)
 	uint32_t marker_guard_ms;	// now_ms when the operator last moved the marker by hand (0 = none)
 	bool marker_frozen;	// slot menu, picker or Last heard is open: Auto does not move the marker
+	bool unread;		// the stored list couldn't be read: empty here, and never written back
 	bool ptt_inhibit;	// Empty, picker, Last heard page, or Missing slot: PTT does not key
 } quickwatch_t;
 

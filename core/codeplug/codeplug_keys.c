@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tables of keyed settings (codeplug_keys.h): the decoding by type, the one walk that applies a table and the batch
 // that writes a change back
 #include <string.h>

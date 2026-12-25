@@ -366,6 +366,13 @@ static bool e_tag_copy_own(void)
 
 	return codeplug_tag_copy(12, 9, &c);
 }
+// Save as new, with the source's tag
+static bool e_ch_copy(void)
+{
+	channel_t c = like(7, "Copy of 7");
+
+	return codeplug_channel_copy(7, a_free_one(), &c) == 0;
+}
 // A mode's save, as its module writes the parameter block: the first bytes from the front, else a whole new tag
 static bool e_tag_save(void)
 {
@@ -413,7 +420,7 @@ static const edit_t edits[] = {
 	E(e_new), E(e_create), E(e_prio), E(e_prio_off), E(e_add_new), E(e_add_like), E(e_ch_plain), E(e_ch_far),
 	E(e_ch_new), E(e_ch_tag), E(e_ch_untag), E(e_ch_delete), E(e_ch_delete_tag), E(e_zone_set), E(e_zone_append),
 	E(e_zone_delete), E(e_contact), E(e_contact_edit), E(e_contact_delete), E(e_list), E(e_quick), E(e_boot),
-	E(e_name), E(e_id), E(e_tag_copy), E(e_tag_copy_own), E(e_tag_save), E(e_tag_remove), E(e_keys),
+	E(e_name), E(e_id), E(e_tag_copy), E(e_tag_copy_own), E(e_ch_copy), E(e_tag_save), E(e_tag_remove), E(e_keys),
 	E(e_key_record), E(e_import), E(e_import_update), E(e_import_channel),
 };
 #define EDITS	(sizeof(edits) / sizeof(edits[0]))

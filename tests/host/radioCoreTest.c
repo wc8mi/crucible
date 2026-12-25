@@ -12,6 +12,7 @@
 #include "board.h"
 #undef board
 extern board_t board;	// what the core's inline helpers read (ref_trim.h): the writable one, defined below
+#include "sim/codeplug_reads_sim.h"
 #include "radio/radio_sm.h"
 #include "codeplug/codeplug_modes.h"
 #if CONFIG_APRS
@@ -773,7 +774,15 @@ static uint32_t cp_serial;
 codeplug_source_t codeplug_source(void) { return source; }
 static uint16_t cp_quick[CODEPLUG_QUICK_KEYS];	// the quick-key slots: the side key assignment
 static bool cp_quick_fail;
-bool codeplug_quick_keys(uint16_t out[CODEPLUG_QUICK_KEYS]) { memcpy(out, cp_quick, sizeof(cp_quick)); return true; }
+bool codeplug_quick_keys(uint16_t out[CODEPLUG_QUICK_KEYS])
+{
+	if (sim_codeplug_unread) {
+		memset(out, 0, sizeof(cp_quick));
+		return false;
+	}
+	memcpy(out, cp_quick, sizeof(cp_quick));
+	return true;
+}
 bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS])
 {
 	if (cp_quick_fail) {
@@ -787,7 +796,7 @@ uint32_t codeplug_serial(void) { return cp_serial; }
 uint16_t codeplug_channel_count(void) { return NCH; }
 bool codeplug_channel(uint16_t n, channel_t *out)
 {
-	if (n < 1 || n > NCH || !used[n]) {
+	if (n < 1 || n > NCH || !used[n] || sim_codeplug_unread) {
 		return false;
 	}
 	*out = chans[n];
@@ -876,6 +885,9 @@ static uint8_t kv_wx_fav[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
 #endif
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
+	if (sim_codeplug_unread) {
+		return CODEPLUG_UNREAD;
+	}
 	if (key == CODEPLUG_KEY_HOME_FN) {
 		if (kv_home_len > 0) {
 			memcpy(buf, kv_home, max < kv_home_len ? max : (uint16_t)kv_home_len);
@@ -1041,7 +1053,12 @@ bool codeplug_set_dmr_id(uint32_t id)
 	cp_serial++;
 	return true;
 }
-void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1]) { line1[0] = line2[0] = 0; }
+static char cp_boot[2][CODEPLUG_NAME_LEN + 1];
+void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1])
+{
+	strcpy(line1, sim_codeplug_unread ? "" : cp_boot[0]);
+	strcpy(line2, sim_codeplug_unread ? "" : cp_boot[1]);
+}
 void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { out[0] = 0; }
 #if CONFIG_APRS_AFSK
 // APRS (radioCoreTestAprs): no APRS channel in the codeplug
@@ -1056,7 +1073,12 @@ bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz) { return false; }
 void hostlink_set_tnc(const hostlink_tnc_t *tnc) { (void)tnc; }
 #endif
 bool codeplug_set_radio_name(const char *name) { (void)name; return false; }
-bool codeplug_set_boot_text(const char *line1, const char *line2) { (void)line1; (void)line2; return false; }
+bool codeplug_set_boot_text(const char *line1, const char *line2)
+{
+	strcpy(cp_boot[0], line1);
+	strcpy(cp_boot[1], line2);
+	return true;
+}
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
 	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
@@ -10395,6 +10417,110 @@ static void test_number_keys(void)
 #endif
 }
 
+// A codeplug read that fails under the UI's writes (docs/spec/codeplug-settings.md 7): refused with the message of a
+// failed save, nothing written, and the same change works once reads do
+static bool refused(void)
+{
+	bool r = n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && last_ev.why != TR_NONE;
+
+	n_ev = 0;
+	return r;
+}
+
+static void test_ui_unread(void)
+{
+	storage_job_poll();
+	n_ev = 0;
+
+	// The boot lines are one record: the line not typed is read again when the other is saved
+	strcpy(cp_boot[0], "One");
+	strcpy(cp_boot[1], "Two");
+	sim_codeplug_unread = true;
+	CHECK(ui_svc_name_set(UI_NAME_BOOT1, "New"));
+	storage_job_poll();
+	CHECK(refused() && !strcmp(cp_boot[0], "One") && !strcmp(cp_boot[1], "Two"));
+	sim_codeplug_unread = false;
+	CHECK(ui_svc_name_set(UI_NAME_BOOT1, "New"));
+	storage_job_poll();
+	CHECK(n_ev == 0 && !strcmp(cp_boot[0], "New") && !strcmp(cp_boot[1], "Two"));
+	cp_boot[0][0] = cp_boot[1][0] = '\0';
+
+	// Side keys: the other keys' slots would be written back empty
+	uint16_t slots[CODEPLUG_QUICK_KEYS];
+	cp_quick[0] = KEYASSIGN_MARKER;
+	cp_quick[1] = KEYFN_SCAN;
+	cp_quick[2] = KEYFN_ZONE_UP << 8;
+	memcpy(slots, cp_quick, sizeof slots);
+	cp_serial++;
+	sim_codeplug_unread = true;
+	ui_svc_keys_poll();
+	CHECK(!ui_svc_setting_set(UI_SET_KEY_FIRST, KEYFN_POWER) && refused());
+	ui_svc_keys_poll();
+	storage_job_poll();
+	CHECK(n_ev == 0 && !memcmp(cp_quick, slots, sizeof slots));
+	sim_codeplug_unread = false;
+	CHECK(ui_svc_setting_set(UI_SET_KEY_FIRST, KEYFN_POWER));
+	ui_svc_keys_poll();
+	storage_job_poll();
+	CHECK(n_ev == 0 && cp_quick[1] == KEYFN_POWER && cp_quick[2] == KEYFN_ZONE_UP << 8);
+
+	// Number keys: the same, and an old 9 key is not moved on a record that couldn't be read
+	uint8_t rec[2] = { UI_HOME_FN_SCAN, UI_HOME_FN_MONITOR };
+	memcpy(kv_home, rec, sizeof rec);
+	kv_home_len = sizeof rec;
+	kv_serial++;
+	sim_codeplug_unread = true;
+	CHECK(!ui_svc_setting_set(UI_SET_HOME_FN + 3, UI_HOME_FN_SCAN) && refused());
+	ui_svc_home_keys_poll();
+	storage_job_poll();
+	CHECK(n_ev == 0 && kv_home_len == sizeof rec && !memcmp(kv_home, rec, sizeof rec));
+	sim_codeplug_unread = false;
+	CHECK(ui_svc_setting_set(UI_SET_HOME_FN + 3, UI_HOME_FN_SCAN));
+	ui_svc_home_keys_poll();
+	storage_job_poll();
+	CHECK(n_ev == 0 && kv_home[0] == UI_HOME_FN_SCAN && kv_home[1] == UI_HOME_FN_MONITOR &&
+	      kv_home[3] == UI_HOME_FN_SCAN);
+	kv_home_len = -1;
+	kv_serial++;
+	settings_begin()->nxdn_flags &= (uint8_t)~SETTINGS_HOME_KEY9_DISPLAY;
+	settings_end(hal_millis());
+	sim_codeplug_unread = true;
+	(void)ui_svc_setting_get(UI_SET_HOME_FN);
+	CHECK(!key9_settled());
+	sim_codeplug_unread = false;
+	kv_serial++;
+	(void)ui_svc_setting_get(UI_SET_HOME_FN);
+	CHECK(key9_settled() == ui_home_fn_built(UI_HOME_FN_SATELLITE));	// without passes there is nothing to move
+
+	// A copy of a stored channel in a digital mode: the tag it takes along can't be read. The number stays free
+	setup_codeplug();
+	bool had = used[7];
+	used[7] = false;
+	channel_t copy = chans[3];
+	copy.kind = CODEPLUG_KIND_DMR_AES + 1u;	// a mode without a module of its own here
+	copy.aes_ref = 0;
+	int w = cp_writes;
+	sim_codeplug_unread = true;
+	CHECK(ui_svc_write_channel(7, &copy, 3));
+	storage_job_poll();
+	CHECK(refused() && cp_writes == w && !used[7]);
+	sim_codeplug_unread = false;
+	used[7] = had;
+
+	// This channel saved as shown: read first, for what the screens can't change
+	start();
+	sim_codeplug_unread = true;
+	w = cp_writes;
+	n_ev = 0;
+	if (ui_svc_save_channel()) {
+		storage_job_poll();
+		CHECK(refused());
+	}
+	CHECK(cp_writes == w);
+	sim_codeplug_unread = false;
+	n_ev = 0;
+}
+
 #if CONFIG_YSF
 // WIRES-X favorites storage glue (ui_svc_storage.c -> CODEPLUG_KEY_YSF_WX_FAV): stage, poll/commit, reload after
 // simulated reboot, remove-all, write failure, and foreign codeplug drop
@@ -10403,7 +10529,10 @@ static void test_wx_fav_storage(void)
 	kv_wx_fav_len = -1;
 	kv_wx_fav_fail = false;
 	uint8_t out[UI_WX_FAV_MAX * UI_WX_FAV_REC_BYTES];
-	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == -1);
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == CODEPLUG_ABSENT);
+	sim_codeplug_unread = true;	// not "no list": the Favorites screen saves none then
+	CHECK(ui_svc_ysf_wx_fav_load(out, sizeof out) == CODEPLUG_UNREAD);
+	sim_codeplug_unread = false;
 
 	uint8_t rec[2 * UI_WX_FAV_REC_BYTES];
 	memset(rec, 0, sizeof rec);
@@ -22960,6 +23089,7 @@ int main(void)
 	test_soft_volume();
 	test_side_keys();
 	test_number_keys();
+	test_ui_unread();
 #if CONFIG_YSF
 	test_wx_fav_storage();
 #endif

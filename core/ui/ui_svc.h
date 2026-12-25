@@ -206,6 +206,8 @@ bool ui_svc_save_channel(void);
 // codeplug storage in this build
 void ui_svc_next_aes_key(channel_t *ch);
 bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from);
+// An edit refused before it became a storage job, because what it depends on can't be read: the failed save's message
+void ui_svc_save_refused(void);
 #if CONFIG_YSF
 // This radio's YSF radio ID (radio_ysf_rid): five characters, made from the MCU's unique ID. weak (may be
 // NULL): it comes from the fallback, so it may not be unique (docs/spec/ysf.md 6)
@@ -225,6 +227,8 @@ bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan);
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
+// The buffer's length, CODEPLUG_ABSENT without a list, or CODEPLUG_UNREAD: then a change is refused with
+// ui_svc_save_refused, for it would write back a list without the rooms stored
 int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max);
 bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len);
 uint8_t ui_svc_ysf_wx_fav_serial(void);

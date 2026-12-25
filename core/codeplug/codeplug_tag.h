@@ -77,6 +77,11 @@ bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch);
 // Remove channel number's tag; true when none is left
 bool codeplug_tag_remove(uint16_t number);
 
+// A copy of the channel at from, written at to (a free number) as ch, with from's tag. 0: done. CODEPLUG_ABSENT:
+// written, but its tag was not (from has none of ch's kind, or the write failed), so it is a receive-only stand-in.
+// CODEPLUG_UNREAD: not known what is there, so nothing is written, and a new channel written before that showed is
+// removed again
+int codeplug_channel_copy(uint16_t from, uint16_t to, const channel_t *ch);
 // Whether a tag is stored at number, for a caller that writes: 0 or more yes, CODEPLUG_ABSENT, or CODEPLUG_UNREAD.
 // Looks again when the last look for tags failed
 int codeplug_tag_look(uint16_t number);

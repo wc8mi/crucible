@@ -7368,6 +7368,7 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 			quickwatch_unpack(&sm->quickwatch, buf, (uint16_t)len);
 		} else {
 			quickwatch_clear(&sm->quickwatch);
+			sm->quickwatch.unread = len == CODEPLUG_UNREAD;
 		}
 		break;
 	}

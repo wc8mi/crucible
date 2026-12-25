@@ -130,6 +130,7 @@ WEAK void ui_svc_poll(void)
 }
 WEAK void ui_svc_keys_poll(void) { }
 WEAK void ui_svc_home_keys_poll(void) { }
+WEAK void ui_svc_save_refused(void) { }
 WEAK int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max) { (void)buf; (void)max; return -1; }
 WEAK bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len) { (void)buf; (void)len; return true; }
 WEAK uint8_t ui_svc_ysf_wx_fav_serial(void) { return 0; }

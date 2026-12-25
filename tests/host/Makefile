@@ -563,7 +563,7 @@ RCORE   := $(CORE)/audio/rx_agc.c $(CORE)/audio/mic_test.c radioCoreTest.c $(COR
            $(CORE)/radio/radio_hotspot.c $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c \
            $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(CORE)/hotspot/dmrDataFrame.c \
            $(CORE)/hotspot/hotspotSfr.c $(CORE)/dmr/sfrRunner.c $(CORE)/dmr/sfr.c \
-           $(CORE)/ui/ui_svc_radio.c $(CORE)/ui/ui_svc_storage.c $(CORE)/ui/ui_svc_data.c \
+           $(CORE)/ui/ui_svc_radio.c $(CORE)/ui/ui_svc_storage.c $(CORE)/codeplug/codeplug_copy.c $(CORE)/ui/ui_svc_data.c \
            $(CORE)/ui/ui_svc_emergency.c $(CORE)/input/keyassign.c sim/sim_flash.c \
            $(CORE)/debuglink/debuglink_view_radio.c $(CORE)/debuglink/dl_fmt.c $(CORE)/codeplug/zone_edit.c \
            $(CORE)/radio/pa_sweep.c $(CORE)/radio/pa_keyrun.c sim/theme_pack_sim.c \
@@ -2825,7 +2825,8 @@ run-zimport: zoneImportTest zoneImportModesTest zoneImportNxdnTest
 
 # Every edit of the codeplug with each of its flash reads failing, once and lasting: no and unchanged, or yes and right
 TESTS   += codeplugUnreadTest
-CPUNREAD := $(filter-out %/storage.c,$(ZIMPORT)) $(CORE)/codeplug/codeplug_records.c $(CORE)/codeplug/codeplug_keys.c
+CPUNREAD := $(filter-out %/storage.c,$(ZIMPORT)) $(CORE)/codeplug/codeplug_records.c $(CORE)/codeplug/codeplug_keys.c \
+            $(CORE)/codeplug/codeplug_copy.c
 codeplugUnreadTest: codeplugUnreadTest.c $(CPUNREAD) $(CORE)/storage/storage.c \
                     $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -o $@ codeplugUnreadTest.c $(CPUNREAD)

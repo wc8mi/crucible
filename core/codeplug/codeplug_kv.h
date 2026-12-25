@@ -67,7 +67,8 @@ typedef enum {
 } codeplug_kv_state_t;
 
 // The value's length (at most max bytes are copied to buf), CODEPLUG_ABSENT when the key is absent or the area isn't
-// valid, or CODEPLUG_UNREAD when a flash read failed: a writer that needs the value then changes nothing. Each call checks the whole area: to read several keys, walk them with codeplug_kv_next
+// valid, or CODEPLUG_UNREAD when a flash read failed: a writer that needs the value then changes nothing. Each call
+// checks the whole area: to read several keys, walk them with codeplug_kv_next
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max);
 // A value that is a DMR ID: false when absent, empty, not a scalar or above CODEPLUG_DMR_ID_MAX (as if absent)
 bool codeplug_kv_get_id(uint16_t key, uint32_t *id);

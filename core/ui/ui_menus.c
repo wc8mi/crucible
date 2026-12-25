@@ -25,6 +25,7 @@
 #include "radio/mode_search.h"
 #include "text_edit.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_got.h"
 #include "codeplug/codeplug_modes.h"
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
@@ -2986,16 +2987,31 @@ static bool chlist_tune(uint16_t num)
 	return false;
 }
 
+#if CONFIG_CHANNEL_EDIT
+// A channel number to save a new channel at. 0: none, and the operator is told whether the codeplug is full or couldn't
+// be read
+static uint16_t ced_free_channel(void)
+{
+	uint32_t faults = codeplug_read_faults();
+	uint16_t num = codeplug_free_channel();
+	if (codeplug_read_faults() != faults) {
+		ui_svc_save_refused();
+		return 0;
+	}
+	if (num == 0)
+		ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
+	return num;
+}
+#endif
+
 static void chlist_select(uint16_t i, bool hold)
 {
 	(void)hold;
 #if CONFIG_CHANNEL_EDIT
 	if (ui_filter_raw(i) == 0) {
-		uint16_t num = codeplug_free_channel();
-		if (num == 0) {
-			ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
+		uint16_t num = ced_free_channel();
+		if (num == 0)
 			return;
-		}
 		ced_from_current = true;
 		ui_push(SCR_CHANNEL, num);
 		return;
@@ -3447,7 +3463,7 @@ static void ced_build(void)
 	}
 }
 
-static void chinfo_enter(void)
+static void chinfo_read(void)
 {
 	ced_num = ui_frame()->arg;
 #if CONFIG_CHANNEL_EDIT
@@ -3490,6 +3506,20 @@ static void chinfo_enter(void)
 	ced_air_read(ced_num, &ced_ch);
 #if CONFIG_CHANNEL_EDIT
 	ced_orig = ced_ch;
+#endif
+}
+
+static void chinfo_enter(void)
+{
+	uint32_t faults __attribute__((unused)) = codeplug_read_faults();
+	chinfo_read();
+#if CONFIG_CHANNEL_EDIT
+	// Defaults stand in for what couldn't be read, and Save would store them: the form stays empty until it is opened
+	// again
+	if (codeplug_read_faults() != faults) {
+		ced_num = 0;
+		ui_svc_save_refused();
+	}
 #endif
 }
 
@@ -4053,11 +4083,9 @@ static void ced_save(bool as_new)
 		ui_toast(TR(CHAN_TOAST_NO_CHANGES, "No changes to save"));
 		return;
 	}
-	uint16_t num = as_new ? codeplug_free_channel() : ced_num;
-	if (num == 0) {
-		ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
+	uint16_t num = as_new ? ced_free_channel() : ced_num;
+	if (num == 0)
 		return;
-	}
 	// Writing a stored channel of a kind as a plain one or one of another kind replaces its tag: the system it names,
 	// its NAC or RAN, its fallback. Never without asking (a new channel takes nothing away)
 	if (!as_new && !ced_new && ced_orig.kind != CODEPLUG_KIND_NONE && ced_ch.kind != ced_orig.kind && !ced_drop_ok) {
@@ -4932,11 +4960,24 @@ static const ui_scr_def_t contact_edit_screen = {
 // job has run
 
 static zone_t ze_z;
+static bool ze_unread;		// the zone couldn't be read: ze_z is empty, and nothing is changed from it
 
 static void ze_read(void)
 {
-	if (!codeplug_zone(ze_zone, &ze_z))
+	int got = codeplug_zone_got(ze_zone, &ze_z);
+	ze_unread = got == CODEPLUG_UNREAD;
+	if (got < 0)
 		memset(&ze_z, 0, sizeof ze_z);
+}
+
+// Before a change: the zone is known, read again here if it wasn't. False: the operator has been told
+static bool ze_known(void)
+{
+	if (ze_unread)
+		ze_read();
+	if (ze_unread)
+		ui_svc_save_refused();
+	return !ze_unread;
 }
 
 static const char *ze_title(void) { return ze_z.name; }
@@ -5015,7 +5056,7 @@ static void zchan_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	uint16_t pos = ui_frame()->arg;
-	if (pos >= ze_z.count)
+	if (!ze_known() || pos >= ze_z.count)
 		return;
 	uint16_t num = ze_z.channels[pos];
 	if (i == ZC_UP || i == ZC_DOWN) {
@@ -5041,9 +5082,9 @@ static void zchan_select(uint16_t i, bool hold)
 		sb_u32(&b, ze_z.count, 1);
 		ui_toast(ze_msg);
 	} else if (i == ZC_COPY) {
-		uint16_t free = codeplug_free_channel();
+		uint16_t free = ced_free_channel();
 		if (free == 0) {
-			ui_toast(TR(TOAST_NO_FREE_CHANNEL, "No free channel"));
+			return;
 		} else if (ze_z.count >= codeplug_zone_capacity()) {
 			ui_toast(TR(ZONE_TOAST_FULL, "Zone full"));
 		} else {
@@ -5154,6 +5195,8 @@ static void zpick_select(uint16_t i, bool hold)
 	(void)hold;
 	uint16_t num = (uint16_t)(ui_filter_raw(i) + 1u);
 	const radio_view_t *v = ui_view();
+	if (!ze_known())
+		return;		// an empty zone's end would be its first position
 	if (ze_z.count >= codeplug_zone_capacity()) {
 		ui_toast(TR(ZONE_TOAST_FULL, "Zone full"));
 		return;
@@ -5203,6 +5246,10 @@ static void chz_item(uint16_t i, ui_item_t *it)
 static void chz_select(uint16_t i, bool hold)
 {
 	(void)hold;
+	if (codeplug_zone_got(i, &ui_tmp_zone) == CODEPLUG_UNREAD) {
+		ui_svc_save_refused();
+		return;
+	}
 	int at = chz_pos(i);
 	if (at == -2)
 		return;
@@ -5295,6 +5342,8 @@ static void zones_new(void)
 static void zopt_select(uint16_t i, bool hold)
 {
 	(void)hold;
+	if (!ze_known())
+		return;
 	if (i == ZO_RENAME) {
 		strcpy(ze_name, ze_z.name);
 		ui_text_open(ze_name, CODEPLUG_NAME_LEN);
@@ -6175,14 +6224,21 @@ static void dmr_id_select(uint16_t i, bool hold)
 	if (i >= MY_COUNT)
 		return;
 #if CONFIG_DSTAR && CONFIG_APRS && CONFIG_POSITION
+	uint32_t before = codeplug_read_faults();
 	if (i == MY_DSTAR_DPRS) {
-		if (!ui_svc_set_dstar_dprs(!ui_svc_dstar_dprs()))
+		bool on = !ui_svc_dstar_dprs();
+		if (codeplug_read_faults() != before)
+			ui_svc_save_refused();	// the opposite of what isn't known
+		else if (!ui_svc_set_dstar_dprs(on))
 			ui_toast(TR(TOAST_BUSY_SAVING, "Busy saving: try again"));
 		return;
 	}
 #if CONFIG_DSTAR_TX
 	if (i == MY_DSTAR_DPRS_TX) {
-		if (!ui_svc_set_dstar_dprs_tx(!ui_svc_dstar_dprs_tx()))
+		bool on = !ui_svc_dstar_dprs_tx();
+		if (codeplug_read_faults() != before)
+			ui_svc_save_refused();
+		else if (!ui_svc_set_dstar_dprs_tx(on))
 			ui_toast(TR(TOAST_BUSY_SAVING, "Busy saving: try again"));
 		return;
 	}
@@ -6195,7 +6251,12 @@ static void dmr_id_select(uint16_t i, bool hold)
 	}
 #endif
 #if CONFIG_CHANNEL_EDIT
+	uint32_t faults = codeplug_read_faults();
 	ui_svc_name_get(my_names[i], my_text);
+	if (codeplug_read_faults() != faults) {
+		ui_svc_save_refused();	// an empty field kept would remove the text stored
+		return;
+	}
 	my_text_row = (uint8_t)i;
 	my_text_serial = codeplug_serial() - 1u;	// shown from the codeplug until it is kept
 	ui_text_open(my_text, my_names[i] == UI_NAME_RADIO ? CODEPLUG_RADIO_NAME_LEN :
