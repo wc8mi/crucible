@@ -18373,6 +18373,35 @@ static void lha_background(const lha_mode_t *m, const lha_case_t *c)
 	aud.feed = true;
 }
 
+// OK while the end of a timed-out call is still on air: refused whole, and the target in force stays. Never a jump that
+// loses its target once the call is off
+static void lha_ending(const lha_mode_t *m, const lha_case_t *c)
+{
+	lha_tune(sm.lh[0].serial, false);
+	const radio_override_t to = sm.view.lh_to;
+	const uint8_t tunes = sm.view.lh_tunes, seq = sm.view.ptt_refused_seq;
+	const uint16_t tot = sm.view.tot_s;
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(sm.view.state == RS_TX && to.owner == RADIO_OVERRIDE_JUMP);
+	sm.view.tot_s = 1;
+	for (int i = 0; i < 400 && sm.view.state == RS_TX; i++) {
+		run(5);
+	}
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state != RS_TX && sm.air_tx);
+	radio_req_last_heard_tune(sm.lh[0].serial, RADIO_LH_GO, 9);
+	CHECK(sm.view.lh_ack == 9 && sm.view.lh_tunes == tunes && sm.view.ptt_refused_seq == (uint8_t)(seq + 1));
+	sm.view.tot_s = tot;
+	run(1000);
+	CHECK(!sm.air_tx && memcmp(&to, &sm.view.lh_to, sizeof to) == 0);
+	CHECK(lha_calls(m, c->dst, c->to, false, c->sent));
+	lha_tune(sm.lh[0].serial, false);
+	CHECK(sm.view.lh_tunes == (uint8_t)(tunes + 1) && lha_calls(m, c->dst, c->to, false, c->sent));
+	req(RREQ_CLEAR_TEMP, 0);
+	run(200);
+}
+
 static void lha_run(const lha_mode_t *m, const lha_case_t *cases, unsigned n)
 {
 	for (unsigned i = 0; i < n; i++) {
@@ -18424,6 +18453,9 @@ static void lha_run(const lha_mode_t *m, const lha_case_t *cases, unsigned n)
 	aud.feed = true;
 	lha_put(m, c);
 	run(50);
+	lha_ending(m, c);
+	req(RREQ_ZONE_POS, 0);
+	run(100);
 	uint8_t seq = sm.view.ptt_refused_seq;
 	lha_tune(sm.lh[0].serial, true);
 	if (m->reply) {

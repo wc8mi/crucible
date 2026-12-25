@@ -13595,6 +13595,11 @@ static bool lh_tune_busy(const radio_sm_t *sm)
 		return true;
 	}
 #endif
+#if CONFIG_AIR
+	if (sm->air_tx) {
+		return true;	// the end of a timed-out call is still on air, with the target before
+	}
+#endif
 #if CONFIG_REPEATER_OPERATION
 	if (sm->view.repeater_operation != RADIO_REPEATER_NORMAL) {
 		return true;
