@@ -5061,12 +5061,28 @@ static void test_last_heard_focus_watch(void)
 				}
 				const uint8_t seq = sm.view.ptt_refused_seq;
 				if (dmr) {
+					// The contact's screen names no temporary target, so the one drawn last is an old one
+					screen_auto = false;
+					sm.shown.to++;
 					lh_tx_t t = lh_key();
+					screen_auto = true;
 					CHECK(t.keyed && t.hz == 438500000 && t.dst == 77);
 				} else {
-					CHECK(lh_ptt_works() && hw.tx_hz == chans[1].tx_hz);
+					// The contact means nothing to the FM channel, whatever mode the receiver is on
+					screen_auto = false;
+					sm.shown.to++;
+					const int calls = hw.tx_calls;
+					req(RREQ_PTT, 1);
+					run(300);
+					CHECK(hw.tx_calls == calls && sm.view.ptt_refused_seq == (uint8_t)(seq + 1));
+					req(RREQ_PTT, 0);
+					screen_auto = true;
+					run(50);
+					if (how != ZONE) {
+						CHECK(lh_ptt_works() && hw.tx_hz == chans[1].tx_hz);
+					}
 				}
-				CHECK(sm.view.ptt_refused_seq == seq);
+				CHECK(sm.view.ptt_refused_seq == (uint8_t)(seq + !dmr));
 				if (how == ZONE) {
 					break;		// PTT ended the scan
 				}
