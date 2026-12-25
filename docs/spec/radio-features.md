@@ -213,9 +213,9 @@ channel as loaded.
 
 | Case, on any channel | Result |
 |---|---|
-| Off the air, the codeplug or the settings changed and the radio has not read them again yet | Read at the press, then sent with the new settings |
+| Off the air, the codeplug or the settings changed and the radio has not read them again yet | Read at the press. Sent with the new settings when it is still the channel drawn, refused when it is another one (2.2d) |
 | The codeplug can't be read (a zone write in progress) | Refused. The next press sends once the write is done |
-| The channel shown was deleted, or another channel has its place | Refused, and the screen shows the channel now there. The next press sends on it |
+| The channel shown was deleted, or another channel has its place or its number | Refused, and the screen shows the channel now there. Once it is drawn, the next press sends on it (2.2d) |
 | Pressed again while a digital call that timed out or failed is still ending | The press waits. If PTT is still held when the old call is done, the press goes on as a new one, on the channel as stored by then. If PTT was released, nothing keys |
 
 While a scan, Quick Watch or dual watch runs, `talk_here` then finds the channel:
@@ -226,8 +226,9 @@ While a scan, Quick Watch or dual watch runs, `talk_here` then finds the channel
 | Quick Watch, marked slot unreadable or its tune gave another channel | Refused; Quick Watch goes on. The next press sends once the marker is on a slot that can be tuned |
 | Quick Watch, no slot filled | Refused; Quick Watch goes on |
 | Dual watch, the selected channel can't be read | The watch ends and the press is refused |
+| Quick Watch or dual watch, the slot's or the pane's number holds another channel than the one drawn | Refused; the new one is loaded and the watch goes on. The next press after the redraw sends on it (2.2d) |
 | Dual watch, another channel now at the selected one's position | Refused; the watch goes on until the UI sends the pair's new positions, after PTT is released |
-| Off the air, the codeplug changed and the radio has not read it again yet | Read at the press (`codeplug_follow`, the poll's own reload), then as above: a channel left alone or edited sends at once with its stored settings. A search ended by the reload is refused, since it has no channel to go back to |
+| Off the air, the codeplug changed and the radio has not read it again yet | Read at the press (`codeplug_follow`, the poll's own reload), then as above: a channel left alone sends at once, and so does one whose settings changed but not its name, frequencies or mode (2.2d). It sends with its stored settings. A search ended by the reload is refused, since it has no channel to go back to |
 | Pressed again while the last FM transmission ends (roger beep, MDC ID, tail) | It goes on, on the channel loaded, whatever the codeplug says by then (below). Were the watch on another channel, it would end there, and the press would start its own transmission or be refused |
 | Pressed again while a digital transmission ends | The same, but refused were the watch on another channel: the ending one can't be retuned. The next press sends |
 | Pressed while VOX or a tone burst has the transmitter | PTT takes the transmission over, on the channel loaded. Were the watch on another channel, it would end, and the press would start its own |
@@ -242,7 +243,7 @@ waits for a codeplug write in progress with the transmitter keyed.
 | Changed during the transmission | PTT pressed again before it ends | Once off the air |
 |---|---|---|
 | Another channel, zone positions, a zone write in progress | Goes on | The codeplug is read when no write is in progress. Dual watch then refuses until the UI sends the pair's new positions, as above |
-| This channel's name, frequency, mode, tones, power, contact or any other field | Goes on with the settings loaded | The next press uses the new ones |
+| This channel's name, frequency, mode, tones, power, contact or any other field | Goes on with the settings loaded | The next press uses the new ones. After a new name, frequency or mode, a press before the screen shows it is refused (2.2d) |
 | This channel deleted | Goes on with the settings loaded | Quick Watch refuses until the marker is on a slot that can be tuned; dual watch ends |
 | A change for now (power, bandwidth) made on the radio | Goes on | The change stays |
 
@@ -492,6 +493,36 @@ channel switch with fixed positions shows no message; the radio goes to its posi
 **Host control.** Rig control keeps the latest frequency until the lock ends and rejects a mode
 ([tcp-services.md](tcp-services.md) 6). Web control answers 409 (8 there). A debug link request is answered as
 queued, and the radio refuses it.
+
+### 2.2d The channel PTT keys is the one drawn
+
+A channel number doesn't identify a channel. A codeplug write can delete channel 12 and store another one as 12, and it
+stores the records before `codeplug_serial()` moves. So `talk_here` compares what is loaded with what the screen drew.
+
+`codeplug_channel_id()` is a hash of the stored name, the receive and transmit frequency and the kind (the mode of a
+channel without a kind). Other fields are not in it: a new talkgroup, code, tone, bandwidth or power is the same channel,
+and the press uses the new setting (2). The codeplug format doesn't change.
+
+| Who | What |
+|---|---|
+| The radio core | `view.ch_id`: the id of the record loaded (0 on a VFO) |
+| The UI, after each frame it sent to the display | `radio_req_shown(place, number, id)` for each place whose channel changed. Place 0 is the main screen (also a zone scan), 1 and up the dual watch panes or the Quick Watch slots |
+| `talk_here` (`shown_loaded`) | Refuses the press when the place that names the channel holds this number with another id |
+
+| Case | First press | Next press |
+|---|---|---|
+| The number holds another channel, whether the radio read it before the press or at it | Refused, nothing keyed. The channel is loaded, so the screen draws it | After the redraw: keys the channel now shown |
+| The record changed, the serial has not moved, and the channel is still loaded as drawn | Keys the channel drawn | After the serial moved: as above |
+| The channel was deleted and the reload went to another one | Refused | After the redraw: keys the channel now shown |
+| The user moved to another channel and presses before it is drawn | Keys the channel the user chose | |
+
+VOX, the host and the tone burst are checked the same way. A refused press stays refused while it is held. VOX waits for
+a pause in the voice, so speech that began on the old channel doesn't key the new one. A press that takes over a
+transmission still ending, and a DMR Emergency hot mic, go out on the channel loaded, as in 2.
+
+A dual watch pane keeps the settings the radio last had on its channel, and so does the radio core. Both drop them when
+the id differs, so a pane never shows one channel's name with another's frequency. A Quick Watch slot whose stored record
+is not the channel loaded under the same number is reported with id 0, so PTT is refused until the two agree.
 
 ### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
 
