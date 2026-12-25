@@ -29,7 +29,7 @@ observe = module.observe
 
 
 class Spy:
-    """Allows view(), features(), link.view() and link.chip_reg(); anything else, on the radio or its link, fails."""
+    """Allows view(), version(), link.view() and link.chip_reg(); anything else, on the radio or its link, fails."""
 
     def __init__(self, **state):
         self.s = {"state": "idle", "mode": "dmr", "hotspot": "0", "scan": "off", "scan_phase": "listen", "dual.a": "-", "p25.on": "0",
@@ -47,14 +47,23 @@ class Spy:
         self.s.update(state)
         self.reads, self.flip_after_reg = 0, None
         self.built = {"P25"}
+        self.version_board = None       # VERSION's board= when it is not the board view's
         self.asked = []                 # every section list view() was asked for
         self.no_trunk_section = False
         self.trunk_error = False        # a status the trunk section's read fails with (None: no answer at all)
         self.section_errors = {}        # section: the status its read fails with (None: no answer at all)
         self.link = self
 
-    def features(self):
-        return set(self.built)
+    def version(self, fresh=False):
+        """VERSION of the same build the views describe: the modes of self.built and a name for each built section.
+        self.built == {""} is a reply without features="""
+        assert fresh, "the observation test must read VERSION now, not the link's cache"
+        names = set(self.built)
+        if names != {""}:
+            names |= {name for name, key in (("SCAN", "scan.built"), ("APRS", "aprs.built"),
+                                             ("DMR_ROAMING", "roam.built")) if self.s.get(key) == "1"}
+            names |= {"HOTSPOT"} if "hs.built" not in self.s else set()
+        return {"board": self.version_board or self.s.get("board.name", "Radio"), "features": ",".join(sorted(names))}
 
     def view(self, sections=None):
         self.reads += 1
@@ -82,7 +91,7 @@ class Spy:
 @pytest.fixture(autouse=True)
 def rf_b(monkeypatch):
     monkeypatch.setattr(module, "SETTLE_S", 0)
-    monkeypatch.setattr(module, "diag_lines", lambda radio: ["x rf B"])
+    monkeypatch.setattr(module, "diag_lines", lambda radio: ["flash 1A2B3C cal factory rf B"])
 
 
 def test_dmr_channel_is_observed_and_nothing_is_sent():
@@ -471,7 +480,7 @@ class CutCore(Spy):
     def view(self, sections=None):
         out = super().view(sections)
         if "core" not in (sections or ()):
-            return out
+            return {k: v for k, v in out.items() if k not in self.core}     # the core reply's keys are its own
         return {**out, **self.core} if len(sections) > 1 else dict(self.core)
 
 
@@ -717,9 +726,9 @@ class Failing(Spy):
             self._fail(s)
         return super().view(sections)
 
-    def features(self):
-        self._fail("features()")
-        return super().features()
+    def version(self, fresh=False):
+        self._fail("version")
+        return super().version(fresh)
 
     def chip_reg(self, chip, reg):
         self._fail("register")
@@ -727,7 +736,7 @@ class Failing(Spy):
 
 
 P25 = {"mode": "p25", "p25.on": "1"}
-READS = [("core", 4), ("features", 4), ("board", 4), ("p25", 4), ("features()", 4), ("register", 2)]
+READS = [("core", 4), ("features", 4), ("board", 4), ("p25", 4), ("version", 4), ("register", 2)]
 
 
 @pytest.mark.parametrize("lost", LOST)
@@ -814,7 +823,8 @@ def test_a_reply_without_what_every_build_sends_is_no_reply(state, gone):
 
 
 @pytest.mark.parametrize("key,value", [("board.name", ""), ("board.variant_mismatch", "2"),
-                                       ("board.variant_mismatch", ""), ("scan.built", "2"), ("scan.led", "on")])
+                                       ("board.variant_mismatch", ""), ("scan.built", "2"), ("scan.led", "on"),
+                                       ("scan.led", "2")])
 def test_a_board_or_scan_value_no_firmware_sends_skips(key, value):
     with pytest.raises(Skipped, match=r"\[state\]"):
         observe(Spy(**{key: value}))
@@ -841,9 +851,13 @@ def test_counters_cut_from_the_end_are_still_judged(gone):
 
 
 @pytest.mark.parametrize("lines,kind", [
-    (["flash 1 cal stored rf A"], "no_hw"), (["flash 1 cal stored rf -"], "state"),
-    (["flash 1 cal stored"], "state"), (["flash 1 cal stored rf C"], "state"), (["flash 1 cal stored rf "], "state"),
-    (["flash 1 cal stored rf B", "flash 1 cal stored rf A"], "state"),
+    (["flash 1A2B3C cal factory rf A"], "no_hw"), (["flash 1A2B3C cal copy rf -"], "state"),
+    (["flash 1A2B3C cal none"], "state"), (["flash 1A2B3C cal factory rf C"], "state"),
+    (["flash 1A2B3C cal factory rf "], "state"), (["x rf B"], "state"), (["rf B"], "state"),
+    (["flash 1A2B3C cal stored rf B"], "state"), (["flash 1A2B3C cal factory rf B extra"], "state"),
+    (["flash 1A2B3 cal factory rf B"], "state"),
+    (["flash 1A2B3C cal factory rf B", "flash 1A2B3C cal factory rf A"], "state"),
+    (["flash 1A2B3C cal factory rf B", "x rf B"], "state"),
 ])
 def test_the_rf_record_says_which_hardware_or_nothing(monkeypatch, lines, kind):
     monkeypatch.setattr(module, "diag_lines", lambda radio: ["summary"] + lines)
@@ -851,3 +865,74 @@ def test_the_rf_record_says_which_hardware_or_nothing(monkeypatch, lines, kind):
     r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
     with pytest.raises(Skipped, match=rf"\[{kind}\]"):
         observe(r)
+
+
+# ── the replies against each other: nothing is combined before it agrees ────────────────────────────────────────────
+class Differs(Spy):
+    """One section (or VERSION's feature list) says something else than the others"""
+
+    def __init__(self, section=None, changed=None, built=None, **state):
+        super().__init__(**state)
+        self.section, self.changed, self.listed = section, changed or {}, built
+
+    def view(self, sections=None):
+        out = super().view(sections)
+        return {**out, **self.changed} if self.section in (sections or ()) else out
+
+    def version(self, fresh=False):
+        out = super().version(fresh)
+        return out if self.listed is None else {**out, "features": self.listed}
+
+
+@pytest.mark.parametrize("section, changed", [
+    ("scan", {"scan.built": "0"}), ("features", {"scan.built": "0"}), ("features", {"state": "tx"}),
+    ("roam", {"scan": "zone"}), ("hotspot", {"mode": "dmr"}), ("p25", {"rx_hz": "1"}), ("p25_trunk", {"p25.tx": "1"}),
+])
+def test_two_replies_that_disagree_on_a_key_are_never_judged(section, changed):
+    r = Differs(section, changed, **P25)
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match=r"\[state\] .*in one reply"):
+        observe(r)
+    assert observe(Spy(**P25)) == ("p25", 0x3028)
+
+
+@pytest.mark.parametrize("features", [
+    "P25", "P25,SCAN,HOTSPOT,APRS", "P25,SCAN,APRS,DMR_ROAMING", "P25,HOTSPOT,APRS,DMR_ROAMING",
+])
+def test_a_feature_list_that_disagrees_with_the_sections_is_never_judged(features):
+    r = Differs(built=features, **P25)
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match=r"\[state\] .*contradicts itself"):
+        observe(r)
+
+
+def test_p25_trunking_listed_but_not_built_is_never_judged():
+    r = Spy(**P25, **{"p25t.built": "0"})
+    for k in ("p25t.on", "p25t.state"):
+        del r.s[k]
+    r.built = {"P25", "P25_TRUNK"}
+    r.chip_reg = unread
+    with pytest.raises(Skipped, match=r"\[state\] .*p25t.built"):
+        observe(r)
+
+
+def test_a_version_that_names_another_board_is_never_judged():
+    for state in ({}, P25):
+        r = Spy(**state)
+        r.version_board = "Other"
+        r.chip_reg = unread
+        with pytest.raises(Skipped, match=r"\[state\] .*board"):
+            observe(r)
+
+
+def test_a_board_that_changes_during_the_measurement_never_passes():
+    r = Spy()
+    r.flip_after_reg = {"board.name": "Other"}
+    with pytest.raises(Skipped, match="changed during"):
+        observe(r)
+
+
+def test_firmware_without_a_feature_list_still_judges_a_dmr_channel():
+    r = Spy()
+    r.built = {""}
+    assert observe(r) == ("dmr", 0x3048)

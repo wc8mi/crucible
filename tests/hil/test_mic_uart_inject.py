@@ -13,6 +13,11 @@ confirmed transmit list), and reads the voice layer's mic statistics
 gaps the way syllables do. A mic route that never reaches the vocoder (the DM-1801 Pro's DMR transmit with PTB14 low,
 2026-10-22) leaves both overs at the ADC's floor.
 
+Only a dedicated test image (CONFIG_TX_LIMIT_TEST) runs it: that image starts blocked after any restart, so an over
+whose radio restarted can't leave a radio free to transmit while the line carries the pattern. Any other image skips
+before either over keys the radio. An over that was interrupted, refused a burst or could not confirm the image, list,
+identity and uptime afterwards is not a measurement, and the run's next over needs fresh protection.
+
 Opt-in: `--allow-rf --mic-inject`, the radio on a local serial port (the baud switch and the burst timing don't
 survive a network serial bridge), nothing else on that port. Boards outside INJECT_BOARDS (the DM-1801 Pro, DM-32UV
 and DB25-D are in it) skip with the reason; `--mic-inject-any` tries any board. The test also checks that the debug link answers again after the odd-baud bytes
@@ -51,6 +56,9 @@ def injectable(radio, pytestconfig):
     if board not in INJECT_BOARDS and not pytestconfig.getoption("--mic-inject-any"):
         skip("no_hw", f"no known path from the programming cable's line to the mic input on the {board!r} "
                     "(--mic-inject-any tries anyway)")
+    no = radio.link.mic_eligibility()       # before either over keys the radio
+    if no:
+        skip(*no)
 
 
 def resync(radio, timeout=3.0):
@@ -69,20 +77,16 @@ def resync(radio, timeout=3.0):
 
 
 def over(radio, inject):
-    """One DMR over of DebugLink.MIC_OVER_S, bursts on the line if inject; the voice layer's mic stats."""
+    """One DMR over of DebugLink.MIC_OVER_S, bursts on the line if inject; the voice layer's mic stats. Both overs go
+    through mic_over, which releases, restores the port and raises when the over is not a valid measurement."""
     link = radio.link
-    if inject:
-        with link.mic_over() as mic:            # keys; releases and restores the port however it is left
+    with link.mic_over() as mic:
+        if inject:
             time.sleep(link.MIC_KEY_UP_S)
             for _ in range(link.MIC_BURSTS):
                 mic.burst()
                 time.sleep(link.MIC_BURST_S)
-            time.sleep(max(0.0, mic.until - time.monotonic()) + 0.4)
-    else:
-        link.ptt(True, int(link.MIC_OVER_S * 1000))     # the firmware lets go by itself: nothing to send mid-over
-        time.sleep(link.MIC_OVER_S + 0.4)
-        resync(radio)
-        link.ptt(False)
+        time.sleep(max(0.0, mic.until - time.monotonic()) + 0.4)    # the firmware has let go by itself
     radio.wait_for(lambda v: v.get("state") != "tx", timeout=3.0, what="the radio back from transmit")
     v = radio.view(["dmr_tx_audio"])
     return {k: int(v.get(f"voice.tx_mic_{k}") or 0) for k in ("level_db", "spread_db", "zc", "blocks")}

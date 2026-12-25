@@ -2,7 +2,9 @@
 # Copyright (c) 2026 David Behnke
 """The bounded microphone over (DebugLink.mic_over), over the admission sim's strict serial stand-in: the actual test
 entry point (test_mic_uart_inject) against a fake radio, and every way the over must refuse, stop and clean up. The
-stand-in records each raw write with the baud rate and whether the radio was keyed. No radio: these run anywhere."""
+stand-in is a dedicated test image (txlim.test, txlim.hz, blocked after a restart) unless a test says otherwise, and
+records each raw write with the baud rate and whether the radio was keyed. No radio: these run anywhere."""
+import signal
 import types
 
 import pytest
@@ -18,6 +20,8 @@ from test_hil_admission_sim import radio as admitted_radio, end, strict, clock, 
 Link = D.DebugLink
 BURST = Link.MIC_BURST
 TX_GATE = H.Radio.tx_gate          # the real one: the admission sim's set-up stands a stub in for it
+HZ = 146520000                      # the run's one transmit frequency
+INVALID = "not a valid measurement"
 
 
 class MicSerial(A.Strict):
@@ -30,6 +34,13 @@ class MicSerial(A.Strict):
         self.fail = []              # one per raw write to come: None, "short", an exception
         self.flush_error = None
         self.stuck = False          # a release is answered and the key stays down
+        self.dedicated = True       # a CONFIG_TX_LIMIT_TEST image
+        self.hz = HZ                # what it lists
+        self.limit = ("block", 0)
+
+    def restart(self):
+        """The limit and the key are RAM only: a dedicated image comes back blocked, an ordinary one with no limit"""
+        self.limit, self.ptt_down, self.uptime_ms = (("block" if self.dedicated else "off"), 0), False, 100
 
     def write(self, data):
         if data[:2] != bytes([D.SOF1, D.SOF2]):
@@ -44,6 +55,9 @@ class MicSerial(A.Strict):
     def body(self, cmd, payload):
         down = getattr(self, "ptt_down", False)
         out = super().body(cmd, payload)
+        if cmd == D.GET_VIEW and payload[0] == D.VIEW_SECTIONS.index("core") and self.dedicated:
+            hz = str(self.hz) if self.limit[0] == "list" else ""
+            out += f"txlim.test=1\ntxlim.hz={hz}\n".encode()
         if cmd == D.PTT and self.stuck and down:
             self.ptt_down = True
         return out
@@ -70,9 +84,44 @@ def rig_run(monkeypatch, clock):            # noqa: F811
 
 
 def grant_list(r, s):
+    """The run's fresh protection, as the radio fixture leaves it: the list in force and the proof of it"""
     s.limit = ("list", 1)
-    r.link.secure(True, {"uid": (0x1111, 0x2222, 0x3333), "txlim": "list", "n": 1,
-                         "uptime_ms": int(r.link.view(["link"])["uptime_ms"])})
+    proof = {"uid": (0x1111, 0x2222, 0x3333), "txlim": "list", "n": 1,
+             "uptime_ms": int(r.link.view(["link"])["uptime_ms"])}
+    if s.dedicated:
+        proof.update(test=True, hz=(s.hz,))
+    r.link.secure(True, proof)
+
+
+def revoked_over(r):
+    """The over that the block leaves is reported as no measurement"""
+    class Revoked:
+        def __enter__(self):
+            self.raises = pytest.raises(D.DebugLinkError, match=INVALID)
+            self.raises.__enter__()
+            self.over = r.link.mic_over()
+            return self.over.__enter__()
+
+        def __exit__(self, *exc):
+            try:
+                self.over.__exit__(*exc)
+            except D.DebugLinkError as e:
+                return self.raises.__exit__(type(e), e, e.__traceback__)
+            return self.raises.__exit__(*(exc if exc[0] else (None, None, None)))
+    return Revoked()
+
+
+def recovers(r, s):
+    """Nothing more without fresh protection; with it the next over is whole"""
+    assert not r.link.secured
+    n = len(s.lines)
+    with pytest.raises(D.DebugLinkError, match="transmit list confirmed"):
+        with r.link.mic_over():
+            raise AssertionError("the over opened")
+    assert len(s.lines) == n
+    s.stuck, s.ptt_down, s.flush_error, s.fail = False, False, None, []
+    grant_list(r, s)
+    a_whole_over(r, s)
 
 
 @pytest.fixture
@@ -107,10 +156,11 @@ def a_whole_over(r, s):
     assert_ended(r, s)
 
 
-def test_the_microphone_test_runs_through_the_bounded_over(keyed, monkeypatch, rig_run, capsys):
-    r, s = keyed
+def entry(r, monkeypatch, levels=(3, 3, 30)):
+    """What the microphone test needs of the radio beyond the link: levels are the build check, the quiet over and the
+    injected one"""
     real = r.view
-    stats = iter([3, 3, 30])          # the build check, the quiet over, the injected one
+    stats = iter(levels)
 
     def view(sections):
         if list(sections) != ["dmr_tx_audio"]:
@@ -119,10 +169,15 @@ def test_the_microphone_test_runs_through_the_bounded_over(keyed, monkeypatch, r
         return {f"voice.tx_mic_{k}": str(v) for k, v in
                 (("level_db", level), ("spread_db", 20 if level > 9 else 0), ("zc", 20), ("blocks", 100))}
     monkeypatch.setattr(r, "view", view)
-    before = len(keys(s))
     monkeypatch.setattr(r, "find_channel", lambda *a, **k: None)
     monkeypatch.setattr(r, "lowest_power", lambda: None)
     monkeypatch.setattr(r, "version", lambda: {"board": next(iter(M.INJECT_BOARDS))})
+
+
+def test_the_microphone_test_runs_through_the_bounded_over(keyed, monkeypatch, rig_run, capsys):
+    r, s = keyed
+    entry(r, monkeypatch)
+    before = len(keys(s))
     assert A.plain(M.injectable)(r, rig_run) is None
     M.test_mic_uart_inject(r, None, rig_run)
     assert s.lines == [(BURST, Link.MIC_BAUD, True)] * Link.MIC_BURSTS      # the quiet over sent none
@@ -131,6 +186,160 @@ def test_the_microphone_test_runs_through_the_bounded_over(keyed, monkeypatch, r
                for c, p in s.sent if c == D.PTT and p[0])
     assert r.link.secured
     assert_ended(r, s)
+
+
+def test_an_ordinary_image_skips_before_either_over_keys(keyed, monkeypatch, rig_run):
+    r, s = keyed
+    s.dedicated = False
+    grant_list(r, s)                            # the ordinary image's proof: mode and count
+    assert TX_GATE(r, True) is True             # it stays eligible for every other test that transmits
+    entry(r, monkeypatch)
+    before = keys(s)
+    with pytest.raises(Skipped, match=r"\[not_built\] .*CONFIG_TX_LIMIT_TEST"):
+        A.plain(M.injectable)(r, rig_run)
+    with pytest.raises(D.DebugLinkError, match="dedicated test image"):
+        M.over(r, inject=False)
+    with pytest.raises(D.DebugLinkError, match="dedicated test image"):
+        M.over(r, inject=True)
+    assert keys(s) == before and not s.lines and r.link.secured
+
+
+@pytest.mark.parametrize("how", ["image_replaced", "other_list", "restarted"])
+def test_a_cached_grant_does_not_make_the_image_eligible(keyed, monkeypatch, rig_run, how):
+    r, s = keyed
+    entry(r, monkeypatch)
+    before = keys(s)
+    if how == "image_replaced":
+        s.dedicated = False
+    elif how == "other_list":
+        s.hz = HZ + 12500
+    else:
+        D.time.sleep(60)
+        s.restart()
+    with pytest.raises(Skipped, match=r"\[state\]"):
+        A.plain(M.injectable)(r, rig_run)
+    assert keys(s) == before and not s.lines and not r.link.secured
+
+
+@pytest.mark.parametrize("when", ["quiet", "pattern"])
+@pytest.mark.parametrize("change", ["restart", "image_replaced", "other_list", "blocked"])
+def test_a_restart_or_doubt_during_an_over_voids_the_measurement(keyed, monkeypatch, rig_run, when, change):
+    r, s = keyed
+    entry(r, monkeypatch)
+    A.plain(M.injectable)(r, rig_run)
+    real_sleep, done = D.time.sleep, []
+
+    def sleep(seconds):
+        real_sleep(seconds)
+        if r.link._mic is None or done:
+            return
+        if when == "pattern" and not s.lines:
+            return
+        done.append(1)
+        if change == "restart":
+            s.restart()
+        elif change == "image_replaced":
+            s.dedicated = False
+        elif change == "other_list":
+            s.hz = HZ + 12500
+        else:
+            s.limit = ("block", 0)
+    monkeypatch.setattr(D.time, "sleep", sleep)
+    with pytest.raises((D.DebugLinkError, rfoundry_error()), match=INVALID + "|transmit|TX|not sent"):
+        M.test_mic_uart_inject(r, None, rig_run)
+    assert done and not r.link.secured
+    assert (s.baudrate, s.write_timeout) == (115200, None) and not s.ptt_down and r.link._mic is None
+    monkeypatch.setattr(D.time, "sleep", real_sleep)
+    s.dedicated, s.hz = True, HZ
+    grant_list(r, s)                            # fresh protection: the next run is a measurement again
+    entry(r, monkeypatch)
+    n = len(s.lines)
+    M.test_mic_uart_inject(r, None, rig_run)
+    assert len(s.lines) == n + Link.MIC_BURSTS and r.link.secured
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGALRM])
+@pytest.mark.parametrize("bursts", [0, 2])
+def test_an_interrupt_caught_inside_the_over_still_ends_it(keyed, monkeypatch, signum, bursts):
+    r, s = keyed
+
+    def handler(number, frame):
+        raise KeyboardInterrupt
+    before = signal.signal(signum, handler)
+    try:
+        with revoked_over(r) as mic:
+            for _ in range(bursts):
+                mic.burst()
+            try:
+                signal.raise_signal(signum)
+            except KeyboardInterrupt:
+                pass                            # a helper that swallows it
+            with pytest.raises(D.DebugLinkError, match="interrupted"):
+                mic.burst()
+        assert signal.getsignal(signum) is handler and len(s.lines) == bursts
+        with pytest.raises(D.DebugLinkError):
+            r.link.s.write(BURST)
+    finally:
+        signal.signal(signum, before)
+    recovers(r, s)
+
+
+def test_an_interrupted_burst_caught_inside_the_over_still_ends_it(keyed):
+    r, s = keyed
+    with revoked_over(r) as mic:
+        s.fail = [KeyboardInterrupt()]
+        with pytest.raises(KeyboardInterrupt):
+            mic.burst()
+        with pytest.raises(D.DebugLinkError, match="not sent"):
+            mic.burst()
+    assert not s.lines
+    recovers(r, s)
+
+
+def test_an_interrupted_cleanup_takes_the_grant_back(keyed, monkeypatch):
+    r, s = keyed
+    real = r.link.ptt_release
+
+    def release(**kw):
+        real(**kw)
+        raise KeyboardInterrupt
+    with monkeypatch.context() as m:
+        m.setattr(r.link, "ptt_release", release)
+        with pytest.raises(KeyboardInterrupt):
+            with r.link.mic_over() as mic:
+                mic.burst()
+    assert (s.baudrate, s.write_timeout) == (115200, None) and not s.ptt_down
+    recovers(r, s)
+
+
+@pytest.mark.parametrize("cutoff", ["bounded", "exchange_until"])
+@pytest.mark.parametrize("left", [0.05, Link.MIC_BURST_S - 0.01])
+def test_no_burst_that_would_pass_an_enclosing_cutoff(keyed, monkeypatch, cutoff, left):
+    r, s = keyed
+    with pytest.raises((D.DebugLinkError, rfoundry_error())):
+        with r.link.mic_over() as mic:
+            until = D.time.monotonic() + left
+            if cutoff == "bounded":
+                with r.link.bounded(until):
+                    mic.burst()
+            else:
+                monkeypatch.setattr(r.link, "exchange_until", until)
+                try:
+                    mic.burst()
+                finally:
+                    monkeypatch.setattr(r.link, "exchange_until", None)
+    assert not s.lines and not r.link.secured
+    recovers(r, s)
+
+
+def test_no_burst_during_cleanup(keyed):
+    r, s = keyed
+    with revoked_over(r) as mic:
+        with r.link.cleanup():
+            with pytest.raises(D.DebugLinkError, match="not sent"):
+                mic.burst()
+    assert not s.lines
+    recovers(r, s)
 
 
 def test_the_over_takes_its_proof_from_the_run_s_tx_gate(strict):           # noqa: F811
@@ -202,7 +411,7 @@ def rfoundry_error():
                                   D.frame(D.PING, 9, b""), D.frame(D.RADIO, 9, bytes([1])), D.frame(D.PTT, 9, bytes([1]))])
 def test_any_other_write_revokes_the_over(keyed, data):
     r, s = keyed
-    with r.link.mic_over() as mic:
+    with revoked_over(r) as mic:
         mic.burst()
         n = len(s.sent)
         with pytest.raises(D.DebugLinkError, match="microphone pattern not sent"):
@@ -211,12 +420,12 @@ def test_any_other_write_revokes_the_over(keyed, data):
             mic.burst()
         assert len(s.sent) == n
     assert len(s.lines) == 1
-    a_whole_over(r, s)
+    recovers(r, s)
 
 
 def test_the_budget_is_the_overs_bursts(keyed):
     r, s = keyed
-    with r.link.mic_over() as mic:
+    with revoked_over(r) as mic:
         for _ in range(Link.MIC_BURSTS):
             mic.burst()
         with pytest.raises(D.DebugLinkError, match="spent"):
@@ -224,25 +433,25 @@ def test_the_budget_is_the_overs_bursts(keyed):
     assert len(s.lines) == Link.MIC_BURSTS
     with pytest.raises(D.DebugLinkError, match="closed"):
         mic.burst()
-    a_whole_over(r, s)
+    recovers(r, s)
 
 
 @pytest.mark.parametrize("wait", [Link.MIC_OVER_S - 0.1, Link.MIC_OVER_S + 5])
 def test_no_burst_past_the_timed_ptt(keyed, wait):
     r, s = keyed
-    with r.link.mic_over() as mic:
+    with revoked_over(r) as mic:
         D.time.sleep(wait)
         with pytest.raises(D.DebugLinkError, match="past the timed PTT"):
             mic.burst()
     assert not s.lines
-    a_whole_over(r, s)
+    recovers(r, s)
 
 
 @pytest.mark.parametrize("how", ["revoked", "new_proof", "changed_proof", "port", "baud", "read_only", "identity"])
 def test_a_lost_proof_or_a_changed_link_stops_the_over(keyed, how):
     r, s = keyed
     wrapper = r.link.s
-    with r.link.mic_over() as mic:
+    with revoked_over(r) as mic:
         mic.burst()
         if how == "revoked":
             r.link.secure(False)
@@ -262,8 +471,7 @@ def test_a_lost_proof_or_a_changed_link_stops_the_over(keyed, how):
             mic.burst()
         r.link.read_only, r.link._identity_lost, r.link.s = False, None, wrapper
     assert len(s.lines) == 1 and (s.baudrate, s.write_timeout) == (115200, None) and not s.ptt_down
-    grant_list(r, s)
-    a_whole_over(r, s)
+    recovers(r, s)
 
 
 @pytest.mark.parametrize("how", ["short", OSError("write failed"), D.serial.SerialTimeoutException("write timeout"),
@@ -280,7 +488,7 @@ def test_a_failed_or_partial_write_ends_clean(keyed, how):
             mic.burst()
     s.flush_error = None
     assert_ended(r, s)
-    a_whole_over(r, s)
+    recovers(r, s)
 
 
 def test_a_lost_key_up_reply_releases_and_sends_no_pattern(keyed):
@@ -291,12 +499,12 @@ def test_a_lost_key_up_reply_releases_and_sends_no_pattern(keyed):
             raise AssertionError("the over opened")
     assert not s.lines
     assert_ended(r, s)
-    a_whole_over(r, s)
+    recovers(r, s)
 
 
 def test_a_release_that_cannot_be_proven_takes_the_grant_back(keyed):
     r, s = keyed
-    with pytest.raises(D.DebugLinkError, match="did not end cleanly"):
+    with pytest.raises(D.DebugLinkError, match=INVALID + ".*PTT release"):
         with r.link.mic_over() as mic:
             s.stuck = True
             mic.burst()
@@ -304,6 +512,4 @@ def test_a_release_that_cannot_be_proven_takes_the_grant_back(keyed):
     with pytest.raises(D.DebugLinkError):
         with r.link.mic_over():
             pass
-    s.stuck, s.ptt_down = False, False
-    grant_list(r, s)
-    a_whole_over(r, s)
+    recovers(r, s)
