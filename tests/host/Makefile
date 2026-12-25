@@ -2554,6 +2554,39 @@ TESTS   += settingsFwPosTest
 settingsFwPosTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=0 -DRFOUNDRY_GIT_ID=0x12abcdefu -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -o $@ settingsFwTest.c $(STORE)
 
+# The decision record (docs/spec/decision-record.md 7): the named tests, the record on the NAND sector layer, and
+# decisionRecordRuns.py: random lives in decisionModelTest and each rule broken once. With SANITIZE=1 the same programs
+# with fewer lives and without the broken rules
+DRSRC   := $(CORE)/storage/decision_record.c
+# DRLAYER=<dir>, with make -B: another copy of the NAND sector layer, in <dir>/flash/nand_sectors/
+DRLAYER ?= $(ROOT)/drivers
+DRNAND  := $(DRLAYER)/flash/nand_sectors/nand_sectors
+# Once the layer tells whether its start step finished, decisionNandTest asks it
+DRSETTLES := $(if $(shell grep -l nand_sectors_settled $(DRNAND).h),1)
+DRRUNS  := CC="$(CC)" CFLAGS="$(CFLAGS)" $(PYTHON) decisionRecordRuns.py
+TESTS   += decisionRecordTest decisionNandTest decisionModelTest
+decisionRecordTest decisionModelTest: %: %.c $(DRSRC) $(CORE)/storage/decision_record.h
+	$(CC) $(CFLAGS) -O2 -U_FORTIFY_SOURCE -I$(ROOT)/hal -Wshadow -o $@ $< $(DRSRC)
+decisionNandTest: decisionNandTest.c $(DRSRC) $(CORE)/storage/decision_record.h $(DRNAND).c $(DRNAND).h
+	$(CC) -I$(DRLAYER) $(CFLAGS) -O2 -U_FORTIFY_SOURCE -I$(ROOT)/hal -Wshadow $(if $(DRSETTLES),-DLAYER_SETTLES) -o $@ $< $(DRSRC) $(DRNAND).c
+
+run: run-decision-record
+run-decision-record: decisionRecordTest decisionNandTest
+	./decisionRecordTest
+	./decisionNandTest $(if $(filter 1,$(SANITIZE)),100,300)
+	$(DRRUNS) $(if $(filter 1,$(SANITIZE)),--lives)
+# Not in run: many more lives, and every place for one and for two faults. About two hours of processor time
+decision-record-full: decisionRecordTest decisionNandTest
+	./decisionRecordTest
+	./decisionNandTest 10000 2
+	$(DRRUNS) --full
+# Not in run, because it FAILS today: torn NAND pages that read differently at each start. The layer does not hide them
+# yet, so the record gives wrong answers on it. It must pass, and then join run, before any NAND radio uses the record
+# (docs/spec/decision-record.md 7). DRLAYER tries another copy of the layer
+decision-record-nand-open: decisionNandTest
+	./decisionNandTest 10000 1 open
+.PHONY: run-decision-record decision-record-full decision-record-nand-open
+
 run: run-settings
 run-settings: settingsTest settingsPaLevelTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
 	./settingsTest
@@ -3136,7 +3169,7 @@ run-boards::
 # Every test in TESTS must be run by a group: run: $(TESTS) above expands before the later TESTS += lines, so a test
 # missing from its group's run lines is built by no rule and run by none (two were, unnoticed). HELPERS are programs
 # a test script drives, not tests of their own
-HELPERS := pppPeer cpsSim snmpPeer homeKeysTestOff
+HELPERS := pppPeer cpsSim snmpPeer homeKeysTestOff decisionModelTest
 run: check-run
 check-run:
 	@for t in $(filter-out $(HELPERS),$(TESTS)); do \

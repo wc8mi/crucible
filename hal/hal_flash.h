@@ -108,6 +108,9 @@ typedef struct {
 	// Optional (NULL: not known): the chip's ID as init read it, manufacturer << 16 | device (SPI NOR: memory type << 8
 	// | capacity code; SPI NAND: the device byte), 0 when nothing answered. No bus transfer: the support info reads it
 	uint32_t (*jedec)(void);
+	/* Optional, flash with replace only. True once the start step has finished: every sector then reads the same at
+	 * every later start until it is written again. Missing or false: a sector may still change by itself. */
+	bool (*settled)(void);
 } hal_flash_t;
 
 // A range of the flash that the driver left unmounted because it holds data RadioFoundry didn't write (a NAND ID
