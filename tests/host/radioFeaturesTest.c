@@ -544,6 +544,8 @@ static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
 	radio_sm_request(&sm, &r, now);
 }
+static void drawn(void);
+
 static void req(uint8_t type, int32_t arg) { req2(type, arg, 0); }
 
 // 5 ms steps: modem slots every 30 ms, the stack tick every 10 ms, the status poll every 25 ms; and the audio
@@ -2398,6 +2400,7 @@ static void test_scan_ptt_and_modes(void)
 	hw.sig[0].hz = 0;
 	run(100);			// the signal ended: resume delay
 	CHECK(sm.view.scan_phase == SCAN_PH_RESUME);
+	drawn();
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_pos == 4 && hw.tx_hz == 145500000);
 	req(RREQ_PTT, 0);
@@ -4671,6 +4674,8 @@ static void test_scan_ptt_origin_gone(void)
 		}
 		CHECK(ptt_sends(0) && sm.view.scan == SCAN_OFF);
 		uint16_t on = sm.view.channel_number;	// stopped here: the plain press talks on the channel shown
+		CHECK(ptt_sends(0));
+		drawn();
 		CHECK(on != from && ptt_sends(chans[on].tx_hz) && sm.view.channel_number == on);
 	}
 }
@@ -9631,6 +9636,7 @@ static void test_dual_ptt_resume(void)
 			run(500);
 		}
 		const uint32_t hz = how == 0 ? 145500000 : how == 1 ? 146580000 : 146940000;
+		drawn();
 		CHECK(ptt_sends(hz) && ptt_sends(hz) && sm.view.scan == (how == 2 ? SCAN_OFF : SCAN_DUAL));
 		req2(RREQ_DUAL, 0, 0);
 	}
@@ -9808,6 +9814,7 @@ static void test_ptt_ending_codeplug(bool quick)
 #endif
 			if (what == EDIT_GONE && !quick) {	// the watch ended with its channel: a plain press on the one shown
 				CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number != number);
+				drawn();
 				CHECK(ptt_sends(chans[sm.view.channel_number].tx_hz));
 			} else {
 				CHECK(sm.view.scan == kind && ptt_sends(what == EDIT_GONE ? 0 : hz) && sm.view.scan == kind);
@@ -9881,6 +9888,8 @@ static void test_scan_ptt_ending_codeplug(void)
 			run(10);
 		}
 		CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
+		drawn();
+		const uint32_t id = sm.view.ch_id;
 		hw.sig[0].hz = 0;
 		int tx = hw.tx_calls, off = hw.tx_off_calls;
 		req(RREQ_PTT, 1);
@@ -9901,8 +9910,9 @@ static void test_scan_ptt_ending_codeplug(void)
 #endif
 		CHECK(sm.view.state != RS_TX && sm.codeplug_serial == cp_serial);
 		CHECK((sm.view.channel_number == 5) == (what != EDIT_GONE));
-		if (what == EDIT_GONE) {
-			CHECK(ptt_sends(0));	// the reload chose another channel, which the screen has yet to draw
+		CHECK(what != EDIT_GONE || sm.view.ch_id != id);
+		if (sm.view.ch_id != id) {
+			CHECK(ptt_sends(0));	// the reload read another record, which the screen has yet to draw
 			drawn();
 		}
 		CHECK(ptt_sends(chans[sm.view.channel_number].tx_hz));
@@ -10058,6 +10068,252 @@ static void test_shown_scan(void)
 	CHECK(ptt_sends(0) && sm.view.channel_number == 5);
 	drawn();
 	CHECK(ptt_sends(NEW_HZ) && sm.view.channel_number == 5);
+}
+#endif
+
+// Wait for a scan to be on this channel
+static bool shown_reach(uint16_t number)
+{
+	for (int i = 0; i < 2000 && sm.view.channel_number != number; i++) {
+		run(5);
+	}
+	return sm.view.channel_number == number;
+}
+
+// The radio went by itself to a channel whose number another record took: nothing goes out until the screen shows it,
+// then the next press does. unchanged: the same return with the record as it was, which sends at once
+static bool shown_after_return(uint16_t number, bool unchanged)
+{
+	if (unchanged) {
+		return ptt_sends(146520000) && sm.view.channel_number == number;
+	}
+	bool ok = ptt_sends(0) && ptt_sends(0) && sm.view.channel_number == number;
+	drawn();
+	return ok && ptt_sends(NEW_HZ) && sm.view.channel_number == number && strcmp(sm.view.ch.name, "New") == 0;
+}
+
+// A zone scan still searching: PTT goes back to the start channel, wherever the sweep is by then. Its record replaced,
+// with its settings changed only, or as it was; read before the press or by it
+static void test_shown_scan_search(void)
+{
+	enum { REPLACED, SETTINGS, SAME, EDITS_S };
+	for (int c = 0; c < KEY_WAYS * 2 * 2 * EDITS_S; c++) {
+		const int way = c % KEY_WAYS, edit = c / (KEY_WAYS * 4);
+		const bool polled = c / KEY_WAYS & 1, home = c / (KEY_WAYS * 2) & 1;
+#if !CONFIG_VOX
+		if (way == KEY_VOX) {
+			continue;
+		}
+#endif
+		plain_start(1);
+#if CONFIG_VOX
+		if (way == KEY_VOX) {
+			// A quiet FM channel is left at the first poll, too soon for VOX. A carrier with another tone keeps the
+			// sweep on channel 2 long enough
+			settings(set_vox_all);
+			signal_on(0, 146940000, 30, no_tone);
+			run(20);
+		}
+#endif
+		drawn();
+		req(RREQ_SCAN, RSCAN_ZONE);
+		CHECK(shown_reach(5));
+		drawn();
+		if (edit == REPLACED) {
+			shown_replace(1);
+		} else if (edit == SETTINGS) {
+			chans[1].power = 1;
+		}
+		cp_serial += edit != SAME;
+		if (polled) {
+			run(20);
+		}
+		if (home) {
+			CHECK(shown_reach(1));	// the sweep on the start channel, drawn there or not
+		}
+		CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_phase == SCAN_PH_LISTEN);
+		int tx = hw.tx_calls;
+		shown_key(way, true);
+		run(way == KEY_VOX ? 1000 : 300);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 1);
+		CHECK(hw.tx_calls == tx + (edit != REPLACED) && (sm.view.state == RS_TX) == (edit != REPLACED));
+		CHECK(edit == REPLACED || hw.tx_hz == 146520000);
+		CHECK(edit != SETTINGS || sm.view.ch.power == 1);
+		shown_key(way, false);
+		run(3000);
+		if (edit == REPLACED) {
+			drawn();
+			shown_key(way, true);
+			run(300);
+			CHECK(hw.tx_calls == tx + 1 && sm.view.state == RS_TX && hw.tx_hz == NEW_HZ);
+			shown_key(way, false);
+			run(3000);
+		}
+#if CONFIG_VOX
+		settings(set_vox_off);
+#endif
+	}
+	// Stopped with a key instead: the same start channel
+	for (int c = 0; c < 4; c++) {
+		plain_start(1);
+		drawn();
+		req(RREQ_SCAN, RSCAN_ZONE);
+		CHECK(shown_reach(5));
+		drawn();
+		if (c & 1) {
+			shown_replace(1);
+			cp_serial++;
+		}
+		if (c & 2) {
+			run(20);
+		}
+		req(RREQ_SCAN, RSCAN_CANCEL);
+		CHECK(shown_after_return(1, !(c & 1)));
+	}
+	// Stopped where the sweep is: the radio chose that channel, so it is drawn first
+	plain_start(1);
+	drawn();
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(shown_reach(5));
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(sm.view.channel_number == 5 && ptt_sends(0));
+	drawn();
+	CHECK(ptt_sends(145500000));
+	// The user's own channel change after it is the user's: at once
+	req(RREQ_ZONE_POS, 0);
+	CHECK(ptt_sends(146520000));
+}
+
+#if CONFIG_ZONE_PRIORITY
+// The look at the priority channel comes back to the held channel by its position. A press during the look is for the
+// held one too
+static void test_shown_priority(void)
+{
+	for (int c = 0; c < 8; c++) {
+		const bool replaced = c & 1, during = c & 2, serial = c & 4;
+		plain_start(5);
+		drawn();
+		zone.priority = sm.zone.priority = 2;
+		signal_on(0, 146520000, 30, no_tone);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		for (int i = 0; i < 2000 && !(sm.view.channel_number == 1 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+			run(5);
+		}
+		CHECK(sm.view.channel_number == 1 && sm.view.scan_phase == SCAN_PH_HOLD);
+		drawn();
+		for (int i = 0; i < 1000 && sm.scan.peek_from == SCAN_NO_PEEK; i++) {
+			run(5);
+		}
+		CHECK(sm.scan.peek_from == 0 && sm.view.channel_number == 2);
+		if (replaced) {
+			shown_replace(1);
+			cp_serial += serial;
+		}
+		if (!during) {
+			CHECK(shown_reach(1));
+		}
+		hw.sig[0].hz = 0;
+		CHECK(shown_after_return(1, !replaced));
+	}
+}
+#endif
+
+#if CONFIG_VFO
+// From the VFO back to the channel under it
+static void test_shown_vfo(void)
+{
+	for (int c = 0; c < 8; c++) {
+		plain_start(1);
+		drawn();
+		req(RREQ_VFO, 1);
+		CHECK(sm.view.vfo);
+		drawn();
+		if (c & 1) {
+			shown_replace(1);
+			cp_serial += (c & 4) != 0;
+		}
+		if (c & 2) {
+			run(60);
+		}
+		req(RREQ_VFO, 0);
+		CHECK(!sm.view.vfo && shown_after_return(1, !(c & 1)));
+	}
+}
+#endif
+
+// An entry of the heard list has the number it was heard under: the channel there now is drawn before a press sends
+static void test_shown_heard(void)
+{
+	plain_start(1);
+	drawn();
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(shown_reach(5));
+	drawn();
+	shown_replace(2);
+	cp_serial++;
+#if CONFIG_LAST_HEARD
+	last_heard_t e = { .mode = RADIO_MODE_FM, .number = 2, .pos = 1, .rx_hz = NEW_HZ };
+	bool changed;
+	(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &changed);
+#else
+	sm.heard[0].number = 2;
+	sm.heard[0].zone = 0;
+	sm.heard[0].pos = 1;
+#endif
+	req2(RREQ_SCAN, RSCAN_LAST_HEARD, HEARD_PICK(0));
+	CHECK(sm.view.scan == SCAN_OFF && shown_after_return(2, false));
+}
+
+#if CONFIG_QUICK_WATCH
+// Quick Watch ended with a key: back on the channel it started on, or stopped on a slot
+static void test_shown_quickwatch_end(void)
+{
+	for (int c = 0; c < 8; c++) {
+		const bool replaced = c & 1, stay = c & 4;
+		plain_start(1);
+		drawn();
+		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (4u << 8)), 5);
+		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | ((stay ? 0u : 6u) << 8)), stay ? 1 : 7);
+		drawn_place(1, 5);
+		drawn_place(2, stay ? 1 : 7);
+		req(RREQ_SCAN, RSCAN_QUICK);
+		CHECK(shown_reach(5));
+		if (replaced) {
+			shown_replace(1);
+			cp_serial++;
+		}
+		if (c & 2) {
+			run(20);
+		}
+		if (stay) {
+			CHECK(shown_reach(1));
+			CHECK(sm.view.scan == SCAN_QUICK);
+		}
+		req(RREQ_SCAN, stay ? RSCAN_STOP : RSCAN_CANCEL);
+		CHECK(sm.view.scan == SCAN_OFF && shown_after_return(1, !replaced));
+		req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+	}
+}
+#endif
+
+#if CONFIG_DUAL_WATCH
+// Dual watch ended with a key, the receiver on the other channel: back on the selected one
+static void test_shown_dual_end(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+	for (int c = 0; c < 4; c++) {
+		start();
+		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+		drawn_place(1, 1);
+		drawn_place(2, 5);
+		CHECK(shown_reach(5) && sm.view.scan == SCAN_DUAL);
+		if (c & 1) {
+			shown_replace(1);
+			cp_serial += (c & 2) != 0;
+		}
+		req2(RREQ_DUAL, 0, 0);
+		CHECK(sm.view.scan == SCAN_OFF && shown_after_return(1, !(c & 1)));
+	}
 }
 #endif
 
@@ -11569,11 +11825,21 @@ int main(void)
 	test_shown_same();
 #endif
 	test_shown_scan();
+	test_shown_scan_search();
+#if CONFIG_ZONE_PRIORITY
+	test_shown_priority();
+#endif
+#if CONFIG_VFO
+	test_shown_vfo();
+#endif
+	test_shown_heard();
 #if CONFIG_QUICK_WATCH
 	test_shown_quickwatch();
+	test_shown_quickwatch_end();
 #endif
 #if CONFIG_DUAL_WATCH
 	test_shown_dual();
+	test_shown_dual_end();
 #endif
 	test_scan_ptt_origin_gone();
 	test_scan_ptt_ending_codeplug();

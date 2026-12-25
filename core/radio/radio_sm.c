@@ -333,6 +333,33 @@ static bool quickwatch_here(const radio_sm_t *sm, uint8_t i);
 static void quickwatch_where(radio_sm_t *sm);
 #endif
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt);
+static bool shown_loaded(const radio_sm_t *sm, uint8_t i);
+
+// The rule for a channel the radio loads by itself, by a number or a position it kept (docs/spec/radio-features.md
+// 2.2d): where it leaves one it keeps the record's id with the number (shown_id), and where it loads one it compares
+// (shown_return). Another record under that number is refused by the talk gate until the screen has drawn it
+
+// The id of the channel loaded, as the screen showed it. 0: it has yet to show it, so no channel compares equal
+static uint32_t shown_id(const radio_sm_t *sm)
+{
+#if CONFIG_DUAL_WATCH
+	if (sm->scan.kind == SCAN_DUAL) {
+		return sm->shown[1u + sm->dual_at].id;
+	}
+#endif
+#if CONFIG_QUICK_WATCH
+	if (sm->scan.kind == SCAN_QUICK) {
+		return sm->quickwatch.at < QUICKWATCH_MAX ? sm->shown[1u + sm->quickwatch.at].id : 0;
+	}
+#endif
+	return shown_loaded(sm, 0) ? sm->view.ch_id : 0;
+}
+
+// After the load: back on the record with this id, else a move the screen has to draw. The VFO has no record (0)
+static void shown_return(radio_sm_t *sm, uint32_t id)
+{
+	sm->moved = sm->view.ch_id != id;
+}
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 
 #if CONFIG_DMR_TRUNK
@@ -2233,6 +2260,9 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.mdc.last_ms = 0;
 #endif
 	ysf_took(sm, 0);
+	if (sm->view.ch_id != 0) {
+		sm->vfo_home_id = shown_id(sm);	// the channel leave_vfo goes back to
+	}
 	sm->view.channel_number = 0;
 	sm->view.ch_id = 0;
 	sm->moved = false;
@@ -2478,6 +2508,7 @@ static void __attribute__((noinline)) leave_vfo(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 	set_channel(sm, pos, &ch);
+	shown_return(sm, sm->vfo_home_id);
 	tune(sm, now_ms);
 }
 
@@ -5717,6 +5748,7 @@ static void t3_to_fallback(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_fb = 1;
 	radio_t3v.fallback = 1;
 	load_channel(sm, &sm->t3_fb_ch);
+	sm->view.ch_id = codeplug_channel_id(&sm->t3_fb_ch);
 	tune(sm, now_ms);
 	sm->t3_probe_ms = now_ms + RADIO_T3_PROBE_MS;
 	changed(sm);
@@ -6314,6 +6346,8 @@ static bool dual_tune(radio_sm_t *sm, uint8_t i, uint32_t now_ms)
 	set_channel(sm, r->pos, &ch);
 #if CONFIG_DUAL_WATCH
 	dual_keep_load(sm, i);
+#else
+	shown_return(sm, 0);
 #endif
 	tune(sm, now_ms);
 	sm->dual_at = i;
@@ -6715,6 +6749,12 @@ static bool scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 #if CONFIG_DMR
 	bool hear_all = hear_all_on(sm);	// never in dual watch (hear_all_on)
 #endif
+	uint32_t id = cancel ? sm->scan_origin_id : shown_id(sm);
+#if CONFIG_DUAL_WATCH
+	if (kind == SCAN_DUAL && cancel) {
+		id = sm->shown[1u + sm->dual_sel].id;
+	}
+#endif
 	scan_end(sc);
 	if (cancel) {
 		if (kind == SCAN_DUAL) {
@@ -6779,6 +6819,9 @@ static bool scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 		}
 #endif
 	}
+	if (kind != SCAN_VFO && (cancel || kind != SCAN_ZONE)) {	// a zone scan that stays: as its last step left it
+		shown_return(sm, id);
+	}
 #if CONFIG_DMR
 	// A scan with digital monitor leaves it on, latched on the channel it ends on (the stack still hears all)
 	sm->scan_hear_all = false;
@@ -6804,6 +6847,7 @@ static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 		return false;
 	}
 	set_channel(sm, pos, &ch);
+	shown_return(sm, 0);
 	tune(sm, now_ms);
 	scan_tuned(&sm->scan, now_ms);
 	scan_timed(&sm->scan, sm->view.ch.mode == was ? SCAN_T_SAME : SCAN_T_CHANGE, hal_micros() - t0);
@@ -6998,6 +7042,11 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		}
 #endif
 		set_channel(sm, (uint16_t)pos, &ch);
+#if CONFIG_ZONE_PRIORITY
+		shown_return(sm, back ? sm->scan_peek_id : 0);
+#else
+		shown_return(sm, 0);
+#endif
 		tune(sm, now_ms);
 	}
 	scan_tuned(sc, now_ms);
@@ -7066,6 +7115,7 @@ static void scan_from_here(radio_sm_t *sm)
 	sc->origin_zone = sm->view.zone_index;
 	sc->origin_pos = sm->view.zone_pos;
 	sm->scan_origin_ch = sm->zone_ch;
+	sm->scan_origin_id = shown_id(sm);
 	sc->origin_hz = sm->view.ch.rx_hz;
 	sc->origin_tx_hz = sm->view.ch.tx_hz;
 #if !CONFIG_LAST_HEARD
@@ -7594,6 +7644,9 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 		return;
 	}
 	if (!running) {
+#if !CONFIG_DUAL_WATCH
+		sm->scan_origin_id = shown_id(sm);	// no pane shows it: scan_stop compares as for a scan
+#endif
 		scan_run(sm, SCAN_DUAL, now_ms);
 		activity(sm, now_ms);
 	}
@@ -7605,6 +7658,7 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 #endif
 	if (!here) {
 		if (!dual_tune(sm, sel, now_ms)) {
+			sm->moved = sm->moved || running;	// left on a channel of the pair before
 			scan_end(sc);
 			scan_publish(sm);
 			return;
@@ -7615,7 +7669,6 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 }
 
 #if CONFIG_DUAL_WATCH
-static bool shown_loaded(const radio_sm_t *sm, uint8_t i);
 // PTT in dual watch: on the selected channel (tuned first if the receiver is on the other), and the watch goes on
 // after the transmission (scan_talked every poll while it lasts). False: the selected channel can't be read, which
 // ends the watch, the codeplug change moved another channel to its position (the UI sends the pair again), or its
@@ -7939,6 +7992,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 #else
 		scan_heard(sm, true, now_ms);
 #endif
+		sm->scan_peek_id = shown_id(sm);
 		scan_peek_begin(sc, sm->view.zone_pos);
 		sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
 		if (!scan_tune_pos(sm, sc->priority_pos, now_ms)) {
@@ -8150,6 +8204,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 				set_channel(sm, pos, &ch);
 				tune(sm, now_ms);
 			}
+			shown_return(sm, 0);	// the entry has the number it was heard under, not the record
 #if CONFIG_DMR
 			if (want != 0 && tg != 0) {
 				dmr_set_manual(sm, tg, false, 0, true);	// for now; nothing is transmitted
@@ -8160,6 +8215,7 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 			if (!select_in_zone(sm, zone, number, pos) || !channel_read(number, &ch)) {
 				break;
 			}
+			shown_return(sm, 0);
 			tune(sm, now_ms);
 #if CONFIG_DMR
 			if (want != 0 && tg != 0) {
@@ -8485,11 +8541,11 @@ static bool roam_tune(radio_sm_t *sm, uint8_t idx, bool force, uint32_t now_ms)
 		return false;
 	}
 	sm->roam_channel = s->number;
-	if (!force && !sm->view.vfo && sm->view.zone_pos == s->pos) {
-		return true;
+	if (force || sm->view.vfo || sm->view.zone_pos != s->pos) {
+		set_channel(sm, s->pos, &ch);
+		tune(sm, now_ms);
 	}
-	set_channel(sm, s->pos, &ch);
-	tune(sm, now_ms);
+	shown_return(sm, sm->roam_home_id);
 	return true;
 }
 
@@ -8501,6 +8557,7 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v)
 	v->ch = sm->roam_shown_ch;
 	v->zone_pos = sm->roam_shown_pos;
 	v->channel_number = sm->roam_shown_number;
+	v->ch_id = sm->roam_shown_id;
 }
 
 // The wake probe: one BS_Dwn_Act CSBK through the stack's data path, which wakes the repeater first (its own
@@ -8610,12 +8667,16 @@ static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	bool was_away = roam_searching(r);
 	switch (roam_poll(r, now_ms, blocked, sm->view.dmr.state == RDMR_RX)) {
 	case ROAM_ACT_TUNE:
+		if (!was_away) {
+			sm->roam_home_id = shown_id(sm);
+		}
 		if (roam_surveying(r) && !was_away) {
 			// A survey round leaves: the screens keep the site it returns to (radio_sm_shown_view)
 			sm->roam_shown = true;
 			sm->roam_shown_ch = sm->view.ch;
 			sm->roam_shown_pos = sm->view.zone_pos;
 			sm->roam_shown_number = sm->view.channel_number;
+			sm->roam_shown_id = sm->view.ch_id;
 		}
 		if (roam_tune(sm, r->visit, false, now_ms)) {
 			roam_tuned(r, now_ms);
@@ -10905,6 +10966,7 @@ static bool tx_settle(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->view.state == RS_TX || HOT_MIC() || sm->hotspot || BENCH_HELD(sm)) {
 		return true;	// on air or an emergency: as loaded. ptt_key refuses the others with their own reason
 	}
+	roam_cancel(sm, now_ms);	// a key that is not PTT too: from the site the screen shows, not the one visited
 #if CONFIG_SCAN
 	// Searching, or on a list of its own: talk_find looks the channel up. A search the reload ended has none
 	bool find = scan_on(&sm->scan) && (sm->scan.kind != SCAN_ZONE || !scan_held(sm));
@@ -10942,6 +11004,11 @@ static bool tx_settle(radio_sm_t *sm, uint32_t now_ms)
 static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 #if CONFIG_SCAN
+#if CONFIG_ZONE_PRIORITY
+	if (sm->scan.kind == SCAN_ZONE && sm->scan.peek_from != SCAN_NO_PEEK && sm->view.state != RS_TX && !HOT_MIC()) {
+		scan_step(sm, now_ms);	// during a look at the priority channel: back on the held one, which PTT is for
+	}
+#endif
 	bool on = scan_on(&sm->scan), held = scan_held(sm);
 	if (sm->view.state == RS_TX ? talk_same(sm) :
 	    tx_settle(sm, now_ms) && (!on || talk_find(sm, held, now_ms))) {
@@ -12617,6 +12684,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	uint16_t number = sm->have_channels ? sm->zone_ch : 0;
 	uint16_t was = sm->view.channel_number;
 	bool vfo = sm->view.vfo, moved = sm->moved;
+	uint32_t home = sm->vfo_home_id;
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	uint32_t sum = zone_sum(sm);	// read by the zone scan check below
@@ -12667,6 +12735,9 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 		tune(sm, now_ms);
 	}
 	sm->moved = moved || sm->view.channel_number != was;
+	if (vfo) {
+		sm->vfo_home_id = home;	// enter_vfo took the record just read, which the screen has not shown
+	}
 }
 
 #if CONFIG_RADIO_DETOUR
@@ -12738,6 +12809,8 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	h->pos = sm->view.zone_pos;
 	h->rx_hz = sm->view.ch.rx_hz;
 	h->tx_hz = sm->view.ch.tx_hz;
+	h->id = shown_id(sm);
+	h->vfo_home_id = sm->vfo_home_id;
 #if CONFIG_P25
 	radio_p25_default_settings(&h->p25);
 #endif
@@ -12862,6 +12935,8 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 			enter_vfo(sm, now_ms);
 		}
 	}
+	shown_return(sm, h->id);
+	sm->vfo_home_id = h->vfo_home_id;
 	keep_load(sm, &h->keep);	// the home channel's changes for now, its talk target and hear all
 #if CONFIG_DMR
 	sm->view.dmr.hear_all_latch = sm->hear_all_latch;

@@ -1206,6 +1206,13 @@ static void req(uint8_t type, int32_t arg)
 	radio_sm_request(&sm, &r, now);
 }
 
+// The main screen redrawn, as the UI reports it (radio_req_shown)
+static void drawn(void)
+{
+	radio_req_t r = { .type = RREQ_SHOWN, .arg = sm.view.channel_number, .arg2 = sm.view.ch_id };
+	radio_sm_request(&sm, &r, now);
+}
+
 #if CONFIG_LAST_HEARD
 static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 {
@@ -4507,6 +4514,7 @@ static void test_repeater_operation_owners(void)
 #endif
 #endif
 #if CONFIG_SATELLITE_TLE
+	drawn();
 	req(RREQ_REPEATER_OPERATION, RADIO_REPEATER_REVERSE);
 	CHECK(sm.view.repeater_operation == RADIO_REPEATER_REVERSE);
 	req(RREQ_PTT, 1);
@@ -23227,6 +23235,44 @@ static void test_mic(void)
 	CHECK(mic_input_steps == 5);
 }
 
+// The talk gate after a detour (radio-features.md 2.2d): home by its number, sent on at once only when that is still the
+// channel the screen showed
+static void test_detour_shown(void)
+{
+	for (int replaced = 0; replaced < 2; replaced++) {
+		sim_flash_create(0x40000u, &reset_map);
+		CHECK(storage_init());
+		settings_init();
+		dmr_start(true);
+		settings_poll(now);
+		CHECK(settings_flush());
+		drawn();
+		detour_req(RADIO_DETOUR_MARK, 5000);
+		req(RREQ_ZONE_POS, 0);
+		run(50);
+		CHECK(sm.view.detour.armed && sm.view.channel_number == 1);
+		drawn();
+		if (replaced) {
+			strcpy(chans[4].name, "Replacement");
+		}
+		detour_req(RADIO_DETOUR_RETURN, 0);
+		CHECK(!sm.view.detour.armed && sm.view.channel_number == 4);
+		int before = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(200);
+		CHECK((hw.tx_calls > before) == !replaced);
+		req(RREQ_PTT, 0);
+		run(2000);
+		drawn();
+		before = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(200);
+		CHECK(hw.tx_calls > before);
+		req(RREQ_PTT, 0);
+		run(2000);
+	}
+}
+
 static void test_detour(void)
 {
 	sim_flash_create(0x40000u, &reset_map);
@@ -23607,6 +23653,51 @@ static void shown_pane(uint8_t pane, uint16_t number)
 	shown_send(RREQ_SHOWN, (int32_t)((1u + pane) << 16 | number), codeplug_channel_id(&chans[number]));
 }
 
+// PTT or a WIRES-X request while a zone scan searches: back on the start channel, whose number another one may have
+static void test_shown_search(void)
+{
+	for (unsigned c = 0; c < 8; c++) {
+		const bool wx = c & 1, polled = c & 2, replaced = c & 4;
+		setup_codeplug();
+		add(1, "Screen", 446100000, RADIO_MODE_DMR, false, 2);
+		add(3, "Other", 446200000, RADIO_MODE_DMR, false, 2);
+		chans[1].kind = chans[3].kind = CODEPLUG_KIND_YSF;
+		chans[1].system = chans[3].system = 0xFF;
+		stored_ysf[1] = stored_ysf[3] = (ysf_chan_t){ 0 };
+		air_nofit = false;
+		codec_present = true;
+		memset(fair, 0, sizeof(fair));
+		start();
+		shown_send(RREQ_SHOWN, 1, sm.view.ch_id);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		for (int i = 0; i < 1000 && sm.view.channel_number != 3; i++) {
+			poll_for(5);
+		}
+		CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 3);
+		shown_send(RREQ_SHOWN, 3, sm.view.ch_id);
+		if (replaced) {
+			strcpy(chans[1].name, "Replacement");
+			chans[1].rx_hz = chans[1].tx_hz = 446300000;
+			cp_serial++;
+		}
+		if (polled) {
+			poll_for(RADIO_POLL_MS);
+		}
+		int before = hw.tx_calls;
+		shown_talk(wx);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 1);
+		CHECK(hw.tx_calls == before + !replaced && (replaced || hw.tx_hz == 446100000));
+		shown_talk_end(wx);
+		CHECK(sm.view.state != RS_TX && hw.tx_calls == before + !replaced);
+		if (replaced) {
+			shown_send(RREQ_SHOWN, 1, sm.view.ch_id);
+			shown_talk(wx);
+			CHECK(hw.tx_calls == before + 1 && hw.tx_hz == 446300000 && strcmp(sm.view.ch.name, "Replacement") == 0);
+			shown_talk_end(wx);
+		}
+	}
+}
+
 static void test_shown_dual(void)
 {
 	enum { SAME, REORDERED, SLOT_REPLACED, NUMBER_REUSED, DELETED, SETTINGS, EDITS };
@@ -23681,6 +23772,7 @@ static void test_shown_dual(void)
 
 int main(void)
 {
+	(void)drawn;	// its callers are each behind a switch
 #if FAKE_MODEM_VOICE
 	test_modem_voice();
 #if CONFIG_NXDN
@@ -23957,6 +24049,7 @@ int main(void)
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_dual();
 	test_shown_dual();
+	test_shown_search();
 #endif
 #endif
 #if CONFIG_M17
@@ -23989,6 +24082,7 @@ int main(void)
 #endif
 #if CONFIG_RADIO_DETOUR
 	test_detour();
+	test_detour_shown();
 #if CONFIG_REPEATER_OPERATION
 	test_repeater_operation_detour();
 #endif

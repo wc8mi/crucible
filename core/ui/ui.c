@@ -318,12 +318,11 @@ static void ui_task(void *arg)
 			gfx_frame_begin();
 			ui_app_draw();
 			gfx_flush();
-			ui_app_shown_send();
 		} else if (!have_fb) {
 			dirty = false;
 			ui_app_shown_take();
-			ui_app_shown_send();
 		}
+		ui_app_shown_send();	// every pass: what a full request queue refused goes out on a later one
 		ui_app_status(&status);
 	}
 }

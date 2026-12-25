@@ -515,6 +515,23 @@ and the press uses the new setting (2). The codeplug format doesn't change.
 | The record changed, the serial has not moved, and the channel is still loaded as drawn | Keys the channel drawn | After the serial moved: as above |
 | The channel was deleted and the reload went to another one | Refused | After the redraw: keys the channel now shown |
 | The user moved to another channel and presses before it is drawn | Keys the channel the user chose | |
+| The radio went back to a channel by itself (below), and it is the channel it left | Keys it | |
+| The radio went back to a channel by itself, and its number or place holds another one | Refused | After the redraw: keys the channel now shown |
+| The radio went to a channel by itself that the user didn't start from (a scan stopped where it is, roaming to another site, an entry of the heard list) | Refused until it is drawn | Keys it |
+
+The radio often keeps a channel's number or position and loads it later by itself. One rule covers each of these: the id
+is kept with the number (`shown_id`, 0 when the screen has not shown the channel), and the load compares it
+(`shown_return`). Only the user's own channel change is taken without a comparison.
+
+| Where the radio keeps a channel | Loaded again when |
+|---|---|
+| Zone scan, start channel | PTT, a WIRES-X request, the tone burst or Back while it searches |
+| Zone scan, held channel during a look at the priority channel | The look ends, or PTT is pressed during it: PTT is for the held channel |
+| Quick Watch, start channel; dual watch, selected channel | The watch ends |
+| The channel under the VFO | The VFO is left |
+| A computer's detour ([debuglink.md](debuglink.md)) | The radio returns |
+| DMR roaming, the site a search or a survey left | The visit ends, or PTT is pressed. A survey keeps that site on the screen, and its id |
+| The heard list (number only) | A call of the list is chosen: always drawn first |
 
 VOX, the host and the tone burst are checked the same way. A refused press stays refused while it is held. VOX waits for
 a pause in the voice, so speech that began on the old channel doesn't key the new one. A press that takes over a

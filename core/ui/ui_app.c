@@ -3036,8 +3036,12 @@ static uint8_t ptt_refused_seen;	// view.ptt_refused_seq as last shown
 static uint32_t theme_seen;	// theme_area_serial() of the pack loaded
 #endif
 
+static radio_shown_t shown[RADIO_SHOWN_MAX], told[RADIO_SHOWN_MAX];
+
 void ui_app_init(void)
 {
+	memset(shown, 0, sizeof shown);	// as the radio core's at power on
+	memset(told, 0, sizeof told);
 #if CONFIG_LAST_HEARD
 	ptt_refused_seen = 0;	// as the radio core's at power on
 #endif
@@ -4531,8 +4535,6 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	bool d = dirty;
 	return d;
 }
-
-static radio_shown_t shown[RADIO_SHOWN_MAX], told[RADIO_SHOWN_MAX];
 
 void ui_app_shown_take(void)
 {
