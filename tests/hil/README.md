@@ -382,6 +382,10 @@ late answer is never read as the next hold's confirmation. `test_hil_session_tra
 class against the real fixtures over a fake link, the real `Radio` over a fake chip and the real `DebugLink` over a fake
 port, and `test_hil_cleanup_authority_sim.py` every order of the fixtures against each failure.
 
+A serial port lost while the run's link is being opened is no radio: the `radio` and `radio_observer` tests skip
+(`bench`), a bring-up run fails, the port is closed and the next test opens it again. A port lost later is an error
+(`test_hil_startup_loss_sim.py`).
+
 A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25
 receive filter test reads `board.p25_rx_word` and judges conventional P25 Phase 1 only, a DMR channel on every build
 including one without `CONFIG_P25`): without the key the expectation does not apply and the test skips (`not_built`)

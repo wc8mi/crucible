@@ -7,6 +7,11 @@ conftest.py registers this module as a plugin, so all of it reaches tests outsid
 import os
 import struct
 
+try:
+    import termios
+except ImportError:         # Windows
+    termios = None
+
 import pytest
 
 import bringup_plugin
@@ -63,6 +68,11 @@ def pytest_runtest_makereport(item, call):
     return report
 
 
+# The radio or its cable is not there: the link's own error, a lost serial port (pyserial's SerialException is an
+# OSError) and the terminal call pyserial leaves unwrapped. It means "no radio" only while the link is being opened
+LINK_LOST = (DebugLinkError, OSError) + ((termios.error,) if termios else ())
+
+
 def _radio_object(pytestconfig, observe=False):
     """The run's one Radio on the debug link, opened once (the radio and radio_observer fixtures share it, so the port is
     never opened twice). Opening and ping only: with observe, not even a LINK_HOLD."""
@@ -76,7 +86,7 @@ def _radio_object(pytestconfig, observe=False):
                                             "(DMR audio not checked either)")
     try:
         r = Radio(port, observe=True) if observe else Radio(port)
-    except DebugLinkError as e:
+    except LINK_LOST as e:
         bringup_plugin.no_radio(pytestconfig, f"radio not reachable: {e}")
     try:
         r.ping()
@@ -85,7 +95,7 @@ def _radio_object(pytestconfig, observe=False):
             r.close()       # the port and any hold go back; a failure of the close never hides the error
         except Exception:
             pass
-        if not isinstance(e, DebugLinkError):
+        if not isinstance(e, LINK_LOST):
             raise
         bringup_plugin.no_radio(pytestconfig, f"the radio doesn't answer the debug link (firmware without "
                                               f"CONFIG_DEBUGLINK?): {e}")
