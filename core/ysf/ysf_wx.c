@@ -127,7 +127,7 @@ bool ysf_wx_rx_room_list(const ysf_wx_rx_t *r)
 {
 	const uint8_t *h = r->hdr;
 
-	return r->pos >= 6 && is_list(h) && (h[4] == 0x25 || h[4] == 0x26) && h[5] != '0';
+	return r->pos >= 6 && is_list(h) && h[5] != '0';
 }
 
 static bool all_chars(const uint8_t *s, unsigned n, uint8_t lo, uint8_t hi)
@@ -247,7 +247,9 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 	if (r->broken || !r->complete || !r->end)
 		return false;
 	end = r->end - 1u;		// the 0x03
-	if (h[1] != 0x5D || h[3] != 0x5F || (h[4] != 0x25 && h[4] != 0x26))
+	// h[4] is the sender's model code, not part of the command: a gateway's 0x25 or 0x26, a Yaesu node's own radio's
+	// (0x29 and '1' seen on the air). Any is taken
+	if (h[1] != 0x5D || h[3] != 0x5F)
 		return false;
 	if (is_list(h) && end >= ROOMS_AT) {
 		// The list: [7..11] the node's ID, [12..21] its callsign, [22..24] rooms on the page, [25..27] in all (or

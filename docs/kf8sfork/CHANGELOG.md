@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **WIRES-X with Yaesu nodes.** Node status, Room list, Search, Connect and Disconnect now read the answer of a node
+  that reports a Yaesu radio model. The radio took only the two model codes that gateways send, so those nodes showed
+  **No reply**. Found by the authors of the DM32-nxdn-p25 fork ([credits](../../CREDITS.md)). Host-tested; untested
+  against such a node.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

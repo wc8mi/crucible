@@ -1258,10 +1258,47 @@ static void testRooms(void)
 	send_data(&fr, NULL, d, len, -1);
 	CHECK(wx_n == 0, "a truncated long status with a valid checksum is refused");
 
-	wx_n = 0;
-	d[4] = 0x27;
-	send_data(&fr, NULL, d, reply_end(d, 75), -1);
-	CHECK(wx_n == 0, "an unknown reply separator is refused");
+	// Byte 4 is the sender's model code: 25 and 26 from gateways, 29 and '1' from Yaesu nodes on the air. Every
+	// reply is read whatever it is, in both layouts
+	static const uint8_t model[] = { 0x29, '1', 0x27 };
+	put_text(d + 52, "15", 2);
+	for (unsigned i = 0; i < sizeof model; i++) {
+		for (unsigned dx = 0; dx < 2; dx++) {
+			d[2] = dx ? 0x52 : 0x42;
+			d[4] = model[i];
+			wx_n = 0;
+			send_data(&fr, NULL, d, reply_end(d, 75), -1);
+			CHECK(wx_n == 1 && wx_got.kind == (dx ? YSF_WX_DX : YSF_WX_CONNECT) && wx_got.connected &&
+			      !strcmp(wx_got.room_id, "27299"), "a long %s reply, model %02X: n %u",
+			      dx ? "status" : "connect", model[i], wx_n);
+		}
+	}
+	for (unsigned i = 0; i < sizeof model; i++) {
+		uint8_t s57[100];
+
+		memset(s57, ' ', sizeof s57);
+		s57[0] = 0x00;
+		memcpy(s57 + 1, "\x5D\x51\x5F", 3);
+		put_text(s57 + 5, "54321", 5);
+		put_text(s57 + 10, "N0RPT", 10);
+		put_text(s57 + 20, "NODE-RPT", 14);
+		put_text(s57 + 34, "15", 2);
+		put_text(s57 + 36, "27299", 5);
+		put_text(s57 + 41, "TEST-ROOM", 16);
+		s57[4] = model[i];
+		for (unsigned dx = 0; dx < 2; dx++) {
+			s57[2] = dx ? 0x51 : 0x41;
+			wx_n = 0;
+			send_data(&fr, NULL, s57, reply_end(s57, 57), -1);
+			CHECK(wx_n == 1 && wx_got.kind == (dx ? YSF_WX_DX : YSF_WX_CONNECT) && wx_got.connected,
+			      "a short %s reply, model %02X: n %u", dx ? "status" : "connect", model[i], wx_n);
+		}
+		// Another radio's command on the channel is not a reply
+		s57[2] = 0x23;
+		wx_n = 0;
+		send_data(&fr, NULL, s57, reply_end(s57, 57), -1);
+		CHECK(wx_n == 0, "a connect command is not a reply, model %02X", model[i]);
+	}
 
 	// A room list of 20 rooms, in four blocks.
 	len = room_list_reply(d, 20, 137);
@@ -1271,6 +1308,12 @@ static void testRooms(void)
 	      "list: n %u kind %u rooms %u total %u", wx_n, wx_got.kind, wx_got.rooms, wx_got.rooms_total);
 	CHECK(!strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19") && wx_got.room[19].users == 19,
 	      "list: rooms read");
+	room_control_recovery(&fr, &rx, d, len);
+	d[4] = 0x29;			// the same list from a Yaesu node
+	len = reply_end(d, (uint16_t)(len - 2));
+	wx_n = 0;
+	send_data(&fr, NULL, d, len, -1);
+	CHECK(wx_n == 1 && wx_got.rooms == 20, "a room list, model 29: n %u rooms %u", wx_n, wx_got.rooms);
 	room_control_recovery(&fr, &rx, d, len);
 	// Without the header, FN 0 still identifies a complete data transmission; entry at FN 1 does not.
 	wx_n = 0;
