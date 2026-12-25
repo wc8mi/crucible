@@ -399,6 +399,10 @@ Before `air_session_tx_go` only the radio core's task touches the transmit side,
 A mode that has nothing ready in `tx_fill` adds nothing and is asked again one chunk later; it must add something
 before the queue falls under the provider's lead, or the provider sends idle symbols and reports an underrun.
 
+The queue is the provider's to clean, never the core's: it drops the chunks when a transmission ends, when `tx_begin`
+returns false and at an abort. `AIR_EV_TX_DONE` comes only for a transmission `tx_begin` started. After a refused start,
+or an abort before `air_session_tx_go`, the session goes to `AIR_TX_DONE` without it.
+
 A transmission ends the reception in hand, as the receiver hears nothing meanwhile: at `AIR_EV_TX_STARTED` the mode's
 `rx_lost` is called, in the provider's task, and at `AIR_EV_TX_DONE` once more for anything taken in between. A far
 end still sending after it is a new reception, joined late.

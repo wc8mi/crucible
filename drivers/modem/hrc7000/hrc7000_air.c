@@ -151,6 +151,15 @@ static bool last_queued(const hrc7000_air_t *a)
 	return txq_count(a) > 0 && (a->buf->txq[(uint8_t)(a->txq_head - 1u) % HRC7000_AIR_TXQ].flags & AIR_TX_LAST) != 0;
 }
 
+// The one place an over's chunks are dropped (modem-hrc7000.md 10.5): its end (tx_stop), its refusal (tx_begin_in) and
+// an abort before it started. The core drops nothing itself, and one chunk left here goes out first in the next over, or
+// refuses the next over's chunks if it was an AIR_TX_LAST. With the lock held
+static AIR_ISR void txq_drop(hrc7000_air_t *a)
+{
+	a->txq_tail = a->txq_head;
+	a->end_req = false;
+}
+
 // --- The receive copy (10.1) ---
 
 // The time of sample i: the halves are whole in the ring, each stamped when its interrupt came
@@ -471,8 +480,8 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip, bool stalle
 	if (a->pa) {
 		a->ops->rf(a->ops->ctx, false);	// a request: the board's RF task runs it
 	}
-	a->txq_tail = a->txq_head;
-	a->end_req = false;
+	txq_drop(a);
+	a->ended = true;	// before the state: a TX_SPACE still to deliver has the core queue more for this over
 	a->last_due = false;
 #if HRC7000_AIR_PCM
 	if (a->pcm_on) {
@@ -867,6 +876,7 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
 	a->tx = HRC7000_AIR_RX;
 	a->pa = false;
 	a->end_req = false;
+	a->ended = false;
 	a->mod_saved = false;
 	a->suspended = false;
 	a->copy_wait = false;
@@ -1052,6 +1062,9 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		hrc7000_air_ev_t e = a->evq[a->ev_tail % HRC7000_AIR_EVQ];
 		a->ev_tail++;
+		if (e.kind == AIR_EV_TX_DONE) {
+			a->ended = false;	// the core knows: what it queues from here is the next over's
+		}
 		air_event_t ev = { .kind = e.kind, .t_us = e.t_us, .arg = e.arg, .chunk = NULL };
 		air_event_cb_t cb = a->cb;
 		if (cb != NULL) {
@@ -1060,41 +1073,22 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 	}
 }
 
-// A refused start takes what was queued for it, or the next transmission would send it first and could end on its last
-// chunk (from RadioFoundry #1907). Not while a transmission owns the queue. With the lock held
-static void refused(hrc7000_air_t *a)
-{
-	if (a->open && a->tx == HRC7000_AIR_RX) {
-		a->txq_tail = a->txq_head;
-		a->end_req = false;
-	}
-}
-
 uint32_t hrc7000_air_session(const hrc7000_air_t *a)
 {
 	return a->session;
 }
 
-void hrc7000_air_tx_refused(hrc7000_air_t *a, uint32_t session)
-{
-	lock(a);
-	if (session == a->session) {	// a late refusal: what is queued now is another session's
-		refused(a);
-	}
-	unlock(a);
-}
-
 bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 {
-	return hrc7000_air_tx_begin_in(a, a->session);
+	return hrc7000_air_tx_begin_in(a, a->session, true);
 }
 
-bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session)
+bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session, bool may)
 {
 	lock(a);
 	bool mine = session == a->session;
 	// Not while the last transmission's RF-off, receive filter and copy are still to come (a->copy_wait)
-	bool ok = mine && a->open && a->tx == HRC7000_AIR_RX && !a->suspended && !a->copy_wait &&
+	bool ok = may && mine && a->open && a->tx == HRC7000_AIR_RX && !a->suspended && !a->copy_wait &&
 		  (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
 
 #if HRC7000_AIR_PCM
@@ -1129,8 +1123,10 @@ bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session)
 		a->underrun = false;
 		a->pa = false;
 		a->tx = HRC7000_AIR_START;
-	} else if (mine) {
-		refused(a);
+	} else if (mine && a->open && a->tx == HRC7000_AIR_RX) {
+		// Refused, for whatever reason: what was queued for it goes (from RadioFoundry #1907). Not another session's,
+		// nor a running transmission's
+		txq_drop(a);
 	}
 	unlock(a);
 	return ok;
@@ -1139,7 +1135,7 @@ bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session)
 bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c)
 {
 	lock(a);
-	bool ok = a->open && (a->tx == HRC7000_AIR_RX || a->tx == HRC7000_AIR_START || a->tx == HRC7000_AIR_RUN)
+	bool ok = a->open && !a->ended && (a->tx == HRC7000_AIR_RX || a->tx == HRC7000_AIR_START || a->tx == HRC7000_AIR_RUN)
 		  && !a->end_req && !last_queued(a) && c->nsyms > 0 && c->nsyms <= HRC7000_AIR_SYMS
 		  && txq_count(a) < HRC7000_AIR_TXQ;
 
@@ -1154,7 +1150,7 @@ bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c)
 
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a)
 {
-	if (!a->open || a->end_req || last_queued(a) || a->tx >= HRC7000_AIR_LAST) {
+	if (!a->open || a->ended || a->end_req || last_queued(a) || a->tx >= HRC7000_AIR_LAST) {
 		return 0;
 	}
 	return (uint8_t)(HRC7000_AIR_TXQ - txq_count(a));
@@ -1180,8 +1176,7 @@ void hrc7000_air_tx_abort(hrc7000_air_t *a)
 		if (a->tx != HRC7000_AIR_RX) {
 			tx_stop(a, now(a), true, false);	// nothing if its end is running
 		} else {
-			a->txq_tail = a->txq_head;
-			a->end_req = false;
+			txq_drop(a);	// never started: no TX_DONE
 		}
 	}
 	unlock(a);

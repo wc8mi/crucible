@@ -150,6 +150,7 @@ typedef struct hrc7000_air {
 	uint8_t last_half;
 	uint8_t last_byte;
 	volatile uint8_t txq_head, txq_tail;
+	bool ended;		// a transmission ended and its TX_DONE is not delivered: no chunk is taken until then
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;
@@ -207,12 +208,12 @@ void hrc7000_air_isr_rftx(hrc7000_air_t *a);
 void hrc7000_air_poll(hrc7000_air_t *a);
 
 bool hrc7000_air_tx_begin(hrc7000_air_t *a);
-// A start refused before it reached tx_begin (the board left the mode): the queue is dropped, as its own refusal does
-void hrc7000_air_tx_refused(hrc7000_air_t *a, uint32_t session);
 // The open session's identity, new at each open. A caller that gives up the lock between looking at a session and
 // starting it passes this back: a session closed and opened again meanwhile is left alone
 uint32_t hrc7000_air_session(const hrc7000_air_t *a);
-bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session);
+// may: the board's own conditions (in its digital mode, the last RF-off confirmed). A board that says no still calls
+// here: the refusal drops the session's queue, and nowhere else does
+bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session, bool may);
 bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a);
 void hrc7000_air_tx_end(hrc7000_air_t *a);

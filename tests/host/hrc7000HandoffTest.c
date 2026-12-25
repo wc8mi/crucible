@@ -16,6 +16,7 @@
 #include "task.h"
 #include "modem/hrc7000/hrc7000_air.h"
 #include "audio_pcm.h"
+#include "air/air_session.h"
 
 static int failures, checks;
 #define CHECK(cond) do { checks++; if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
@@ -431,6 +432,7 @@ static void test_abort_voids_queued_on(void)
 	CHECK(on_calls == 0 && off_calls == 0 && !tx_pin);
 	CHECK(restore_calls == 1 && restore_bad == 0 && copy_started());
 	// A later transmission keys normally
+	poll();
 	key(true);
 	CHECK(on_calls == 1 && tx_pin);
 	hrc_air.tx_abort();
@@ -650,6 +652,8 @@ static void test_cancel_and_stale(void)
 	open_idle(&p25);
 	tx_to(END_ABORT);
 	air_tx_chunk_t c = chunk(4);
+	CHECK(!hrc_air.tx_queue(&c) && !hrc_air.tx_begin());	// its TX_DONE is not out yet
+	poll();
 	CHECK(hrc_air.tx_queue(&c) && !hrc_air.tx_begin());
 	step();
 	CHECK(hrc_air.tx_queue(&c) && hrc_air.tx_begin());
@@ -695,7 +699,6 @@ static void test_next_over(void)
 			CHECK(done_evs == over && on_calls == ons);
 			air_tx_chunk_t c = chunk(over);
 			CHECK(hrc_air.tx_queue(&c) && !hrc_air.tx_begin());
-			hrc_air.tx_abort();
 			CHECK(done_evs == over);		// a refused start is no transmission
 			step();
 			poll();
@@ -794,6 +797,7 @@ static void test_release_waits_for_rf_off(void)
 	// A newer release replaces one that has not run
 	hrc_air.tx_abort();
 	step();
+	poll();
 	key(true);
 	CHECK(hrc_rfburst_release(78, fake_release) && hrc_rfburst_release(79, fake_release));
 	hrc_rfburst_switch(false, false, 0);
@@ -802,6 +806,242 @@ static void test_release_waits_for_rf_off(void)
 	hrc_air.tx_abort();
 	step();
 	hrc_air.close();
+}
+
+// --- Every way an over can end or never start, by the core's own session (core/air/air_session.c), then the next over ---
+// The core never cleans the provider's queue after a refusal or an end it did not ask for: only what the core calls is
+// called here, so nothing in the test can stand in for a cleanup the provider owes (modem-hrc7000.md 10.5)
+
+static air_session_t ses;
+static uint8_t ses_hard[64];
+static int over_id, over_chunks, over_sent;
+static air_tx_chunk_t over_chunk(int id, int n) { return chunk(id * 16 + n); }
+
+static void over_fill(void *ctx)
+{
+	(void)ctx;
+	while (over_sent < over_chunks && air_session_tx_space(&ses) >= 144) {
+		air_tx_chunk_t c = over_chunk(over_id, over_sent);
+		CHECK(air_session_tx(&ses, c.syms, 0, 144));
+		over_sent++;
+	}
+	if (over_sent == over_chunks) {
+		air_session_tx_finish(&ses);
+	}
+}
+static uint16_t no_frame(const air_frame_t *f, void *ctx) { (void)f; (void)ctx; return 0; }
+static air_mode_t ses_mode = { .name = "test", .frame_syms = 144, .head_syms = 48, .lost_frames = 1, .head = no_frame };
+static const air_session_ops_t ses_ops = { .tx_fill = over_fill };
+
+static bool ses_open(void)
+{
+	ses_mode.profile = p25;
+	return air_session_open(&ses, &hrc_air, &ses_mode, NULL, ses_hard, NULL, 144, &ses_ops, NULL);
+}
+
+static bool prime(int id, int chunks)
+{
+	over_id = id;
+	over_chunks = chunks;
+	over_sent = 0;
+	return air_session_tx_prime(&ses);
+}
+static uint8_t queued(void) { return (uint8_t)(AIR->txq_head - AIR->txq_tail); }
+
+// Nothing but this over's chunks in the queue, from its first one
+static bool only_fresh(int id)
+{
+	for (int i = 0; i < queued(); i++) {
+		air_tx_chunk_t c = over_chunk(id, i);
+		if (memcmp(AIR->buf->txq[(uint8_t)(AIR->txq_tail + i) % HRC7000_AIR_TXQ].syms, c.syms, 144 / 4) != 0) {
+			return false;
+		}
+	}
+	return queued() > 0;
+}
+
+static void on_air_now(int id, int chunks)
+{
+	CHECK(prime(id, chunks) && air_session_tx_go(&ses));
+	isr(IRQ_MODEM_RF_TX);
+	step();
+	CHECK(tx_pin);
+}
+
+typedef enum {
+	OV_DONE,		// the last chunk went out
+	OV_ABORT,		// aborted on air
+	OV_ABORT_FILL,		// ... with the provider's call for more chunks not yet delivered
+	OV_ABORT_UNKEYED,	// ... before the RF TX interrupt
+	OV_STALL,		// timed out: the slot clock stops on air
+	OV_STALL_FILL,		// ... with a call for more chunks not yet delivered
+	OV_NO_KEY,		// timed out: the RF TX interrupt never comes
+	OV_LEAVE,		// a mode change on air
+	OV_RETUNE,		// a channel change on air: the core aborts, then retunes
+	OV_CLOSE,		// the session closed on air, and one opened
+	OV_REFUSED_RF,		// refused: the RF-off of the over before is unconfirmed
+	OV_REFUSED_TWICE,
+	OV_REFUSED_WAIT,	// refused: the RF is off, the receive copy is not back
+	OV_REFUSED_MODE,	// refused: the chip left DMR between the prime and the start
+	OV_PRIMED_ABORT,	// aborted before it was started (the board refused the key)
+	OV_PRIMED_ABORT_RF,	// ... with an RF-off unconfirmed
+	OV_PRIMED_LEAVE,	// a mode change before it was started, then aborted
+	OV_PRIMED_RETUNE,	// a channel change before it was started
+	OV_PRIMED_CLOSE,
+	OV_PATHS
+} over_path_t;
+
+static void end_by(over_path_t how, int chunks)
+{
+	switch (how) {
+	case OV_DONE:
+		on_air_now(1, chunks);
+		for (int i = 0; i < 20 && hrc7000_air_tx_active(AIR); i++) {
+			slot();
+			poll();
+		}
+		break;
+	case OV_ABORT:
+	case OV_RETUNE:
+		on_air_now(1, chunks);
+		air_session_tx_abort(&ses);
+		if (how == OV_RETUNE) {
+			air_session_retuned(&ses);
+		}
+		break;
+	case OV_ABORT_FILL:
+	case OV_STALL_FILL:
+		on_air_now(1, chunks);
+		for (int i = 0; i < 4; i++) {
+			slot();		// chunks leave: the event asking for more waits for the modem task
+		}
+		if (how == OV_ABORT_FILL) {
+			air_session_tx_abort(&ses);
+		} else {
+			clock_us += 201000;
+		}
+		break;
+	case OV_ABORT_UNKEYED:
+		CHECK(prime(1, chunks) && air_session_tx_go(&ses));
+		air_session_tx_abort(&ses);
+		break;
+	case OV_STALL:
+		on_air_now(1, chunks);
+		clock_us += 201000;
+		break;
+	case OV_NO_KEY:
+		CHECK(prime(1, chunks) && air_session_tx_go(&ses));
+		clock_us += 201000;
+		break;
+	case OV_LEAVE:
+		on_air_now(1, chunks);
+		hrc_dmr_leave();
+		poll();
+		hrc_dmr_enter();
+		break;
+	case OV_CLOSE:
+		on_air_now(1, chunks);
+		air_session_close(&ses);
+		CHECK(ses_open());
+		break;
+	case OV_REFUSED_RF:
+	case OV_REFUSED_TWICE:
+	case OV_PRIMED_ABORT_RF:
+		on_air_now(1, chunks);
+		air_session_tx_abort(&ses);
+		poll();
+		CHECK(air_session_tx_state(&ses) == AIR_TX_DONE && hrc_rfburst_pending());
+		air_session_tx_clear(&ses);
+		CHECK(prime(2, chunks));
+		if (how == OV_PRIMED_ABORT_RF) {
+			air_session_tx_abort(&ses);
+			break;
+		}
+		CHECK(!air_session_tx_go(&ses) && air_session_tx_state(&ses) == AIR_TX_DONE && queued() == 0);
+		if (how == OV_REFUSED_TWICE) {
+			air_session_tx_clear(&ses);
+			CHECK(prime(3, chunks) && only_fresh(3) && !air_session_tx_go(&ses) && queued() == 0);
+		}
+		break;
+	case OV_REFUSED_WAIT:
+		AIR->copy_wait = true;		// between the RF-off and the copy, where only the RF task runs
+		CHECK(prime(1, chunks) && !air_session_tx_go(&ses) && queued() == 0);
+		AIR->copy_wait = false;
+		break;
+	case OV_REFUSED_MODE:
+		CHECK(prime(1, chunks));
+		hrc_dmr_leave();
+		CHECK(!air_session_tx_go(&ses) && queued() == 0);
+		hrc_dmr_enter();
+		break;
+	case OV_PRIMED_ABORT:
+	case OV_PRIMED_LEAVE:
+	case OV_PRIMED_RETUNE:
+		CHECK(prime(1, chunks));
+		if (how == OV_PRIMED_LEAVE) {
+			hrc_dmr_leave();
+			hrc_dmr_enter();
+		} else if (how == OV_PRIMED_RETUNE) {
+			air_session_retuned(&ses);
+		}
+		air_session_tx_abort(&ses);
+		break;
+	default:
+		CHECK(prime(1, chunks));
+		air_session_close(&ses);
+		CHECK(ses_open());
+		break;
+	}
+}
+
+static void test_every_path_then_next(void)
+{
+	for (int how = 0; how < OV_PATHS; how++) {
+		// One chunk: its AIR_TX_LAST is queued before the start. Ten: the fill goes on, on the provider's events
+		for (int chunks = 1; chunks <= 10; chunks += 9) {
+			int was = failures;
+			fresh(&board_wait);
+			CHECK(ses_open());
+			end_by((over_path_t)how, chunks);
+			poll();
+			bool reopened = how == OV_CLOSE || how == OV_PRIMED_CLOSE;
+			CHECK(air_session_tx_state(&ses) == (reopened ? AIR_TX_IDLE : AIR_TX_DONE));
+			air_session_tx_clear(&ses);
+			step();
+			poll();
+			CHECK(!tx_pin && copy_started() && restore_bad == 0);	// receive is back
+			CHECK(queued() == 0 && hrc_air.tx_space() == HRC7000_AIR_TXQ);
+			// The next over: its own chunks only, on air to its last one, and receive again
+			CHECK(prime(9, chunks) && only_fresh(9));
+			uint32_t dones = AIR->st.tx_done;
+			CHECK(air_session_tx_go(&ses));
+			isr(IRQ_MODEM_RF_TX);
+			step();
+			CHECK(tx_pin);
+			int sent = 0;
+			for (int i = 0; i < 30 && hrc7000_air_tx_active(AIR); i++) {
+				uint8_t tail = AIR->txq_tail;
+				air_tx_chunk_t c = over_chunk(9, sent);
+				bool next = queued() > 0 && memcmp(AIR->buf->txq[tail % HRC7000_AIR_TXQ].syms, c.syms, 144 / 4) == 0;
+				slot();
+				if (AIR->txq_tail != tail) {
+					CHECK(next);	// the one that left for the air is this over's next
+					sent++;
+				}
+				poll();
+			}
+			CHECK(over_sent == chunks && ses.stats.tx_underruns == 0);
+			CHECK(sent == chunks && AIR->st.tx_done == dones + 1);
+			CHECK(air_session_tx_state(&ses) == AIR_TX_DONE && !air_session_tx_failed(&ses));
+			air_session_tx_clear(&ses);
+			step();
+			CHECK(!tx_pin && copy_started() && queued() == 0 && restore_bad == 0);
+			air_session_close(&ses);
+			if (failures != was) {
+				printf("  (path %d, %d chunks)\n", how, chunks);
+			}
+		}
+	}
 }
 
 int main(void)
@@ -817,6 +1057,7 @@ int main(void)
 	test_cancel_and_stale();
 	test_other_sessions();
 	test_next_over();
+	test_every_path_then_next();
 	test_close_words();
 	test_abort_whole();
 	test_release_waits_for_rf_off();

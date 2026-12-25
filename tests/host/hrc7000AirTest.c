@@ -727,9 +727,10 @@ static void test_abort_watchdog_suspend(void)
 	slot();
 	hrc7000_air_tx_abort(A);
 	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
-	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
+	CHECK(hrc7000_air_tx_space(A) == 0 && !hrc7000_air_tx_queue(A, &c0));	// the queue is closed until its TX_DONE is out
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0);	// a normal end
+	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 
 	// Never keyed (no RF TX interrupt): dropped after 200 ms
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
@@ -1053,7 +1054,7 @@ static void test_refused_start(void)
 		CHECK(hrc7000_air_tx_queue(A, &old));
 		hrc7000_air_suspend(A);
 		if (board) {
-			hrc7000_air_tx_refused(A, hrc7000_air_session(A));
+			CHECK(!hrc7000_air_tx_begin_in(A, hrc7000_air_session(A), false));
 		} else {
 			CHECK(!hrc7000_air_tx_begin(A));
 		}
@@ -1066,7 +1067,7 @@ static void test_refused_start(void)
 		CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 		CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_queue(A, &c1) && hrc7000_air_tx_begin(A));
 		CHECK(!hrc7000_air_tx_begin(A));
-		hrc7000_air_tx_refused(A, hrc7000_air_session(A));
+		CHECK(!hrc7000_air_tx_begin_in(A, hrc7000_air_session(A), false));
 		CHECK(hrc7000_air_tx_space(A) == 0);	// the last chunk is still queued
 		hrc7000_air_isr_rftx(A);
 		lead();
@@ -1095,13 +1096,13 @@ static void test_delayed_refusal(void)
 	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
 	CHECK(hrc7000_air_session(A) != old && hrc7000_air_tx_queue(A, &c));
 	hrc7000_air_suspend(A);	// the new session is not ready: a refusal of its own would drop its chunk
-	hrc7000_air_tx_refused(A, old);
-	CHECK(!hrc7000_air_tx_begin_in(A, old));
+	CHECK(!hrc7000_air_tx_begin_in(A, old, false));
+	CHECK(!hrc7000_air_tx_begin_in(A, old, true));
 	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ - 1);
 	hrc7000_air_resume(A);
-	CHECK(!hrc7000_air_tx_begin_in(A, old));	// nor does it start the new session's transmission
+	CHECK(!hrc7000_air_tx_begin_in(A, old, true));	// nor does it start the new session's transmission
 	CHECK(!hrc7000_air_tx_active(A) && hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ - 1);
-	CHECK(hrc7000_air_tx_begin_in(A, hrc7000_air_session(A)));
+	CHECK(hrc7000_air_tx_begin_in(A, hrc7000_air_session(A), true));
 	hrc7000_air_isr_rftx(A);
 	lead();
 	slot();

@@ -184,11 +184,10 @@ void air_session_tx_abort(air_session_t *s)
 {
 	if (!s->air || s->tx == AIR_TX_IDLE || s->tx == AIR_TX_DONE)
 		return;
-	if (s->tx == AIR_TX_PRIMING) {
-		// Never keyed, but chunks sit in the provider's queue: it drops them, and says done
-		s->tx = AIR_TX_ON;
-	}
+	bool started = s->tx != AIR_TX_PRIMING;
 	s->air->tx_abort();
+	if (!started)
+		s->tx = AIR_TX_DONE;	// never on air: the provider drops the queue and has no end to report, as in go
 }
 
 air_tx_state_t air_session_tx_state(const air_session_t *s)

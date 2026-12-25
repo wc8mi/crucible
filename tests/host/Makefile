@@ -2235,10 +2235,12 @@ hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
 TESTS   += hrc7000HandoffTest
 hrc7000HandoffTest: hrc7000HandoffTest.c stubs/hrc7000/FreeRTOS.h stubs/hrc7000/task.h $(ROOT)/platform/hrc7000/dmr_rfburst.c \
 		$(ROOT)/platform/hrc7000/dmr_rfburst.h $(ROOT)/platform/hrc7000/dmr_glue.c $(ROOT)/platform/hrc7000/dmr_glue.h \
-		$(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(CORE)/air/air_softmodem_tx.c
+		$(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(CORE)/air/air_softmodem_tx.c \
+		$(CORE)/air/air_session.c $(CORE)/air/air_session.h $(CORE)/air/air_framer.c
 	$(CC) $(CFLAGS) -O2 -Wno-asm-operand-widths -DHRC_HOST_TEST -Istubs/hrc7000 -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -DCONFIG_P25=1 \
 		-o $@ hrc7000HandoffTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
-		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/air/air_softmodem_tx.c -lm
+		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/air/air_softmodem_tx.c \
+		$(CORE)/air/air_session.c $(CORE)/air/air_framer.c -lm
 
 # The HR_C7000 as an air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c) on a simulated
 # chip (the soft modem is the test's own stand-in: airSoftmodemTest covers the real one)

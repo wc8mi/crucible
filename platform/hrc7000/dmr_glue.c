@@ -736,24 +736,20 @@ HRC_FLASHFUNC static bool air_tx_begin(void)
 {
 	vTaskSuspendAll();
 	lock(NULL);
-	if (!active || !air_on) {
-		if (air_on) {
-			hrc7000_air_tx_refused(AIR, hrc7000_air_session(AIR));
-		}
-		unlock(NULL);
-		(void)xTaskResumeAll();
-		return false;
-	}
-	uint32_t session = hrc7000_air_session(AIR);
+	bool may = active && air_on;
+	uint32_t session = air_on ? hrc7000_air_session(AIR) : 0;	// 0: no session's
 	unlock(NULL);
 	(void)xTaskResumeAll();
-	hrc_audio_pcm_tx_gate();	// the prompt FIFO also feeds the modulator (as tx_begin)
+	if (may) {
+		hrc_audio_pcm_tx_gate();	// the prompt FIFO also feeds the modulator (as tx_begin)
+	}
 	vTaskSuspendAll();
 	lock(NULL);
 	// A session closed meanwhile, or closed and opened again, is not this start's to begin or to drop.
 	// Not while the RF task has not confirmed the RF-off of an earlier transmission, whatever session it belonged to (the
-	// key-up of this one is queued by the modem's bursts after this start, so what is pending now is not its own)
-	bool started = air_on && !rf_unconfirmed() && hrc7000_air_tx_begin_in(AIR, session);
+	// key-up of this one is queued by the modem's bursts after this start, so what is pending now is not its own).
+	// The provider is asked whatever the answer here: a refusal is the provider's, which drops the queued chunks
+	bool started = air_on && hrc7000_air_tx_begin_in(AIR, session, may && !rf_unconfirmed());
 	unlock(NULL);
 	(void)xTaskResumeAll();
 	return started;

@@ -1278,6 +1278,22 @@ back to receive waits for the task. The order is fixed:
 | 5 | RF task (`dmr_rfburst.c`) | Runs the RF-off, then `hrc7000_air_rf_released(token)`, never before the RF is in receive |
 | 6 | `hrc7000_air_rf_released` | Checks the token, has the board write its receive registers (`rx_restore`, the board's `rx_resume`), checks again, starts the receive copy |
 
+**The queue has one owner.** The provider owns the queued chunks and drops them in one place (`txq_drop`): at every end
+(`tx_stop`), at every refused start and at an abort before a start. The glue never refuses a start by itself: it passes
+its own conditions to `hrc7000_air_tx_begin_in` as `may`, and the provider refuses. The core never cleans up. From an
+end until its `AIR_EV_TX_DONE` is delivered the queue takes no chunk (`ended`), because the core still fills an over
+until it reads that event, and those chunks would go out first in the next over.
+
+| How an over ends, or never starts | Path | Queue |
+|---|---|---|
+| Completed: the last chunk is sent, or nothing is left | `tx_stop` | dropped, closed until `AIR_EV_TX_DONE` |
+| Aborted on air, before the key-up, or with a fill pending; the core's own time-out is an abort | `tx_stop` | the same |
+| Timed out: modem stall, no RF transmit interrupt, no PCM clock | `tx_stop` | the same |
+| Mode change on air (suspend), session close | `tx_stop` | the same |
+| Refused: RF-off unconfirmed, receive copy not back, modem not in DMR, nothing to send | `hrc7000_air_tx_begin_in` returns false | dropped, open |
+| Refused: the session was closed and opened again meanwhile | the same | untouched, as the chunks are the new session's |
+| Never started: the board refuses the key, or the mode or channel changes while the over is only primed | abort before start: no `AIR_EV_TX_DONE`, the core's session goes to `AIR_TX_DONE` itself | dropped, open |
+
 The RF-off belongs to the RF, not to a session. It is unconfirmed (`hrc_rfburst_pending`) while the RF is keyed, a
 key-up is queued or running, or a release has not returned.
 
@@ -1296,7 +1312,8 @@ is refused because the RF is not off yet is not held back and tried again: the c
 
 Host tests: `hrc7000AirTest` and `hrc7000AirPcmTest` (the provider on both transmit paths: late interrupts, one end for
 an abort and a watchdog at once, the next over), and `hrc7000HandoffTest` (the production RF task and glue over the real
-provider, with the RF task later, preempting or stalled). Not checked on a radio.
+provider, with the RF task later, preempting or stalled; every path of the table above through the core's
+session, each followed by a next over whose chunks are checked and by receive). Not checked on a radio.
 
 ---
 
