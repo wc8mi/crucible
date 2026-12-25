@@ -13,7 +13,6 @@
 #define LAST_HEARD_MAX		20u
 #define LAST_HEARD_CALL_LEN	10	// a callsign that came over the air; a DMR alias is cut to it
 #define LAST_HEARD_TO_LEN	9	// an M17 destination
-#define LAST_HEARD_GONE		0xFFFFFFFFu	// no entry's serial (radio_req_last_heard_row)
 #define LAST_HEARD_NO_CODE	0xFFFFu		// last_heard_t.code of a DMR call whose color code isn't known
 // Ages past this read as this, so an entry kept for weeks never reads as new when the millisecond clock wraps
 #define LAST_HEARD_AGE_MAX_MS	(30u * 24u * 3600u * 1000u)
@@ -52,9 +51,6 @@ bool last_heard_same(const last_heard_t *a, const last_heard_t *b);
 // The observation o is still the call of the entry e, being received. A DMR call entered late can give its slot and
 // color code after its caller, or lose them for a moment: o takes from e what it doesn't know
 bool last_heard_continues(const last_heard_t *e, last_heard_t *o);
-
-// o is a call from the caller of e, or to its target when both are group calls (FM: on its channel)
-bool last_heard_answers(const last_heard_t *e, const last_heard_t *o);
 
 // The observation o becomes the newest entry, or refreshes the entry of the same key, which moves to the top with its
 // serial. continuing: the same call as before (its alias, played mark and time stay); once its slot is known, it takes

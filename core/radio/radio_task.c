@@ -174,28 +174,23 @@ static bool send(const radio_req_t *req, TickType_t wait)
 	return true;
 }
 
-bool radio_req_shown(uint16_t number, uint32_t id)
+bool radio_req_shown(const radio_shown_t *shown)
 {
-	const radio_req_t req = { .type = RREQ_SHOWN, .arg = number, .arg2 = id };
+	const radio_req_t req = { .type = RREQ_SHOWN, .arg = (int32_t)(shown->number | (uint32_t)shown->to << 16),
+				  .arg2 = shown->id };
 	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI sends it again: not lost
 }
 
 #if CONFIG_LAST_HEARD
-bool radio_req_last_heard_row(uint32_t serial, uint8_t seq)
-{
-	const radio_req_t req = { .type = RREQ_LH_ROW, .arg = seq, .arg2 = serial };
-	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI asks again: not lost
-}
-
 bool radio_req_last_heard_tune(uint32_t serial, uint8_t kind, uint8_t seq)
 {
 	const radio_req_t req = { .type = RREQ_LH_TUNE, .arg = kind | (int32_t)seq << 8, .arg2 = serial };
 	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;
 }
 
-bool radio_req_keys_done(uint16_t count, uint16_t shown)
+bool radio_req_keys_done(uint16_t count)
 {
-	radio_req_t req = { .type = RREQ_KEYS_DONE, .arg = shown, .keys = key_order_now() };
+	radio_req_t req = { .type = RREQ_KEYS_DONE, .keys = key_order_now() };
 	req.keys.queued = count;
 	return requests != NULL && xQueueSend(requests, &req, pdMS_TO_TICKS(50)) == pdTRUE;
 }
@@ -1304,7 +1299,7 @@ bool radio_get_last_heard(unsigned i, last_heard_t *out)
 		if (s1 & 1u) {
 			continue;
 		}
-		radio_sm_last_heard(&sm, i, out);
+		*out = sm.lh[i];
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		if (s1 == sm.heard_seq) {
 			return out->serial != 0;

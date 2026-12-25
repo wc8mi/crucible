@@ -338,7 +338,8 @@ void ui_quickwatch_shown(radio_shown_t *s)
 	qw_refresh();
 	const quickwatch_pin_t *p = &qw.pin[qw_marker_slot()];
 	channel_t ch;
-	*s = (radio_shown_t){ 0 };
+	s->id = 0;
+	s->number = 0;
 	if (p->kind == QUICKWATCH_VFO) {
 		s->id = codeplug_vfo_id(p->rx_hz, p->rx_hz, p->mode);
 	} else if (p->kind == QUICKWATCH_CHANNEL) {
@@ -1246,9 +1247,7 @@ static bool qw_ptt_blocked(uint8_t scr)
 	    )
 		return true;
 	if (scr == SCR_QUICKWATCH_ZONE || scr == SCR_QUICKWATCH_CH
-#if CONFIG_LAST_HEARD
-	    || scr == SCR_LAST_HEARD_MENU
-#elif QW_LH_FOCUS
+#if QW_LH_FOCUS && !CONFIG_LAST_HEARD
 	    || scr == SCR_QUICKWATCH_LH
 #endif
 	    )

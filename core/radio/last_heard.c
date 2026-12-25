@@ -42,14 +42,6 @@ static bool same_call(const last_heard_t *a, const last_heard_t *b, bool loose)
 	return same_target(a, b, loose) && same_caller(a, b);
 }
 
-bool last_heard_answers(const last_heard_t *e, const last_heard_t *o)
-{
-	if (e->mode != RADIO_MODE_FM && e->mode == o->mode && same_caller(e, o)) {
-		return true;
-	}
-	return (e->flags & LAST_HEARD_PRIVATE) == 0 && same_target(e, o, true);
-}
-
 bool last_heard_same(const last_heard_t *a, const last_heard_t *b)
 {
 	return same_call(a, b, false);

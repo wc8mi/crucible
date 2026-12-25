@@ -1901,21 +1901,6 @@ msgid "All"
 msgstr "全部"
 
 #: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
-msgid "Press OK to tune"
-msgstr "按 OK 调谐"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_BACK_FIRST"
-msgid "Press Back first"
-msgstr "先按返回"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_PRIVATE"
-msgid "Use Reply privately"
-msgstr "请用个呼回复"
-
-#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_ALL_CALL"
 msgid "All call: no reply"
 msgstr "全呼：不能回复"
@@ -1929,11 +1914,6 @@ msgstr "无回复目标"
 msgctxt "LASTHEARD_PTT_CHANGED"
 msgid "Channel changed"
 msgstr "信道已更改"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_TIMEOUT"
-msgid "Row timed out"
-msgstr "选择已超时"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_KEYS"
@@ -1954,6 +1934,11 @@ msgstr "未收到编码"
 msgctxt "SCAN_LABEL_LAST_HEARD"
 msgid "Last heard"
 msgstr "最后接收"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_HINT_TUNE"
+msgid "OK tune  Back"
+msgstr "OK 调谐  返回"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_HINT_PICK"
@@ -7841,14 +7826,19 @@ msgid "Direct"
 msgstr "直接"
 
 #: core/ui/ui_screens.c
-msgctxt "LASTHEARD_HINT_SCAN"
-msgid "OK List  Back stop"
-msgstr "OK 列表  返回 停止"
-
-#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# 选项  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN_TUNE"
+msgid "OK tune  Back stop"
+msgstr "OK 调谐  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN"
+msgid "OK List  Back stop"
+msgstr "OK 列表  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "SCAN_HINT_OK_GO"

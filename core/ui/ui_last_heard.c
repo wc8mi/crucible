@@ -18,12 +18,10 @@
 #define LH_ALL_CALL	16777215u
 #define LH_ALL_16	65535u	// the all call of P25 and NXDN
 
-static uint32_t sel;		// the entry highlighted, 0 none
-enum { LH_SENT, LH_ROW, LH_TUNE };	// LH_TUNE + RADIO_LH_*
-static uint8_t pending;		// the request the radio core's queue had no room for yet, LH_SENT none
-static uint32_t asked;		// ... its entry: sel or LAST_HEARD_GONE, or the one to tune
-static uint8_t seq;		// the last request's: view.lh_row is its answer once view.lh_ack is this
-uint16_t ui_lh_shown;
+static uint32_t sel;		// the entry highlighted, 0 none: a cursor on this screen only, PTT doesn't know it
+static uint32_t asked;		// the entry to tune while the radio core's queue has no room for the request, 0 none
+static uint8_t asked_kind;	// ... RADIO_LH_*
+static uint8_t seq;		// the last request's: the radio core has handled it once view.lh_ack is this
 static last_heard_t row;	// the entry being drawn or read: not on the UI task's stack
 
 unsigned ui_lh_count(void)
@@ -60,97 +58,33 @@ bool ui_lh_entry(uint32_t serial, last_heard_t *out)
 
 uint32_t ui_lh_selected(void)
 {
-	return sel;
+	return lh_at() >= 0 ? sel : 0;
 }
 
-static __attribute__((noinline)) void lh_send(void)
+static void lh_send(void)
 {
-	if (pending == LH_SENT)
-		return;
-	if (pending == LH_ROW ? radio_req_last_heard_row(asked, seq) :
-				radio_req_last_heard_tune(asked, (uint8_t)(pending - LH_TUNE), seq))
-		pending = LH_SENT;
-}
-
-static void lh_ask(uint8_t what, uint32_t serial)
-{
-	pending = what;
-	asked = serial;
-	seq++;
-	lh_send();
-}
-
-static void lh_select(uint32_t serial)
-{
-	if (pending >= LH_TUNE)
-		lh_send();
-	if (pending >= LH_TUNE)
-		return;		// OK or Reply privately goes first: dropped, the next press would call the channel's group
-	sel = serial == LAST_HEARD_GONE ? 0 : serial;
-	lh_ask(LH_ROW, serial);
-	ui_dirty();
+	if (asked != 0 && radio_req_last_heard_tune(asked, asked_kind, seq))
+		asked = 0;
 }
 
 void ui_lh_tune(uint32_t serial, uint8_t kind)
 {
-	lh_ask((uint8_t)(LH_TUNE + kind), serial);
+	asked = serial;
+	asked_kind = kind;
+	seq++;
+	lh_send();
 }
 
-bool ui_lh_report(uint16_t taken, bool dirty, bool dark)
+bool ui_lh_pending(void)
 {
-	static uint16_t taken_sent, shown_sent;
-	const radio_view_t *v = ui_view();
-	uint16_t shown = dark && sel != 0 ? RADIO_LH_DARK : ui_lh_shown;
-	if (pending != LH_SENT || v->lh_ack != seq)
-		return false;
-	if (taken == taken_sent && shown == shown_sent)
-		return true;
-	// A frame still to be drawn may change whom the screen shows. Without a target from the list nothing depends on
-	// it, and a dark display shows no one whatever is drawn
-	if (dirty && shown != RADIO_LH_DARK && (sel != 0 || v->lh_to.owner != RADIO_OVERRIDE_NONE))
-		return false;
-	if (!radio_req_keys_done(taken, shown))
-		return false;
-	taken_sent = taken;
-	shown_sent = shown;
-	return true;
+	return asked != 0 || ui_view()->lh_ack != seq;
 }
 
-// A view with the list is in front, or the actions of an entry that was highlighted on one
-static bool lh_shown(const radio_view_t *v)
-{
-	const ui_frame_t *f = ui_frame();
-	if (f == NULL)
-		return false;
-	if (f->scr == SCR_LAST_HEARD || f->scr == SCR_LAST_HEARD_MENU)
-		return true;
-#if CONFIG_SCAN
-	if (f->scr == SCR_HOME && ui_scan_list_shown(v, &ui_st))
-		return true;
-#else
-	(void)v;
-#endif
-	return false;
-}
-
-// The list is still there under a screen opened while PTT was held or on air, or under Home's transmit screen: Back
-// or the end of the transmission shows the highlight again. Opened at any other time, a screen ends the highlight
-static bool lh_covered(const radio_view_t *v)
-{
-	static uint8_t at;		// how deep in the stack the list was last, 0 on Home (a scan's)
-	static bool away;
-	bool locked = v->locked != RADIO_LOCK_NONE;
-	bool shown = lh_shown(v);
-	if (shown)
-		at = ui_depth();
-	bool under = at != 0 ? ui_depth() > at : v->scan == SCAN_ZONE && (locked || ui_depth() != 0);
-	away = sel != 0 && !shown && under && (locked || away);
-	return away;
-}
-
-bool ui_lh_tick(const radio_view_t *v)
+void ui_lh_tick(const radio_view_t *v)
 {
 	static uint8_t tunes;
+	static bool away;	// another screen than Home was in front
+	lh_send();
 	if (v->lh_tunes != tunes) {	// OK or Reply privately tuned its channel; refused, the page stays
 		tunes = v->lh_tunes;
 #if CONFIG_QUICK_WATCH
@@ -158,20 +92,11 @@ bool ui_lh_tick(const radio_view_t *v)
 #endif
 		ui_go_home();
 	}
-	// PTT follows the radio core's highlight, so it is the one shown: ended by its time, or not moved while transmitting.
-	// Nothing is sent back: a request would also end the short time in which a press meant for that row is refused
-	bool changed = v->lh_ack == seq && v->lh_row != sel;
-	if (changed)
-		sel = v->lh_row;
-	bool covered = lh_covered(v);
-	if (sel != 0 && !covered && !lh_shown(v)) {
-		// A call took the scan's screen: the operator may be pressing PTT for the entry that was on it
-		bool call = ui_frame() != NULL && ui_frame()->scr == SCR_HOME && v->scan == SCAN_ZONE;
-		lh_select(call ? LAST_HEARD_GONE : 0);
-	} else {
-		lh_send();
-	}
-	return changed;
+	// Back on Home the highlight is gone, and so it is when the scan that showed the list there ends
+	bool home = ui_depth() == 0;
+	if (home && (away || v->scan != SCAN_ZONE))
+		sel = 0;
+	away = !home;
 }
 
 bool ui_lh_key(const input_event_t *ev)
@@ -188,8 +113,6 @@ bool ui_lh_key(const input_event_t *ev)
 	} else {
 		return false;
 	}
-	if (ui_locked())	// the highlight stays as it is until PTT is released and the tail is over
-		return true;
 	unsigned n = ui_lh_count();
 	if (n == 0)
 		return true;
@@ -198,8 +121,10 @@ bool ui_lh_key(const input_event_t *ev)
 		at = 0;		// the first key highlights the newest
 	else if (at + dir >= 0 && at + dir < (int)n)
 		at += dir;
-	if (ui_svc_last_heard((unsigned)at, &row))
-		lh_select(row.serial);	// sent again at the ends of the list too: it restarts the highlight's time
+	if (ui_svc_last_heard((unsigned)at, &row)) {
+		sel = row.serial;
+		ui_dirty();
+	}
 	return true;
 }
 
@@ -332,20 +257,12 @@ static void lh_number(const last_heard_t *e, char *out, size_t cap)
 const char *ui_lh_why_text(uint8_t why)
 {
 	switch (why) {
-	case RADIO_PTTR_TUNE:
-		return TR(LASTHEARD_PTT_OTHER_CHANNEL, "Press OK to tune");
-	case RADIO_PTTR_HERE:
-		return TR(LASTHEARD_PTT_BACK_FIRST, "Press Back first");
-	case RADIO_PTTR_PRIVATE:
-		return TR(LASTHEARD_PTT_PRIVATE, "Use Reply privately");
 	case RADIO_PTTR_ALL_CALL:
 		return TR(LASTHEARD_PTT_ALL_CALL, "All call: no reply");
 	case RADIO_PTTR_NO_TARGET:
 		return TR(LASTHEARD_PTT_NO_TARGET, "No target to reply to");
 	case RADIO_PTTR_CHANGED:
 		return TR(LASTHEARD_PTT_CHANGED, "Channel changed");
-	case RADIO_PTTR_TIMEOUT:
-		return TR(LASTHEARD_PTT_TIMEOUT, "Row timed out");
 	case RADIO_PTTR_KEYS:
 		return TR(LASTHEARD_PTT_KEYS, "Press PTT again");
 	case RADIO_PTTR_CODE:
@@ -447,11 +364,6 @@ const char *ui_lh_target(const radio_override_t *o, char *out, size_t cap)
 {
 	sbuf_t b;
 	sb_init(&b, out, cap);
-	if (o->mode == RADIO_MODE_FM) {
-		if (lh_at() >= 0)
-			ui_lh_who(&row, out, cap);
-		return out;
-	}
 	if (o->to[0] != '\0') {
 		sb_str(&b, o->to);
 	} else if (o->dst != 0) {
@@ -464,54 +376,10 @@ const char *ui_lh_target(const radio_override_t *o, char *out, size_t cap)
 	return out[0] == ' ' ? out + 1 : out;
 }
 
-// The bottom line while an entry is highlighted: whom PTT calls, or why it calls no one
-static void lh_draw_target(const char *what, bool refused)
+void ui_lh_draw_list(int y, const char *hint)
 {
-	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->small;
-	int w = gfx_width(), h = gfx_height();
-	char text[64];
-	sbuf_t b;
-	sb_init(&b, text, sizeof text);
-	sb_str(&b, "PTT: ");
-	sb_str(&b, what);
-	const char *line = text;
-	if (gfx_text_width(f, line) > w - 2)
-		f = L->tiny;
-	if (gfx_text_width(f, line) > w - 2)
-		line = what;	// what happens on PTT is never cut: its label goes first
-	bool mono = gfx_bpp() == 1;
-	gfx_fill(0, L->hint_y, w, h - L->hint_y, mono ? ui_col.fg : ui_col.hint_bg);
-	gfx_text(f, (w - gfx_text_width(f, line)) / 2, L->hint_y + (h - L->hint_y - f->h) / 2, line,
-		 mono ? ui_col.bg : refused ? ui_col.warn : ui_col.fg);
-}
-
-__attribute__((noinline)) void ui_lh_draw_list(const radio_view_t *v, int y, const char *hint)
-{
-	int hint_y = ui_layout.hint_y;
-	bool target = lh_at() >= 0;
-	// What lies over the list goes first and the rows end above it. A toast is one line up: PTT works meanwhile, so
-	// the line that says whom it calls stays
-	if (target && ui_st.toast != NULL) {
-		uint32_t hints = ui_hint_draws;
-		ui_layout.hint_y -= ui_layout.small->h;
-		ui_layout.hint_y = ui_draw_hint(ui_st.toast, true);
-		ui_hint_draws = hints;	// the hint row still holds the target: the volume bar goes to the top
-	}
-	int bottom = ui_draw_banner(&ui_st);
-	ui_layout.hint_y = hint_y;
-	bool fits = ui_lh_draw_rows(y, bottom, true);
-	if (!target) {
-		ui_draw_bottom(&ui_st, hint);
-	} else if (v->lh_row != sel) {
-		lh_draw_target(ui_lh_why_text(RADIO_PTTR_KEYS), true);	// until the radio core has the highlight
-	} else {
-		char to[40];
-		bool here = v->lh_why == RADIO_PTTR_HERE;
-		lh_draw_target(here ? ui_lh_target(&v->lh_to, to, sizeof to) : ui_lh_why_text(v->lh_why), !here);
-		if (fits)
-			ui_lh_shown = v->lh_target_rev;
-	}
+	(void)ui_lh_draw_rows(y, ui_draw_banner(&ui_st), true);	// what lies over the list goes first: the rows end above it
+	ui_draw_bottom(&ui_st, hint);
 }
 
 static void lh_draw(void)
@@ -535,7 +403,7 @@ static void lh_draw(void)
 	int y = ui_draw_top(v, &ui_st, title, place[0] != '\0' ? place : NULL);
 	if (n == 0)
 		gfx_text(ui_layout.small, 1, y + 2, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"), ui_col.dim);
-	ui_lh_draw_list(v, y, TR(LASTHEARD_HINT_PICK, "Up/Down pick  Back"));
+	ui_lh_draw_list(y, at >= 0 ? TR(LASTHEARD_HINT_TUNE, "OK tune  Back") : TR(LASTHEARD_HINT_PICK, "Up/Down pick  Back"));
 }
 
 // --- The actions of an entry ---
@@ -643,9 +511,7 @@ static bool lh_key(const input_event_t *ev)
 
 static void lh_enter(void)
 {
-	// Opening the list highlights nothing, so PTT stays as it was
-	if (sel != 0 && ui_view()->locked == RADIO_LOCK_NONE)
-		lh_select(0);
+	sel = 0;
 }
 
 const ui_scr_def_t ui_last_heard_screen = {

@@ -14,7 +14,7 @@
 
 #define RADIO_OVERRIDE_CHANNEL	0xFFFFu	// a code: the channel's own
 
-enum { RADIO_OVERRIDE_NONE, RADIO_OVERRIDE_HIGHLIGHT, RADIO_OVERRIDE_JUMP };
+enum { RADIO_OVERRIDE_NONE, RADIO_OVERRIDE_JUMP };
 
 typedef struct {
 	uint32_t rx_hz, tx_hz;	// the channel it belongs to, with number and mode

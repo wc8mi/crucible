@@ -1899,21 +1899,6 @@ msgid "All"
 msgstr "Todos"
 
 #: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
-msgid "Press OK to tune"
-msgstr "Pulse OK para ir"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_BACK_FIRST"
-msgid "Press Back first"
-msgstr "Pulse Atrás primero"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_PRIVATE"
-msgid "Use Reply privately"
-msgstr "Use Responder en privado"
-
-#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_ALL_CALL"
 msgid "All call: no reply"
 msgstr "A todos: sin respuesta"
@@ -1927,11 +1912,6 @@ msgstr "Sin destino"
 msgctxt "LASTHEARD_PTT_CHANGED"
 msgid "Channel changed"
 msgstr "Canal cambiado"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_TIMEOUT"
-msgid "Row timed out"
-msgstr "Selección caducada"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_KEYS"
@@ -1952,6 +1932,11 @@ msgstr "Código no recibido"
 msgctxt "SCAN_LABEL_LAST_HEARD"
 msgid "Last heard"
 msgstr "Última recepción"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_HINT_TUNE"
+msgid "OK tune  Back"
+msgstr "OK sintoniza  Atrás"
 
 #: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_HINT_PICK"
@@ -7839,14 +7824,19 @@ msgid "Direct"
 msgstr "Directo"
 
 #: core/ui/ui_screens.c
-msgctxt "LASTHEARD_HINT_SCAN"
-msgid "OK List  Back stop"
-msgstr "OK Lista  Atrás parar"
-
-#: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
 msgstr "# opciones  Atrás parar"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN_TUNE"
+msgid "OK tune  Back stop"
+msgstr "OK sintoniza  Atrás parar"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN"
+msgid "OK List  Back stop"
+msgstr "OK Lista  Atrás parar"
 
 #: core/ui/ui_screens.c
 msgctxt "SCAN_HINT_OK_GO"

@@ -232,6 +232,9 @@ static void ui_task(void *arg)
 
 	uint32_t serial = radio_view_serial() - 1u;
 	uint32_t last_draw = 0;
+#if CONFIG_LAST_HEARD
+	uint16_t keys_reported = 0;
+#endif
 	bool dirty = true;
 	ui_backlight_init(&bl, hal_millis());
 	bl.pct = backlight_now;
@@ -301,12 +304,7 @@ static void ui_task(void *arg)
 #endif
 		radio_backlight_cfg(&bl_in.dim_s, &bl_in.off_s, &bl_in.batt_level);
 		uint8_t pct = ui_backlight_step(&bl, &bl_in);
-#if CONFIG_LAST_HEARD
-		// The light goes out only once the radio core knows it (ui_lh_report below): until then PTT calls whom the
-		// screen still shows
-		if (pct != 0)
-#endif
-			set_backlight(pct);
+		set_backlight(pct);
 		backlight_pump(now);
 
 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&
@@ -326,8 +324,8 @@ static void ui_task(void *arg)
 		// Every request of the keys taken so far is in the radio core's queue now, those of a key that only lit the
 		// screen among them, and the frame that shows what they did is on the panel and reported: a press that waited
 		// for them may go on
-		if (told && ui_lh_report(taken, dirty, pct == 0) && pct == 0)
-			set_backlight(0);
+		if (taken != keys_reported && told && !dirty && !ui_lh_pending() && radio_req_keys_done(taken))
+			keys_reported = taken;
 #else
 		(void)told;
 #endif

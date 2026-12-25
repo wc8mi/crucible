@@ -11,7 +11,7 @@ static bool vfo_b;
 void radio_override_set(const radio_override_t *o)
 {
 	if (o == NULL) {
-		now.owner = RADIO_OVERRIDE_NONE;
+		memset(&now, 0, sizeof now);	// RADIO_OVERRIDE_NONE, and nothing left of the last one
 	} else {
 		now = *o;
 	}

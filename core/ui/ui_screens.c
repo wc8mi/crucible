@@ -1618,7 +1618,7 @@ static int draw_dmon_chip(const font_t *f, int x, int y, bool on)
 static bool code_picked(const radio_view_t *v)
 {
 #if CONFIG_LAST_HEARD
-	return v->lh_to.owner == RADIO_OVERRIDE_JUMP && v->lh_to.tx_code != RADIO_OVERRIDE_CHANNEL;
+	return v->lh_to.owner != RADIO_OVERRIDE_NONE && v->lh_to.tx_code != RADIO_OVERRIDE_CHANNEL;
 #else
 	(void)v;
 	return false;
@@ -4498,7 +4498,7 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 		return TR(HOME_HINT_REPEATER_UNDO, "Back undo");
 #endif
 #if CONFIG_LAST_HEARD
-	if (v->lh_to.owner == RADIO_OVERRIDE_JUMP)	// the talk target of a call picked in Last heard
+	if (v->lh_to.owner != RADIO_OVERRIDE_NONE)	// the talk target of a call picked in Last heard
 		return TR(HOME_HINT_REPEATER_UNDO, "Back undo");
 #endif
 #if CONFIG_DMR
@@ -4559,6 +4559,19 @@ static bool large_air_dst(sbuf_t *b, const radio_view_t *v, bool name_first)
 }
 #endif
 
+#if CONFIG_LAST_HEARD
+// A contact or talkgroup PTT called for one call: it is the target until its reply window ends, not the entry's
+static bool contact_called(const radio_view_t *v)
+{
+#if CONFIG_DMR
+	return v->ch.mode == RADIO_MODE_DMR && v->dmr.one_shot;
+#else
+	(void)v;
+	return false;
+#endif
+}
+#endif
+
 static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -4582,7 +4595,7 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	y += room;
 	sb_init(&b, buf, sizeof buf);
 #if CONFIG_LAST_HEARD
-	if (v->lh_to.owner == RADIO_OVERRIDE_JUMP && v->lh_to.mode != RADIO_MODE_FM && v->state != RS_RX) {
+	if (v->lh_to.owner != RADIO_OVERRIDE_NONE && !contact_called(v) && v->state != RS_RX) {
 		// The call picked in Last heard, with the codes PTT sends: this view has no chips
 		char to[40];
 		sb_str(&b, GLYPH_ARROW);
@@ -4888,8 +4901,10 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 		y = call_line(L->small, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
 	if (n == 0)
 		call_line(L->small, y, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"), ui_col.dim);
-	const char *hint = n != 0 ? TR(LASTHEARD_HINT_SCAN, "OK List  Back stop") : TR(DUAL_HINT_OPTIONS, "# options  Back stop");
-	ui_lh_draw_list(v, y, s->locked ? home_hint(v, s) : hint);
+	const char *hint = n == 0 ? TR(DUAL_HINT_OPTIONS, "# options  Back stop") :
+		ui_lh_selected() != 0 ? TR(LASTHEARD_HINT_SCAN_TUNE, "OK tune  Back stop") :
+		TR(LASTHEARD_HINT_SCAN, "OK List  Back stop");
+	ui_lh_draw_list(y, s->locked ? home_hint(v, s) : hint);
 #else
 	unsigned n = ui_scan_heard_count(v), sel = ui_scan_heard_row(v, s->scan_sel);
 	if (n != 0) {
