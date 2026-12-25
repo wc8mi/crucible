@@ -272,6 +272,34 @@ The View list, the Pin to Quick Watch key and the zone editor's pin row load and
   invalid area aren't kept, because nothing in them could be read.
 - **Erased bytes after the data** are written 0xFF, as the erased sector. The CRC covers only the data length.
 
+### 4.1 Reads that fail
+
+A flash read can fail. "Not there" and "not read" are then two answers, for the area's keys and for every other
+codeplug record (channels, tags, zones, contacts, lists):
+
+| Answer | In the firmware | A writer |
+|---|---|---|
+| The value | 0 or more | goes on |
+| Not there: an empty slot, no such key, an invalid area | `CODEPLUG_ABSENT` | goes on, as for a new record |
+| Not read | `CODEPLUG_UNREAD` | changes nothing and fails |
+
+- **An edit that depends on a value the radio couldn't read is refused.** The radio shows the message of a failed
+  save, and the edit works once the flash reads again. An edit that doesn't depend on that value still works.
+- **How a writer tells.** `codeplug_read_faults()` counts the codeplug reads that failed. A writer compares the count
+  before and after what it reads, or uses the readers of `codeplug_got.h`, which do that and answer as in the table.
+  A failed read in another task during an edit can refuse the edit, never let a wrong one through.
+- **What is built once and kept** (the zone list, the channel tag index, whether the codeplug is foreign) remembers
+  that a read failed while it was built, and is built again before the next edit that needs it. When the new list
+  differs from the one on the screen, that edit is refused so that it can't change another zone, and the next one works.
+- **A codeplug that looks foreign only because reads failed** isn't offered for "Start new" or "Use anyway".
+- **Screens don't open an unread value for editing.** The channel form, the names, the start screen lines, the zone
+  editor, the number keys and the favorites refuse and say so.
+- **Readers that only show or receive** take "not read" as "not there". Each such call outside `core/codeplug` is
+  marked `unread_as_absent()`, which does nothing but name it. Channel counts and the channel numbers in use come from
+  the index in RAM and aren't marked.
+- **An edit of several records** can't be undone when a fault starts between two of its writes, because a write needs
+  reads. The records it doesn't concern are unchanged, and the same edit made again completes it.
+
 ## 5. Firmware
 
 | Call | |
@@ -355,6 +383,9 @@ sector if
 Otherwise the sector goes in as sent. A file from a tool or a firmware that doesn't carry the area holds 0xFF there,
 so writing it back never erases the radio's keys. A tool that wants every key gone writes a valid area with no
 entries: that is taken.
+
+When the radio can't read its own area, it tries three times and then takes the sector as sent. Refusing it would leave
+a codeplug with a bad spot in the area beyond repair: a full write from a CPS or the Codeplug Editor must always work.
 
 The radio applies the rule itself (`codeplug_kv_commit`) where the sector is committed, so it holds for any tool,
 including CPS software that knows nothing of the area:
