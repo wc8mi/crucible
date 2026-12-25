@@ -411,7 +411,8 @@ run-y: d
         def test_order(self):
             units = [Unit("run", i, c) for i, c in enumerate(
                 ["./a", "python3 x.py out", "./b out", "./c --z", "./gfxTest", "./gfxTestZh",
-                 "python3 f4stub_wire_check.py ./s", "./a > a.txt"])] + [Unit("run-z", 0, "./a"), Unit("run-z", 1, "./q")]
+                 "python3 f4stub_wire_check.py ./s", "./a > a.txt"])]
+            units += [Unit("run-z", 0, "./a"), Unit("run-z", 1, "./q")]
             r = Runner(9, 0, 0)
             can = lambda: [u.cmd for u in units if r.ready(u, units)]  # noqa: E731
             self.assertEqual(can(), ["./a", "./c --z", "./gfxTest", "./gfxTestZh", "./a > a.txt", "./a", "./q"])
