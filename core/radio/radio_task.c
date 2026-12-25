@@ -326,6 +326,10 @@ static void satellite_apply_update(const satellite_service_update_t *update, uin
 static void satellite_request(bool enabled, uint8_t record_index, uint32_t now_ms)
 {
 	satellite_service_update_t update;
+	if (enabled && radio_sm_target_locked(&sm)) {
+		radio_sm_satellite_notice(&sm, RADIO_SAT_NOTICE_UNAVAILABLE);
+		return;
+	}
 	// A scan stops and dual watch pauses first: the service refuses a channel a scan moves
 	uint8_t notice = enabled ? radio_sm_satellite_prepare(&sm, now_ms) : RADIO_SAT_NOTICE_NONE;
 	satellite_service_channel_t channel = satellite_channel();
@@ -834,7 +838,7 @@ bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size)
 	*zone = shared_view.zone_index;
 	*pos = shared_view.zone_pos;
 	*size = shared_view.zone_size;
-	bool ready = shared_view.state != RS_TX && !shared_view.hotspot;	// radio_sm_request's busy
+	bool ready = shared_view.state != RS_TX && shared_view.locked == RADIO_LOCK_NONE && !shared_view.hotspot;	// radio_sm_request's busy
 	xSemaphoreGive(view_lock);
 	return ready;
 }

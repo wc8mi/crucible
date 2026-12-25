@@ -111,13 +111,6 @@ bool ui_lh_tick(const radio_view_t *v)
 	return changed;
 }
 
-// A transmission or its tail: the highlight stays as it is
-static __attribute__((noinline)) bool lh_transmitting(void)
-{
-	const radio_view_t *v = ui_view();
-	return v->state == RS_TX || v->tx_released || v->roger;
-}
-
 bool ui_lh_key(const input_event_t *ev)
 {
 	int dir;
@@ -132,7 +125,7 @@ bool ui_lh_key(const input_event_t *ev)
 	} else {
 		return false;
 	}
-	if (lh_transmitting())
+	if (ui_locked())	// the highlight stays as it is until PTT is released and the tail is over
 		return true;
 	unsigned n = ui_lh_count();
 	if (n == 0)
@@ -437,7 +430,7 @@ static bool lh_key(const input_event_t *ev)
 		ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG && !ui_has_action(ACT_CONTEXT);
 	if (actions) {
 #if CONFIG_QUICK_WATCH
-		if (!lh_transmitting() && lh_at() >= 0 && (row.flags & LAST_HEARD_VFO) == 0)
+		if (!ui_locked() && lh_at() >= 0 && (row.flags & LAST_HEARD_VFO) == 0)
 			ui_push(SCR_QUICKWATCH_LH, 0);
 #endif
 		return true;

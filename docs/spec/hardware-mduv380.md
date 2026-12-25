@@ -182,7 +182,9 @@ Same bus, controller family, init tables and backlight as [hardware-dm1701.md](h
 
 Quick Watch Stage 2 bars and Stage 3 last-heard are on for this board when `SCAN` is on (`config/crucible.mk`):
 style A bars with blended theme-color history, a PTT line, one Heard line for the newest decoded call, listening
-pips, the assignable key, and the shared `scan_heard` store. A live call on this 160×128 panel shows the caller
+pips, the assignable key, and the shared `scan_heard` store. The bezel leaves 158×127 usable
+(`CONFIG_DISPLAY_INSET_TOP`); the layout counts 127 rows as this class, so three or fewer filled slots get two lines
+each. The Heard line is shown only when the rows leave room for it (not with three filled slots and Add channel). A live call on this 160×128 panel shows the caller
 large, a cycling detail line, the slot name, a live bar, and the slot strip. Default, 10 W and maximal images leave
 voice prompts off (`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) and leave Mic test off
 (`CONFIG_MIC_TEST ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken menu and channel

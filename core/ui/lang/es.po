@@ -113,6 +113,21 @@ msgctxt "HOME_HINT_MENU_HOLD_QUICK"
 msgid "OK Menu  Hold OK Quick"
 msgstr "OK Menú  Mant OK Rápido"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_storage.c core/ui/ui_svc_zone.c
+msgctxt "TOAST_SAVE_FAILED"
+msgid "Couldn't save: try again"
+msgstr "No se guardó: reintenta"
+
+#: core/ui/ui_app.c
+msgctxt "LOCK_TOAST_RELEASE_PTT"
+msgid "Release PTT first"
+msgstr "Suelta PTT primero"
+
+#: core/ui/ui_app.c
+msgctxt "LOCK_TOAST_TRANSMITTING"
+msgid "Transmitting, try again"
+msgstr "Transmitiendo: reintenta"
+
 #: core/ui/ui_app.c
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
@@ -242,11 +257,6 @@ msgstr "OK lo detiene"
 msgctxt "APRS_BANNER_MSG_FROM"
 msgid "APRS message from "
 msgstr "Mensaje APRS de "
-
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_storage.c core/ui/ui_svc_zone.c
-msgctxt "TOAST_SAVE_FAILED"
-msgid "Couldn't save: try again"
-msgstr "No se guardó: reintenta"
 
 #: core/ui/ui_app.c
 msgctxt "ALERT_BANNER_ANSWERED"
@@ -1378,6 +1388,16 @@ msgctxt "HINT_OK_CHANGE_BACK"
 msgid "OK change  Back"
 msgstr "OK cambiar  Atrás"
 
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_TALKING_ON_B"
+msgid "Talking on B"
+msgstr "Hablando en B"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_TALKING_ON_A"
+msgid "Talking on A"
+msgstr "Hablando en A"
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
@@ -1417,16 +1437,6 @@ msgstr "Doble escucha off: en A"
 msgctxt "DUAL_TOAST_BACK_AGAIN_STOPS"
 msgid "{Press Back again to stop dual watch|Back again: stop watch}"
 msgstr "{Pulsa Atrás otra vez para parar doble escucha|Atrás otra vez: parar}"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_TALKING_ON_B"
-msgid "Talking on B"
-msgstr "Hablando en B"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_TALKING_ON_A"
-msgid "Talking on A"
-msgstr "Hablando en A"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TALK_BACK_ON_B"
@@ -6799,6 +6809,11 @@ msgid "TLE is 14+ days old; refresh from site"
 msgstr "TLE de más de 14 días; actualízalo desde el sitio"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_UNAVAILABLE_4"
+msgid "Satellite unavailable"
+msgstr "Satélite no disponible"
+
+#: core/ui/ui_satellite.c
 msgctxt "TLE_UPDATE_FAILED_2"
 msgid "TLE update failed"
 msgstr "No se pudo guardar el TLE"
@@ -6807,11 +6822,6 @@ msgstr "No se pudo guardar el TLE"
 msgctxt "TLE_UPDATE_QUEUED"
 msgid "TLE update queued"
 msgstr "Actualización TLE en cola"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_UNAVAILABLE_4"
-msgid "Satellite unavailable"
-msgstr "Satélite no disponible"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_LABEL_RISE"

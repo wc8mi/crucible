@@ -6,6 +6,9 @@
 The owner's checks still open on the 0.7.0 cards, one sitting per radio. Install the release/0.7.0 build on each
 radio first. Results go in the card (Regula) and the bring-up records (`tools/bringup.py`).
 
+The website's **Power tuning** page was removed after v0.16.1, so the steps below that use it cannot be repeated on
+the current site. They stay as the record of this release's checks.
+
 | Mark | Needs |
 |---|---|
 | RX | Receive only. Nothing transmits |

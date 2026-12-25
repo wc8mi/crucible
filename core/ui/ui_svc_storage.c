@@ -680,6 +680,15 @@ int32_t ui_svc_setting_get(uint8_t id)
 	return val != INT32_MIN ? val : setting_get_flash(id);
 }
 
+#if CONFIG_NXDN || CONFIG_P25 || CONFIG_YSF || CONFIG_M17
+// PTT held or on air: the radio refuses a change of what it is on, and what is stored would disagree with it
+static bool tune_locked(void)
+{
+	radio_get_view(&ui_svc_view);
+	return ui_svc_view.locked != RADIO_LOCK_NONE;
+}
+#endif
+
 #if CONFIG_NXDN
 // The NXDN radio default (settings.h): stored, and into the radio's RAM settings at once. Read, change, write: the
 // fields the default doesn't hold (unit ID, group squelch, emergency) stay as they are, and a change of rate or RAN
@@ -839,7 +848,7 @@ bool ui_svc_set_m17_dest(const char *dest)
 	char d[M17_CP_DEST_LEN + 1];
 	size_t n = strnlen(dest, sizeof d);
 
-	if (n >= sizeof d)
+	if (n >= sizeof d || tune_locked())
 		return false;
 	for (size_t i = 0; i <= n; i++)
 		d[i] = dest[i] >= 'a' && dest[i] <= 'z' ? (char)(dest[i] - 'a' + 'A') : dest[i];
@@ -1409,22 +1418,22 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_NXDN_RX_RAN:
 	case UI_SET_NXDN_TX_RAN:
 	case UI_SET_NXDN_TG:
-		return nxdn_default_set(id, value);
+		return !tune_locked() && nxdn_default_set(id, value);
 #endif
 #if CONFIG_P25
 	case UI_SET_P25_NAC:
 	case UI_SET_P25_TG:
-		return p25_default_set(id, value);
+		return !tune_locked() && p25_default_set(id, value);
 #endif
 #if CONFIG_YSF
 	case UI_SET_YSF_VOICE:
 	case UI_SET_YSF_NARROW:
-		return ysf_vfo_set(id, value);
+		return !tune_locked() && ysf_vfo_set(id, value);
 #endif
 #if CONFIG_M17
 	case UI_SET_M17_CAN:
 	case UI_SET_M17_HEAR_ANY:
-		return m17_vfo_set(id, value);
+		return !tune_locked() && m17_vfo_set(id, value);
 	case UI_SET_TX_LEVEL_M17:	// ui_svc_apply hands it on
 		st = settings_begin();
 		st->tx_level_m17 = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value + 1 : 1);
@@ -2457,7 +2466,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	if (id == 0)
 		return false;
 	radio_get_view(&ui_svc_view);
-	if (ui_svc_view.state == RS_TX)
+	if (ui_svc_view.locked != RADIO_LOCK_NONE)
 		return false;	// the radio refuses a target change during an over: the codeplug would disagree with it
 	if (ui_svc_view.vfo) {
 		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)

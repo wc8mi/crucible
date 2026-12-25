@@ -457,8 +457,8 @@ are then derived from the rows in force, the same way. The factory rows in the s
 | What | Value |
 |---|---|
 | Unit | the row byte, a "drive step": the DAC drive is the byte × 16 |
-| Range | UHF 28–218 and VHF 55–218. For row 0 the editor requires at least 29 UHF and 56 VHF |
-| Check at set | all entered values are in range, the effective row 0 meets the editor minimum, and every level has a usable drive at every point. Otherwise the radio stores nothing |
+| Range | UHF 28–218 and VHF 55–218. Row 0 must be at least 29 UHF and 56 VHF (`first_min`) |
+| Check at set | all entered values are in range, the effective row 0 meets that minimum, and every level has a usable drive at every point. Otherwise the radio stores nothing |
 | Storage | the power tuning sector at 0x01E000 (19.5): 64-byte records, `M9P1`, the 56 bytes (0 = the factory value), CRC-32. Appended; the newest valid one counts |
 | Check at start-up | a band whose stored values fail the check at set is ignored, and its factory rows apply. The view key `patune` says `ignored` |
 | Without factory rows | no level transmits, own values or not: an own value only stands in for a factory one |

@@ -132,6 +132,7 @@ typedef enum {
 #define SF_NO_STRIP	0x20u	// no status strip while the radio is idle (About: the owner's call); RX / TX bring it back
 #define SF_GRID		0x80u	// a menu: nine icons where the display has room (ui_grid.h)
 #define SF_HINT_FN	0x40u	// the hint is built when drawn (hint_fn), not a marked text (hint)
+#define SF_TUNES	0x100u	// OK on a row changes the channel or the talk target: refused while PTT holds them (ui_locked)
 
 typedef struct {
 	uint8_t scr;
@@ -179,7 +180,7 @@ typedef struct {
 
 typedef struct {
 	const char *name;	// the debug link's / simulator's name for it
-	uint8_t flags;
+	uint16_t flags;
 	tr_id_t prefix;		// title (TRN; TR_NONE: none)
 	union {
 		tr_id_t hint;			// TRN; TR_NONE: none
@@ -245,6 +246,11 @@ void ui_backlight_hold(int16_t percent);
 #endif
 void ui_go_home(void);
 void ui_toast(const char *text);
+void ui_save_failed(void);	// "Couldn't save: try again"
+void ui_toast2(const char *words, const char *name);	// "<words><name>", copied
+// Whether PTT is held or the radio transmits: the channel and the talk target stay as they are, and a toast says why.
+// Asked by whatever changes them, before it changes anything on the screen (radio-features.md 2.2c)
+bool ui_locked(void);
 // Save temporary channel changes and tell the user why a save cannot start
 bool ui_try_save_channel(void);
 void ui_dirty(void);
@@ -295,6 +301,7 @@ bool ui_quickwatch_on_live(void);		// the top screen is the Quick Watch live/cal
 void ui_quickwatch_key(void);			// Quick Watch key: toggle Channel ↔ Quick Watch
 void ui_quickwatch_pin_key(void);		// Pin to Quick Watch key: pin Channel-view channel (no unpin)
 void ui_quickwatch_view_key(void);		// View key: open the view pick list
+void ui_quickwatch_refused(void);		// the radio refused a change to the slots: take the radio's
 bool ui_quickwatch_tick(const radio_view_t *v);	// power-on restore; freeze marker; list wake
 void ui_quickwatch_draw_pips(int x, int y, int max_w);	// caller strip; PTT slot underlined when it differs
 void ui_quickwatch_remember_sat(void);		// before entering Satellite: which view to restore
@@ -323,6 +330,7 @@ void ui_dual_key(void);				// the Dual watch key: on (the last B, or the picker)
 bool ui_dual_home_key(const input_event_t *ev);	// Home's keys while it runs (true: used)
 bool ui_dual_tick(const radio_view_t *v, uint32_t now);	// true: redraw
 const radio_view_t *ui_dual_view(const radio_view_t *v);	// the view with the selected channel's settings
+void ui_dual_refused(void);			// the radio refused a change to the watch: show the radio's
 void ui_dual_back(void);			// Back on Home with nothing to clear: twice stops the watch
 bool ui_dual_vfo_key(void);			// the VFO key: the selected channel to / from the VFO (false: off)
 #endif
