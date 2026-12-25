@@ -1,7 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Copyright (c) 2026 David Behnke
 #
 # Line, function and branch coverage of the host tests (docs/dev/ci.md "Coverage").
 #
@@ -43,7 +42,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 make -C "$HOST" clean > /dev/null
 echo "== coverage: host tests built with --coverage${SANITIZE:+ and ASan / UBSan} ($CC, read with $GCOV)"
-make -C "$HOST" JOBS="${JOBS:-4}" COVERAGE=1 ${SANITIZE:+SANITIZE=$SANITIZE} CC="$CC" > "$OUT/host-tests.log" 2>&1
+make -C "$HOST" -j "${JOBS:-4}" COVERAGE=1 ${SANITIZE:+SANITIZE=$SANITIZE} CC="$CC" > "$OUT/host-tests.log" 2>&1
 status=$?
 if [ $status -ne 0 ]; then
 	tail -30 "$OUT/host-tests.log"

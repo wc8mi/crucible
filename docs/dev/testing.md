@@ -40,7 +40,7 @@ what each level is for and where a new test goes.
 | `stubs/` | Stand-ins for services a test doesn't exercise |
 
 The Makefile groups the tests into `run-*` targets (`run-core`, `run-ui`, `run-call`, `run-mmdvm`, `run-settings`,
-`run-cps`, ...); `make -C tests/host` runs them all, [several at once](#running-the-suites-in-parallel). Each test compiles the firmware's own sources with the host
+`run-cps`, ...); `make -C tests/host` runs them all, and `-jN` runs them [in parallel](#running-the-tests-in-parallel). Each test compiles the firmware's own sources with the host
 compiler, so a test exercises the code that ships. Test vectors come from the standards or are recorded from real
 radios and the stock codec, never from other firmware.
 
@@ -57,57 +57,29 @@ in its prerequisites, and its recipes use `$<` and `$^`, since `HERE` changes wi
 The firmware build only compiles the `*.c` directly in a board's directory, so these never reach an image. A driver
 or platform test stays in `tests/host/`, named by what it tests, even when one radio needed it first.
 
-### Running the suites in parallel
+### Running the tests in parallel
 
-`make -C tests/host` builds the tests and runs their suites several at once (`tests/host/run_suites.py`).
+`make -C tests/host -j8` runs up to 8 compiles and `run-*` targets at once. It is make's own parallel mode, so the
+result is make's:
 
-| Command | Runs |
+| Expected | How |
 |---|---|
-| `make -C tests/host` | Everything. As many compiles and suites at once as `JOBS`, else make's `-jN` (GNU make 4), else the CPU count |
-| `make -C tests/host JOBS=1` | Everything, one at a time |
-| `make -C tests/host run` | The plain recipes, one after another in the Makefile's order, stopping at the first failure |
-| `make -C tests/host run-<area>` | One group |
+| The same tests run as without `-j` | The recipes are the same. `check-run` fails when a test in `TESTS` is in no recipe |
+| A failing test fails the run | Its target fails, make starts nothing new, waits for the targets that are running and ends with an error. Without `-j` it stops at once. `-k` runs the other targets too, except the frame timing check |
+| The next run works, also after a failure or Ctrl-C | The `run-*` targets are phony, so each one runs every time. Only finished binaries are kept: make deletes a target it was building when interrupted, and a compiler that fails leaves none |
 
-The Makefile stays the only list of suites, and make gives the only verdict:
+Rules for a recipe, since targets run side by side and in any order:
 
-1. `make run` builds the tests with a shell that writes down each command of the `run`, `run-*` and `check-run`
-   targets, with its environment, instead of running it.
-2. The runner runs those commands, unchanged, several at once.
-3. `make run` goes through the recipes again, one after another. Its shell answers each command with the status that
-   command had in step 2, and runs a command that has none. The status of this make is the result.
+- Only one target writes a given file. A test that reads another's file, or writes the same one, goes after it in the
+  same recipe, which make runs line by line (`gfxTest` and `gfxTestZh`, a test and the `tshark` check of its pcap).
+- A port or a temporary directory is unique to the process (`snmp_peer_check.sh`, Python's `tempfile`).
+- A test with real-time limits allows for a busy machine. The one that can't, `stubtool_frame_check.py`, is the recipe
+  of `run` itself. make starts that recipe after every `run-*` target has passed, so nothing runs beside it. By itself:
+  `make -C tests/host run-stubtool-frame`.
+- A test that takes 30 seconds or more gets a target of its own.
 
-So the same exit statuses give the same result as plain `make run`. What the runner reads from a command's text decides
-when it starts, never whether it passed:
-
-| Command in a `run-*` recipe | Starts |
-|---|---|
-| `./fooTest`, `./fooTest --flag`, `$(call summary,fooTest)` | As soon as a job is free |
-| Any other (a file argument, a pipeline, a script) | After every command before it in its target |
-| A program that is already running, or one of a `SHARED` set | When the other has ended |
-| One that matches `ALONE` (it has real-time limits of its own) | By itself, after the others |
-
-Targets don't wait for each other. So a suite that needs a file another one writes goes after it in the same target,
-and names the file as an argument. Two suites that write the same file go in `SHARED` in `run_suites.py`.
-
-Each suite's output is printed in one piece when the suite ends, with its result and time. A failure doesn't stop the
-others. The end of the output names every failed suite.
-
-As under plain make, the recipe judges its programs. `./fooTest; true` passes whatever `fooTest` does, and so does a
-script that hides the failure of a program it starts. Write a recipe so that its status says whether the test passed.
-`check-run` fails when a program in `TESTS` is in no recipe.
-
-The runner differs from plain make in this:
-
-| What | Here |
-|---|---|
-| A suite takes longer than `HOST_SUITE_MAX` seconds (default 1200) | Stopped with every process it started, and the run fails, even if the recipe ignores its status |
-| A suite neither writes nor uses the CPU for `HOST_SUITE_IDLE` seconds (default 300) | The same |
-| The build takes longer than `HOST_BUILD_MAX` seconds (default 3600) | The same |
-| Suites run beside each other | Real-time limits and shared files matter: use `ALONE` and `SHARED` |
-| A suite fails | The others still run |
-| A suite leaves processes running | They run on, as under make, and are stopped at the end |
-
-0 turns a time limit off, for example under a debugger.
+GNU make 4 prints each target's output in one piece when the target ends (`--output-sync=target`, set in the Makefile).
+The make 3.81 of macOS can't, so there the output of targets that run together is mixed; the result is the same.
 
 ## The UI simulator and the gallery
 
