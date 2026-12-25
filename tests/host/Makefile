@@ -2536,6 +2536,16 @@ run-journalSweep11Test: journalSweep11Test
 	$(call summary,journalSweep11Test)
 .PHONY: $(addprefix run-,$(JOURNAL_SWEEPS))
 
+# Each flash call of a start, a claim, a save, a replay and the settings failing once, alone and with a cut. The long
+# run (make storageFaultLong) tries each with 24 cuts
+TESTS   += storageFaultTest
+FAULT_CC = $(CC) $(CFLAGS) -O2 -U__OPTIMIZE__ -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_AUDIO_AGC_ON_UPDATE=1 -DRFOUNDRY_GIT_ID=0x12abcdefu
+storageFaultTest: storageFaultTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(FAULT_CC) -o $@ storageFaultTest.c $(STORE)
+storageFaultLong: storageFaultTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(FAULT_CC) -DFAULT_CUTS=24u -o $@ storageFaultTest.c $(STORE)
+	./$@
+
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ settingsTest.c $(STORE)
@@ -2555,8 +2565,9 @@ settingsFwPosTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=0 -DRFOUNDRY_GIT_ID=0x12abcdefu -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -o $@ settingsFwTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest settingsPaLevelTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest storageFaultTest settingsPaLevelTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
 	./settingsTest
+	./storageFaultTest
 	./settingsPaLevelTest
 	./settingsPowerBytesTest
 	./settingsFwTest
