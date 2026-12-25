@@ -447,6 +447,8 @@ The reset restores the default brightness, radio settings, basic privacy key, ch
 preferences. It erases RadioFoundry's own data area and restarts the radio. The codeplug, calibration, AES counter,
 and AES recovery state are retained.
 
+If the radio can't save the default settings, a message says so, nothing is erased and the radio does not restart.
+
 ## Crash log
 
 When the firmware crashes, the radio keeps a short record of where and why, and restarts. A radio that stops

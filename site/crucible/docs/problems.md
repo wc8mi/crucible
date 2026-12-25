@@ -56,6 +56,20 @@ Refer to [The voice codec](update.md#the-voice-codec). After an update, report t
 On {{boards/d578uv}}, the DMR chip has its own voice codec. The installer does not use a firmware file for it. On this
 radio, report the problem.
 
+## The message "Settings not read"
+
+If the radio cannot read all its settings at the start, it shows **Settings not read**. The radio then uses the default
+settings or an older copy of your settings. It does not transmit until you push **OK**.
+
+1. Set the radio to off, then to on. If the message does not show again, your settings are correct.
+2. If the message shows again, push **OK**. Examine the channel, the power and your DMR ID before you transmit.
+3. If the message shows at each start, open **Settings > Advanced > Factory reset**.
+
+Do not change a setting before you do step 1. The radio can then save the older copy and lose the newer settings.
+
+A hotspot or a repeater also does not transmit until you push **OK** or start the radio again.
+<!-- spec: docs/spec/settings-store.md#41-what-a-failed-read-means -->
+
 ## The install or the update stops
 
 On Windows, the Crucible site can show `Failed to execute 'open' on 'USBDevice': Access denied`. Update mode does not

@@ -48,6 +48,8 @@ also from the installer's [manual install kit](02-installing.md#install-from-the
 | A key does nothing and the screen says "Keys locked" | Hold **\*** to unlock. Check **Settings > Key lock > Auto lock** |
 | "Not used here" | That key has no function on this screen |
 | "Storage not set up: use the Codeplug Editor" on every channel or zone edit | The radio's settings area still holds the previous firmware's data. See [Settings are not kept](#settings-are-not-kept) |
+| "Settings not read" when the radio starts, and transmit is off | The radio could not read all of its settings. See [Settings not read](#settings-not-read) |
+| "Couldn't read the storage: restart the radio" on every channel or zone edit | The radio could not check its storage at start and saves nothing until the next start. See [Settings not read](#settings-not-read) |
 | "...: not in this build" | The feature is switched off in this build, or isn't built yet |
 | The radio is stuck on the hotspot screen | A host has the serial port open. Press **OK**, or stop the host program. Turn **Settings > Connections > Hotspot allowed** off to prevent it |
 | Zone or channel changed by itself | A scan is running (SCAN in the status line). Press **Back** on Home |
@@ -78,6 +80,37 @@ tools/rfoundry_debug.py storage claim --out ~/rfoundry-backup    # saves a copy 
 erases anything. It refuses to save inside a git work tree.
 
 Some settings are "not kept" by design today: see the Status column in [Settings](17-settings.md).
+
+## Settings not read
+
+If the radio can't read all of its settings when it starts, the screen shows "Settings not read". The radio then uses
+the default settings or an older copy of your settings. Transmit stays off until you press **OK**. Only an emergency
+call can go out before that.
+
+<img src="../ux/screens/160x120i5/start_message.png" width="200" alt="The message Settings not read">
+
+1. Turn the radio off and on. If the radio can read the settings this time, your settings are back and the message does
+   not show.
+2. If the message returns, press **OK** to use the radio with the settings it has. Check the channel, the power level
+   and your DMR ID before you transmit.
+3. If the message still returns at each start, do a [factory reset](17-settings.md#factory-reset). When the radio can
+   save the new settings, it restarts without the message. If the radio reports that the reset could not be saved,
+   the memory chip may be faulty.
+
+What the radio saves after this message depends on what it could read:
+
+- With an older copy of your settings, the first setting you change is saved together with that older copy, and the
+  settings that could not be read are given up. Try a restart before you change anything.
+- With the default settings, your changes last until you turn the radio off. Only a factory reset saves new settings.
+- When the radio can't check its storage at all, nothing is saved until the next start, channels and zones included.
+
+AES transmit is also blocked, because the radio can't tell where its AES counter stands. The counter is back when a
+restart reads the settings. If you saved settings or did a factory reset in the meantime, use
+[AES recovery](09-dmr.md#aes-recovery) with new keys.
+
+**A hotspot or repeater that nobody watches stays silent after this fault** until someone restarts the radio or presses
+**OK**. The radio never turns transmit on by itself. A computer connected over USB can press the key
+(`tools/rfoundry_debug.py key`). The programs and pages of this project never do so by themselves.
 
 ## Diagnostics
 

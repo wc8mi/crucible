@@ -427,7 +427,9 @@ What AES does not do:
 
 #### AES recovery
 
-If PTT reports **AES recovery required**, the radio found legacy settings with an ambiguous AES counter. AES
+If PTT reports **AES recovery required**, the radio found legacy settings with an ambiguous AES counter, or could not
+read all of its settings at start ([Settings not read](20-troubleshooting.md#settings-not-read)). In the second case,
+turn the radio off and on first: when the settings can be read again, no recovery is necessary. AES
 transmission stays blocked until recovery is saved and the radio restarts. Open **Settings > Advanced >
 AES recovery** to choose an option.
 

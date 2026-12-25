@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **A failed flash read at start no longer costs your settings.** The radio no longer takes its own storage for another
+  firmware's when a read fails, and the claim checks again before it erases. When not all settings can be read, the
+  radio shows "Settings not read", keeps transmit off until **OK** (emergency calls aside) and saves no defaults by
+  itself. An unattended hotspot or repeater stays silent until then
+  ([Settings not read](../user/20-troubleshooting.md#settings-not-read)). Host-tested; untested on a radio.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

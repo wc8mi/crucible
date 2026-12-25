@@ -67,6 +67,11 @@ access. The radio core reconfigures the call stack when the emergency starts, en
 It can't start (state `failed`, until the next start) when the channel is not a DMR channel we may transmit on (the
 data service's rule: not RX only, in band, not in hotspot mode, an own ID; a DMR VFO counts) or there is no target.
 
+The message at start that holds transmitting ([settings-store.md](settings-store.md) 4.1) doesn't stop an emergency:
+the alarm, the hot mic and the operator's PTT during the emergency go out while it is open. On an AES channel in the
+AES recovery state ([dmr-voice.md](dmr-voice.md) 5.1.1) the alarm and the call are both refused (state `failed`), as
+every transmission there is. Nothing goes out in clear.
+
 A local codec diagnostic reserves emergency-start admission under the same lock as the emergency mailbox.
 It refuses to open with an emergency pending or running. While open, UI and debug-link starts return false;
 requests are not queued for later transmission. Closing or failing to open releases the reservation.

@@ -420,6 +420,68 @@ waiters. A give alone only makes a lower-priority waiter ready, and the writer t
 the waiter would wait out the whole run (6 s for a zone import on an SPI NOR radio). The last give therefore yields
 one tick when a task is waiting: each waiter waits one record at most.
 
+### 4.1 What a failed read means
+
+A read that fails says nothing about what the flash holds. It never counts as "blank", "another firmware's data" or
+"not the same". `core/storage/storage.c` keeps three answers apart (good, differs, unread), and a dropped result is a
+compiler warning. In four places of the journal a failed read still counts as a difference, by choice (`as_today`):
+the finishing of a held entry gives up after three starts, or one sector that never reads again would refuse every
+save for good.
+
+**Whose the region is.** `storage_init()` counts the records of ours, the slots and sectors with other bytes, and those
+that could not be read, and decides from these three counts in one place (`owner`):
+
+| Records of ours | Unread | Other bytes | Region |
+|---|---|---|---|
+| 1 or more | any | any | ours |
+| 0 | 1 or more | any | not decided: look again, three times in all, then **unreadable** |
+| 0 | 0 | 1 or more | foreign (5) |
+| 0 | 0 | 0 | ours (blank) |
+
+A region of ours without a valid record in the ring also needs its ownership mark (5). When the mark can't be written
+and read back, the region is unreadable too.
+
+**An unreadable region** stays so until the next start. Every save is refused, nothing is replayed or erased, and a
+claim is refused, because the data may be the radio's own. `storage_pending()` is true, because an unfinished save may
+be in it. `storage.pending` in the debug link's view shows only an entry that was found. A bad spot that never reads
+again and leaves no proof that the region is ours keeps the region unreadable at each start. No function of the
+firmware ends that state.
+
+**Loading the settings.** A slot is read up to three times. The load is `SETTINGS_UNREAD` (`settings.load=unread`) when
+the region is unreadable, when the flash chip didn't answer at start, when an unread slot may hold a newer set than the
+newest one read, or when a part of that set could not be read. An unread slot that can hold only older records (by
+its place in the ring) changes nothing. After an unread load:
+
+| In force | Saved |
+|---|---|
+| An older set, or the newest one with the defaults for the part that could not be read | Nothing by the radio itself: not the build mark, not the power level count, not the position. The first change by the operator is saved, with all of the set in force, and gives up the unread one |
+| The defaults, because no set could be read | Nothing: changes stay in RAM until the next start. Only a factory reset writes a set |
+| The defaults, because the region is unreadable or the chip didn't answer | Nothing, a factory reset included |
+
+- The next sequence number jumps by 65,536, past every number the ring can hold. What is saved then stays the newest
+  when the unread slot reads again.
+- A sector with an unread slot is spared until a set is saved, unless no other sector is left.
+- The AES counter counts as unknown (`SETTINGS_AES_REKEY`), because the unread set may have reserved more of the
+  sequence ([dmr-voice.md](dmr-voice.md) 5.1.1). In RAM only, until something is saved: a start that reads the newest
+  set again goes on with its counter. A set saved in that state, by a factory reset too, stores the counter as unknown,
+  and only the recovery with new keys ends that.
+- A factory reset that could not be saved says so, erases nothing and doesn't restart the radio.
+
+**Transmit is held.** After an unread load nothing is transmitted until the operator confirms the message at start
+(`RADIO_HOLD_SETTINGS`). `radio_core_tx_hold()` takes a mask of reasons before the radio core starts, and
+`radio_req_tx_release()` only takes reasons away. The hold is checked in `key_tx()` of `core/radio/radio_sm.c`, the one
+place that keys the transmitter: PTT, replies, beacons, trunking, a CW ID, the hotspot and the repeater modes all pass
+it. `tools/check_keying.py` checks that no other shared code keys. Transmissions are refused with `TXDENY_START_HOLD`.
+
+- An emergency call goes out while the hold is on: the alarm, the hot mic and the operator's own PTT while the
+  emergency lasts. The other rules still apply, so an AES channel whose counter is unknown refuses the call
+  ([dmr-emergency.md](dmr-emergency.md) 3).
+- The message covers every screen, hotspot mode's too. Only OK closes it, never a time, Back or an event. With the keys
+  locked, unlock them first.
+- After OK everything works, also what was armed at start: hotspot mode and the repeater modes go on by themselves.
+- Without a person at the radio the hold lasts until a restart that reads the settings. A computer can confirm the
+  message with the debug link's KEY command, as any key press. No tool or web page here does so by itself.
+
 ## 5. Foreign region guard
 
 The flash of a radio that ran other firmware may hold that firmware's data where our settings ring and journal go.
@@ -432,8 +494,9 @@ there, `storage_init()` classifies the region:
 | J0 | all 0xFF; our header (magic "OJNL"), nothing after byte 23; our patch header ("OJN2"), nothing after its binding | other bytes |
 | J1 | all 0xFF, or anything once J0 holds our header | non-blank while J0 is blank |
 
-**Foreign** = some part holds other bytes **and** no valid record of ours (a settings record, or a J0 header with
-a good CRC or retired) exists anywhere in the region. Then:
+**Foreign** = some part holds other bytes, every part could be read **and** no valid record of ours (a settings record,
+or a J0 header with a good CRC or retired) exists anywhere in the region. With a part that could not be read, the
+region is unreadable instead (4.1). When it is foreign:
 
 - `storage_init()` returns false, `storage_ready()` is false, nothing is replayed.
 - Every erase and program in the region is refused. `storage_sector_write` and `storage_write` fail
@@ -451,7 +514,9 @@ Junk beside a valid record of ours (a torn erase of our own ring) is not foreign
 reused once their sector comes round.
 
 **Ownership mark.** When the region is ours but the settings ring holds no valid record (a blank flash),
-`storage_init()` programs one valid settings slot of layout 0 and sequence 0 (no payload) in the first free slot. The settings load their
+`storage_init()` programs one valid settings slot of layout 0 and sequence 0 (no payload) in the first free slot and
+reads it back. A slot that doesn't take the mark is passed over for one in the next sector, three in all. A ring that
+was read whole and has no free slot (all torn) gives up its first sector. The settings load their
 defaults past it (no settings layout is 0) and the first real save gets sequence 1. From then on a valid record
 always exists, because saves never erase the sector with the newest record, so a power cut inside a journal
 rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot.
@@ -472,10 +537,12 @@ send it:
 1. `rfoundry_debug.py storage claim` reads the settings ring, the journal and the calibration copy through the debug
    link's read-only SPI flash window (twice, compared) into `--out DIR` (refused inside any git
    work tree), then sends the claim with the token.
-2. The firmware notes the request (`storage.claim_pending`). The housekeeping task (`settings_poll`) erases every
-   settings sector and both journal sectors, checks they read blank, marks the region ours and writes the
-   ownership mark, then saves the settings the radio is running with.
-3. The tool polls until `storage.region=ours`.
+2. The firmware notes the request (`storage.claim_pending`). The housekeeping task (`settings_poll`) takes the storage
+   lock and looks at the region again. Only a region that is still foreign is erased. One that turns out to be ours, or
+   that can't be read, becomes unreadable (4.1) and nothing is erased.
+3. It erases every settings sector and both journal sectors, checks they read blank, writes the ownership mark and
+   reads it back. Only then is the region ours, and the settings the radio is running with are saved.
+4. The tool polls until `storage.region=ours`, and stops when it reads `unreadable`.
 
 `rfoundry_debug.py storage dump` saves the same files without claiming; `storage info` shows the state and addresses.
 
@@ -517,6 +584,8 @@ storage lock: the driver keeps the range to itself until the claim ends.
 | `settingsTest.c` `test_range_claim` | a flash with a foreign range: the region ours and writable, `storage.range_foreign`; the claim calls `board.flash_range` once, pending until it ends, and leaves the settings as they were |
 | `site/tests/flasher.test.mjs`, `codeplug.test.mjs` | the web tools: a foreign range read from INFO's flags byte and claimed after the region, none from a build without the byte |
 | `cpsTest.c` `test_foreign` | a foreign region: reads answered, `X 1` and codeplug edits refused, flash unchanged; after a claim, CPS writes work |
+| `tests/host/storageFaultTest.c` | 4.1: each read, write and erase of a start, a save, a claim and a factory reset fails once, or with a power cut, and spots that stay bad. The region is never taken for another's, nothing is saved by the radio itself after an unread load, what is saved stays the newest, and an AES position is never used again. `make storageFaultLong` runs more cases |
+| `radioCoreTest.c`, `uiFlowTest.c` | 4.1: every keying of the test's transmissions is refused before OK, emergencies aside, and goes out after OK; the message, its key and its release |
 | `tests/hil/test_cps.py` `test_storage_region` | on the radio: the region state matches the view, reads inside the window work and outside it are refused (skips with instructions when foreign) |
 | `tests/hil/test_cps.py` `test_settings_survive_restart` | opt-in `--allow-reboot`: the channel position survives a restart |
 
@@ -550,6 +619,7 @@ unrelated preferences are preserved.
 
 A normal settings save records the state, so later saves and reboots retain any recovery requirement. Factory
 reset preserves both the reservation and the recovery state because open-firmware codeplug keys can survive it.
+After a start that could not read every setting the state is `ARKY` (4.1).
 On AES-enabled images, **Settings > Advanced > AES recovery** offers **Keep AES counter** when a complete
 reservation can be verified as this radio's latest genuine AES reservation. If its provenance is unknown or it is
 incomplete, retire every AES transmit key previously used on the radio. Install new key material, then choose

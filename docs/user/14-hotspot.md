@@ -244,6 +244,10 @@ row.
 - If the host asks for a CW ID, the radio sends it in Morse on FM on the hotspot frequency, then returns to DMR. The
   Morse is 20 words per minute at 800 Hz.
 
+If the radio starts with the message "Settings not read", the hotspot does not transmit until you press **OK** or
+restart the radio. An unattended hotspot or repeater stays silent until then. See
+[Settings not read](20-troubleshooting.md#settings-not-read).
+
 ## Stopping
 
 The radio leaves hotspot mode and returns to its channel when:

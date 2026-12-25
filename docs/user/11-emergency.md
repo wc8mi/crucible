@@ -47,5 +47,9 @@ tools/rfoundry_debug.py data emergency cancel
 The mode (alarm only, alarm then call, call only), the target, the number of alarms and the hot mic time are set the
 same way (`tools/rfoundry_debug.py data em-settings`). See [docs/spec/dmr-emergency.md](../spec/dmr-emergency.md).
 
+An emergency call also goes out while the message "Settings not read" keeps transmit off
+([Settings not read](20-troubleshooting.md#settings-not-read)). It does not go out on an AES channel while AES recovery
+is required: change to a channel without AES first.
+
 An emergency can't start on an FM channel or the FM VFO, a receive-only channel, in hotspot mode, or without a DMR ID.
 The DMR VFO works as a DMR channel does.
