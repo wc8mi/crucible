@@ -10999,6 +10999,18 @@ static void lh_row_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_
 // while the screen shows whom it calls, as it is now
 static uint8_t lh_ptt_why(radio_sm_t *sm)
 {
+	const radio_override_t *o = radio_override();
+	if (sm->focus_id != 0 && sm->lh_shown == 0 && (sm->lh_row.serial != 0 || o->owner != RADIO_OVERRIDE_NONE)) {
+		// The screen names a contact or a talkgroup: PTT calls that one, and the choice before it ends
+		if (sm->view.state == RS_TX) {
+			return RADIO_PTTR_KEYS;		// the call before is still on air: once it is over
+		}
+		if ((o->owner == RADIO_OVERRIDE_JUMP ? o->mode : sm->view.ch.mode) != RADIO_MODE_DMR) {
+			return RADIO_PTTR_HERE;		// it can't be called from here
+		}
+		lh_end(sm);
+		return RADIO_PTTR_NONE;
+	}
 	if (sm->lh_row.serial != 0) {
 		uint8_t why = lh_row_why(sm);
 		if (sm->lh_shown == 0) {
@@ -11066,7 +11078,11 @@ static __attribute__((noinline)) void lh_row_tick(radio_sm_t *sm, uint32_t now_m
 		sm->lh_gone_ms = 0;
 	}
 	if (sm->lh_row.serial == 0) {
+		bool jump = radio_override()->owner != RADIO_OVERRIDE_NONE;
 		(void)lh_sync(sm);
+		if (jump && radio_override()->owner == RADIO_OVERRIDE_NONE) {
+			sm->lh_gone_ms = now_ms | 1u;	// the operator didn't end it, and Home names it until it is drawn again
+		}
 		return;
 	}
 	if (sm->ptt || sm->view.state == RS_TX || (sm->lh_live != 0 && last_heard_answers(&sm->lh_row, &sm->lh[0]))) {
@@ -13749,67 +13765,68 @@ enum {
 	RQ_SELECTED	= 1u << 4,	// acts on the channel the receiver is on: in dual watch the selected one
 	RQ_ON_AIR	= 1u << 5,	// taken while target_locked: it changes neither the channel nor the talk target,
 					// or waits for the end itself. Every other request is refused then
-	RQ_KEEP_TARGET	= 1u << 6,	// a highlighted Last heard entry and its temporary target stay. A type without it ends
-					// them: PTT then calls what the operator chose since (radioFeaturesTest.c lists each type)
+	RQ_ENDS_TARGET	= 1u << 6,	// the operator chooses a channel or a talk target (ends_target says which of its
+					// commands do): a highlighted Last heard entry and a temporary target end. Everything
+					// else, a new type too, leaves them (radioFeaturesTest.c lists each type)
 };
 
 static const uint8_t req_flags[RREQ_COUNT] = {
-	[RREQ_BEEP] = RQ_ALERT | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_SAY] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_MIC] = RQ_ALERT | RQ_KEEP_APRS | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_VIBRATE] = RQ_ALERT | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_VOLUME] = RQ_ALERT | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_VOLUME_OVERRIDE] = RQ_ALERT | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_VOLUME_HOLD] = RQ_ALERT | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_DMR_FOCUS] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_RETUNE] = RQ_KEEP_APRS | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_ROAM] = RQ_KEEP_ROAM,
-	[RREQ_CH_STEP] = RQ_RETUNES,
-	[RREQ_ZONE_POS] = RQ_RETUNES,
-	[RREQ_ZONE] = RQ_RETUNES,
-	[RREQ_VFO] = RQ_RETUNES,
-	[RREQ_VFO_STEP] = RQ_RETUNES,
-	[RREQ_VFO_SET] = RQ_RETUNES,
-	[RREQ_VFO_TX] = RQ_RETUNES,
-	[RREQ_VFO_COPY] = RQ_RETUNES,
-	[RREQ_VFO_SFR] = RQ_RETUNES,
-	[RREQ_BANDWIDTH] = RQ_RETUNES,
-	[RREQ_TONE] = RQ_RETUNES,
-	[RREQ_MODE] = RQ_RETUNES,
-	[RREQ_DMR_TS] = RQ_RETUNES,
-	[RREQ_DMR_CC] = RQ_RETUNES,
-	[RREQ_SPLIT] = RQ_RETUNES,
-	[RREQ_POWER] = RQ_SELECTED | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_SQUELCH] = RQ_SELECTED | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_CLEAR_TEMP] = RQ_SELECTED,
-	[RREQ_DMR_TARGET] = RQ_SELECTED,
-	[RREQ_DMR_CONTACT] = RQ_SELECTED,
-	[RREQ_DMR_CALL_BACK] = RQ_SELECTED,
-	[RREQ_DMR_TARGET_CLEAR] = RQ_SELECTED,
-	[RREQ_DMR_HEAR_ALL] = RQ_SELECTED | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_PTT] = RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_LH_ROW] = RQ_ALERT | RQ_ON_AIR | RQ_KEEP_TARGET,	// both end in key_filter
-	[RREQ_KEYS_DONE] = RQ_ALERT | RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_MONITOR] = RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_TONE_BURST] = RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_TONE_BURST_KEY] = RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_DTMF] = RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_DUAL_HEAR_ALL] = RQ_ON_AIR | RQ_KEEP_TARGET,
+	[RREQ_BEEP] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_SAY] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR,
+	[RREQ_MIC] = RQ_ALERT | RQ_KEEP_APRS | RQ_ON_AIR,
+	[RREQ_VIBRATE] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_VOLUME] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_VOLUME_OVERRIDE] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_VOLUME_HOLD] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_DMR_FOCUS] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR,
+	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_ON_AIR,
+	[RREQ_RETUNE] = RQ_KEEP_APRS | RQ_ON_AIR,
+	[RREQ_ROAM] = RQ_KEEP_ROAM | RQ_ENDS_TARGET,
+	[RREQ_CH_STEP] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_ZONE_POS] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_ZONE] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_VFO] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_VFO_STEP] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_VFO_SET] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_VFO_TX] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_VFO_COPY] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_VFO_SFR] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_BANDWIDTH] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_TONE] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_MODE] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_DMR_TS] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_DMR_CC] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_SPLIT] = RQ_RETUNES | RQ_ENDS_TARGET,
+	[RREQ_POWER] = RQ_SELECTED | RQ_ON_AIR,
+	[RREQ_SQUELCH] = RQ_SELECTED | RQ_ON_AIR,
+	[RREQ_CLEAR_TEMP] = RQ_SELECTED | RQ_ENDS_TARGET,
+	[RREQ_DMR_TARGET] = RQ_SELECTED | RQ_ENDS_TARGET,
+	[RREQ_DMR_CONTACT] = RQ_SELECTED | RQ_ENDS_TARGET,
+	[RREQ_DMR_CALL_BACK] = RQ_SELECTED | RQ_ENDS_TARGET,
+	[RREQ_DMR_TARGET_CLEAR] = RQ_SELECTED | RQ_ENDS_TARGET,
+	[RREQ_DMR_HEAR_ALL] = RQ_SELECTED | RQ_ON_AIR,
+	[RREQ_PTT] = RQ_ON_AIR,
+	[RREQ_LH_ROW] = RQ_ALERT | RQ_ON_AIR,	// both end in key_filter
+	[RREQ_KEYS_DONE] = RQ_ALERT | RQ_ON_AIR,
+	[RREQ_MONITOR] = RQ_ON_AIR,
+	[RREQ_TONE_BURST] = RQ_ON_AIR,
+	[RREQ_TONE_BURST_KEY] = RQ_ON_AIR,
+	[RREQ_DTMF] = RQ_ON_AIR,
+	[RREQ_DUAL_HEAR_ALL] = RQ_ON_AIR,
 	[RREQ_DMR_PRIVACY] = RQ_ON_AIR,
-	[RREQ_VFO_STEP_SIZE] = RQ_ON_AIR | RQ_KEEP_TARGET,
+	[RREQ_VFO_STEP_SIZE] = RQ_ON_AIR,
 	[RREQ_POWER_OFF] = RQ_ON_AIR,
 	[RREQ_RELOAD] = RQ_ON_AIR,
-	[RREQ_HS_ENTER] = RQ_ON_AIR,
+	[RREQ_HS_ENTER] = RQ_ON_AIR | RQ_ENDS_TARGET,
 	[RREQ_HS_FREQ] = RQ_ON_AIR,
 	[RREQ_HS_POWER] = RQ_ON_AIR,
 	[RREQ_HS_LEAVE] = RQ_ON_AIR,
-	[RREQ_HS_CWID] = RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_HS_CW_ABORT] = RQ_ON_AIR | RQ_KEEP_TARGET,
-	[RREQ_T3] = RQ_ON_AIR,		// but a start or a stop (on_air_ok)
+	[RREQ_HS_CWID] = RQ_ON_AIR,
+	[RREQ_HS_CW_ABORT] = RQ_ON_AIR,
+	[RREQ_T3] = RQ_ON_AIR | RQ_ENDS_TARGET,		// but a start or a stop (on_air_ok)
 	[RREQ_T3_POLL] = RQ_ON_AIR,
 	[RREQ_T3_DIAL] = RQ_ON_AIR,
-	[RREQ_YSF_WX] = RQ_ON_AIR,	// disarms itself
+	[RREQ_YSF_WX] = RQ_ON_AIR | RQ_ENDS_TARGET,	// disarms itself
 	[RREQ_P25_PARROT] = RQ_ON_AIR,
 	[RREQ_MIC_TEST] = RQ_ON_AIR,
 	[RREQ_AIR_BENCH] = RQ_ON_AIR,
@@ -13817,15 +13834,30 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_PA_TRIAL] = RQ_ON_AIR,
 #if CONFIG_SATELLITE_TLE
 	[RREQ_SATELLITE_ARM] = RQ_ON_AIR,
-	[RREQ_SATELLITE_SQUELCH] = RQ_ON_AIR | RQ_KEEP_TARGET,
+	[RREQ_SATELLITE_SQUELCH] = RQ_ON_AIR,
 #endif
 #if CONFIG_RADIO_DETOUR
 	[RREQ_DETOUR] = RQ_ON_AIR,
 #endif
-	[RREQ_REPLY_CANCEL] = RQ_KEEP_TARGET,
-	[RREQ_WAKE] = RQ_KEEP_TARGET,
-	[RREQ_PA_KEEPALIVE] = RQ_KEEP_TARGET,
-	[RREQ_LH_TUNE] = RQ_KEEP_APRS | RQ_KEEP_ROAM | RQ_KEEP_TARGET,	// lh_tune does it, once the entry can be tuned
+	[RREQ_LH_TUNE] = RQ_KEEP_APRS | RQ_KEEP_ROAM,	// lh_tune does it, once the entry can be tuned
+	[RREQ_SCAN] = RQ_ENDS_TARGET,
+	[RREQ_SCAN_VFO] = RQ_ENDS_TARGET,
+	[RREQ_DUAL] = RQ_ENDS_TARGET,
+	[RREQ_VFO_SWAP] = RQ_ENDS_TARGET,
+#if CONFIG_REPEATER_OPERATION
+	[RREQ_REPEATER_OPERATION] = RQ_ENDS_TARGET,
+#endif
+	[RREQ_P25_SET] = RQ_ENDS_TARGET,
+	[RREQ_NXDN_SET] = RQ_ENDS_TARGET,
+	[RREQ_YSF_SET] = RQ_ENDS_TARGET,
+	[RREQ_M17_SET] = RQ_ENDS_TARGET,
+	[RREQ_SATELLITE_TRACK] = RQ_ENDS_TARGET,
+	[RREQ_SATELLITE_SCAN] = RQ_ENDS_TARGET,
+	[RREQ_TONE_SEARCH] = RQ_ENDS_TARGET,
+	[RREQ_MODE_SEARCH] = RQ_ENDS_TARGET,
+#if CONFIG_QUICK_WATCH
+	[RREQ_QUICKWATCH] = RQ_ENDS_TARGET,
+#endif
 };
 
 // --- The requests' own work (radio_sm_request). busy: transmitting, a hotspot or the air bench has the radio ---
@@ -14761,12 +14793,7 @@ static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)
 	if (id == sm->focus_id && priv == sm->focus_private) {
 		return;
 	}
-#if CONFIG_LAST_HEARD
-	if (id != 0) {
-		lh_end(sm);	// PTT now calls the row focused
-	}
-#endif
-	sm->focus_id = id;
+	sm->focus_id = id;	// a highlight or a temporary target ends at the press (lh_ptt_why), not here
 	sm->focus_private = id != 0 && priv;
 	sm->view.dmr.focus_id = id;
 	sm->view.dmr.focus_private = sm->focus_private;
@@ -15670,6 +15697,39 @@ static bool on_air_ok(const radio_sm_t *sm, const radio_req_t *req)
 	return req->type < RREQ_COUNT && (req_flags[req->type] & RQ_ON_AIR) != 0;
 }
 
+#if CONFIG_LAST_HEARD
+// Whether a request is the operator choosing another channel or talk target (RQ_ENDS_TARGET). Not what the radio, a
+// screen or a settings save asks for by itself
+static __attribute__((noinline)) bool ends_target(const radio_req_t *req)
+{
+	if (req->type >= RREQ_COUNT || (req_flags[req->type] & RQ_ENDS_TARGET) == 0) {
+		return false;
+	}
+	switch (req->type) {
+	case RREQ_CLEAR_TEMP: return req->arg != RADIO_CLEAR_SAVED;
+	case RREQ_ROAM: return req->arg == RROAM_NOW;
+#if CONFIG_DMR_TRUNK
+	case RREQ_T3: return req->arg == RADIO_T3_START || req->arg == RADIO_T3_STOP;
+#endif
+#if CONFIG_TONE_SEARCH
+	case RREQ_TONE_SEARCH: return req->arg != RADIO_TONE_SEARCH_CANCEL;	// its screen cancels on every exit
+#endif
+#if CONFIG_MODE_SEARCH
+	case RREQ_MODE_SEARCH: return req->arg != RADIO_MODE_SEARCH_CANCEL;
+#endif
+#if CONFIG_QUICK_WATCH
+	case RREQ_QUICKWATCH:
+		switch (req->arg & 0xFF) {
+		case RQW_HOLD: case RQW_FREEZE: case RQW_PTT_GATE: case RQW_LOAD: case RQW_PIN_CH: case RQW_PIN_VFO:
+			return false;	// none of them moves the marked slot from under the operator
+		default: return true;
+		}
+#endif
+	default: return true;
+	}
+}
+#endif
+
 // The view's side of the lock, for the screens: they show a refusal and take it off again with the lock
 static void lock_view(radio_sm_t *sm)
 {
@@ -15701,15 +15761,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 #endif
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
-#if CONFIG_QUICK_WATCH
-	// The screens send these two by themselves as they open and close
-	if (req->type == RREQ_QUICKWATCH && ((req->arg & 0xFF) == RQW_FREEZE || (req->arg & 0xFF) == RQW_PTT_GATE)) {
-		flags |= RQ_KEEP_TARGET;
-	}
-#endif
 #if CONFIG_LAST_HEARD
-	if ((flags & RQ_KEEP_TARGET) == 0 && (!target_locked(sm) || on_air_ok(sm, req))) {
-		lh_end(sm);	// not for one refused below: it changes nothing at all
+	if (!target_locked(sm) && ends_target(req)) {
+		lh_end(sm);	// never while PTT is held or on air: what the press named stays until it is over
 	}
 #endif
 #if CONFIG_PA_LEVEL_GUIDE

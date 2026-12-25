@@ -7938,6 +7938,7 @@ void radio_req_volume(uint8_t step) { req(RREQ_VOLUME, step); }
 void radio_req_volume_override(int8_t step) { req(RREQ_VOLUME_OVERRIDE, step); }
 void radio_req_volume_hold(bool hold) { req(RREQ_VOLUME_HOLD, hold); }
 void radio_req_clear_temporary(void) { req(RREQ_CLEAR_TEMP, 0); }
+void radio_req_clear_saved(void) { req(RREQ_CLEAR_TEMP, RADIO_CLEAR_SAVED); }
 void radio_req_retune(void) { req(RREQ_RETUNE, 0); }
 #if CONFIG_AIR
 uint32_t radio_get_selected_vfo_memory(uint8_t mode, radio_vfo_memory_t *out)
@@ -18282,6 +18283,102 @@ static bool lha_refused(const lha_mode_t *m, uint8_t why)
 	return ok && !m->heard().heard;
 }
 
+// What the radio, a settings save or a screen asks for by itself with the key held (refused, or in the talk permit's hold
+// before keying), on the air and as the call ends: the call goes out to the entry, or to the target after OK, and so
+// does the next press
+static void lha_background(const lha_mode_t *m, const lha_case_t *c)
+{
+	static const struct { uint8_t type; int32_t arg; uint32_t arg2; } asks[] = {
+		{ RREQ_RELOAD, 0, 0 }, { RREQ_SETTINGS, 0, 0 }, { RREQ_DMR_PRIVACY, 0, 0 }, { RREQ_CLEAR_TEMP, RADIO_CLEAR_SAVED, 0 },
+		{ RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_CANCEL, 0 }, { RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_CANCEL, 0 },
+		{ RREQ_ROAM, RROAM_ZONE_OFF, 0 }, { RREQ_HS_LEAVE, 0, 0 }, { RREQ_DMR_FOCUS, 77, 0 },
+#if CONFIG_QUICK_WATCH
+		{ RREQ_QUICKWATCH, RQW_HOLD, 1 }, { RREQ_QUICKWATCH, RQW_FREEZE, 1 }, { RREQ_QUICKWATCH, RQW_FREEZE, 0 },
+#endif
+	};
+	enum { HELD, PERMIT, AIR, TAIL, PHASES };
+	const uint32_t caps = board.caps;
+	for (int phase = 0; phase < PHASES; phase++) {
+		for (int jump = 0; jump < 2; jump++) {
+			for (unsigned i = 0; i < sizeof asks / sizeof asks[0]; i++) {
+				if (phase == HELD && jump) {
+					continue;	// nothing refuses it
+				}
+				const int before = failures;
+				board.caps = caps | (phase == PERMIT ? CAP_BEEP_NOT_ON_AIR : 0);
+				m->codes(c->rx, c->tx);
+				start();
+				aud.feed = true;
+				radio_settings_t rs;
+				radio_get_settings(&rs);
+				rs.talk_permit = true;
+				radio_set_settings(&rs);
+				req(RREQ_ZONE_POS, 2);
+				run(200);
+				lha_put(m, c);
+				const uint32_t serial = sm.lh[0].serial;
+				if (jump) {
+					lha_tune(serial, false);
+				} else {
+					lha_row(serial);
+				}
+				radio_req_t seen = { .type = RREQ_KEYS_DONE, .arg = sm.view.lh_target_rev,
+						     .keys = { .queued = sm.keys_done, .lost = sm.key_lost } };
+				if (phase == HELD) {	// refused: the screen has not drawn it yet
+					seen.arg++;
+					radio_sm_request(&sm, &seen, now);
+					seen.arg--;
+				}
+				const radio_override_t to = sm.view.lh_to;
+				const int tx = hw.tx_calls;
+				const uint8_t seq = sm.view.ptt_refused_seq;
+				(void)m->heard();
+				req(RREQ_PTT, 1);
+				run(phase == PERMIT ? 30 : phase == HELD ? 100 : 400);
+				if (phase == TAIL) {
+					run(300);
+					req(RREQ_PTT, 0);
+					run(5);
+				}
+				CHECK(phase == HELD ? sm.view.ptt_refused_seq != seq && hw.tx_calls == tx :
+				      phase == PERMIT ? sm.ptt && hw.tx_calls == tx : sm.view.state == RS_TX);
+				CHECK((phase == PERMIT) == (sm.air_hold_ms != 0));
+				CHECK(sm.view.locked != RADIO_LOCK_NONE);
+				req2(asks[i].type, asks[i].arg, asks[i].arg2);
+				run(10);
+				if (asks[i].type == RREQ_DMR_FOCUS) {
+					req(RREQ_DMR_FOCUS, 0);
+				}
+				CHECK(sm.view.lh_row == (jump ? 0 : serial) && memcmp(&to, &sm.view.lh_to, sizeof to) == 0);
+				if (phase == PERMIT || phase == AIR) {
+					run(600);
+					CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == tx + 1);
+				}
+				req(RREQ_PTT, 0);
+				if (phase == HELD) {
+					radio_sm_request(&sm, &seen, now);
+				} else {
+					for (int w = 0; w < 200 && sm.view.state == RS_TX; w++) {
+						run(10);
+					}
+					run(200);
+					lha_call_t h = m->heard();
+					CHECK(h.heard && h.code == c->sent && h.dst == c->dst);
+				}
+				CHECK(lha_calls(m, c->dst, c->to, false, c->sent));
+				if (failures != before) {
+					printf("  mode %u request %u arg %d, phase %d, jump %d\n", m->mode, asks[i].type,
+					       (int)asks[i].arg, phase, jump);
+				}
+			}
+		}
+	}
+	board.caps = caps;
+	m->codes(c->rx, c->tx);
+	start();
+	aud.feed = true;
+}
+
 static void lha_run(const lha_mode_t *m, const lha_case_t *cases, unsigned n)
 {
 	for (unsigned i = 0; i < n; i++) {
@@ -18330,6 +18427,8 @@ static void lha_run(const lha_mode_t *m, const lha_case_t *cases, unsigned n)
 			CHECK(lha_calls(m, m->own_dst, m->own_to, false, own));
 		}
 	}
+
+	lha_background(m, &cases[0]);
 
 	// Reply privately: the caller alone, until Clear temporary
 	const lha_case_t *c = &cases[0];

@@ -998,6 +998,9 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+// The temporary changes are stored with the channel now: the same, but not the operator leaving a talk target
+#define RADIO_CLEAR_SAVED	1	// RREQ_CLEAR_TEMP's arg
+void radio_req_clear_saved(void);
 #if CONFIG_REPEATER_OPERATION
 void radio_req_repeater_operation(uint8_t operation);	// temporary, for a saved repeater channel
 #endif

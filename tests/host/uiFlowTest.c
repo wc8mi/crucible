@@ -1632,6 +1632,25 @@ static const flow_t flows[] = {
 	  "screen=last-heard shows=TG_92_TS1_CC1 tx=1 txid=92", 1, false },
 	{ "LH Home after the jump shows the code sent", LH_THREE " lhkey down down ok", "wait:200", "screen=home shows=92 shows=CC1", 0,
 	  false },
+	// Opening a screen with the key held or on the air ends nothing: Back shows the entry again, and PTT calls it
+	{ "LH Contacts opened while transmitting leaves the entry", LH_THREE " lhkey down down pttdown", "tt wait:200",
+	  "screen=picker lhrow=2 lhown=1 txid=92 tx=1", 1, false },
+	{ "LH ... Back after the call, and PTT calls the entry", LH_THREE " lhkey down down pttdown tt pttup wait:600", "back wait:200 pttdown",
+	  "screen=last-heard lhrow=2 tx=2 txid=92 shows=TG_92", 2, false },
+	{ "LH ... PTT on the talkgroup focused there calls that one", LH_THREE " lhkey down down pttdown tt pttup wait:600", "down pttdown",
+	  "tx=2 txid=91 refused=0 lhrow=0 lhown=0", 2, false },
+	{ "LH ... opened again from there while transmitting, the entry is still the highlight", LH_THREE " lhkey down down pttdown tt",
+	  "lhkey wait:200", "screen=last-heard lhrow=2 lhown=1 txid=92 tx=1", 1, false },
+	{ "LH the talk target key with a refused press held leaves the entry", LH_THREE " lhkey down pttdown", "tt wait:200",
+	  "tx=0 refused=1 lhrow=1", 1, false },
+	{ "LH ... then Back shows it still, refused the same", LH_THREE " lhkey down pttdown tt wait:200 pttup", "back wait:200 ptt",
+	  "screen=last-heard lhrow=1 tx=0 refused=2 pos=3", 2, false },
+	{ "LH Contacts opened after the jump while transmitting", LH_THREE " lhkey down down ok pttdown tt wait:200 pttup wait:600",
+	  "back pttdown",
+	  "tx=2 txid=92 lhown=2", 2, false },
+	{ "LH ... and PTT on the talkgroup focused there", LH_THREE " lhkey down down ok pttdown tt wait:200 pttup wait:600", "down pttdown",
+	  "tx=2 txid=91 lhown=0", 2, false },
+	{ "LH a screen opened with the key up ends the entry", LH_THREE " lhkey down down", "tt wait:200", "lhrow=0 lhown=0", 1, false },
 	{ "LH after the jump, PTT in a menu calls what Home showed", LH_THREE " lhkey down down ok ok", "pttdown", "tx=1 txid=92", 1,
 	  false },
 #if CONFIG_YSF
@@ -5325,9 +5344,11 @@ static void crawl(const sim_geom_t *g, sim_map_t map, const char *mapname)
 			}
 		}
 #if CONFIG_LAST_HEARD
-		// An entry of the Last heard list highlighted meanwhile: PTT answers it only where the screen says so
+		// An entry of the Last heard list highlighted meanwhile: PTT answers it only where the screen says so, and
+		// calls a contact or a talkgroup only where that one is focused
 		snprintf(path, sizeof path, "%s lhslow:3000 lhforce pttdown", nodes[i].path);
-		if (replay(g, map, path, &s1) && sim_rec.tx_count != 0 && !sim_text_starts("PTT: TG 91")) {
+		if (replay(g, map, path, &s1) && sim_rec.tx_count != 0 && !sim_text_starts("PTT: TG 91") &&
+		    (sim_view()->dmr.focus_id == 0 || sim_rec.tx_id != sim_view()->dmr.focus_id)) {
 			printf("FAIL crawl [%s] %s: PTT answered a call the screen does not show\n", mapname, s0.screen);
 			fails++;
 		}

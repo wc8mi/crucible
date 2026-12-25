@@ -142,7 +142,7 @@ DMR Tier III, P25 trunking and D-STAR are off in Crucible and are not part of th
 | H7 | The first Up or Down highlights the newest entry. OK does nothing until an entry is highlighted. | Plan |
 | H8 | While a row is highlighted, PTT either goes to the target shown or is refused with a message. It never goes to the channel's own target instead. There is no exception. | Plan |
 | H9 | Activity is a key press in the list, the end of the operator's own transmission, or a call from the highlighted caller or to the highlighted target. Other calls do not extend it. | Plan |
-| H10 | Leaving the list ends the highlight and the override at once. When the 30 seconds end, the highlight goes away too. | Plan |
+| H10 | Leaving the list ends the highlight and the override at once, unless PTT is held or the radio transmits: a screen opened over the list then leaves them (Dave, 2026-12-25). When the 30 seconds end, the highlight goes away too. | Plan |
 | H11 | While an entry heard on another channel is highlighted, PTT never tunes or transmits on that channel. The operator must press OK first, which jumps there (section 4). | Dave |
 | H12 | A new call from the highlighted caller can change the entry's channel or code. The override and the highlighted row keep the values shown when the operator highlighted it, until the highlight moves. | Plan |
 | H13 | If the highlighted entry is dropped as the 21st, the highlight and the override end. During a transmission they end after PTT is released. | Plan |
@@ -844,6 +844,21 @@ covers the highlighted entry:
 | A request that the lock refuses | It ends neither the highlight nor a temporary target |
 | A WIRES-X request while locked | Refused; the temporary target stays |
 | A codeplug change that is still waiting at the PTT press, and that changes the entry's channel or ends a jump's target | The press is refused with "Channel changed". Before, the channel was read after the target was checked |
+
+**What ends the highlight (Dave, 2026-12-25).** The rule is turned around. In plain words:
+
+- The highlighted entry, or the target after OK, ends when the operator chooses another channel, talkgroup or contact,
+  or something that takes over the channel, such as a scan. Nothing the radio does by itself ends it, apart from the 30
+  seconds, a dropped entry and an edited codeplug.
+- While PTT is held or the radio transmits, no request ends it. The operator can open Contacts, Talkgroups, Recent or Find
+  meanwhile; Back shows the entry again, and the next press calls it.
+- PTT with a contact or talkgroup focused on one of those screens calls that one, since that is what the screen shows.
+  The entry ends with that press.
+- On any other screen over the list PTT is refused with "Press Back first".
+
+The two lists, what ends it and what does not, are in [radio features 2.2b](../spec/radio-features.md). A request type
+added later ends nothing until it is marked `RQ_ENDS_TARGET`. Before, it was the other way: a settings save, a codeplug
+reload, a privacy change or Quick Watch's Hold during a transmission ended the entry, and so did opening Contacts.
 
 `ptt_untuned()` is gone: `talk_here()` refuses such a press for every kind of scan.
 

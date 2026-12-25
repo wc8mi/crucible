@@ -2611,6 +2611,15 @@ static uint8_t sim_lh_refuses(void)
 {
 	if (sim_keys_done != sim_keys)
 		return RADIO_PTTR_KEYS;		// a request made before the press is still to come
+	if (focus_id != 0 && sim_shown == 0 && (sim_lh_row != 0 || view.lh_to.owner != RADIO_OVERRIDE_NONE)) {
+		if (view.state == RS_TX)
+			return RADIO_PTTR_KEYS;
+		if (view.ch.mode != RADIO_MODE_DMR)
+			return RADIO_PTTR_HERE;
+		memset(&view.lh_to, 0, sizeof view.lh_to);	// PTT calls the contact on the screen
+		sim_lh_set(0);
+		return RADIO_PTTR_NONE;
+	}
 	if (sim_lh_row == 0)
 		return now_ms < sim_lh_gone ? RADIO_PTTR_TIMEOUT : RADIO_PTTR_NONE;
 	if (sim_shown == 0)

@@ -189,6 +189,9 @@ When **PTT** does not transmit, the bottom line says why:
 | Code not heard | The radio did not receive the color code or the timeslot of the call. Wait for the next call |
 | Channel changed | The channel was edited or deleted, or the VFO is on another frequency |
 
+While you transmit, you can open **Contacts** or another list of talk targets. The call stays highlighted, and **Back** returns to it.
+If you press **PTT** on a contact or talkgroup in that list, the radio calls that contact or talkgroup instead.
+
 The highlight stays on its call when new calls arrive. If the same caller calls again, **PTT** still answers the call you
 highlighted. The highlight ends after 30 seconds without a key press or a call from that
 caller or talkgroup. **PTT** then uses the channel's own talkgroup again. If you press **PTT** in the second after the end, the radio shows **Row timed out** and does not

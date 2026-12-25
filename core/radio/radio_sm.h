@@ -224,7 +224,7 @@ typedef enum {
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
-	RREQ_CLEAR_TEMP,
+	RREQ_CLEAR_TEMP,	// arg: 0 the operator, RADIO_CLEAR_SAVED after a channel was stored
 	RREQ_BANDWIDTH,		// arg: radio_bw_t
 	RREQ_TONE,		// arg: radio_tone_arg()
 	RREQ_TONE_SEARCH,	// arg: radio_tone_search_t (CONFIG_TONE_SEARCH)

@@ -640,6 +640,8 @@ static void set_resume_stop(radio_settings_t *s);
 static void set_resume_carrier(radio_settings_t *s);
 static void set_priority(radio_settings_t *s);
 static void set_tot(radio_settings_t *s);
+static void set_inhibit(radio_settings_t *s);
+static void clear_inhibit(radio_settings_t *s);
 
 // ---- the scan engine on its own ----
 
@@ -3887,6 +3889,15 @@ static void lh_refused(uint8_t why)
 	}
 }
 
+// The same pressed again while the call before is still ending
+static void lh_refused_tail(uint8_t why)
+{
+	uint8_t seq = sm.view.ptt_refused_seq;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.ptt_refused_seq == (uint8_t)(seq + 1) && sm.view.ptt_refused == why && !sm.ptt);
+	req(RREQ_PTT, 0);
+}
+
 static void lh_row_is(unsigned i, uint8_t why)
 {
 	req2(RREQ_LH_ROW, 0, sm.lh[i].serial);
@@ -4495,11 +4506,23 @@ static void test_last_heard_target_ends(void)
 	req(RREQ_BEEP, BEEP_KEY);
 	run(100);
 	CHECK(lh_calls(438500000, 91, false, 5, 0));
-	// The codeplug written meanwhile: the entry's channel may be another one now
-	lh_highlight(0);
+	// Settings read again: the target stays
 	req(RREQ_RELOAD, 0);
 	run(50);
+	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_JUMP && lh_calls(438500000, 91, false, 5, 0));
+	// The codeplug written meanwhile: the entry's channel may be another one now. The radio ended the target itself, so
+	// a press made for what Home still shows is refused for a moment
+	cp_serial++;
+	run(50);
 	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+	lh_refused(RADIO_PTTR_TIMEOUT);
+	run(RADIO_LH_GONE_MS);
+	CHECK(lh_calls(438500000, 9, false, 1, 0));
+	// Stored by the operator from Home (a channel edited): the same
+	req2(RREQ_LH_TUNE, 0, sm.lh[0].serial);
+	run(100);
+	req(RREQ_CLEAR_TEMP, RADIO_CLEAR_SAVED);
+	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_JUMP);
 }
 
 // PTT sends what the screen showed when it was pressed, also when the highlight ends or the channel is stored anew
@@ -4948,47 +4971,53 @@ static void test_last_heard_tx_time(void)
 	CHECK(sm.view.lh_to.owner == RADIO_OVERRIDE_NONE && lh_calls(438500000, 9, false, 1, 0));
 }
 
-// What each request does to a highlighted entry and its target. A request type without a line here doesn't build: a new
-// one that chooses a channel or a target must end them (radio_sm.c req_flags)
+// What each request does to a highlighted entry and its target: only the operator choosing a channel or a talk target
+// ends them (radio_sm.c RQ_ENDS_TARGET, ends_target). A request type without a line here doesn't build
 #pragma GCC diagnostic push
 #pragma GCC diagnostic error "-Wswitch"
-static bool lh_request_keeps(radio_req_type_t type)
+static bool lh_request_ends(radio_req_type_t type, int32_t arg)
 {
 	switch (type) {
-	case RREQ_BEEP: case RREQ_PTT: case RREQ_MONITOR: case RREQ_POWER: case RREQ_SQUELCH: case RREQ_REPLY_CANCEL:
-	case RREQ_TONE_BURST: case RREQ_TONE_BURST_KEY: case RREQ_SETTINGS: case RREQ_DMR_HEAR_ALL:
-	case RREQ_DMR_FOCUS: case RREQ_HS_CWID: case RREQ_HS_CW_ABORT: case RREQ_VFO_STEP_SIZE: case RREQ_VIBRATE:
-	case RREQ_VOLUME: case RREQ_VOLUME_OVERRIDE: case RREQ_DTMF: case RREQ_RETUNE: case RREQ_WAKE:
-	case RREQ_VOLUME_HOLD: case RREQ_MIC: case RREQ_DUAL_HEAR_ALL: case RREQ_SAY:
-	case RREQ_PA_KEEPALIVE: case RREQ_LH_ROW: case RREQ_KEYS_DONE: case RREQ_LH_TUNE:
-#if CONFIG_SATELLITE_TLE
-	case RREQ_SATELLITE_SQUELCH:
+	// The operator's
+	case RREQ_CH_STEP: case RREQ_ZONE_POS: case RREQ_ZONE: case RREQ_VFO: case RREQ_VFO_STEP: case RREQ_VFO_SET:
+	case RREQ_VFO_TX: case RREQ_VFO_COPY: case RREQ_VFO_SWAP: case RREQ_VFO_SFR: case RREQ_BANDWIDTH: case RREQ_TONE:
+	case RREQ_MODE: case RREQ_DMR_TS: case RREQ_DMR_CC: case RREQ_SPLIT: case RREQ_DMR_TARGET: case RREQ_DMR_CONTACT:
+	case RREQ_DMR_CALL_BACK: case RREQ_DMR_TARGET_CLEAR: case RREQ_P25_SET: case RREQ_NXDN_SET: case RREQ_YSF_SET:
+	case RREQ_M17_SET: case RREQ_YSF_WX: case RREQ_SCAN: case RREQ_SCAN_VFO: case RREQ_DUAL: case RREQ_HS_ENTER:
+	case RREQ_SATELLITE_TRACK: case RREQ_SATELLITE_SCAN:
+#if CONFIG_REPEATER_OPERATION
+	case RREQ_REPEATER_OPERATION:
 #endif
 		return true;
-	case RREQ_CH_STEP: case RREQ_ZONE_POS: case RREQ_ZONE: case RREQ_VFO: case RREQ_VFO_STEP:
-	case RREQ_VFO_SET: case RREQ_CLEAR_TEMP: case RREQ_BANDWIDTH: case RREQ_TONE: case RREQ_TONE_SEARCH:
-	case RREQ_MODE_SEARCH: case RREQ_DMR_TARGET: case RREQ_DMR_CONTACT: case RREQ_DMR_CALL_BACK:
-	case RREQ_DMR_TARGET_CLEAR: case RREQ_DMR_PRIVACY: case RREQ_HS_ENTER: case RREQ_HS_FREQ:
-	case RREQ_HS_POWER: case RREQ_HS_LEAVE: case RREQ_SCAN: case RREQ_SCAN_VFO:
-	case RREQ_POWER_OFF: case RREQ_RELOAD: case RREQ_DMR_TS: case RREQ_DMR_CC: case RREQ_MODE: case RREQ_ROAM:
-	case RREQ_VFO_COPY: case RREQ_DUAL: case RREQ_VFO_TX: case RREQ_VFO_SFR:
-	case RREQ_T3:
-	case RREQ_T3_POLL: case RREQ_T3_DIAL: case RREQ_P25_SET: case RREQ_AIR_BENCH: case RREQ_AIR_TX:
-	case RREQ_NXDN_SET: case RREQ_P25_PARROT: case RREQ_VFO_SWAP: case RREQ_YSF_SET: case RREQ_YSF_WX:
-	case RREQ_SPLIT: case RREQ_M17_SET: case RREQ_MIC_TEST:
-	case RREQ_PA_TRIAL: case RREQ_PA_STORE_HOLD:
-	case RREQ_SATELLITE_TRACK: case RREQ_SATELLITE_SCAN:
+	// Both: a choice, or a screen's or the radio's own
+	case RREQ_CLEAR_TEMP: return arg != RADIO_CLEAR_SAVED;
+	case RREQ_ROAM: return arg == RROAM_NOW;
+	case RREQ_T3: return arg == RADIO_T3_START || arg == RADIO_T3_STOP;
+	case RREQ_TONE_SEARCH: return arg != RADIO_TONE_SEARCH_CANCEL;
+	case RREQ_MODE_SEARCH: return arg != RADIO_MODE_SEARCH_CANCEL;
 #if CONFIG_QUICK_WATCH
 	case RREQ_QUICKWATCH:
+		switch (arg & 0xFF) {
+		case RQW_PIN_CH: case RQW_PIN_VFO: case RQW_LOAD: case RQW_HOLD: case RQW_FREEZE: case RQW_PTT_GATE:
+			return false;
+		default: return true;
+		}
 #endif
+	// Never
+	case RREQ_BEEP: case RREQ_PTT: case RREQ_MONITOR: case RREQ_POWER: case RREQ_SQUELCH: case RREQ_REPLY_CANCEL:
+	case RREQ_TONE_BURST: case RREQ_TONE_BURST_KEY: case RREQ_SETTINGS: case RREQ_DMR_HEAR_ALL:
+	case RREQ_DMR_FOCUS: case RREQ_DMR_PRIVACY: case RREQ_HS_CWID: case RREQ_HS_CW_ABORT: case RREQ_HS_FREQ:
+	case RREQ_HS_POWER: case RREQ_HS_LEAVE: case RREQ_VFO_STEP_SIZE: case RREQ_VIBRATE:
+	case RREQ_VOLUME: case RREQ_VOLUME_OVERRIDE: case RREQ_DTMF: case RREQ_RETUNE: case RREQ_WAKE:
+	case RREQ_VOLUME_HOLD: case RREQ_MIC: case RREQ_DUAL_HEAR_ALL: case RREQ_SAY: case RREQ_POWER_OFF:
+	case RREQ_RELOAD: case RREQ_T3_POLL: case RREQ_T3_DIAL: case RREQ_AIR_BENCH: case RREQ_AIR_TX:
+	case RREQ_P25_PARROT: case RREQ_MIC_TEST: case RREQ_PA_TRIAL: case RREQ_PA_STORE_HOLD:
+	case RREQ_PA_KEEPALIVE: case RREQ_LH_ROW: case RREQ_KEYS_DONE: case RREQ_LH_TUNE:
 #if CONFIG_SATELLITE_TLE
-	case RREQ_SATELLITE_ARM:
+	case RREQ_SATELLITE_ARM: case RREQ_SATELLITE_SQUELCH:
 #endif
 #if CONFIG_RADIO_DETOUR
 	case RREQ_DETOUR:
-#endif
-#if CONFIG_REPEATER_OPERATION
-	case RREQ_REPEATER_OPERATION:
 #endif
 		return false;
 	case RREQ_COUNT:
@@ -4998,6 +5027,19 @@ static bool lh_request_keeps(radio_req_type_t type)
 }
 #pragma GCC diagnostic pop
 
+static void lh_request_check(int type, int32_t arg)
+{
+	lh_start();
+	lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
+	CHECK(lh_highlight(0) && sm.view.lh_to.owner == RADIO_OVERRIDE_HIGHLIGHT);
+	req(type, arg);
+	bool ends = sm.view.lh_row == 0;
+	if (ends != lh_request_ends((radio_req_type_t)type, arg)) {
+		printf("  request %d arg %d: ends %d\n", type, (int)arg, ends);
+	}
+	CHECK(ends == lh_request_ends((radio_req_type_t)type, arg));
+}
+
 static void test_last_heard_requests(void)
 {
 	for (int t = 0; t < RREQ_COUNT; t++) {
@@ -5005,16 +5047,177 @@ static void test_last_heard_requests(void)
 		case RREQ_LH_ROW: case RREQ_LH_TUNE: case RREQ_PTT: case RREQ_POWER_OFF: continue;
 		default: break;
 		}
-		lh_start();
-		lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
-		CHECK(lh_highlight(0) && sm.view.lh_to.owner == RADIO_OVERRIDE_HIGHLIGHT);
-		req(t, 0);
-		bool stays = sm.view.lh_row != 0;
-		if (stays != lh_request_keeps((radio_req_type_t)t)) {
-			printf("  request %d: kept %d\n", t, stays);
-		}
-		CHECK(stays == lh_request_keeps((radio_req_type_t)t));
+		lh_request_check(t, 0);
 	}
+	lh_request_check(RREQ_CLEAR_TEMP, RADIO_CLEAR_SAVED);
+	for (int c = RROAM_ZONE_OFF; c <= RROAM_LOCK_TOGGLE; c++) {
+		lh_request_check(RREQ_ROAM, c);
+	}
+	lh_request_check(RREQ_T3, RADIO_T3_STOP);	// a start and most others need a system
+	lh_request_check(RREQ_T3, RADIO_T3_CANCEL);
+	for (int c = RADIO_TONE_SEARCH_CTCSS; c <= RADIO_TONE_SEARCH_USE; c++) {
+		lh_request_check(RREQ_TONE_SEARCH, c);
+	}
+	lh_request_check(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_START);
+	lh_request_check(RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_USE);
+#if CONFIG_QUICK_WATCH
+	for (int c = RQW_CLEAR; c <= RQW_PTT_GATE; c++) {
+		lh_request_check(RREQ_QUICKWATCH, c);
+	}
+	req(RREQ_QUICKWATCH, RQW_CLEAR);
+#endif
+	start();
+}
+
+// What the radio, a settings save or a screen asks for by itself while the key is held or the call is on the air leaves
+// the highlighted entry and the target after OK as they are: the call goes on to it, and the next press, made before
+// the screen is drawn again, calls what the screen still shows
+static void test_last_heard_background(void)
+{
+	static const struct { uint8_t type; int32_t arg; uint32_t arg2; } asks[] = {
+		{ RREQ_RELOAD, 0, 0 }, { RREQ_SETTINGS, 0, 0 }, { RREQ_DMR_PRIVACY, 0, 0 }, { RREQ_CLEAR_TEMP, RADIO_CLEAR_SAVED, 0 },
+		{ RREQ_TONE_SEARCH, RADIO_TONE_SEARCH_CANCEL, 0 }, { RREQ_MODE_SEARCH, RADIO_MODE_SEARCH_CANCEL, 0 },
+		{ RREQ_ROAM, RROAM_ZONE_OFF, 0 }, { RREQ_HS_LEAVE, 0, 0 }, { RREQ_T3, RADIO_T3_CANCEL, 0 },
+		{ RREQ_P25_PARROT, 0, 0 }, { RREQ_MIC_TEST, 0, 0 }, { RREQ_AIR_BENCH, 0, 0 }, { RREQ_REPLY_CANCEL, 0, 0 },
+		{ RREQ_DMR_FOCUS, 77, 0 },	// Contacts, Talkgroups, Recent or Find opened, then closed again
+#if CONFIG_QUICK_WATCH
+		{ RREQ_QUICKWATCH, RQW_HOLD, 1 }, { RREQ_QUICKWATCH, RQW_HOLD, 0 }, { RREQ_QUICKWATCH, RQW_FREEZE, 1 },
+		{ RREQ_QUICKWATCH, RQW_FREEZE, 0 }, { RREQ_QUICKWATCH, RQW_PTT_GATE, 0 }, { RREQ_QUICKWATCH, RQW_LOAD, 0 },
+#endif
+	};
+	enum { HELD, PERMIT, AIR, TAIL, PHASES };
+	const uint32_t caps = board.caps;
+	for (unsigned i = 0; i < sizeof asks / sizeof asks[0]; i++) {
+		for (int phase = 0; phase < PHASES; phase++) {
+			for (int jump = 0; jump < 2; jump++) {
+				const int before = failures;
+				board.caps = caps | (phase == PERMIT ? CAP_BEEP_NOT_ON_AIR : 0);
+				lh_start();
+				lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
+				const uint32_t serial = sm.lh[0].serial;
+				if (jump) {
+					req2(RREQ_LH_TUNE, RADIO_LH_GO, serial);
+					run(200);
+					lh_see();
+				} else {
+					CHECK(lh_highlight(0));
+				}
+				const radio_override_t to = sm.view.lh_to;
+				const uint16_t rev = sm.view.lh_target_rev;
+				const int tx = hw.tx_calls;
+				if (phase == HELD) {	// refused, and the key still down
+					if (jump) {
+						settings(set_inhibit);
+					} else {
+						lh_report((uint16_t)(rev + 1));
+					}
+				}
+				req(RREQ_PTT, 1);
+				run(phase == PERMIT ? 30 : phase == HELD ? 100 : 800);
+				if (phase == TAIL) {
+					req(RREQ_PTT, 0);
+					run(10);
+				}
+				CHECK(phase == HELD ? hw.tx_calls == tx && sm.view.state != RS_TX :
+				      sm.view.dmr.state == RDMR_TX_PERMIT || sm.view.state == RS_TX);
+				CHECK(phase != PERMIT || sm.view.dmr.state == RDMR_TX_PERMIT);
+				CHECK(sm.view.locked != RADIO_LOCK_NONE);
+				for (int twice = 0; twice < 2; twice++) {
+					req2(asks[i].type, asks[i].arg, asks[i].arg2);
+					run(20);
+					if (asks[i].type == RREQ_DMR_FOCUS) {
+						req(RREQ_DMR_FOCUS, 0);
+					}
+				}
+				CHECK(sm.view.lh_row == (jump ? 0 : serial) && sm.view.lh_target_rev == rev);
+				CHECK(memcmp(&to, &sm.view.lh_to, sizeof to) == 0);
+				if (phase == PERMIT || phase == AIR) {	// the call goes out, and on, as it was pressed
+					run(800);
+					CHECK(sm.view.dmr.state == RDMR_TX && sm.view.dmr.call.dst == 91 && sim.cfg.cc == 5);
+				}
+				req(RREQ_PTT, 0);
+				if (phase == HELD) {
+					if (jump) {
+						settings(clear_inhibit);
+					} else {
+						lh_report(rev);
+					}
+				} else {
+					run(1500);
+				}
+				CHECK(lh_calls(438500000, 91, false, 5, 0));
+				CHECK(sm.view.lh_row == (jump ? 0 : serial) && memcmp(&to, &sm.view.lh_to, sizeof to) == 0);
+				if (failures != before) {
+					printf("  request %u arg %d, phase %d, jump %d\n", asks[i].type, (int)asks[i].arg, phase, jump);
+				}
+			}
+		}
+	}
+	board.caps = caps;
+	start();
+}
+
+// PTT on a contact or a talkgroup shown on a screen of its own calls that one, and the choice made in Last heard ends
+// with the press: not before, and never while the call to it is still on the air
+static void test_last_heard_focus(void)
+{
+	for (int jump = 0; jump < 2; jump++) {
+		for (int during = 0; during < 2; during++) {	// opened while transmitting
+			lh_start();
+			lh_heard(6, 438500000, 3100001, 91, 0, 5, 0);
+			const uint32_t serial = sm.lh[0].serial;
+			if (jump) {
+				req2(RREQ_LH_TUNE, RADIO_LH_GO, serial);
+				run(200);
+			} else {
+				CHECK(lh_highlight(0));
+			}
+			if (during) {
+				req(RREQ_PTT, 1);
+				run(800);
+				CHECK(sm.view.dmr.state == RDMR_TX && sm.view.dmr.call.dst == 91);
+			}
+			req(RREQ_DMR_FOCUS, 77);
+			lh_report(0);
+			run(50);
+			CHECK(sm.view.lh_row == (jump ? 0 : serial) && sm.view.lh_to.dst == 91);
+			if (during) {
+				req(RREQ_PTT, 0);
+				run(10);
+				CHECK(sm.view.state == RS_TX);	// its end
+				lh_refused_tail(RADIO_PTTR_KEYS);
+				CHECK(sm.view.lh_row == (jump ? 0 : serial) && sm.view.lh_to.dst == 91);
+				run(1500);
+			}
+			lh_tx_t t = lh_key();
+			CHECK(t.keyed && t.hz == 438500000 && t.dst == 77 && !t.priv);
+			CHECK(sm.view.lh_row == 0 && sm.view.lh_to.owner == RADIO_OVERRIDE_NONE);
+			req(RREQ_DMR_FOCUS, 0);
+			// Closed: it stays the target for its reply window, and Home names it. Then the channel's own
+			CHECK(sm.view.dmr.one_shot && sm.view.dmr.target_id == 77);
+			for (int i = 0; i < 300 && sm.view.dmr.one_shot; i++) {
+				run(100);
+			}
+			CHECK(!sm.view.dmr.one_shot && lh_calls(438500000, 9, false, 1, 0));
+		}
+	}
+	// On an analog channel the contact can't be called: refused, and nothing ends
+	lh_start();
+	req(RREQ_ZONE_POS, 1);
+	run(50);
+	lh_put(RADIO_MODE_FM, 2, chans[2].rx_hz, 0, 0, 0);
+	chans[2].mode = RADIO_MODE_FM;
+	cp_serial++;
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && lh_highlight(0));
+	req(RREQ_DMR_FOCUS, 77);
+	lh_report(0);
+	const uint32_t row = sm.view.lh_row;
+	lh_refused(RADIO_PTTR_HERE);
+	CHECK(row != 0 && sm.view.lh_row == row);
+	req(RREQ_DMR_FOCUS, 0);
+	lh_see();
+	CHECK(lh_ptt_works());
 	start();
 }
 
@@ -12468,6 +12671,8 @@ int main(void)
 	test_last_heard_trunked();
 	test_last_heard_endings();
 	test_last_heard_requests();
+	test_last_heard_background();
+	test_last_heard_focus();
 #if CONFIG_QUICK_WATCH && CONFIG_SCAN
 	test_last_heard_page_ptt();
 	test_last_heard_quickwatch_vfo();

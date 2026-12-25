@@ -133,6 +133,21 @@ static bool lh_shown(const radio_view_t *v)
 	return false;
 }
 
+// The list is still there under a screen opened while PTT was held or on air, or under Home's transmit screen: Back
+// or the end of the transmission shows the highlight again. Opened at any other time, a screen ends the highlight
+static bool lh_covered(const radio_view_t *v)
+{
+	static uint8_t at;		// how deep in the stack the list was last, 0 on Home (a scan's)
+	static bool away;
+	bool locked = v->locked != RADIO_LOCK_NONE;
+	bool shown = lh_shown(v);
+	if (shown)
+		at = ui_depth();
+	bool under = at != 0 ? ui_depth() > at : v->scan == SCAN_ZONE && (locked || ui_depth() != 0);
+	away = sel != 0 && !shown && under && (locked || away);
+	return away;
+}
+
 bool ui_lh_tick(const radio_view_t *v)
 {
 	static uint8_t tunes;
@@ -148,7 +163,8 @@ bool ui_lh_tick(const radio_view_t *v)
 	bool changed = v->lh_ack == seq && v->lh_row != sel;
 	if (changed)
 		sel = v->lh_row;
-	if (sel != 0 && !lh_shown(v)) {
+	bool covered = lh_covered(v);
+	if (sel != 0 && !covered && !lh_shown(v)) {
 		// A call took the scan's screen: the operator may be pressing PTT for the entry that was on it
 		bool call = ui_frame() != NULL && ui_frame()->scr == SCR_HOME && v->scan == SCAN_ZONE;
 		lh_select(call ? LAST_HEARD_GONE : 0);
@@ -628,7 +644,7 @@ static bool lh_key(const input_event_t *ev)
 static void lh_enter(void)
 {
 	// Opening the list highlights nothing, so PTT stays as it was
-	if (sel != 0)
+	if (sel != 0 && ui_view()->locked == RADIO_LOCK_NONE)
 		lh_select(0);
 }
 

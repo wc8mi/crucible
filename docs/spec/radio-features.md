@@ -407,7 +407,7 @@ UI's caller job, one at a time; the row shows the ID until it arrives.
 The first Up, Down or knob step highlights the newest entry (`radio_req_last_heard_row`, the entry's serial). The
 highlight stays on its entry when a new call reorders the list. A newer call of the same entry changes neither the row nor
 whom PTT calls: `radio_get_last_heard()` gives the row as it was when it was highlighted, with the age of the newest call.
-To answer the newer call, highlight the entry again. It never changes the channel. It ends when the list is left, 30 s (`RADIO_LH_ROW_MS`) after the last key,
+To answer the newer call, highlight the entry again. It never changes the channel. It ends when the operator does something that ends it (below) or leaves the list, 30 s (`RADIO_LH_ROW_MS`) after the last key,
 transmission, or call from that caller or to that group, when its entry is dropped (after the transmission, if one is
 running), or when a call takes the scan's
 screen. After a highlight that ended by itself, PTT is refused for 1 s (`RADIO_LH_GONE_MS`).
@@ -416,7 +416,9 @@ The radio core owns the highlight, because PTT acts on the core's. Each request 
 the number of the last one it handled (`lh_ack`) with the highlight it has (`lh_row`), whether it took the request or
 not. Once its last request is answered, the UI shows `lh_row`, so what is highlighted on the screen is what PTT acts on.
 While PTT is held or the radio transmits, and until the end of the transmission's tail, a move is refused with the
-messages of 2.2c and the highlight stays; Back still ends it. Under dual watch, "this channel" is the selected channel of the pair, not the one the receiver is on at
+messages of 2.2c and the highlight stays; Back out of the list still ends it. A screen opened over the list meanwhile
+(Contacts, Talkgroups, Recent, Find) leaves the highlight too: Back shows it again, also after the transmission. The same
+screen opened with PTT released and nothing on the air ends it. Under dual watch, "this channel" is the selected channel of the pair, not the one the receiver is on at
 that moment.
 
 A PA level calibration has the PTT key to itself. Starting one, or storing its values, ends the highlight and drops a
@@ -448,6 +450,7 @@ that does not draw the line needs no code of its own:
 |---|---|
 | The line, as it is now | Transmits, or is refused with the reason in the line |
 | An older line | Refused, `KEYS` (Press PTT again) |
+| A contact or a talkgroup focused in a list of its own | Calls that contact or talkgroup, and the highlight ends with the press. Refused, `KEYS`, while the call before is still on the air. Refused, `HERE`, on a channel that isn't DMR |
 | Another screen, such as the entry's menu | Refused, `HERE` (Press Back first) |
 | Nothing: the backlight is off (`RADIO_LH_DARK`) | Refused, `KEYS`. The press lights the display. A dimmed backlight counts as shown |
 
@@ -455,7 +458,7 @@ The UI reports the dark display before it turns the backlight off. While the cor
 backlight stays on, so PTT never acts on a line that can't be read.
 
 With no entry highlighted, PTT works as on every other screen, in a menu too: after a jump it calls the target that Home
-shows.
+shows, and on a focused contact or talkgroup it calls that one, which ends the jump's target as in the table.
 
 | `RADIO_PTTR_*` | Text | The entry | PTT | OK |
 |---|---|---|---|---|
@@ -519,12 +522,29 @@ settings: data is refused (`BUSY`) while the temporary target has another color 
 | Temporary target | Starts | Ends |
 |---|---|---|
 | Of the highlight | At the PTT press. The receiver stays on the channel's own settings until then | With the highlight. PTT released and pressed again before that calls the same target |
-| Of a jump (OK, or Reply privately) | When the channel is tuned | When the operator leaves the channel, selects it again, picks a target, a code, a timeslot or a mode, starts a scan or presses Back on Home (Clear temporary). There is no 30 s limit. It counts as a temporary change, so Home marks it. Home's NAC, RAN, CAN or DG-ID is then the one PTT sends, in place of the channel's |
+| Of a jump (OK, or Reply privately) | When the channel is tuned | With an operator action of the table below, such as another channel or Back on Home (Clear temporary). There is no 30 s limit. It counts as a temporary change, so Home marks it. Home's NAC, RAN, CAN or DG-ID is then the one PTT sends, in place of the channel's |
 
-The table of requests in the radio core marks those that keep it (`RQ_KEEP_TARGET`: PTT, volume, squelch, power and the
-like). Every other request ends it, a new one too, unless it is refused by the lock of 2.2c. A codeplug change, an emergency and power-off end it as well. While
-the radio transmits, the target stays to the end of that transmission. An emergency started then waits for that end,
-and goes out with its own target.
+**What ends the highlight and the temporary target.** Only the operator choosing another channel or talk target. The
+table of requests in the radio core marks those requests (`RQ_ENDS_TARGET`), and `ends_target()` tells the commands of one
+request apart. Every other request leaves both, a new type too, until someone marks it.
+
+| Ends them | Leaves them |
+|---|---|
+| Channel, position, zone; VFO on or off, step, frequency, TX frequency, copy, swap | Settings saved, codeplug reload without a change, a channel saved from the temporary changes |
+| Mode, bandwidth, tone, timeslot, color code, talkaround, reverse and the other splits | Volume, squelch, power, beeps, prompts, microphone, monitor, 1750 Hz, DTMF, hear all, privacy, VFO step size |
+| Talk target, contact, call back, target cleared; P25, NXDN, YSF and M17 talk settings; a WIRES-X request | A contact or talkgroup focused on a screen (PTT on it ends them, as above) |
+| Clear temporary (Back on Home) | End of a reply window, wake, backlight, retune |
+| Scan and VFO scan commands, dual watch, roam now, tone or mode search started or its result used, trunking start or stop, satellite tracking and pass scan, hotspot start | Search canceled, which its screen sends on every exit; the other roaming, trunking, satellite and hotspot requests; P25 parrot, microphone test |
+| Quick Watch: marker, swap, set, unpin, clear | Quick Watch: Hold, freeze, PTT gate, load, pin |
+| PA level calibration, emergency | Power off |
+
+While the lock of 2.2c holds, no request ends them. The ones on the left are refused then, or change nothing the press
+named. The target of a transmission stays to its end, and an emergency started then waits for that end and goes out with
+its own target.
+
+A codeplug change (another serial, not a settings save) ends a jump's target, and changes a highlighted entry's answer
+when it changes its channel. The operator did not ask for that, so PTT is refused for 1 s (`RADIO_LH_GONE_MS`,
+`TIMEOUT`) after a jump's target ended this way: Home named it until it was drawn again.
 
 **OK** and **Reply privately** (`radio_req_last_heard_tune`, `RREQ_LH_TUNE` with `RADIO_LH_GO` or `_REPLY`) are one
 request with the entry's serial and a number. The UI sends it again until the core's queue takes it, and no
