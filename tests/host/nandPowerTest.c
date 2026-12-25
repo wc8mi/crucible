@@ -454,9 +454,10 @@ static step_t any_step(void)
 
 // --- One run ---
 
-typedef enum { GOOD, NO_START, MIXED, CHANGED, NO_SAVE, WRONG_ORDER, LIMIT, OUTCOMES } outcome_t;
+typedef enum { GOOD, NO_START, MIXED, CHANGED, NO_SAVE, WRONG_ORDER, LIMIT, ONE_START, OUTCOMES } outcome_t;
 static const char *const outcome_name[OUTCOMES] = {
 	"good", "no start", "neither old nor new", "changed at a later start", "save refused", "page order", "at the known limit",
+	"cut save shown before a settled start",
 };
 
 static uint32_t burst;		// the saves that reuse every spare block
@@ -473,6 +474,46 @@ static bool kept_whole(void)
 			return false;
 		}
 	}
+	return matches();
+}
+
+// The known limit of nand-sectors.md 7 that isn't about lost blocks: a start that couldn't finish its start step shows a
+// cut save, which was never reported done, and the next start comes up without it, or the other way round. That much is
+// allowed while no start has settled, for the cut save's sector alone, and only if such a start refuses every save
+static struct {
+	bool open, seen;	// no settled start yet; a start showed the other content
+	uint32_t sector;
+	uint8_t other[SECTOR];	// what the sector reads if the cut save counts the other way
+} undecided;
+
+// After a start whose content matches: is the cut save still undecided?
+static void ask_settled(void)
+{
+	static uint8_t b[SECTOR];
+	if (layer->settled()) {
+		undecided.open = false;
+		return;
+	}
+	content(b, 1);
+	uint32_t next = (undecided.sector + 1u) % sectors * SECTOR;
+	bool refused = !layer->replace(undecided.sector * SECTOR, b) && !layer->replace(next, b) && !layer->erase(next) &&
+		       !layer->replace(undecided.sector * SECTOR, &model[undecided.sector * SECTOR]) && matches();
+	CHECK(refused);
+	undecided.open = undecided.open && refused;
+}
+
+// A start whose content doesn't match: is it the cut save the other way, with everything else as it was?
+static bool other_way(void)
+{
+	static uint8_t b[SECTOR];
+	uint8_t *m = &model[undecided.sector * SECTOR];
+	if (!undecided.open) {
+		return false;
+	}
+	memcpy(b, m, SECTOR);
+	memcpy(m, undecided.other, SECTOR);
+	memcpy(undecided.other, b, SECTOR);
+	undecided.seen = true;
 	return matches();
 }
 
@@ -497,12 +538,15 @@ static outcome_t settle(const draw_t *later)
 			if (!start()) {
 				return NO_START;
 			}
-			if (!matches()) {
+			if (!matches() && !other_way()) {
 				return CHANGED;
+			}
+			if (undecided.open) {
+				ask_settled();
 			}
 		}
 	}
-	return violations != 0 ? WRONG_ORDER : GOOD;
+	return violations != 0 ? WRONG_ORDER : undecided.seen ? ONE_START : GOOD;
 }
 
 // Operation steps[0..n) cut at its operation at[0], then a start cut at at[1] and so on (0 or past the start's end: not
@@ -529,11 +573,31 @@ static outcome_t run(const step_t *steps, unsigned n, const uint32_t *at, unsign
 	}
 	cut_at = 0;
 	// The saves reported done are there, and of the others the first few or none
+	const step_t *cut = done < n ? &steps[done] : NULL;
+	undecided.open = cut != NULL;
+	undecided.seen = false;
+	if (cut != NULL) {
+		static uint8_t was[SECTOR];
+		uint8_t *m = &model[cut->s * SECTOR];
+		undecided.sector = cut->s;
+		memcpy(was, m, SECTOR);
+		step_model(cut);
+		memcpy(undecided.other, m, SECTOR);
+		memcpy(m, was, SECTOR);
+		if (!matches()) {
+			memcpy(undecided.other, was, SECTOR);
+			step_model(&steps[done++]);
+		}
+	}
 	while (!matches()) {
 		if (done == n) {
 			return MIXED;
 		}
+		undecided.open = false;		// a save after the cut one: never to be undone
 		step_model(&steps[done++]);
+	}
+	if (undecided.open) {
+		ask_settled();
 	}
 	return settle(&draws[i]);
 }
@@ -542,12 +606,15 @@ static outcome_t run(const step_t *steps, unsigned n, const uint32_t *at, unsign
 
 typedef struct { const char *name; uint32_t runs, by[OUTCOMES]; } tally_t;
 
-static uint32_t wrong(const tally_t *t) { return t->runs - t->by[GOOD] - t->by[LIMIT]; }
+static uint32_t one_start;	// runs that ended as ONE_START, in all sets
+
+static uint32_t wrong(const tally_t *t) { return t->runs - t->by[GOOD] - t->by[LIMIT] - t->by[ONE_START]; }
 
 static void count(tally_t *t, outcome_t o)
 {
 	t->runs++;
-	t->by[o != GOOD && o != WRONG_ORDER && tight ? LIMIT : o]++;
+	t->by[o != GOOD && o != WRONG_ORDER && o != ONE_START && tight ? LIMIT : o]++;
+	one_start += o == ONE_START;
 }
 
 static void report(const tally_t *t, const char *set)
@@ -805,7 +872,7 @@ static void aimed(const region_t *g, uint32_t seed, unsigned gone, unsigned plac
 					rng = go_on + 0x9E3779B9u;
 					if (o == NO_SAVE && gone != 0) {
 						refused++;
-						o = kept_whole() ? GOOD : CHANGED;
+						o = !kept_whole() ? CHANGED : undecided.seen ? ONE_START : GOOD;
 					}
 					count(more ? &three : &two, o);
 				}
@@ -1477,6 +1544,8 @@ int main(int argc, char **argv)
 		printf("the rows show what the released layer does, they are not checked\n");
 		return 0;
 	}
+	printf("%u runs in which a cut save showed before a settled start and then changed (known limit)\n", (unsigned)one_start);
+	CHECK(scale != 0 || one_start == 0);
 	printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
 	return failures != 0;
 }

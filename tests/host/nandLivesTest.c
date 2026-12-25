@@ -1089,9 +1089,9 @@ static page_t *cut_page(void)
 
 // The other side of lone_seal. A save is cut in its second page, which reads right at the next start; that one is cut
 // in its first seal, which reads right too, but the save's second page doesn't any more. No other block is free. This
-// looks like the second case of lone_seal, so the start block stays and saves are refused. The save was never reported
-// done, and the layer says that nothing is settled: it may read old again when the seal doesn't read any more. After a
-// settled start it stays
+// looks like the second case of lone_seal, so the start block stays and every save is refused. The cut save was never
+// reported done, and the layer says that nothing is settled: it may read old again when the seal doesn't read any more.
+// After a settled start it stays. nand-sectors.md 7 names this limit; the long set of nandPowerTest met it once
 static void lone_seal_cut_save(void)
 {
 	region(8, 16, 40);
@@ -1117,7 +1117,8 @@ static void lone_seal_cut_save(void)
 	uint32_t v = 0, after = 0;
 	CHECK(start(-1) && value(0, &v) && (v == 1111 || v == 2222));
 	bool settled = nand_sectors_settled(&ns);
-	CHECK(settled || !save(1, 3333));
+	CHECK(settled || (!save(0, 3333) && !save(0, v) && !save(1, 3333) && !save(39, ERASED)));
+	CHECK(value(0, &after) && after == v);
 	memset(seal->now, 0xFF, RAW);
 	CHECK(start(-1) && value(0, &after) && (after == 1111 || after == 2222) && (after == v || !settled));
 	printf("  a cut save in a start block with one seal: reads %u, %ssettled, then %u\n", (unsigned)v, settled ? "" : "not ",

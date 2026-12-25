@@ -274,6 +274,8 @@ Known limits:
   block left, a start can show a change whose save was cut, and the next start can come up without it. `settled` is false
   in the start that shows it, and every save in that start is reported as failed. What was reported as saved before
   stays, the first start that finishes its start step decides, and from then on the sector stays as it is.
+  `lone_seal_cut_save` in `nandLivesTest.c` is such a case, and `nandPowerTest.c` counts them on a line of their own; its
+  quick set must have none.
 - **In such a start a comparison made on a PC proves nothing.** The Codeplug Editor and the tools that write a codeplug
   read the radio first and send only what differs. When nothing differs they send nothing and report that the radio has
   the same content already. After saves were refused, restart the radio and compare again.
