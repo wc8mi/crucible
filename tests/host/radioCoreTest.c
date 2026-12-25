@@ -7251,6 +7251,39 @@ static void test_dmr_aprs_position(void)
 }
 #endif
 
+#if CONFIG_DMR_ROAMING
+// The one keying no other test reaches: a roaming search wakes a silent repeater. Held at start it doesn't (hold_pass)
+static void test_roam_probe(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = chans[4].rx_hz - 5000000;
+	chans[3] = chans[4];
+	chans[3].rx_hz += 100000;
+	chans[3].tx_hz += 100000;
+	used[3] = true;
+	reload_channel();
+	radio_settings_t rs, was;
+	radio_get_settings(&rs);
+	was = rs;
+	rs.roam_probe = ROAM_PROBE_WAKE;
+	radio_set_settings(&rs);
+	run(20);
+	req(RREQ_ROAM, RROAM_ZONE_ON);
+	run(ROAM_QUIET_MS + 1000);
+	int before = key_ups;
+	uint32_t probes = sm.roam.probes;
+	req(RREQ_ROAM, RROAM_NOW);
+	run(10000);
+	CHECK(sm.roam.searches != 0 && sm.roam.probes > probes && key_ups > before);
+	req(RREQ_ROAM, RROAM_ZONE_OFF);
+	radio_set_settings(&was);
+	run(100);
+	setup_codeplug();
+	cp_serial++;
+	run(100);
+}
+#endif
+
 #if CONFIG_DMR_EMERGENCY
 // Held at start, the alarm goes out on a channel that may transmit, and not on one that is receive only
 static void test_alarm_held(void)
@@ -7287,6 +7320,9 @@ static void test_alarm_held(void)
 
 static void test_dmr_emergency(void)
 {
+#if CONFIG_DMR_ROAMING
+	test_roam_probe();
+#endif
 #if CONFIG_DMR_EMERGENCY
 	test_alarm_held();
 #endif
