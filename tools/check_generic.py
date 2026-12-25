@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 Open25-DM32 Authors
-# Copyright (c) 2026 David Behnke
 """Generic first (AGENTS.md rule 4): a radio's id or name appears only where that radio is the subject.
 
 A name is a board id from the registry or one of its names (board.toml model and also), matched loosely: case, an
@@ -62,25 +61,16 @@ COPYRIGHT = re.compile(r"[ \t]*(?://|#)[ \t]+Copyright \(c\) [0-9]{4}(?:-[0-9]{4
                        r"|[ \t]*<!--[ \t]+Copyright \(c\) [0-9]{4}(?:-[0-9]{4})? [^<>\r\n]+-->[ \t]*")
 
 
-def model_word(name):
-    """The word of a radio's name that name_pattern matches: the first, after a maker's without a digit."""
-    words = name.split()
-    return words[1] if len(words) > 1 and not re.search(r"\d", words[0]) else words[0]
-
-
-def digits(names):
-    """For each name, digits that every match of its pattern contains ("" without any): text with none of them names
-    no radio, and a substring test is far faster than the patterns."""
-    return {max(re.findall(r"\d+", model_word(n)) or [""], key=len) for n in names}
-
-
 def name_pattern(name, strict_suffix=False, whole=False):
     """A loose pattern for one radio name: "XR-100UV" matches XR-100UV, XR100UV, XR-100, xr100; a maker in front is
     dropped (a first word without a digit: "Acme ZT-7"), and only the model's first word counts ("XR-200 Pro":
     XR-200, xr200pro). Where two radios' names differ only by such a suffix ("ZT-7" and "ZT-7S"), strict_suffix keeps
     the longer one's suffix required and whole keeps the shorter one from matching inside the longer."""
+    words = name.split()
+    if len(words) > 1 and not re.search(r"\d", words[0]):
+        words = words[1:]
     out, number = [], False
-    for part in re.findall(r"[A-Za-z]+|\d+", model_word(name)):
+    for part in re.findall(r"[A-Za-z]+|\d+", words[0]):
         if part.isdigit():
             out.append(("-?" if out else "") + part)
             number = True
@@ -246,7 +236,6 @@ def check(root, radios, docs, part_of=None):
     """Problems as strings: each file and line that names a radio where it isn't the subject, and unused ALLOW
     entries. part_of ({id: id}) joins the boards of one radio."""
     pats = patterns(radios)
-    marks = {bid: digits([bid] + list(names)) for bid, names in radios.items()}
     family = families(list(radios), part_of or {})
     allow, problems = read_allow(root)
     sections = {}
@@ -283,17 +272,14 @@ def check(root, radios, docs, part_of=None):
             if span:
                 exempt.update((n, g) for n in range(span[0], span[1] + 1))
         for n, line in enumerate(text.split("\n"), 1):
-            near = [bid for bid, ds in marks.items() if any(d in line for d in ds)]
-            if not near:
-                continue
             if COPYRIGHT.fullmatch(line):
                 continue
             # in docs a link names the radio whose page it is: a generic doc links feature-matrix.md, a radio's page
             # the shared spec
             if not doc_scope(canon):
                 line = FILE_REF.sub(" ", line)
-            for bid in near:
-                if pats[bid].search(line) and not own(canon, bid, pages, shared_docs, family):
+            for bid, pat in pats.items():
+                if pat.search(line) and not own(canon, bid, pages, shared_docs, family):
                     if n in exempt:
                         used.add(exempt[n])
                     else:
@@ -333,8 +319,6 @@ def self_test():
     p = patterns({"xr100": ["XR-100UV", "Acme ZT-7"]})["xr100"]
     ok(all(p.search(s) for s in ("XR-100UV", "xr100", "XR100", "XR-100", "the ZT-7's", "zt7")),
        "name_pattern: case, hyphen, suffix, the maker dropped")
-    ok(digits(["XR-100UV", "Acme ZT-7", "A2B-30"]) == {"100", "7", "30"} and digits(["Acme"]) == {""},
-       "digits: the model's longest number, nothing to test without one")
     ok(not any(p.search(s) for s in ("XR-1000", "AXR100", "ZT-70")), "name_pattern: no longer or embedded numbers")
     tmp = tempfile.mkdtemp()
     try:

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Copyright (c) 2026 David Behnke
 """The feature checklist (tests/hil/features.toml) per radio: what each radio must pass, the bring-up run that
 checks it, and the records of those runs (docs/testing/results/<board>/). tests/hil/README.md, "Bring-up mode".
 
@@ -68,10 +67,9 @@ def die(msg):
 _BOARDS = None
 
 
-def _boards(only=None):
+def _boards():
     """Every board: id -> {unsupported: {switch: reason}, not_written: {switch: reason}, config, overrides,
-    debuglink_names}. The first call may name the one board the command is about (only): the others are then not read,
-    which costs two make runs each."""
+    debuglink_names}."""
     global _BOARDS
     if _BOARDS is not None:
         return _BOARDS
@@ -80,11 +78,8 @@ def _boards(only=None):
     sws = switches() + derived_switches()
     out = {}
     try:
-        loaded = registry.load(ROOT, only=[only] if only in registry.board_dirs(ROOT) else None)
-        configs = registry.make_vars_all(ROOT, [(bid, [f"CONFIG_{s}" for s in sws], ()) for bid in loaded])
-        for (bid, b), mk in zip(loaded.items(), configs):
-            if isinstance(mk, registry.RegistryError):
-                raise mk
+        for bid, b in registry.load(ROOT).items():
+            mk = registry.make_vars(ROOT, bid, [f"CONFIG_{s}" for s in sws])
             out[bid] = {"unsupported": b.unsupported, "not_written": b.not_written,
                         "config": {s: mk.get(f"CONFIG_{s}", "") for s in sws},
                         "overrides": b.get("features", {}), "debuglink_names": b.debuglink_names()}
@@ -387,7 +382,7 @@ def feature_status(board, e, records, tests=None):
 
 def cmd_list(args):
     feats = load_features(args.features)
-    boards = _boards(args.radio)
+    boards = _boards()
     if args.radio not in boards:
         die(f"no board {args.radio!r} (boards/*/board.mk)")
     records = load_records(args.results)
@@ -433,7 +428,7 @@ def print_owner(rows, head="owner actions (run with --manual; they're asked for 
 
 def cmd_status(args):
     feats = load_features(args.features)
-    boards = sorted(_boards(args.radio)) if not args.radio else [args.radio]
+    boards = sorted(_boards()) if not args.radio else [args.radio]
     records = load_records(args.results)
     table = {e["id"]: {} for e in feats}
     for b in boards:
@@ -511,7 +506,7 @@ class RadioLock:
 
 def cmd_run(args):
     feats = load_features(args.features)
-    boards = _boards(args.radio)
+    boards = _boards()
     if args.radio not in boards:
         die(f"no board {args.radio!r} (boards/*/board.mk)")
     if not args.no_record and not git_checkout():

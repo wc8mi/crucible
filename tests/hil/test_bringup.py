@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Copyright (c) 2026 David Behnke
 """Bring-up mode without a radio (bringup_plugin.py, tools/bringup.py): a fake radio that lacks a feature, run
 through pytest with this directory's conftest. A required test that skips on it fails the bring-up run; the same
 test only skips in a plain run; an excused skip and an optional test's skip stay skips; a run that finds no radio
 fails. The tools/bringup.py parts need Python 3.11 or later ($RFOUNDRY_PYTHON, else the newest python3.N on PATH)."""
 import fcntl
-import functools
 import glob
 import json
 import os
@@ -14,7 +12,6 @@ import re
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
 from rfoundry_hil import skip
 
@@ -516,28 +513,19 @@ def test_the_lock_follows_the_port(tmp_path):
 
 
 
-@functools.lru_cache(maxsize=None)
-def every_checklist():
-    """{board: its rows of tools/bringup.py list} for every board: read once for the tests below, a few at once."""
-    py = python311()
-    boards = [b for b in sorted(os.listdir(os.path.join(ROOT, "boards")))
-              if os.path.isfile(os.path.join(ROOT, "boards", b, "board.toml"))]
-    with ThreadPoolExecutor(4) as pool:
-        runs = list(pool.map(lambda b: subprocess.run([py, BRINGUP, "list", "--radio", b, "--json"], cwd=ROOT,
-                                                      capture_output=True, text=True), boards))
-    for r in runs:
-        assert r.returncode == 0, r.stdout + r.stderr
-    return {b: json.loads(r.stdout) for b, r in zip(boards, runs)}
-
-
 def test_not_written_reads_as_not_written():
     """A switch in a board's BOARD_NOT_WRITTEN resolves to "not written", one in BOARD_UNSUPPORTED to "n/a"
     (docs/build-config.md, "Unsupported, not written, unconfirmed"), on every board."""
+    py = python311()
     checked = 0
-    for board, rows in every_checklist().items():
+    for board in sorted(os.listdir(os.path.join(ROOT, "boards"))):
+        if not os.path.isfile(os.path.join(ROOT, "boards", board, "board.toml")):
+            continue
         lists = {t: subprocess.run(["make", "-s", "BOARD=" + board, "print-" + t], cwd=ROOT, capture_output=True,
                                    text=True).stdout.split() for t in ("unsupported", "not-written")}
-        state = {row["switch"]: row["state"] for row in rows if row["switch"]}
+        r = subprocess.run([py, BRINGUP, "list", "--radio", board, "--json"], cwd=ROOT, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        state = {row["switch"]: row["state"] for row in json.loads(r.stdout) if row["switch"]}
         for t, want in (("unsupported", "n/a"), ("not-written", "not written")):
             for s in lists[t]:
                 if s in state:
@@ -569,7 +557,12 @@ print(json.dumps({b: bringup.resolve(b, e)[0] for b in bringup._BOARDS}))
     assert r.returncode == 0, r.stdout + r.stderr
     assert json.loads(r.stdout) == {"na": "n/a", "nw": "not written", "off": "off", "has": "required"}, r.stdout
     checked = 0
-    for board, rows in every_checklist().items():
+    for board in sorted(os.listdir(os.path.join(ROOT, "boards"))):
+        if not os.path.isfile(os.path.join(ROOT, "boards", board, "board.toml")):
+            continue
+        r = subprocess.run([py, BRINGUP, "list", "--radio", board, "--json"], cwd=ROOT, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        rows = json.loads(r.stdout)
         own = {row["switch"]: row["state"] for row in rows if row["switch"]}
         for row in rows:
             req = row.get("requires")
