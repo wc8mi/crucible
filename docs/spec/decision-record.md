@@ -41,8 +41,7 @@ listed is never written.
 | 32 | 4 | Seal: zeros once the steps are certain |
 | 64 | 64 | Steps, one byte each. The highest one that is 0 decides: odd (counted from 1) means that the entry counts, even or none that it does not |
 
-The answer (one byte) and the identity (16 bytes) belong to the caller. A "cannot tell" has no number and no identity, so
-its body is always the same 32 bytes.
+The answer (one byte) and the identity (16 bytes) belong to the caller. A "cannot tell" has no number and no identity.
 
 **The last entry that counts speaks for its sector.** Between two answers the higher number wins. A "cannot tell" beats
 whatever the other sector holds, and only a later entry in its own sector ends it.
@@ -54,11 +53,13 @@ whatever the other sector holds, and only a later entry in its own sector ends i
 | `DECISION_UNKNOWN` ("cannot tell") | A sector cannot be read or settled; a sector says so; both answers have the same number, or one has the highest number there is; or an entry has a kind, a zero byte or a format 0 that nobody writes |
 | `DECISION_NEWER` | An entry that can be read has a higher format number |
 
-After the number 4,294,967,295 none is left, so an entry with it reads as "cannot tell" and the recovery starts again at 1.
+The highest number, 4,294,967,295, is never written: after 4,294,967,294 `decision_prepare` refuses, and the answer stays. An
+entry with the highest number reads as "cannot tell", and the recovery starts again at 1.
 
 **Newer firmware.** A newer format must keep the first five bytes and the checksum of a body in their places. The start
 looks for it in all 64 places before it writes anything, and a read error elsewhere does not hide it. The two later calls
-look again. Where it is found, nothing is written. An entry of a newer format whose own body cannot be read is not
+look again. Where it is found, nothing is written. (A NAND layer that is not settled comes first: then the record says
+"cannot tell", and also writes nothing.) An entry of a newer format whose own body cannot be read is not
 noticed.
 
 ## 3. Order of the writes
@@ -71,11 +72,12 @@ above it, which means the same and lies above anything a cut may have left, then
 settled even if the other one cannot. Otherwise a radio with one damaged sector would have none to rely on for a recovery.
 
 **Prepare** (`decision_prepare`), before the caller touches the bank that the next answer names. It wipes the sector that
-does not answer. The first decision ever wipes both.
+does not answer, and refuses when the one that answers cannot be read any more. The first decision ever wipes both.
 
 **A wipe:**
 
-1. On NOR, write zeros over all 32 bodies. On NAND, over the first one ([section 4](#4-what-the-nand-layer-must-promise)).
+1. On NOR, write zeros over all 32 bodies. A sector that cannot be read is not erased. On NAND neither applies: an erase
+   there leaves the old sector or a blank one, and it works on a sector that cannot be read.
 2. Erase the sector.
 3. Read it: all bodies, steps and seals must be blank.
 
@@ -97,6 +99,10 @@ step 1, then the seal. The caller may say "done" only after it returns true.
 `decision_write` also refuses without a successful `decision_prepare` before it. `decision_prepare` may be called again
 before `decision_write`; it starts over.
 
+**On NAND** the record asks the layer's `settled()` before it reads and after every change it makes ([section
+4](#4-what-the-nand-layer-must-promise)). It keeps no earlier "true". Once the layer says false, the result is "cannot tell"
+and everything is refused until the next `decision_start` that finds it true.
+
 **Recovery** from "cannot tell" is a complete new decision. K is a sector that this start could read and settle: the one
 that says "cannot tell", else the one with fewer entries. X is the other one.
 
@@ -109,29 +115,53 @@ From step 1 on, one sector always holds a "cannot tell" that is certain. The new
 same sector. A cut before that leaves "cannot tell", and the caller does the recovery again.
 
 **When the list on K is full** (32 entries), after some 30 cut recoveries in a row: on NAND the sector is replaced in one
-step by one that holds only "cannot tell". On NOR there is no such step. If the last entry on K says "cannot tell" and X can
+step by one that holds only "cannot tell", and read back before X is wiped. On NOR there is no such step. If the last entry on K says "cannot tell" and X can
 be read and does not, the entry on K is certain, because K is wiped only once X has one. The recovery then goes on without a
-new entry. If X says so too, the recovery is refused ([limit 2](#5-known-limits)).
+new entry. If the last entry on K is an answer, or X says "cannot tell" too, the recovery is refused ([limit
+2](#5-known-limits)).
+
+### Why each cut is safe on NAND
+
+There each small write makes a new copy of the whole sector, so a cut leaves the sector before it or the one after it. The
+table lists every operation, its two readings, and what makes the answer certain. A new write, erase or replace needs a
+row here before it goes into the code.
+
+| Operation | Old reading, new reading | Why the answer is certain |
+|---|---|---|
+| New entry: body | Empty place, entry without a step | Neither counts |
+| New entry: step 1 | No step, step 1 | No seal in either, so the start settles what it reads |
+| New entry: seal | No seal, seal | Both mean the same |
+| Settling: a step, the one two above it, the seal | A lower step, a higher one | Both odd or both even, so both mean the same |
+| Erase in a sync | Older answer, blank | The other sector has the higher number |
+| Erase in the first sync | Nothing that counts, blank | Both mean "never decided" |
+| Erase in a recovery | Anything, blank | The other sector has a finished "cannot tell". Before that one is written, only a sector without an entry that counts is erased, so nothing is lost |
+| Replace of a full list whose last entry is "cannot tell" | "Cannot tell" twice | Both mean the same |
+| **Replace of a full list whose last entry is an answer** | **The answer, "cannot tell"** | **Only the layer: its start step fixes one of the two before the record reads** |
+
+The last row is the only one whose two readings give different results and that the record cannot settle itself. This is
+why it needs `settled()`.
 
 ## 4. What the NAND layer must promise
 
-On NAND the record sits on the sector layer ([nand-sectors.md](nand-sectors.md)). It needs three promises:
+On NAND the record sits on the sector layer ([nand-sectors.md](nand-sectors.md)). It needs five promises:
 
 1. A write, erase or replace that has finished stays finished.
 2. One that is cut never harms another sector.
-3. One that is cut leaves the old sector or the new one, whole, **at every later start**. It may be the old one at one
-   start and the new one at the next, but never blank, a mixture or an error.
+3. Once a start step has finished and `settled()` is true, each sector reads the same at every later start until it is
+   written again. Which of the two contents a cut left is fixed by then.
+4. An erase and a replace also work on a sector that cannot be read.
+5. A save, or a copy that the layer makes itself, that fails in all its attempts without a power cut must not show up
+   later as if it had worked. `settled()` turns false then, and every further write fails until the next start step has
+   finished. The record cannot see such a failure in another sector, so this is the layer's to keep.
 
-**The layer does not keep the third promise yet.** Its table promises old or new content after the mount
-([section 7](nand-sectors.md#7-power-cuts)), and a torn page that reads differently at each start breaks even that. In the
-runs of [section 7](#7-tests) such pages gave a wrong answer. A repair of the layer is being written on its own. **No radio
-with NAND may use the record before that repair is merged** and its page promises the three points for every later start.
+**`settled()`** is an optional function of `hal_flash_t` (`hal/hal_flash.h`), for flash with `replace` only. Where it is
+missing or false, the record says "cannot tell" and writes nothing. **No flash driver sets it today**, so the record refuses to
+work on every NAND radio.
 
-**The zero write before an erase.** The layer writes nothing for an erase of a sector that reads blank. If a cut erase could
-read as blank once and as the old entry later, that erase would not finish the first one. One zero write makes the sector
-different, so that the erase is really written. When the layer's own page promises old or new content at every later
-start *and* that a blank reading after a cut is safe to rely on, this write can go. No run here fails without it. It
-stays because the merged layer promises neither.
+**The layer in this tree does not keep the third promise.** Its own page promises old or new content after the mount
+([section 7](nand-sectors.md#7-power-cuts)), and a torn page that reads differently at each start breaks even that. The
+record gives wrong answers on it in the run for such pages ([section 7](#7-tests)). A repair of the layer is being written on
+its own. **That run must pass before any NAND radio uses the record.**
 
 ## 5. Known limits
 
@@ -142,6 +172,7 @@ Nothing shows these to an operator today, because nothing uses the record. The f
 | 1 | **About 30 starts in a row, each cut in the same few writes that settle an entry.** Each one uses two of the 64 steps. After that the start can say "cannot tell", or change between that and the right answer. It never gives a wrong one | "Cannot tell which codeplug is complete". The radio does not transmit. One sync repairs it |
 | 2 | **NOR: more than 60 recoveries in a row, each cut or failed,** fill both lists. Then a sync is refused for good, and the record has no way out | The same message, and each sync stops before it changes anything. Repair needs a tool that erases the two sectors |
 | 3 | **NOR: a sector that can never be read again.** The record never erases what it cannot read: the zeros before the erase cannot be checked, and a cut erase could bring an old entry back | The same as for limit 2. If the sector can be read again at a later start, that start and the next sync work |
+| 4 | **4,294,967,294 answers.** The next sync is refused | The answer stays. Each sync stops before it changes anything |
 
 Limit 2 cannot come as a surprise: the operator has seen more than 60 syncs fail in a row by then. Limits 2 and 3 do not
 exist on NAND, where a sector is replaced or erased as a whole.
@@ -152,7 +183,10 @@ exist on NAND, where a sector is replaced or erased as a whole.
 - Give the record two sectors of its own, next to each other. Nothing else may write there. A place that is not aligned,
   does not fit or has another erase size gives "cannot tell", and nothing is written.
 - Call `decision_prepare` before the first erase of the bank that the next answer names.
+- Not hold the shared storage buffer (`storage_buffer_acquire`) during `decision_prepare`: a recovery on NAND may need it.
 - Compare what it stored with what was sent before it calls `decision_write`.
+- Look at the state again after each call: `decision_prepare` and `decision_write` set "cannot tell" when a NAND layer stops
+  being settled.
 - On "cannot tell" and "newer format", stop using what the answer names, do not transmit on it, and say so to the user.
 - Say when a sync is refused or fails, and ask for a restart before the next try: nothing goes on without one. When a sync
   is refused before any write at several starts in a row, say that the radio needs repair (limits 2 and 3).
@@ -165,19 +199,20 @@ The functions take the storage lock themselves and wait for the flash.
 |---|---|---|
 | `make run-decision-record` | The four parts below. About 15 seconds | Yes. With `SANITIZE=1` the same programs under the sanitizers, with fewer lives and no broken rules |
 | `make decision-record-full` | Many more lives, and every place for one and for two faults. About two hours of processor time | No |
-| `make decision-record-nand-open` | `decisionNandTest` with torn pages that read differently at each start. It fails today | No |
+| `make decision-record-nand-open` | `decisionNandTest` with torn pages that read differently at each start. **It fails today**, so it is not in the normal set. `DRLAYER=<dir>` with `make -B` runs it on another copy of the layer | No |
 
-- **`decisionRecordTest`**: 13 named tests, on NOR and on NAND (the two for full lists on
-  NOR only). Each makes one fault that a review of the first version of this code found, or reaches one limit. It looks
-  at the starts after that and then does the next valid thing: a sync that works and stays, or a refusal that changes
-  nothing. `decisionRecordTest <name>` runs one.
+- **`decisionRecordTest`**: 17 named tests, each on NOR and on NAND (a test for one kind of flash does nothing on the
+  other). Each makes one fault that a review of this code found, or reaches one limit. It looks at the starts after that
+  and then does the next valid thing: a sync that works and stays, or a refusal that changes nothing. `settled_ends` makes
+  `settled()` turn false at each change of a start, a sync and a recovery. `decisionRecordTest <name>` runs one.
 - **`decisionModelTest`**: the record against a model of the flash that keeps everything it may show. A **life** is a chain
   of starts and syncs with cuts, errors, sectors that cannot be read, writes that only claim to have worked and foreign
   content, up to 35 times the same fault. It ends with syncs that must work. A result that one start gave without an error
-  must stay until something is written. `faults` tries every place instead of drawing it.
+  must stay until something is written. On NAND a finished start step fixes what a cut left; a layer that could not finish,
+  or that stops being settled at some change, is one of the faults. `faults` tries every place instead of drawing it.
 - **`decisionNandTest`**: the record on the real sector layer over a simulated chip, with cuts at page programs and block
   erases, and with other sectors in use.
-- **`decisionRecordRuns.py`**: the random lives, and 22 copies of the code with one rule broken in each. Each copy names the
+- **`decisionRecordRuns.py`**: the random lives, and 33 copies of the code with one rule broken in each (two of them break the layer's promise instead). Each copy names the
   test that must fail and the words it must fail with.
 
 ### Results
@@ -212,7 +247,8 @@ On NOR, the record programs bytes again that were programmed before, without an 
 
 - a step and a seal, when a start is not sure of them (zeros over zeros)
 - every body before an erase (zeros over anything)
-- the body of a "cannot tell" in a place where a cut write left nothing that can be seen (the same 32 bytes again)
+- the body of a "cannot tell" in a place where a cut write left nothing that can be seen. The bytes can differ from those of the cut write. That does no harm: each write is read back,
+  and the first place of the other sector, or the unreadable sector, still says "cannot tell"
 
 A byte gets no bit back from 0 to 1. The question is whether the chip allows it. The data sheets were read for
 every data flash part that the tree names (2026-12-24):
@@ -258,19 +294,20 @@ byte many times. No record says on which chips the satellite updates ran.
 
 ### The bench test
 
-It needs a small command in a bench build, which is **not written yet** and must never be in a release image. The test holds
-the storage lock from start to end.
+The command is written on its own branch (`dbehnke/flash-rewrite-bench-017`), behind a build option that no shipped image
+has. It takes the storage lock for each step, not from start to end, so that the radio goes on.
 
-**The sector** is the last 4 KB of the native codeplug area. The command takes it from the board's flash map
-(`native_addr + native_size - 4096`), never from a typed address: 0xEFF000 where the area ends at 0xF00000, and 0xFFF000
-where it ends at 0x1000000. Released firmware writes nothing to this area; only a factory reset erases it. The test never
+**The sector** is the last but one of the native codeplug area. The command takes it from the board's flash map
+(`native_addr + native_size - 8192`), never from a typed address: 0xFFE000 where the area ends at 0x1000000. The last sector
+of the chip is left alone. Released firmware writes nothing to this area; only a factory reset erases it. The test never
 touches 0x71E000 or 0x71F000 on any radio. On a radio whose manufacturer's firmware may have used the area, the blank check in
 step 1 decides, not the map. A radio that has a converted codeplug is not used for the test.
 
 1. Read the JEDEC ID and write it down. Read the sector twice: all 4,096 bytes must be FF, and the first word of the
    native area must not be 0x4E52444F. If the sector starts with the test's own marker, an earlier run was cut: erase the
-   sector and start again. If it holds anything else, stop. Do not erase it, and do not pick another sector.
-2. Take a checksum of the sector below it.
+   sector and start again. If it holds anything else, stop, and do not pick
+   another sector. The command erases other content only on a separate order, after it was saved to a file.
+2. Take a checksum of the sector below it and of the one above it.
 3. Program the marker in page 0, and a fixed pattern of mixed bits in pages 1 to 5. Read back.
 4. Write again, and read back after each write:
    - page 1: zeros over the first half, once, as a wipe does to a body
@@ -279,7 +316,7 @@ step 1 decides, not the map. A radio that has a converted codeplug is not used f
    - page 4: the same pattern once more over the first half, as for a "cannot tell" that is written again
    - page 5 and the second halves of pages 1 to 4 are not touched again
 5. Read the whole sector 100 times. Each read must give zeros where zeros were written and the pattern everywhere else.
-6. Erase the sector and read it blank. Do steps 3 to 6 ten times. The sector below must still have its checksum.
+6. Erase the sector and read it blank. Do steps 3 to 6 ten times. Both neighbors must still have their checksums.
 7. Do steps 3 to 5 once more, switch the radio off, wait at least a day, and read the sector again. Then erase it.
 
 **Pass:** no read differs. A result counts for one JEDEC ID, not for a radio model, because one model can have different
