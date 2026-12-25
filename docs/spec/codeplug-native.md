@@ -51,12 +51,13 @@ Rules:
   bitmaps and list counts are cleared, and the edit applies on top. After that the source is `open-firmware`.
 - **A failed read is not a free slot.** The index (start-up and `codeplug_reload()`) reads each bank's in-use bitmap,
   then every record it marks. A marked record whose frequencies aren't valid BCD is dropped (an erased bank marks
-  every slot); the next save in its bank clears its bit in flash. A read that fails, of a bitmap or a record, hides
-  what it covers and leaves the bank unknown until the next index. In an unknown bank `codeplug_free_channel` offers
-  no slot, `codeplug_set_channel` rewrites only a channel shown, `codeplug_delete_channel` fails, and the built-in
-  set isn't materialized. A zone save fails if the stored zone lists a channel
-  of such a bank: it was read without the hidden channels. So no save writes a bitmap or a zone that drops
-  channels it couldn't see. Start new (the answer to another firmware's codeplug, below) writes every bitmap anyway.
+  every slot); the next save in its bank clears its bit in flash. A record that can't be read stays in use: its
+  number isn't free, reading, changing and copying it fail, and it can be deleted. A bitmap that can't be read leaves its bank
+  unknown: `codeplug_free_channel` offers no slot of it, no channel of it is written or deleted, and the built-in set
+  isn't materialized. A zone save fails if the stored zone lists a channel of such a bank: it was read without the
+  hidden channels. So no save writes a bitmap or a zone that drops channels it couldn't see. The next edit that
+  needs the bank reads its bitmap again. Start new (the answer to another firmware's codeplug, below) writes
+  every bitmap anyway. The answers are in [codeplug-settings.md](codeplug-settings.md) 4.1.
 - **Another firmware's codeplug.** A radio that ran another firmware may hold that firmware's own codeplug where the
   open-firmware one goes. Its bytes can pass the per-record checks by chance (an in-use bit set, frequencies that are
   valid BCD), so the radio decides for the whole codeplug at every index (start-up and `codeplug_reload()` after a
@@ -98,8 +99,8 @@ Rules:
   the VFO's there). The first `codeplug_set_zone(0, ...)` makes a stored zone table, using the 80-channel zone
   layout.
 - **Validation.** A channel number out of range or a malformed frequency (0, 1 GHz or more), a zone naming a
-  channel that isn't stored, or a list naming a contact index out of range is refused. The caller gets `false` and
-  nothing is written. Band limits are checked when the radio tunes, not at storage.
+  channel that isn't stored, or a list naming a contact index out of range is refused. The caller gets `CP_REFUSED`
+  and nothing is written. Band limits are checked when the radio tunes, not at storage.
 
 `codeplug_openfw_decode()` and `codeplug_openfw_encode()` expose the 56-byte channel record conversion for the CPS
 shim's VFO handling (`cps-protocol.md` 2.3).

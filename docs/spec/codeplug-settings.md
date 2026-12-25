@@ -272,11 +272,63 @@ The View list, the Pin to Quick Watch key and the zone editor's pin row load and
   invalid area aren't kept, because nothing in them could be read.
 - **Erased bytes after the data** are written 0xFF, as the erased sector. The CRC covers only the data length.
 
+### 4.1 Reads that fail
+
+A flash read can fail. "Not there" and "not read" are two answers, for the keys and for every other codeplug record
+(channels, tags, zones, contacts, lists). The answers are types of their own (`core/codeplug/codeplug_result.h`), so
+code can't take one for the other by accident.
+
+| A reader answers (`cp_got_t`) | A writer that depends on it |
+|---|---|
+| The value | goes on |
+| Not there: an empty slot, no such key, an invalid area | goes on, as for a new record |
+| Not read: the read failed, or an unfinished save covers the bytes ([settings-store.md](settings-store.md) 4) | changes nothing |
+
+| A writer answers (`cp_put_t`) | In the flash |
+|---|---|
+| `CP_DONE` | Saved, or there was nothing to change |
+| `CP_UNREAD` | Nothing changed: something the edit depends on can't be read |
+| `CP_NOT_THERE`, `CP_NO_ROOM`, `CP_REFUSED` | Nothing changed: no such record, no room, not a valid edit |
+| `CP_NOT_SAVED` | A write failed: the old data, the new, or one of the states below. A later save, or the next start, may still finish it |
+
+- **Everything an edit depends on is read before its first write.** An edit that doesn't depend on the bytes that
+  can't be read still works.
+- **The screen says "not saved"** for every answer but `CP_DONE`. An edit answered `CP_NOT_SAVED` can still be
+  finished later, because its sector may already be in the journal.
+- **What is built once and kept** (the channel index, the zone list, the tag index, whether the codeplug is another
+  firmware's) remembers what wasn't read. The next edit that needs it reads those bytes again. When they read, the
+  index is built again without a restart.
+- **A codeplug that can't be judged yet** counts as not usable: nothing is written to it until the bytes were read or
+  the operator selects Start new or Use anyway.
+- **Readers that only show or receive** may take "not read" for "not there". Each such call is marked
+  `unread_as_absent()`, `unread_as_no_length()` or `unread_as_none()`. `tools/check_codeplug_reads.py` fails when a
+  function that writes has such a mark without a reason beside it.
+- **A channel that can't be read is passed over** by the knob, the scans, dual watch and Quick Watch, and is never the
+  selected channel. It can be selected again after a good read. No other channel is used under its name.
+- **A sector is rewritten whole.** A byte that can never be read also stops every edit in the same 4 KB sector. Only
+  a write of the whole sector from a CPS gets rid of it.
+
+An edit of several records can stop between two of its writes (a power cut, a failed write). The records it doesn't
+concern are unchanged, and the same edit made again completes it. It may leave:
+
+| Edit | What may be left |
+|---|---|
+| A new channel with a mode of its own | Its tag and record at a free number, not shown |
+| A channel with a mode of its own, changed and renamed | The channel, receive only |
+| The same, its name kept | The new mode settings with the old frequencies |
+| The same, made a plain channel | The channel, receive only |
+| A new channel added to a zone | The channel, whole, in All channels and in no zone |
+| A zone's list and priority channel changed together | The new priority channel with the old list, or no priority channel. One that isn't in the zone isn't used |
+| Any other zone edit | The old zone or the new one |
+
+A channel whose tag says its record is a channel of its own never transmits in clear between two writes
+([channel-modes.md](channel-modes.md) 2.4).
+
 ## 5. Firmware
 
 | Call | |
 |---|---|
-| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), or -1 when the key is absent or the area invalid. Checks the whole area (its CRC) each call |
+| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), "not there" when the key is absent or the area invalid, or "not read" (4.1). Checks the whole area (its CRC) each call |
 | `codeplug_kv_begin(&c, lo, hi)`, `codeplug_kv_next(&c, &key, buf, max)` | A walk over the keys `lo`..`hi` in the area's order, a later entry of a key skipped. The area is checked once, at the first `next`; each later one reads the header again and ends the walk if the area changed. The cursor is on the caller's stack |
 | `codeplug_kv_uint`, `codeplug_kv_int`, `codeplug_kv_id` | A scalar from a value already read (3.1); false for one the reader can't take |
 | `codeplug_kv_write(ops, n)` | Applies `n` sets and removes (`len` = `CODEPLUG_KV_REMOVE`) in order, then one journaled rewrite through the shared sector buffer. `len \| CODEPLUG_KV_HEAD` sets a record from the front (4). All or nothing. Moves `codeplug_kv_serial()` when a byte changed, not `codeplug_serial()`, so a key written doesn't reload the whole codeplug; a batch that changes nothing writes nothing |
@@ -355,6 +407,9 @@ sector if
 Otherwise the sector goes in as sent. A file from a tool or a firmware that doesn't carry the area holds 0xFF there,
 so writing it back never erases the radio's keys. A tool that wants every key gone writes a valid area with no
 entries: that is taken.
+
+When the radio can't read its own area, the sector goes in as sent. Keeping the radio's would leave a codeplug with a
+bad spot in the area beyond repair, and a full write from a CPS or the Codeplug Editor must always work.
 
 The radio applies the rule itself (`codeplug_kv_commit`) where the sector is committed, so it holds for any tool,
 including CPS software that knows nothing of the area:

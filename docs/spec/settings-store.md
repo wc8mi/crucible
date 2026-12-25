@@ -375,8 +375,19 @@ the target holding the entry's content) is held:
 - When finishing the entry rewrote a sector the call is about to write to, and the range doesn't hold the call's data
   now, the call still fails once: the caller may have built the data from the damaged content. The next one works. The
   shared buffer is taken before the entry is finished, so a CPS write that holds old content in it isn't overtaken.
-- A codeplug index read while an entry was held may lack channels and zones. The first edit after it finishes the
-  entry, reads the codeplug again and fails once.
+- **A read is trusted only if it worked and no unfinished save covers its range.** The sector may be half erased or
+  half programmed, and such bytes read without an error. `storage_unfinished(addr, len)` says whether a save may have
+  left the range so, asked under the same hold of the storage lock as the read. The codeplug readers then answer "not
+  read" ([codeplug-settings.md](codeplug-settings.md) 4.1), and a read by a CPS, the fast protocol or TFTP ends with an
+  error. A read never finishes a save. When a later save or edit does, the codeplug is indexed again and the
+  loaded channel is refreshed.
+- **"Not saved" isn't final.** The held save may still finish later, at the next save or the next start.
+- When an entry is held from an earlier start and the sector it is for can't be told (J0 can't be read),
+  `storage_unfinished()` answers `STORAGE_UNKNOWN` for every range. A record that isn't found is then "not read".
+  A record that is found is used. **Known:** it can be half programmed, with a wrong frequency for example. The
+  records have no checksum, so nothing detects this.
+- An edit that finishes a held entry and finds channels or zones it hadn't shown reads the codeplug again and fails
+  once.
 - A start whose repair ran and failed programs one byte of the count in J0 (offsets 21 to 23, 0x00 = counted). A power
   cut during the repair, storage that isn't mounted, a J0 or J1 that can't be read before the sector is touched and a
   retirement that can't be programmed don't count. After such a start the entry stays pending, and the next save tries
