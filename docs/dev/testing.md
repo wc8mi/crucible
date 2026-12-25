@@ -114,6 +114,7 @@ Not handled:
 - When nobody reads the output of a waiting run, its message can block. That run starts later or not at all, but never
   after its time limit.
 - The time between the last check and the start (one system call) is not covered.
+- A run started with `nohup` is not cancelled when the program that started it ends.
 - Memory and disk space are not checked. Each user of a computer has their own slots.
 
 ## The UI simulator and the gallery
