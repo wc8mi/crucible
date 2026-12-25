@@ -66,8 +66,8 @@ CP_CHECK cp_put_t codeplug_tag_write(uint16_t number, const char *name, const co
 // Remove channel number's tag; DONE when none is left
 CP_CHECK cp_put_t codeplug_tag_remove(uint16_t number);
 
-// Another editor's tag layout (2.5): whether this codeplug shows its signs (1 or 0), and how many tags gave them
-CP_CHECK cp_got_t codeplug_tag_other_layout(uint16_t *tags);
+// Another editor's tag layout (2.5): whether this codeplug shows its signs, and how many tags gave them
+CP_CHECK cp_got_t codeplug_tag_other_layout(uint16_t *tags);	// 1 or 0
 
 // Store ch at number with a tag made of a mode's own fields: t's kind (ch's), system, flags and fallback, and params over
 // what the channel's tag of that kind has now (a block longer than this firmware writes keeps its later bytes)
@@ -75,9 +75,9 @@ CP_CHECK cp_put_t codeplug_set_channel_tag(uint16_t number, const channel_t *ch,
 					   const uint8_t *params, uint16_t len);
 
 // --- For codeplug.c, under storage_lock ---
-// Whether the area holds any tag at all (1 or 0), and whether it holds a value, tag or not, at number
-CP_CHECK cp_got_t codeplug_tag_any(void);
-CP_CHECK cp_got_t codeplug_tag_stored(uint16_t number);
+// Whether the area holds any tag at all, and whether it holds a value, tag or not, at number
+CP_CHECK cp_got_t codeplug_tag_any(void);	// 1 or 0
+CP_CHECK cp_got_t codeplug_tag_stored(uint16_t number);	// 1 or 0
 // A live tag applied to a channel just read (kind, system, receive only); nothing for an untagged one. When the tag
 // can't be read the channel stays as its record says, with tag_unread set. A codeplug with no tag at all pays one walk
 // of the tag keys per change of codeplug_kv_serial()

@@ -50,6 +50,7 @@
 #      (tools/check_modes.py); the editor's standard signaling tones match the firmware's (tools/sig_defaults.py --check);
 #      host tools and tests name every debug link and MMDVM command and the names agree with
 #      the firmware (tools/check_protocol_ids.py);
+#      no code takes a codeplug read that failed for "not there" on the way to a write (tools/check_codeplug_reads.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
 #      documentation build and audit (tools/crucible_site.py --docs-only); the Discord helper simulator is current and its
@@ -439,6 +440,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/protocol-ids.log"
 		bad "protocol command numbers (see $OUT/protocol-ids.log)"
+	fi
+	if python3 tools/check_codeplug_reads.py > "$OUT/codeplug-reads.log" 2>&1; then
+		ok "codeplug reads: $(tail -1 "$OUT/codeplug-reads.log" | sed 's/^check_codeplug_reads: //')"
+	else
+		head -20 "$OUT/codeplug-reads.log"
+		bad "codeplug reads (see $OUT/codeplug-reads.log)"
 	fi
 	if python3 tools/glossary.py --check > "$OUT/glossary.log" 2>&1; then
 		ok "glossary: $(tail -1 "$OUT/glossary.log" | sed 's/^glossary: //')"

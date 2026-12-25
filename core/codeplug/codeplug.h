@@ -127,8 +127,8 @@ CP_CHECK cp_put_t codeplug_start_new(void);
 // UNREAD while records that couldn't be read may decide it (they are tried again here). codeplug_foreign() is what was
 // found so far, for the screen
 CP_CHECK cp_got_t codeplug_ours(void);
-// The Open25 web editor's keyring, a sign of its tag layout (codeplug_tag.c): 1 or 0
-CP_CHECK cp_got_t codeplug_other_keyring(void);
+// The Open25 web editor's keyring, a sign of its tag layout (codeplug_tag.c)
+CP_CHECK cp_got_t codeplug_other_keyring(void);	// 1 or 0
 // "Use anyway": the codeplug is the radio's own (on) or judged again (off), erasing nothing; codeplug_reload shows it.
 // The settings store keeps it (settings_t.cp_flags, app.c). codeplug_written drops it
 void codeplug_accept(bool on);

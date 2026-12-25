@@ -41,7 +41,7 @@ void codeplug_keys_set_field(const codeplug_key_row_t *row, void *settings, uint
 // Put every key the codeplug has into settings: 1 if a field changed, 0 if none, UNREAD when the area couldn't be read
 // to its end (settings has what was). An absent key, and one whose value the setting can't take, leaves its field as
 // it is. One walk, so the area is checked once however many rows there are
-CP_CHECK cp_got_t codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settings);
+CP_CHECK cp_got_t codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settings);	// 1 or 0
 
 // Write the key of every field that differs between was and now, in one batch (all or nothing). The rule for every
 // way the radio sets a keyed setting (docs/spec/codeplug-settings.md 5): DONE when the caller may go on and set now
