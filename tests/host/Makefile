@@ -2823,6 +2823,17 @@ run-zimport: zoneImportTest zoneImportModesTest zoneImportNxdnTest
 	./zoneImportNxdnTest
 .PHONY: run-zimport
 
+# Every edit of the codeplug with each of its flash reads failing, once and lasting: no and unchanged, or yes and right
+TESTS   += codeplugUnreadTest
+CPUNREAD := $(filter-out %/storage.c,$(ZIMPORT)) $(CORE)/codeplug/codeplug_records.c $(CORE)/codeplug/codeplug_keys.c
+codeplugUnreadTest: codeplugUnreadTest.c $(CPUNREAD) $(CORE)/storage/storage.c \
+                    $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -o $@ codeplugUnreadTest.c $(CPUNREAD)
+run: run-cpunread
+run-cpunread: codeplugUnreadTest
+	./codeplugUnreadTest
+.PHONY: run-cpunread
+
 # The open-firmware CPS shim against a simulated flash, driven like qdmr's UV380 driver (core/cps)
 CPS     := $(CORE)/cps/cps_openfw.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/settings/settings.c \
            $(CORE)/storage/storage.c sim/sim_flash.c
