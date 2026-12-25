@@ -60,7 +60,7 @@ static bool own_buffer;			// a small edit holds the shared buffer, for merged()
 // header CRC, then marks. As words, because each radio and host is little-endian like the flash format. Under the
 // storage lock; static to stay off the stack
 static uint32_t head[P_DATA / 4u];
-static uint32_t sector;			// the target sector being finished (finish), with head
+static uint32_t sector, source;		// the target sector being finished (finish) and where its content is, with head
 #define HEAD_BYTE(i)	(((const uint8_t *)head)[i])
 // One settings slot for scan_region and the mark it may write, and the step buffer of a replay (the shared buffer may
 // hold the caller's data then). Under the storage lock; static to stay off the start-up task's stack
@@ -103,7 +103,7 @@ static uint32_t j1_addr(void)
 
 static bool overlaps(uint32_t a, uint32_t alen, uint32_t b, uint32_t blen)
 {
-	return blen != 0 && a < b + blen && b < a + alen;
+	return alen != 0 && blen != 0 && a < b + blen && b < a + alen;
 }
 
 // The area whose address is word w of the flash map (its size follows): its size when it is on the flash, starts at a
@@ -252,8 +252,8 @@ static bool overlay(uint32_t addr, uint8_t *b, uint32_t len)
 	return lo >= hi || rd(j0_addr() + P_DATA + (lo - at), b + (lo - addr), hi - lo);
 }
 
-// Whether J1 (stage) is the sector being finished with the data of the patch in J0 over it, or that sector is J1 with
-// it. write: program it so first
+// Whether J1 (stage) is the sector being finished with the data of the patch in J0 over it, or that sector is source
+// with it. write: program it so first
 static bool merged(bool stage, bool write)
 {
 	// Whole sectors where it can: a NAND without a page buffer starts a new copy of the block for each small write
@@ -261,8 +261,8 @@ static bool merged(bool stage, bool write)
 	uint32_t step = own_buffer ? STORAGE_SECTOR : STORAGE_SLOT_SIZE;
 
 	for (uint32_t off = 0; off < STORAGE_SECTOR; off += step) {
-		uint32_t copy = j1_addr() + off, at = sector + off, to = stage ? copy : at;
-		if (!rd(stage ? at : copy, b, step) || !overlay(at, b, step) || (write && !wr(to, b, step)) ||
+		uint32_t at = sector + off, to = stage ? j1_addr() + off : at;
+		if (!rd(stage ? at : source + off, b, step) || !overlay(at, b, step) || (write && !wr(to, b, step)) ||
 		    !same(to, b, step)) {
 			return false;
 		}
@@ -306,13 +306,6 @@ static bool journal_retire(void)
 	return true;
 }
 
-// Whether the sector at addr is what the whole-sector entry in head is to write
-static bool is_copy(uint32_t addr)
-{
-	uint32_t crc = 0;
-	return scan(addr, NULL, STORAGE_SECTOR, &crc) && crc == head[2];
-}
-
 // The binding of J1 as it is now to the entry in head and its first or second sector (half). Little-endian in flash
 static bool bound_crc(uint8_t half, uint32_t *crc)
 {
@@ -322,9 +315,17 @@ static bool bound_crc(uint8_t half, uint32_t *crc)
 	return ok;
 }
 
+typedef enum {
+	REPLAY_IDLE,		// nothing pending
+	REPLAY_DONE,		// the entry in head was finished
+	REPLAY_FAILED,		// a sector of the entry couldn't be finished
+	REPLAY_BLOCKED,		// J0 or J1 can't be read, or the entry can't be retired: not a failed repair
+} replay_t;
+
 // Finish the sectors of the entry in J0: each one staged into J1 unless it was (the sector is still intact then), J1
-// proved to be the copy for this entry and this sector, the sector rewritten from it
-static bool finish(void)
+// proved to be the copy for this entry and this sector, the sector rewritten from it. REPLAY_DONE only when each sector
+// was programmed to the end and read back since the entry was written: one that only reads right may not next time
+static replay_t finish(void)
 {
 	static uint32_t crc, bind;	// off the stack, like head
 	uint32_t mark = j0_addr() + P_MARK;
@@ -333,9 +334,18 @@ static bool finish(void)
 	for (sector = head[1] & ~(STORAGE_SECTOR - 1u); sector < head[1] + span();
 	     sector += STORAGE_SECTOR, half++, mark += 2u) {
 		if (!patch()) {
-			// The header's CRC covers the target and J1's CRC. J1 doesn't matter when the target is right already
-			if (!is_copy(j1_addr())) {
-				return is_copy(sector);
+			// The header's CRC covers the target and J1's CRC. J1 may read as something else: firmware that didn't
+			// retire its entries reused it before J0, whose cut erase then brought a finished entry back. Its
+			// sector is right still, and programmed again from itself
+			for (source = j1_addr();; source = sector) {
+				crc = 0;
+				bool ok = scan(source, NULL, STORAGE_SECTOR, &crc);
+				if (ok && crc == head[2]) {
+					break;
+				}
+				if (!ok || source == sector) {
+					return source == sector ? REPLAY_FAILED : REPLAY_BLOCKED;
+				}
 			}
 		} else if (HEAD_BYTE(P_MARK + 2u * half + 1u) == 0) {
 			continue;
@@ -343,41 +353,35 @@ static bool finish(void)
 			bool staged = HEAD_BYTE(P_MARK + 2u * half) == 0;
 			uint32_t at = j0_addr() + P_DATA + span() + 4u * half;
 
+			source = j1_addr();
 			if (!rd(at, &bind, 4) || !bound_crc(half, &crc)) {
-				return false;
+				return REPLAY_BLOCKED;
 			}
 			// A copy bound to this sector is whole, also when its staged mark was cut: that one may read as set
 			// at the next start, so J1 isn't staged again
 			if (!staged && ((bind != crc && (!er(j1_addr()) || !merged(true, true) || !bound_crc(half, &crc))) ||
 					!put(at, (const uint8_t *)&crc, 4) || !clear(mark, 1))) {
-				return false;
+				return REPLAY_FAILED;
 			}
 			// Not this sector's copy. Without a binding (older firmware) J1 is proved only when it is what the
 			// sector merged with the data gives now: the sector not erased yet, or already rewritten
 			if (staged && bind != crc && (bind != 0xFFFFFFFFu || !merged(true, false))) {
-				return false;
+				return REPLAY_FAILED;
 			}
 		}
 		// A sector that reads right already is programmed again without an erase: its write may have been cut (bits
 		// that read right only now), or it is whole and the mark after it was cut (that mark may read as set at the
 		// next start, so the sector must not be erased any more)
-		if ((!merged(false, false) && !er(sector)) || !merged(false, true)) {
-			return false;
+		if ((!merged(false, false) && (source == sector || !er(sector))) || !merged(false, true)) {
+			return REPLAY_FAILED;
 		}
 		stats.sector_writes++;
 		if (patch() && !clear(mark + 1u, 1)) {
-			return false;
+			return REPLAY_FAILED;
 		}
 	}
-	return true;
+	return REPLAY_DONE;
 }
-
-typedef enum {
-	REPLAY_IDLE,		// nothing pending
-	REPLAY_DONE,		// the entry in head was finished
-	REPLAY_FAILED,		// a sector of the entry couldn't be finished
-	REPLAY_BLOCKED,		// J0 can't be read, or the entry in it can't be retired
-} replay_t;
 
 // Finish the pending journal entry, if there is one. J0's first bytes are in head after it
 static replay_t replay(void)
@@ -402,8 +406,9 @@ static replay_t replay(void)
 	if (live && !put(j0_addr(), (const uint8_t *)head, P_DATA)) {
 		return REPLAY_BLOCKED;
 	}
-	if (live && !finish()) {
-		return REPLAY_FAILED;
+	replay_t r = live ? finish() : REPLAY_IDLE;
+	if (r > REPLAY_DONE) {
+		return r;
 	}
 	// Pending until it is retired: a cut erase of J0 could bring it back with J1 holding something else
 	if (ours_magic() && !retired() && !journal_retire()) {
@@ -411,7 +416,7 @@ static replay_t replay(void)
 	}
 	stats.pending = false;
 	stats.replays += live;
-	return live ? REPLAY_DONE : REPLAY_IDLE;
+	return r;
 }
 
 // Start-up: finish what a power cut interrupted. A replay that ran and failed is counted in J0. A byte that a cut left
@@ -451,8 +456,10 @@ static bool journal_ready(uint32_t addr, const uint8_t *p, uint32_t len)
 		return !overlaps(head[1] - off, (off + span() + STORAGE_SECTOR - 1u) & ~(STORAGE_SECTOR - 1u), addr, len) ||
 		       same(addr, p, len);
 	}
-	// J1 isn't reused before J0 surely holds no entry: one that reads as retired or torn now may read as whole later
-	return r == REPLAY_IDLE ? sure || journal_retire() : r == REPLAY_FAILED && journal_release();
+	// J1 isn't reused before J0 surely holds no entry: one that reads as retired or torn now may read as whole later.
+	// Without the magic (blank, or a header cut in it) J0 is erased instead: a retirement alone would look foreign
+	return r == REPLAY_IDLE ? sure || (ours_magic() ? journal_retire() : (sure = er(j0_addr()))) :
+	       r == REPLAY_FAILED && journal_release();
 }
 
 storage_slot_t storage_slot_check(const uint8_t r[STORAGE_SLOT_SIZE])
@@ -633,6 +640,7 @@ bool storage_claim(void)
 		if (ok) {
 			region = STORAGE_REGION_OURS;
 			stats.foreign_slots = 0;
+			sure = true;		// J0 was just erased
 			mark_ours(m);
 		}
 	}
@@ -680,6 +688,7 @@ static void header(uint32_t magic, uint32_t addr, uint32_t word, const uint8_t *
 static bool commit(const uint8_t *b, uint32_t len)
 {
 	stats.pending = true;
+	sure = false;
 	return renew(j0_addr(), b, len);
 }
 
@@ -764,7 +773,7 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 			memcpy(b, head, P_DATA);
 			memcpy(b + P_DATA, p, len);
 			own_buffer = true;
-			ok = commit(b, P_DATA + len) && finish() && journal_retire();
+			ok = commit(b, P_DATA + len) && finish() == REPLAY_DONE && journal_retire();
 			own_buffer = false;
 		}
 		len = 0;

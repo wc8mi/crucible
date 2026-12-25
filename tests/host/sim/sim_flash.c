@@ -165,7 +165,7 @@ static bool sim_write(uint32_t addr, const void *buf, uint32_t len)
 			program(addr + i, p[i]);
 		}
 		if (len == 1) {
-			program(addr, p[0] | 0x0F);
+			program(addr, sim_flash_data[addr] & (p[0] | 0x0F));
 		}
 		return fault == SIM_SILENT;
 	}

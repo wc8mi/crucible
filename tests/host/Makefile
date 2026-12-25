@@ -2499,9 +2499,10 @@ TESTS   += settingsTest settingsPowerBytesTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
-# settingsTest's fault at every flash call of a save and of the repair after it (0-2, a kind of save each), and two
-# cuts that leave weak cells (3-5): only that, in programs of their own, as they are long
-JOURNAL_SWEEPS := journalSweep0Test journalSweep1Test journalSweep2Test journalSweep3Test journalSweep4Test journalSweep5Test
+# settingsTest's fault at every flash call of a save and of the repair after it (0-2, a kind of save each), two
+# cuts that leave weak cells (3-5), such a cut and then an error (6-8), or the other way around (9-11): only that, in
+# programs of their own, as they are long
+JOURNAL_SWEEPS := $(foreach n,0 1 2 3 4 5 6 7 8 9 10 11,journalSweep$(n)Test)
 TESTS   += $(JOURNAL_SWEEPS)
 $(JOURNAL_SWEEPS): journalSweep%Test: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -I. -Wno-unused-function -DCONFIG_RADIO_DETOUR=1 -DJOURNAL_SWEEP=$* -o $@ settingsTest.c $(STORE)
@@ -2514,6 +2515,12 @@ run-journal-sweeps: $(filter-out journalSweep2Test,$(JOURNAL_SWEEPS))
 	$(call summary,journalSweep3Test)
 	$(call summary,journalSweep4Test)
 	$(call summary,journalSweep5Test)
+	$(call summary,journalSweep6Test)
+	$(call summary,journalSweep7Test)
+	$(call summary,journalSweep8Test)
+	$(call summary,journalSweep9Test)
+	$(call summary,journalSweep10Test)
+	$(call summary,journalSweep11Test)
 run-journal-sweep-two: journalSweep2Test
 	$(call summary,journalSweep2Test)
 .PHONY: run-journal-sweeps run-journal-sweep-two
