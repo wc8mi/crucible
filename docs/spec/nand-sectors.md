@@ -240,8 +240,8 @@ So a write, replace or erase that returns true stays, also when the content was 
 `hal_flash_t.settled` (`nand_sectors_settled`) tells a caller whether the start step finished and no save has failed
 since. It can go from true to false within a session, and not back before the next start. False means that what is read
 now may be gone at the next start. At the known limit it can be true and a sector still change. It is optional: without
-it nothing is known, and callers answer as for flash that is settled. It says nothing about the range that [nand_blocks](nand-blocks.md) keeps in the same chip, which has its own
-commit and does not follow this promise.
+it nothing is known, and callers answer as for flash that is settled. It says nothing about the range that
+[nand_blocks](nand-blocks.md) keeps in the same chip, which has its own commit and does not follow this promise.
 
 "The flash holds this already" is an answer that a save worked, so the code above asks first. While `settled` is false,
 `core/storage`, `core/settings`, the board records and the codeplug's keys report every save as failed, also one that
@@ -285,8 +285,8 @@ Known limits:
   2 good blocks beyond the data. In the tests, 4 of 1,000 lives of about 22 cuts each lost sectors there (57 sectors),
   and none of 4,000 lives of 1 to 3 cuts. With 10 bad blocks or fewer no life lost any. With 12, saves are refused and
   everything stays readable. Regions of 6 to 10 blocks of 8 or 16 pages, as in the tests, reach the limit sooner, also
-  with 4 good blocks beyond the data: 4 of 112,000 lives of about 26 cuts lost a sector, and
-  25 more after a save had opened the last free block.
+  with 4 good blocks beyond the data: 4 of 112,000 lives of about 26 cuts lost a sector, and 25 more after a save had
+  opened the last free block.
   Refusing instead would leave such a region without saves for good, far more often (147 of the 4,000 lives).
 - **Chip errors use up free blocks too.** Two errors within a save or two, such as a block that wears out and a copy that
   reads back wrong, can take both free blocks before garbage collection has made up for them. Everything stays

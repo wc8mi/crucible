@@ -40,6 +40,9 @@ static bool f_settled(void) { return is_settled; }
 
 static bool f_read(uint32_t a, void *b, uint32_t n)
 {
+	if (a > SIZE || n > SIZE - a) {		// the codeplug's index reads past this small flash; a driver refuses that
+		return false;
+	}
 	memcpy(b, mem + a, n);
 	return true;
 }
