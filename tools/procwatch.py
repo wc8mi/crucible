@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
 """Watches commands and stops one that takes too long or is stuck, with every process it started and no other.
-For Linux and macOS. The host suite runner (tests/host/run_suites.py) uses it.
+For Linux and macOS. The host suite runner (tests/host/run_suites.py) and the load gate (tools/load_gate.py) use it.
 
 A command is started as the leader of a process group or of a session. Its processes are the members of that group or
 session, plus every descendant seen while it ran, each known by its pid and start time, so a reused pid is never taken
@@ -95,6 +95,7 @@ class Watch:
         self.max_time, self.idle_time = max_time, idle_time
         self.start = start              # the leader's start time, None until it was seen
         self.known = set(known)         # (pid, start) of each process seen
+        self.extra = None               # called with the live processes: the pids of more that are the command's
         self.cpu = {}
         self.used = 0.0                 # CPU seconds seen in all
         self.output = None
@@ -112,6 +113,8 @@ class Watch:
         found = {p.pid: p for p in procs.values() if p.key in self.known}
         if ours:
             found.update((p.pid, p) for p in procs.values() if (p.sid if self.session else p.pgid) == self.pid)
+        if self.extra:
+            found.update((pid, procs[pid]) for pid in self.extra(procs) if pid in procs)
         while True:
             more = [p for p in procs.values() if p.pid not in found and p.ppid in found]
             if not more:

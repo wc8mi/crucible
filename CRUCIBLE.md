@@ -136,6 +136,9 @@ The runs share one tree, so no run writes a file another reads: `make registry` 
 regenerates it unchanged writes its copy to the run's own build tree. Listening tests on the radios go in the bring-up records
 (`tools/bringup.py`); recordings are never committed.
 
+On a computer other runs use too, start a run with `python3 tools/load_gate.py -- <command>`: it waits for a free slot and
+a low load ([testing.md](docs/dev/testing.md#sharing-a-computer-between-test-runs)).
+
 **When to run what.** CI runs once per release, and a fix is checked where it is made (Dave, 2026-12-04):
 
 | When | Run |

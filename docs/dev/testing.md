@@ -104,6 +104,51 @@ every process it started, and fails when it takes longer than `HOST_SUITE_MAX` s
 (default 1200), or when it neither writes nor uses the CPU for `HOST_SUITE_IDLE` seconds (default 300). The build may
 take `HOST_BUILD_MAX` seconds (default 3600). 0 turns a limit off, for example under a debugger.
 
+### Sharing a computer between test runs
+
+`tools/load_gate.py` starts a test run only when the computer has room for it, on Linux and macOS:
+
+```
+python3 tools/load_gate.py -- tools/ci.sh --steps host,python
+python3 tools/load_gate.py --status
+```
+
+| Limit | Option (or `CRUCIBLE_LOAD_GATE_<OPTION>`) | Default |
+|---|---|---|
+| Runs at once | `--slots` | 2 |
+| Seconds between two readings of the load and the free memory; at most one waiting run starts at each | `--interval` | 120 |
+| The highest load average per core | `--max-load` | 0.75 |
+| The least free memory, in GB | `--min-free` | 3 |
+| The run's `JOBS`: its share of the cores | `--jobs` | cores / slots |
+| Seconds a run may wait | `--max-wait` | 14400 |
+| Seconds a run may take, 0 for no limit | `--max-time` | 10800 |
+| Seconds without output, a new process or CPU use before a run counts as stuck, 0 for never | `--idle-time` | 1200 |
+
+What the gate promises, each with its own tests in `tools/load_gate.py --self-test`:
+
+| Rule | What it means |
+|---|---|
+| No run starts above a limit | A run starts only when it is the first in the queue, a slot is free, and one reading is within both limits. A run that has waited `--max-wait` seconds ends with status 75, and nothing was run. There is no exception for a long wait |
+| Intervals don't depend on the time of day | They are measured on the clock that counts from the start of the computer and is the same for all processes. Setting the time has no effect. After a restart, the first run gets a reading at once |
+| A slot is held until every process of its run is gone | The process that holds the slot starts the command, and has written down whose processes to look for before the command can do anything. Processes the run leaves behind get 2 seconds to end and are then stopped, and only then is the slot free. When the gate is killed, its run is stopped |
+| The limits don't depend on the output | One thread passes the output on, another watches the run. A run whose output nobody reads is stopped on time, and what could not be delivered is dropped |
+
+Waiting runs start in the order they came. The gate prints why a run waits, again every minute.
+
+The load average follows a new run with a delay, and the interval's default comes from that: 4 busy processes started on
+an 8 core Linux computer showed 40 % of their load after 30 s, 65 % after 60 s and 84 % after 120 s. A shorter interval
+can let a run in on a reading that misses much of the last one.
+
+A stopped run ends with status 124, never as a success; the gate prints its limit and the processes that were still
+running. The gate stops only processes the run started. Work done outside the run's processes, such as in a container,
+shows neither CPU use nor output: name its log with `--progress-file`. All runs on a computer must use the same number
+of slots. A gate inside a gated run starts its command at once.
+
+Linux tells the gate about every process of a run. macOS has no such record, so the gate finds the run's processes by
+their session, their parents, a variable in their environment and a file they hold open. A process is missed on macOS
+only when it leaves the session, closes that file, hides its environment (as Apple's own programs do) and loses its
+parent, all between two looks.
+
 ## The UI simulator and the gallery
 
 The UI runs unchanged on the host. Three tools use it:
