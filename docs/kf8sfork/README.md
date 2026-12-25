@@ -57,7 +57,7 @@ transmit test. The transmit limits keep the split guard's values; there is no du
 ## New in v0.7.0 to test
 
 - MD-9600: the five power levels -L, L, M, H and H+. Channels that were on 1 W are on -L. Check each level on a
-  wattmeter and a dummy load, and the Codeplug Editor's Power tuning with Save to file and Load from file.
+  wattmeter and a dummy load. (The Codeplug Editor's Power tuning was removed after v0.16.1.)
 - MD-9600 P1 to P4 and the orange key, DB25-D P1, P2 and VOL: set a function on press and hold, and check it on Home
   and in menus.
 - Settings > Keys > Knob: Channel, Volume and Zone, the Selector toggle key and Knob sticky.

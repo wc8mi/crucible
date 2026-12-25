@@ -258,7 +258,7 @@ static const char features[] =
 	"THEME_PACK,"	// a theme pack loads over CPS-fast's area 2 (theme-packs.md)
 #endif
 #if CONFIG_PA_TUNE || CONFIG_PA_LEVEL_GUIDE
-	"PA_TUNE,"	// the Codeplug Editor offers power tuning (debuglink.md 3.31)
+	"PA_TUNE,"	// transmit power tuning over the debug link (debuglink.md 3.31)
 #endif
 #if CONFIG_USB
 	"USB,"

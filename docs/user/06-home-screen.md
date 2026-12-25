@@ -81,6 +81,9 @@ power-off. Your own calls and calls the radio didn't play aren't listed. The new
 DG-ID where there is room. A private call's row shows "To you" or "Private", so one you missed stands out. The talkgroup
 of an older call is in **Recent calls**.
 
+On a radio with the [Last heard](12-scan.md#last-heard) list, Home shows the newest calls of that list instead, on FM
+channels too, with the calls that the radio did not play. A caller has one entry for each talkgroup.
+
 ## Transmitting
 
 While you hold **PTT**, the screen shows TALKING, the target, the timeslot and color code (DMR), the time on air and
@@ -96,6 +99,15 @@ and drops the ID.
 On DMR the screen may first show WAITING (the radio waits for a free slot) or WAKING RPT (it wakes up the repeater).
 While it wakes the repeater, the red LED blinks once for each wake-up signal it sends, and lights steady once you are
 on the air.
+
+You cannot change the channel, the zone or the talk target while you hold **PTT**. The radio shows "Release PTT first".
+Release **PTT**, then press the key again. While the radio finishes a transmission after you release **PTT**, it shows
+"Transmitting, try again".
+
+If you edit a channel while the radio transmits on that channel, the next press of **PTT** uses the new settings. If the
+channel was deleted or replaced by another channel, or a zone is being saved, the radio beeps and does not transmit.
+Release **PTT**, check the channel on the screen, and press **PTT** again. The radio never transmits on a channel that the
+screen has not shown yet. If a computer changes the channel while a menu is open, go back to the Home screen first.
 
 The radio also transmits without PTT on DMR: registration (ARS), text messages, positions, call alerts and their
 answers, and packet data from a computer on USB or serial. While it does, the status line shows TX, the red LED

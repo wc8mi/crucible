@@ -499,6 +499,10 @@
 #ifndef CONFIG_HEARD_LIST
 #define CONFIG_HEARD_LIST		CONFIG_DMR
 #endif
+// One list of the last callers for the whole radio, with its own page (core/radio/last_heard.h)
+#ifndef CONFIG_LAST_HEARD
+#define CONFIG_LAST_HEARD		0
+#endif
 // Home's details (frequency, talk target, settings, mode, caller) each in a color of their own
 #ifndef CONFIG_HOME_COLORS
 #define CONFIG_HOME_COLORS		CONFIG_UI_COLOR

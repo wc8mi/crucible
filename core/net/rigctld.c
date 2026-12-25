@@ -100,8 +100,13 @@ static bool parse_num(const char *s, int32_t *v)
 	return true;
 }
 
+// The radio refuses a new channel while PTT is held or it transmits (radio-features.md 2.2c). The latest frequency
+// waits here and goes when that ends: a tracker sends one all through a transmission
 static void apply_freq(uint32_t now)
 {
+	if (view->locked != RADIO_LOCK_NONE) {
+		return;
+	}
 	if (!view->vfo) {
 		radio_req_vfo(true);	// from a channel to the VFO, then the frequency (the queue keeps the order)
 	}
@@ -142,6 +147,9 @@ static int set_mode(const char *mode, const char *pb)
 
 	if (!narrow && (strcmp(mode, "FM") != 0)) {
 		return -RIG_EINVAL;	// FM is all the radio's analog side does
+	}
+	if (view->locked != RADIO_LOCK_NONE) {
+		return -RIG_ERJCTED;	// not while PTT is held or on air
 	}
 #if CONFIG_DMR
 	if (view->ch.mode == RADIO_MODE_DMR) {
@@ -429,6 +437,7 @@ void rigctld_start(void)
 void rigctld_poll(uint32_t now_ms)
 {
 	if (pending_apply && ((now_ms - last_req_ms) >= REQ_GAP_MS)) {
+		view = net_radio_view();
 		apply_freq(now_ms);
 	}
 	if ((ptt_owner >= 0) && ((now_ms - ptt_ms) >= PTT_MAX_MS)) {

@@ -9,6 +9,9 @@ never an antenna. Read the counters in the last column over the debug link after
 patune show` for the tuning, `tools/rfoundry_debug.py view` for the rest. Results go in the radio's card (Regula u143
 or u146) and the bring-up records (`tools/bringup.py`).
 
+The website's **Power tuning** page was removed after v0.16.1, so the steps below that use it cannot be repeated on
+the current site. They stay as the record of this release's checks.
+
 | Mark | Needs |
 |---|---|
 | TX-load | Transmits into a dummy load, with a wattmeter |

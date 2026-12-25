@@ -149,14 +149,51 @@ static volatile bool parrot_close_pending;
 
 static volatile uint32_t req_handled, req_dropped;
 
+// The queue was full: the request is lost. PTT is refused once for it, as the operator can't know what was missed
+static void dropped(void)
+{
+	taskENTER_CRITICAL();
+	req_dropped++;
+#if CONFIG_LAST_HEARD
+	key_order_lost();
+#endif
+	taskEXIT_CRITICAL();
+}
+
 static bool send(const radio_req_t *req, TickType_t wait)
 {
+#if CONFIG_LAST_HEARD
+	radio_req_t stamped = *req;
+	stamped.keys = key_order_now();	// the keys a press has to come after
+	req = &stamped;
+#endif
 	if (xQueueSend(requests, req, wait) != pdTRUE) {
-		req_dropped++;	// the queue was full: the request is lost
+		dropped();
 		return false;
 	}
 	return true;
 }
+
+bool radio_req_shown(uint16_t number, uint32_t id)
+{
+	const radio_req_t req = { .type = RREQ_SHOWN, .arg = number, .arg2 = id };
+	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI sends it again: not lost
+}
+
+#if CONFIG_LAST_HEARD
+bool radio_req_last_heard_row(uint32_t serial, uint8_t seq)
+{
+	const radio_req_t req = { .type = RREQ_LH_ROW, .arg = seq, .arg2 = serial };
+	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI asks again: not lost
+}
+
+bool radio_req_keys_done(uint16_t count)
+{
+	radio_req_t req = { .type = RREQ_KEYS_DONE, .keys = key_order_now() };
+	req.keys.queued = count;
+	return requests != NULL && xQueueSend(requests, &req, pdMS_TO_TICKS(50)) == pdTRUE;
+}
+#endif
 
 #if CONFIG_DMR
 // The DMR stack's wake (dmr_call_set_wake): the end of a transmission is acted on at once, not at the next tick up to
@@ -295,6 +332,10 @@ static void satellite_apply_update(const satellite_service_update_t *update, uin
 static void satellite_request(bool enabled, uint8_t record_index, uint32_t now_ms)
 {
 	satellite_service_update_t update;
+	if (enabled && radio_sm_target_locked(&sm)) {
+		radio_sm_satellite_notice(&sm, RADIO_SAT_NOTICE_UNAVAILABLE);
+		return;
+	}
 	// A scan stops and dual watch pauses first: the service refuses a channel a scan moves
 	uint8_t notice = enabled ? radio_sm_satellite_prepare(&sm, now_ms) : RADIO_SAT_NOTICE_NONE;
 	satellite_service_channel_t channel = satellite_channel();
@@ -803,7 +844,7 @@ bool radio_get_zone_pos(uint16_t *zone, uint16_t *pos, uint16_t *size)
 	*zone = shared_view.zone_index;
 	*pos = shared_view.zone_pos;
 	*size = shared_view.zone_size;
-	bool ready = shared_view.state != RS_TX && !shared_view.hotspot;	// radio_sm_request's busy
+	bool ready = shared_view.state != RS_TX && shared_view.locked == RADIO_LOCK_NONE && !shared_view.hotspot;	// radio_sm_request's busy
 	xSemaphoreGive(view_lock);
 	return ready;
 }
@@ -1006,7 +1047,7 @@ bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
 	}
 	radio_req_t req = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
 	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
-		req_dropped++;
+		dropped();
 		return false;	// the caller tries again
 	}
 	return true;
@@ -1158,7 +1199,7 @@ static const debuglink_air_core_t bench_core = { bench_enter, bench_leave, bench
 #endif
 
 void radio_req_scan(uint8_t cmd) { post(RREQ_SCAN, cmd, 0); }
-void radio_req_scan_heard(uint16_t number) { post(RREQ_SCAN, RSCAN_LAST_HEARD, number); }
+void radio_req_scan_heard(uint32_t number) { post_pair(RREQ_SCAN, RSCAN_LAST_HEARD, number, 0); }
 void radio_req_mic_input(int8_t steps) { post_pair(RREQ_MIC, RADIO_MIC_INPUT, (uint32_t)(int32_t)steps, 0); }
 #if CONFIG_MIC_TEST
 bool radio_req_mic_test(uint8_t command)
@@ -1223,27 +1264,43 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 	post_pair(RREQ_DUAL, (int32_t)radio_dual_arg(&ref[0], sel == 0), radio_dual_arg(&ref[1], sel != 0), 0);
 }
 
-#if CONFIG_SCAN
-bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
+#if CONFIG_LAST_HEARD || CONFIG_SCAN
+// Seqlock on sm.heard_seq: the radio task writes the store without a second BSS snapshot.
+// Every reader must run below the radio task (UI does); otherwise the odd-seq spin can livelock.
+static void heard_copy(void *out, const void *entry, size_t len)
 {
-	if (out == NULL || i >= RADIO_SCAN_HEARD_MAX) {
-		return false;
-	}
-	// Seqlock on sm.heard_seq: the radio task writes the store without a second BSS snapshot.
-	// Every reader must run below the radio task (UI does); otherwise the odd-seq spin can livelock.
 	for (;;) {
 		uint32_t s1 = sm.heard_seq;
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		if (s1 & 1u) {
 			continue;	// writer in progress
 		}
-		*out = sm.heard[i];
+		memcpy(out, entry, len);
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		uint32_t s2 = sm.heard_seq;
 		if (s1 == s2) {
 			break;
 		}
 	}
+}
+#endif
+
+#if CONFIG_LAST_HEARD
+bool radio_get_last_heard(unsigned i, last_heard_t *out)
+{
+	if (out == NULL || i >= LAST_HEARD_MAX) {
+		return false;
+	}
+	heard_copy(out, &sm.lh[i], sizeof *out);
+	return out->serial != 0;
+}
+#elif CONFIG_SCAN
+bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
+{
+	if (out == NULL || i >= RADIO_SCAN_HEARD_MAX) {
+		return false;
+	}
+	heard_copy(out, &sm.heard[i], sizeof *out);
 	return out->number != 0;
 }
 #endif

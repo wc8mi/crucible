@@ -530,7 +530,17 @@ The two channels of a frame are coded as CSD1 and CSD2 (3.2). FT is the last FN,
 wrapping), each block's FN 1 starting with a 0x00 before its 19 bytes (259 a block).
 
 A command is a transmission the radio core keys like a short PTT (about 500 ms: preamble, header, FN 0, FN 1,
-terminator) and the engine ends by itself; it is refused as PTT would be.
+terminator) and the engine ends by itself. It is sent on the channel PTT would talk on and refused as PTT would be
+([radio-features.md](radio-features.md) 2):
+
+| While this runs | The command goes out on |
+|---|---|
+| Quick Watch | The marked slot, tuned first if the receiver is elsewhere; Quick Watch goes on. Refused while PTT is held off (the picker or Last heard page open, the marked slot Missing) |
+| Dual watch | The selected channel; the watch goes on |
+| Zone or VFO scan | The held channel, or the start channel while searching; the scan ends |
+
+A refused command is dropped, never sent with a later PTT. A command is refused, as a PTT press is, when the channel
+it would go out on is not the one the screen last drew for PTT ([radio-features.md](radio-features.md) 2.2d). A channel that isn't YSF refuses it too.
 
 ### 9.2 Commands
 

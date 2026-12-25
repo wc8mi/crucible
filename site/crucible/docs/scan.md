@@ -16,7 +16,8 @@ on the Home screen, or hold **Up** or **Down** again.
 During a scan:
 
 - **PTT** transmits on the channel where the scan holds. If you push **PTT** during a search, the radio returns to
-  the start. In the VFO, it restores both the receive and transmit frequencies.
+  the start. In the VFO, it restores both the receive and transmit frequencies. If the scan held on a different channel
+  before, the first push only returns to the start. Push **PTT** again to transmit.
 - Push the Options key on the screen to open **Skip for now**, **Stay here** and **Go to last heard channel**.
 - A side key set to **Scan skip** skips the channel until the scan stops.
 
@@ -28,6 +29,32 @@ talkgroup when the radio knows them.
 - Push **OK** to stop the scan and go to the selected channel. On a DMR channel, the radio also selects the
   talkgroup. The radio does not transmit.
 - Push **Back** to stop the scan.
+
+On a radio with the **Last heard** list, the scan shows that list instead. The list can then have calls from other zones.
+If you push **OK** on a call from a different zone, you hear an error tone and the scan continues.
+
+## Last heard
+<!-- requires: LAST_HEARD -->
+
+**Last heard** shows the last 20 calls that the radio decoded, with the newest call first. The list is the same on all
+channels and in all zones. The list also shows calls that the radio did not play. When you set the radio to off, the
+radio clears the list.
+
+To open the list, push **OK** and select **Last heard** at the end of the menu. You can also set a side key to
+**Last heard**, or set **Settings > Keys > Hold Up/Down** to **Last heard**.
+
+The first line of a call shows the channel number, the caller and the time since the call. The second line shows the mode, the
+talkgroup and the channel codes. **ENC** shows that the call is encrypted. Each caller has one entry for each talkgroup.
+
+- Push **Up** or **Down** to select a call. The title then shows the zone of the call.
+- Push **Back** to close the list.
+
+Before you select a call, **PTT** operates as usual. When a call is selected, **PTT** does not transmit. The bottom line
+shows the reason. After 30 s without a key, the selection ends.
+
+If you push **PTT** immediately after a different key, the radio can show **Press PTT again**. Release **PTT**, then push it
+again.
+<!-- spec: docs/spec/radio-features.md#22b-last-heard-config_last_heard -->
 
 ## Scan settings
 
@@ -99,9 +126,11 @@ Or hold **Up** / **Down** again when **Hold Up/Down** is **Quick Watch**.
 When you leave Quick Watch, the radio returns to the channel or VFO where you started.
 The view shows signal bars with a history fade. Only a real call stamps history and Last heard. A decoded call that the radio does not play also counts.
 
-On a tall display, **Down** past the last slot opens **Last heard** under the slots. On a 128×64 display, **Down** past the last slot opens **Last heard** as a second page. **Back**, or **Up** from the top of that list, returns to the slots. **OK** on a slot opens its menu. **OK** on a Last heard entry opens **Talk here** or **Pin to slot**. **Talk here** stays in Quick Watch and tunes that channel.
+On a tall display, **Down** past the last slot opens **Last heard** under the slots. On a 128×64 display, **Down** past the last slot opens **Last heard** as a second page. **Back** returns to the slots.
 
-A 160×128 display shows one **Heard** line for the newest call. A 160×120 display keeps the bars and the PTT line.
+**OK** on a slot opens its menu. Select a call and push **#** to open **Talk here** and **Pin to slot**. On a radio without **#**, hold **OK**. **Talk here** stays in Quick Watch and tunes that channel.
+
+A 160×128 display shows one **Heard** line for the newest call, if there is room. A 160×120 display keeps the bars and the PTT line.
 
 When a slot holds a call, Quick Watch shows the receive screen with a five-position strip. The strip underlines the slot PTT uses when that slot differs from the one with the call.
 <!-- spec: docs/spec/radio-features.md#22a-quick-watch-config_quick_watch--views-and-five-favorite-slots-adr-015 -->

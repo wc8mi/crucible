@@ -56,6 +56,7 @@ typedef struct {
 typedef struct {
 	bool vfo;		// the VFO, not a channel
 	uint16_t number;	// codeplug channel number (0: the VFO)
+	uint32_t id;		// ... and codeplug_channel_id() of the record shown
 	uint8_t mode;		// radio_mode_t
 	bool am;		// an FM channel (or the VFO) received in AM: the air band (radio_am_channel)
 	uint32_t rx_hz;
@@ -141,7 +142,9 @@ typedef struct {
 	bool hints;		// the hint row is shown (Settings > Display)
 #if CONFIG_SCAN
 	bool scan_last_caller;	// show the last heard channels while a zone scan searches
+#if !CONFIG_LAST_HEARD
 	uint16_t scan_sel;	// ... the channel number picked there with Up / Down; 0: the newest entry
+#endif
 #endif
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
 	bool privacy;		// the next DMR transmission is encrypted
@@ -186,6 +189,7 @@ static inline bool ui_scan_list_shown(const radio_view_t *v, const ui_state_t *s
 	       (v->state == RS_IDLE || (v->state == RS_RX && v->scan_phase != SCAN_PH_HOLD));
 }
 
+#if !CONFIG_LAST_HEARD
 static inline unsigned ui_scan_heard_count(const radio_view_t *v)
 {
 	unsigned n = 0;
@@ -203,6 +207,7 @@ static inline unsigned ui_scan_heard_row(const radio_view_t *v, uint16_t sel)
 	}
 	return 0;
 }
+#endif
 #endif
 
 const char *ui_split_word(uint8_t split);	// RPT, DIR or RVS (RADIO_SPLIT_*), the strip's word and the key's toast
@@ -405,7 +410,7 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 // The first board line of the page after the one starting at first_line (wraps to 0)
 uint8_t ui_diag_next_page(uint8_t first_line);
 
-#if CONFIG_HEARD_LIST
+#if CONFIG_HEARD_LIST && !CONFIG_LAST_HEARD
 // Home's list of the last stations heard: each new radio view
 void ui_heard_update(const radio_view_t *v, uint32_t now);
 void ui_heard_clear(void);	// at start-up: nobody heard yet

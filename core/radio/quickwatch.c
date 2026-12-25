@@ -226,6 +226,13 @@ bool quickwatch_swap(quickwatch_t *qw, uint8_t a, uint8_t b)
 	qw->sig[a] = qw->sig[b];
 	qw->pin[b] = tp;
 	qw->sig[b] = ts;
+	// The receiver and the mini-scan stay on their channels
+	uint8_t *const idx[] = { &qw->at, &qw->reply_at, &qw->skip_at };
+	for (uint8_t i = 0; i < 3; i++) {
+		if (*idx[i] == a || *idx[i] == b) {
+			*idx[i] ^= a ^ b;
+		}
+	}
 	return true;
 }
 

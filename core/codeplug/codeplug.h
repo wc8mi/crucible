@@ -259,6 +259,12 @@ codeplug_source_t codeplug_written(void);
 bool codeplug_openfw_decode(const uint8_t *rec, channel_t *out);
 void codeplug_openfw_encode(const channel_t *ch, uint8_t *rec);
 
+// What makes a channel record the one a user sees, in 32 bits, never 0: its name, frequencies and mode. A number can be
+// given to another channel, this tells the two apart (radio-features.md 2.2d). codeplug_talk.c
+uint32_t codeplug_channel_id(const channel_t *ch);
+// The same for the VFO, which has no record: what it transmits and receives on, never 0
+uint32_t codeplug_vfo_id(uint32_t rx_hz, uint32_t tx_hz, uint8_t mode);
+
 #if CONFIG_DMR
 #define CODEPLUG_CONTACTS_MAX	1024
 #define CODEPLUG_LISTS_MAX	76	// RX group lists (listen lists)

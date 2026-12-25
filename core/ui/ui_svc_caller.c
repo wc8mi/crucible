@@ -12,7 +12,11 @@
 #include "codeplug/contact_name.h"
 #include "storage/storage.h"
 
+#if CONFIG_LAST_HEARD
+#define CALLER_CACHE 8	// the Last heard rows on a tall panel each ask for a name in every frame
+#else
 #define CALLER_CACHE 4
+#endif
 enum { NS_DMR, NS_NXDN };	// DMR and P25 share NS_DMR
 static struct {
 	uint32_t id;

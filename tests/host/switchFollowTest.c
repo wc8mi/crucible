@@ -94,6 +94,14 @@ int main(void)
 	CHECK(!switch_follow_check(&f, 1, 4, 8, true));
 	CHECK(switch_follow_step(&f, 4, 23000 + SWITCH_HOLD_MS + R) == SWITCH_CHECK);
 	CHECK(!switch_follow_check(&f, 1, 4, 8, true));
+	// PTT held for longer than all the retries take: none is used up, and the radio follows once it is let go
+	CHECK(switch_follow_step(&f, 6, 30000) == SWITCH_ASK);
+	for (unsigned i = 1; i <= 5 * SWITCH_FOLLOW_ASKS; i++) {
+		CHECK(switch_follow_step(&f, 6, 30000 + i * R) == SWITCH_CHECK);
+		CHECK(!switch_follow_check(&f, 1, 4, 8, false));
+	}
+	CHECK(switch_follow_step(&f, 6, 30000 + (5 * SWITCH_FOLLOW_ASKS + 1) * R) == SWITCH_CHECK);
+	CHECK(switch_follow_check(&f, 1, 4, 8, true));
 	// Across the clock's wrap
 	CHECK(switch_follow_step(&f, 2, 0xFFFFFF00u) == SWITCH_ASK);
 	CHECK(switch_follow_step(&f, 2, 0xFFFFFF00u + R) == SWITCH_CHECK);

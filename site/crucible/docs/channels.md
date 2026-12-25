@@ -21,6 +21,14 @@ the talk group or **FM**. Push letters to find a channel.
 
 The radio has space for 1024 channels.
 
+You cannot change the channel or the talk target while you hold **PTT** or while the radio transmits. The radio shows
+**Release PTT first** or **Transmitting, try again**. Release **PTT**, then push the key again.
+
+If a computer replaces or deletes the channel on the screen, the radio beeps at the first push of **PTT** and does not
+transmit. Release **PTT**, read the channel on the screen, then push **PTT** again. If a menu is open, return to the
+Home screen first.
+<!-- spec: docs/spec/radio-features.md -->
+
 ## The channel editor
 <!-- requires: CHANNEL_EDIT -->
 
@@ -228,211 +236,31 @@ selected rows are in a closed list. Click the list to open it.
 
 **Undo** removes all of the change. **Problems** examines the channels again.
 
-## Set the transmit power
-<!-- requires: PA_TUNE -->
-
-On some radios, you can set the transmit power values yourself. The radio keeps its factory values and does not
-change them. It uses your values in their place. The radios with this feature are in the features table.
-
-**WARNING:** An incorrect value can make the power amplifier too hot. This can cause permanent damage to the radio.
-
-**WARNING:** Too much power can be more than your license permits. You are responsible for the power and the
-frequencies that you transmit on.
-
-**CAUTION:** A change to the transmit power can cancel the warranty of the radio. Measure the power with a wattmeter
-and a dummy load after each change, before you use the radio on the air.
-
-Only one program at a time can use the port of the radio. Close all other programs that use the radio before you
-start, for example the manufacturer's CPS or a debug tool.
-
-1. Click **Read from Radio**.
-2. Open the **Radio** tab. Below **Connected Radio**, click **Power tuning…**.
-3. Read the warnings. Select **I understand these risks**, then click **Continue**.
-
-### Guided calibration
-
-The editor opens **Guided calibration** after the warnings. The radio determines the available controls.
-
-### Exact-frequency calibration
+## Saved transmit power values
 <!-- requires: PA_LEVEL_GUIDE -->
 
-With supported firmware, use **Guided power calibration** for one power level or all available levels.
-An adjustment applies only at the exact frequency shown.
-For example, at 446.000 MHz on a {{boards/md9600}}, you can adjust **−L** while **L**, **M**, **H**, **H+**, and VHF stay untouched.
-To keep other adjustments on the same frequency, use the same slot and frequency.
-The radio can keep up to three exact frequencies, and factory calibration stays read-only.
+The **Codeplug** page does not have **Power tuning** now. You cannot read or change saved power values on this site.
 
-1. Connect the wattmeter and dummy load. Set the radio to simplex FM without a transmit tone.
-2. If the wizard shows three slots, select an empty slot or the saved frequency you want to change.
-   Open **Saved adjustments** to see the levels and their saved drive values.
-   Choose the test frequency, tune the radio to it, and select **Verify radio frequency**.
-3. Choose **One level** or **All available levels**. Select **Start calibration**.
-   Optionally enter desired watts so the editor can suggest a drive after a nonzero result.
-4. Select **Prepare for manual PTT**.
-   Wait until the editor confirms **Ready for one test** with the drive step and time left.
-   Press and release PTT on the radio.
-   Select **Cancel test** to stop an armed test without a transmission.
-   Each temporary test ends after one transmission, timeout, disconnect, cancel, or frequency/mode change.
-5. Wait until the radio ends the test and the editor asks **What did the meter show?**.
-   Enter the watts and select **Record reading**.
-   - With a nonzero result and a watt target, select **Prepare test at drive …** beside the result.
-     This loads the suggested drive and arms one manual PTT test.
-     It never keys the radio or saves settings.
-   - If the meter reads 0 W, select **Check meter** to inspect the meter range, coax, and dummy load.
-     Then select **Retry** at the same drive.
-     The editor never increases drive automatically after a zero result.
-   - If you miss the meter value, select **Repeat missed reading** to arm another test at the same drive.
-6. Select **Review change** (or **Use reading and continue** for more levels) to preview the affected frequency
-   and levels.
-   If you replace a slot's saved frequency, confirm which values the radio will remove.
-   Select **Save to radio** and wait for readback confirmation.
-   **Cancel** leaves the saved values unchanged.
+If you saved values with **Power tuning** before, the radio continues to use them. An update of the firmware does
+not remove them. A radio without saved values uses its factory values.
 
-To revert a save, select **Undo last save** while the wizard is open.
-After a frequency replacement, tune back to the previous frequency first, then verify and save the undo.
-To restore factory power at the tuned frequency later, open **Guided power calibration** and verify the frequency.
-Select **Restore selected level** or **Restore all levels**, then review and save.
-To clear band-table overrides and return to factory tables, open **Advanced power table** and select **Back to factory**.
+A value that you saved for one exact frequency is in the settings of the radio. To remove these values, open
+**Settings > Advanced > Factory reset** on the radio.
 
-When the wizard does not show slots, the radio uses the slot for the tuned frequency or the first empty slot.
-To make room when all slots are in use, tune to a saved frequency, select **All available levels**, then
-review and save a restore.
+**CAUTION:** A factory reset also returns all other settings of the radio to their first values.
 
-#### Radios with one-transmission tests (older firmware)
+### Values from the power table
+<!-- requires: PA_TUNE -->
 
-On older {{boards/dm32}} and {{boards/dm36}} firmware without exact-frequency level slots, each range has its own
-profile. Current firmware uses **Guided power calibration** above and opens the power table directly from
-**Advanced power table**.
+A factory reset does not remove the values that you wrote in the power table. It also does not remove calibration
+profiles from old firmware. To remove them, connect the radio to a computer that has the Crucible source code. Then
+use this command:
 
-| Range | Default frequency |
-|---|---:|
-| 144–148 MHz | 146.000 MHz |
-| 430 MHz to below 440 MHz | 436.000 MHz |
-| 440–450 MHz | 446.000 MHz |
+`python3 tools/rfoundry_debug.py patune clear`
 
-1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
-2. Select a calibration range. Enter a frequency in that range.
-3. Set the radio to simplex FM at that frequency. Select **Start measurements**.
-4. Select **Prepare FM test**. Wait for the ready message.
-5. Within 30 seconds, press and hold the push-to-talk (PTT) button. Read the wattmeter when the value is steady.
-6. Release PTT. Enter the value in watts. Select **Record reading**.
-7. To measure again, select **Prepare FM test** again. To accept the result, select **Use this reading**.
-8. Review the power values. Select **Store calibration** to save the profile for this range.
+The command does not remove the values for exact frequencies. To remove all of the values, do the two procedures.
 
-The test value applies to the first transmission only. The next transmission uses the radio's usual power setting.
-Prepare a new test for each measurement.
-
-Aim for 1 W on **L** and 5 W on **H**, within your radio's limit. **M** aims halfway between your measured **L** and
-**H** in watts. For **-L**, seek the lowest reliable output. **H+** uses the highest verified drive. It can be the same
-as **H**. If you use a hotspot, the review screen lets you test **-L** in simplex DMR before you save.
-
-The radio uses the measured drive at your calibration frequency. It estimates drive at other frequencies in
-the same range from its factory data. Measure power at the frequencies you use. A saved profile takes priority
-over the power table in that range. **Remove calibration** clears the selected profile.
-**Back to factory** in the power table clears all profiles and power table changes.
-
-#### Radios with factory frequency points
-
-1. Connect the wattmeter to the radio. Connect the dummy load to the wattmeter.
-2. Select a band, a factory frequency, and a factory power row.
-3. Set the radio to simplex FM at the selected frequency. Select a power level that uses that row.
-4. Adjust the drive. Select **Review changes**. Select **Store in radio**.
-5. Press and hold PTT. Read the wattmeter when the value is steady. Release PTT.
-6. Adjust the drive again if necessary. To restore a row at this frequency, select **Use factory drive**. Review and
-   store the change.
-
-The drive stays in use after measurement. A percentage of factory drive does not specify a percentage of RF power.
-Use the wattmeter to check output at the frequencies and power levels you use.
-
-### Edit the power table
-
-In **Guided calibration**, select **Advanced power table**.
-
-1. Select the band. Write your values in the boxes.
-2. Click **Review changes**. Read the list of changes.
-3. Click **Store in radio**.
-4. Use a wattmeter and dummy load to measure the output at each power level after a change.
-
-The table has a row for each factory power row and a column for each frequency. Each box shows your value. The
-factory value is below the box. An empty box uses the factory value. Each row has the name of its power level and
-the factory name, for example **L (5 W)**. A factory name does not tell you the power of the row.
-
-Some radios show **Radio power levels** above **Factory calibration rows**. An entry in the upper group sets that
-level's drive directly. For a blank box the radio calculates the drive from its calibration and any row overrides
-in the lower group. The radio checks the order of the power levels before it stores changes.
-
-The values are drive steps, not watts. One step does not give the same change in power on each band or on each row.
-For example, the row with the name H (25 W) can give 20 W on one band and 15 W on the other band. A decrease of 8 steps can
-decrease the power by 20 % on one band and by 33 % on the other band. Measure the power after each change.
-
-| Rule | Result |
-|---|---|
-| A value outside the range of the band | The page does not let you store it. The range is above the table. |
-| At a frequency, a row that is not higher than the row above it | The page does not let you store it. |
-| At a frequency, a value in the first row that is less than the minimum of that row | The power level of that row does not transmit at that frequency. The page does not let you store it. The minimum is above the table. |
-| A factory value that does not obey a rule | The radio does not store a change to that band. Write a correct value in that box. |
-| The radio finds a problem with your values when it starts | The radio uses the factory values for that band. The band shows **Ignored**. |
-
-The page checks the values as the radio uses them: your value, or the factory value where the box is empty. It
-shows each box with a problem in red. Below the table, it tells you the problem in each box and the values that you
-can write in it. **Review changes** stays off while a band that you changed has a problem.
-
-**Set row** scales one row by a percentage of its factory drive steps. If the band has only one editable row, the
-**Factory drive (%)** slider does this for that row. Click **Apply** to fill the frequency boxes. You can then
-edit each box. The percentage sets the drive and the measured watts can change by a different amount.
-**Use factory values for this band** empties all of the boxes of the band.
-
-The radio calculates the drive of each power level from the rows. **Drive of each power level now** shows these
-values. They show the values in use now, not the values in the table. A level that cannot transmit at a frequency
-shows **does not transmit**.
-
-On some radios, the lowest power levels have a fixed drive. Your values do not change these levels. The page shows
-these levels as **Fixed**, and gives their numbers above the table.
-
-On some radios, a band has rows that no power level uses. A value in such a row does not change the power, so the
-radio does not accept it. The page shows these rows in gray with **not used**, and their boxes are off. The rows above
-and below such a row must still go up. A value that you load from a file into such a row shows as a problem. Empty
-that box.
-
-The {{boards/dm32}} and {{boards/dm36}} use the factory **Low**, **Mid**, and **High** drives on both bands.
-These are **L**, **M**, and **H**. **-L** follows **L** and **H+** follows **H** until you set a value.
-The letters do not specify watts.
-
-You can set a value for any of the five levels or any of the three calibration rows at each frequency. Use a
-wattmeter and dummy load to check the output after a change.
-
-To remove all of your values, click **Back to factory** and then **Back to factory** again. The radio then uses its
-factory values on all bands. The radio does not store a change while it transmits.
-
-### Keep your values in a file
-
-You can keep a copy of the power table in a file on your computer. Then you can put the table back after a
-firmware update or after **Back to factory**. Guided calibration profiles stay in the radio and are separate from
-the table file.
-
-1. Open **Power tuning…** and accept the warnings. If guided calibration opens, select **Advanced power table**.
-2. Below the table, click **Save to file**. The file has the values that are in the radio now, and the factory values
-   of the radio. It does not have changes that you did not store.
-
-To put the values back:
-
-1. Open **Power tuning…** and accept the warnings. If guided calibration opens, select **Advanced power table**.
-2. Click **Load from file…** and select the file. The values go into the boxes only. The radio does not get them yet.
-3. Click **Review changes**, then **Store in radio**.
-4. Measure the power on each level that changed.
-
-| The file | Result |
-|---|---|
-| Is for a different type of radio | The page does not load it. |
-| Has a different number of rows, or bands or frequencies that are not the same as the radio | The page does not load it. |
-| Has factory values that are not the factory values of this radio | The page shows a warning first. Click **Cancel**, or **Load anyway** to put the values in the boxes. |
-| Has a value outside the range | The page shows the value and an error. You cannot store it. |
-
-**WARNING:** Each radio has its own factory values. Values from a different radio can give too much power and cause
-damage. If you load them, measure each level with a wattmeter and a dummy load. Do this before you use the radio on the
-air.
-
-The page does not write the factory values from a file to the radio. Only your own values go to the radio.
+After you remove values, measure the power with a wattmeter and a dummy load.
 
 ## Set the keys
 <!-- requires: KEY_ASSIGN -->

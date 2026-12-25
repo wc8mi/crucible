@@ -306,8 +306,12 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
+#if CONFIG_LAST_HEARD
+bool ui_svc_last_heard(unsigned i, last_heard_t *out);	// radio_get_last_heard
+#else
 bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out);	// radio_get_scan_heard
-void ui_svc_scan_last_heard(uint16_t number);	// stop the zone scan on a channel it heard (radio_req_scan_heard)
+#endif
+void ui_svc_scan_last_heard(uint32_t number);	// stop the zone scan on a channel it heard (radio_req_scan_heard)
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
 // watch on the selected one. False: the radio can't watch this pair (today's radio core: two channels of one zone)
@@ -585,6 +589,7 @@ bool ui_svc_zone_offer_import(uint32_t serial, uint16_t zone);
 #define UI_HOLD_UPDOWN_FAST	1
 #define UI_HOLD_UPDOWN_NOTHING	2
 #define UI_HOLD_UPDOWN_QUICK_WATCH	3	// CONFIG_QUICK_WATCH builds only
+#define UI_HOLD_UPDOWN_LAST_HEARD	4	// CONFIG_LAST_HEARD builds only; settings.h SETTINGS_HOLD_LAST_HEARD
 // UI_SET_KNOB_HOME's values
 #define UI_KNOB_CHANNEL		0
 #define UI_KNOB_VOLUME		1

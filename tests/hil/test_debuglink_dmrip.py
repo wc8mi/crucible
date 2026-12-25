@@ -203,7 +203,7 @@ def test_dmrip_air_does_not_feed_link_watch(radio, pytestconfig):
     t_before = time.monotonic()
     L = radio.link
     L.request(LINK_HOLD, bytes([1]) + struct.pack("<H", 8))
-    L._held = False                     # close without letting go: the cable client is gone
+    L._held = L._hold_maybe = False   # close without letting go: the cable client is gone
     L.close()
     answered = 0
     with DebugLink(spec, dmrip_key=key.hex()) as air:

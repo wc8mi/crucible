@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The debug link over the air (docs/spec/debuglink.md 7): debug link frames to one radio as UDP datagrams over the DMR
 IP data path, through an IP gateway (a radio in USB network mode, or a bench IP gateway), and the replies back.
 
@@ -190,6 +191,8 @@ class DmripPort:
     """A debug link port over the air. timeout: how long one datagram's answer is waited for before it is sent again;
     tries: how often"""
 
+    before_send = None      # called for each datagram as it goes, True when it carries the request; raising stops it
+
     def __init__(self, spec, key, timeout=4.0, tries=4, sock=None):
         self.radio_id, self.addr = parse_spec(spec)
         self.key = bytes(key)
@@ -205,6 +208,8 @@ class DmripPort:
     # -- the datagrams --
     def _send(self, flags, counter, chunk, body):
         d = seal(self.key, flags, self.radio_id, self.nonce, counter, chunk, body)
+        if self.before_send:
+            self.before_send(not flags & F_HELLO)
         self.sock.sendto(d, self.addr)
         self.stats["sent"] += 1
 
@@ -260,7 +265,7 @@ class DmripPort:
             old = self.nonce
             try:
                 self.hello()
-            except DmripError:
+            except Exception:
                 self.nonce = old
                 raise
             if self.nonce == old:
@@ -275,9 +280,9 @@ class DmripPort:
         counter = self.counter
         parts, count, mask = {}, 0, 0
         for attempt in range(self.tries):
+            self._send(0, counter, mask if count else 0, frame_bytes)
             if attempt:
                 self.stats["resent"] += 1
-            self._send(0, counter, mask if count else 0, frame_bytes)
             end = time.monotonic() + self.timeout
             while True:
                 m = self._recv(end)

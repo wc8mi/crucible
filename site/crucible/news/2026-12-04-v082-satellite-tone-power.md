@@ -17,7 +17,8 @@ image that it has (Normal or Hotspot).
 - **{{boards/dm32}}: 500 mW from the radio's own calibration.** Some radios were too weak at 500 mW for a hotspot to
   hear. Now 500 mW gives about 0.6 to 0.75 W on each radio.
 - **{{boards/dm32}}: power tuning.** The Codeplug Editor's **Power tuning** now works on this radio. A restore of a
-  backup keeps the power tuning of the radio.
+  backup keeps the power tuning of the radio. (Update: the website no longer has **Power tuning**. See
+  [Saved transmit power values](https://tinker.wc8mi.net/crucible/docs/channels.html#saved-transmit-power-values).)
 - **{{boards/md9600}}: no buzz from the external speaker.** During a DMR transmission at high power, the external
   speaker could buzz. Now the speaker amplifier stays off while you transmit.
 

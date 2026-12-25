@@ -93,8 +93,10 @@ WEAK void ui_svc_t3_dial(const char *digits) { (void)digits; }
 WEAK bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len) { (void)gw; (void)out; (void)len; return false; }
 #endif
 WEAK bool ui_svc_scan_skip(void) { return false; }
-WEAK void ui_svc_scan_last_heard(uint16_t number) { (void)number; }
-#if CONFIG_SCAN
+WEAK void ui_svc_scan_last_heard(uint32_t number) { (void)number; }
+#if CONFIG_LAST_HEARD
+WEAK bool ui_svc_last_heard(unsigned i, last_heard_t *out) { (void)i; (void)out; return false; }
+#elif CONFIG_SCAN
 WEAK bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out) { (void)i; (void)out; return false; }
 #endif
 WEAK bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel) { (void)ref; (void)sel; return false; }
@@ -527,7 +529,7 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 #if CONFIG_QUICK_WATCH
 		max = (int32_t)UI_HOLD_UPDOWN_QUICK_WATCH;
 #endif
-		if (value < 0 || value > max)
+		if ((value < 0 || value > max) && !(CONFIG_LAST_HEARD && value == UI_HOLD_UPDOWN_LAST_HEARD))
 			return false;
 		hold_updown = value;
 		return true;

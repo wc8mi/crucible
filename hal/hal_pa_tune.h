@@ -2,8 +2,7 @@
 // Copyright (c) 2026 David Behnke
 // Transmit power tuning: a person's own values for the board's power amplifier drive, used in place of the factory
 // calibration and stored apart from it. The factory values are only read, never written. The debug link reads and
-// writes the tuning (PATUNE, docs/spec/debuglink.md 3.31) and the Codeplug Editor shows factory and own values side
-// by side. Optional: board.pa_tune is NULL on a radio without it (docs/feature-matrix.md).
+// writes the tuning (PATUNE, docs/spec/debuglink.md 3.31). Optional: board.pa_tune is NULL on a radio without it (docs/feature-matrix.md).
 //
 // The board owns everything about its amplifier: what a row is, the frequency points, the unit, the range a value may
 // take and how the rows become the drive of each power level. The core only carries the values. The board checks every

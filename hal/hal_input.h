@@ -51,6 +51,7 @@ typedef enum {
 	ACT_QUICK_WATCH,	// Quick Watch ↔ Channel view (CONFIG_QUICK_WATCH)
 	ACT_PIN_QUICK_WATCH,	// Pin this channel to Quick Watch (CONFIG_QUICK_WATCH); unpin is the slot menu
 	ACT_VIEW,		// View pick list (CONFIG_QUICK_WATCH)
+	ACT_LAST_HEARD,		// the Last heard list (CONFIG_LAST_HEARD)
 	ACT_COUNT
 } input_action_t;
 

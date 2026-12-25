@@ -9,6 +9,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_screens.h"
+#include "ui_last_heard.h"
 #if CONFIG_THEME_PACKS
 #include "theme_pack.h"
 #endif
@@ -2432,7 +2433,9 @@ static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y
 }
 #endif
 
-#if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST
+// The callers: caller_callsign_rest below, and the heard list, which CONFIG_LAST_HEARD leaves out
+#if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || \
+	(CONFIG_HEARD_LIST && (!CONFIG_LAST_HEARD || (CONFIG_QUICK_WATCH && GFX_MAX_ROWS > 64)))
 // A callsign: letters and a digit, capitals, 3 to 10 of them with what follows a slash
 static bool ui_is_callsign(const char *s, const char *end)
 {
@@ -3351,7 +3354,7 @@ static bool sb_aprs_last(sbuf_t *b, const radio_view_t *v, const ui_state_t *s)
 }
 #endif
 
-#if CONFIG_HEARD_LIST
+#if CONFIG_HEARD_LIST && !CONFIG_LAST_HEARD
 // ---- the last stations heard on a digital channel, newest first, each once (until the radio is turned off)
 static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len);
 
@@ -3598,6 +3601,46 @@ static bool __attribute__((noinline)) draw_heard(const radio_view_t *v, const ui
 		fit_end(sm, name, room - x, fit, sizeof fit);
 		gfx_text(sm, x, y, fit, ui_col.fg);
 	}
+	return true;
+}
+#endif
+
+#if CONFIG_HEARD_LIST && CONFIG_LAST_HEARD
+// ---- the newest of the Last heard list, on every channel but AM and broadcast ones. False: nobody yet, or a display
+// with room for one line only (Home's own line says more)
+#if CONFIG_MDC1200_RX
+static bool mdc_channel(const radio_view_t *v);
+#endif
+
+static bool __attribute__((noinline)) draw_heard(const radio_view_t *v, const ui_state_t *s, int y)
+{
+	const font_t *sm = ui_layout.small;
+	int bottom = y + ui_layout.activity_h;
+	if (ui_layout.activity_h < 2 * sm->h || ui_lh_count() == 0)
+		return false;
+	// FM's own lines say what the list does not: the squelch is open, or who sent the last MDC ID
+	if (v->ch.mode == RADIO_MODE_FM && (v->monitor
+#if CONFIG_MDC1200_RX
+					    || (mdc_channel(v) && v->mdc.last_ms != 0)
+#endif
+					    ))
+		return false;
+#if CONFIG_APRS_RX
+	// A mode whose idle line named the last APRS message keeps it, above the stations
+	if (v->ch.mode != RADIO_MODE_DMR && v->ch.mode != RADIO_MODE_YSF) {
+		char line[48], cut[48];
+		sbuf_t b;
+		sb_init(&b, line, sizeof line);
+		if (sb_aprs_last(&b, v, s)) {
+			gfx_text_fit(sm, line, gfx_width(), cut, sizeof cut);
+			gfx_text(sm, 0, y, cut, ui_col.dim);
+			y += sm->h;
+		}
+	}
+#else
+	(void)s;
+#endif
+	ui_lh_draw_rows(y, bottom, false);
 	return true;
 }
 #endif
@@ -4285,7 +4328,7 @@ static __attribute__((noinline)) void activity_other(const radio_view_t *v, cons
 		}
 #endif
 #if CONFIG_HEARD_LIST
-		if (v->ch.mode != RADIO_MODE_FM && !v->am && !v->bcast && draw_heard(v, s, y))
+		if ((CONFIG_LAST_HEARD || v->ch.mode != RADIO_MODE_FM) && !v->am && !v->bcast && draw_heard(v, s, y))
 			break;
 #endif
 #if CONFIG_DMR
@@ -4765,6 +4808,7 @@ static void draw_air_call(const radio_view_t *v, const ui_state_t *s, const air_
 #endif
 
 #if CONFIG_SCAN
+#if !CONFIG_LAST_HEARD
 // One entry, two lines: the channel, then its latest talker and talkgroup where known
 static void draw_scan_heard_row(const radio_scan_heard_t *e, int y, bool focus)
 {
@@ -4795,11 +4839,22 @@ static void draw_scan_heard_row(const radio_scan_heard_t *e, int y, bool focus)
 	call_line(f, call_line(f, y, channel, fg), who, sub);
 }
 
+#endif
+
 static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	gfx_clear(ui_col.bg);
 	int y = draw_top_as(v, RS_IDLE, s, NULL, TR(HUB_VALUE_SCANNING, "Scanning"), NULL, true) + 2;
+#if CONFIG_LAST_HEARD
+	unsigned n = ui_lh_count();
+	if (y + 3 * L->small->h <= L->hint_y)
+		y = call_line(L->small, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
+	if (n != 0)
+		ui_lh_draw_rows(y, L->hint_y, true);
+	else
+		call_line(L->small, y, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"), ui_col.dim);
+#else
 	unsigned n = ui_scan_heard_count(v), sel = ui_scan_heard_row(v, s->scan_sel);
 	if (n != 0) {
 		int rh = 2 * L->small->h;
@@ -4813,8 +4868,14 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 				draw_scan_heard_row(&e, y, i == sel);
 		}
 	}
+#endif
 	ui_draw_banner(s);
+#if CONFIG_LAST_HEARD
+	const char *hint = ui_lh_selected() != 0 ? TR(SCAN_HINT_OK_GO, "OK Go  Back stop") :
+		n != 0 ? TR(LASTHEARD_HINT_SCAN, "OK List  Back stop") :
+#else
 	const char *hint = n != 0 ? TR(SCAN_HINT_OK_GO, "OK Go  Back stop") :
+#endif
 		TR(DUAL_HINT_OPTIONS, "# options  Back stop");
 	ui_draw_bottom(s, s->locked ? home_hint(v, s) : hint);
 }

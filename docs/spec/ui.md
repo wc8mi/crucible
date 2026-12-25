@@ -541,7 +541,8 @@ whose page has the rest on keys of its own from 1 (`menu_slot`). The menu's fram
 | 9 7 | Zones/Chs Received, while one waits | |
 
 The Hub: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings, 8 APRS heard, 9 Last caller on a
-radio without CONTEXT. APRS heard is there so a station heard is two levels deep and its page three.
+radio without CONTEXT. APRS heard is there so a station heard is two levels deep and its page three. View (`CONFIG_QUICK_WATCH`) and Last
+heard (`CONFIG_LAST_HEARD`) come after these, so no number moves.
 
 | What | How |
 |---|---|
@@ -616,6 +617,7 @@ VFO frequency, #25; set to the zone, they step it in the VFO too; set to Channel
 | Fast step | one step, on the release | one step | one step each (the key repeat time) |
 | Nothing | one step, on the release | nothing | nothing |
 | Quick Watch (`CONFIG_QUICK_WATCH`) | one step, on the release | toggles Channel ↔ Quick Watch (same as the assignable Quick Watch key) | nothing |
+| Last heard (`CONFIG_LAST_HEARD`) | one step, on the release | opens the Last heard page (`ui_last_heard.c`, [radio-features.md](radio-features.md) 2.2b) | nothing |
 
 The hold rule applies on Home only (the bottom of the stack, no frequency being typed) and to the arrows only: the knob
 steps as before, a typed frequency is cancelled and stepped as before, and the menus repeat as before. A tap while
@@ -792,7 +794,8 @@ function:
 | Display toggle (41) | DISPLAY_TOGGLE (debug link key action 65, `rfoundry_debug.py` "display_toggle"): triggers an early normal screen timeout (`ui_backlight.c`). On a lit or dim screen (even when Backlight Dim/Off is Never or a `/dim` choice), darkens the screen and keypad light at once without interrupting audio, voice prompts, scan, volume, or channel. While a playing call, open squelch, TX, satellite pass, or RSSI graph holds the screen on, stays lit as the normal timeout would. On a dark screen, wakes at normal brightness and restarts the normal timeout without running any command, and key release does not darken again. With keys locked, wakes a dark screen (also one kept off by Until pressed, which stays locked) and shows the unlock hint on a lit screen. Offered on press, hold, and home keys on every radio. Settings > Display > Screen off key on Until pressed keeps the screen off until this key is pressed again ([radio-features.md](radio-features.md) 5.3). | yes | yes |
 | Quick Watch (42) | QUICK_WATCH (debug link key action 66, `rfoundry_debug.py` "quick_watch"): toggles Channel ↔ Quick Watch ([radio-features.md](radio-features.md) 2.2a). No default. Offered only in builds with `CONFIG_QUICK_WATCH`. Allowed on press, hold, and home keys. | yes | yes |
 | Pin to Quick Watch (43) | PIN_QUICK_WATCH (action 67, "pin_quick_watch"): pin the Channel-view channel. Already pinned shows "Already in slot N". Unpin is Clear slot in the Quick Watch slot menu. No default. `CONFIG_QUICK_WATCH` only. | yes | yes |
-| View (44) | VIEW (`KEYFN_COUNT` 45; action 68, "view"): opens the view pick list. No default. `CONFIG_QUICK_WATCH` only. | yes | yes |
+| View (44) | VIEW (action 68, "view"): opens the view pick list. No default. `CONFIG_QUICK_WATCH` only. | yes | yes |
+| Last heard (45) | LAST_HEARD (action 69, "last_heard"): opens the Last heard page, and closes it again ([radio-features.md](radio-features.md) 2.2b). No default. `CONFIG_LAST_HEARD` only. | yes | yes |
 
 A board with `hal_display_t.set_clock_slow` offers Settings > Display > LCD clock at 18 MHz (default) and 4.5 MHz. The choice persists in the settings store; a new, legacy, invalid or reset record selects 18 MHz. The board changes only display transfers while holding its bus lock and restores the bus configuration before another device uses it. `hal_display_t.request_reset` reinitializes the panel and redraws the frame at the selected speed.
 
@@ -1234,6 +1237,10 @@ drawn whole in the caller color.
 | Each station once | By ID, or by callsign: `N1ABC` heard by YSF and by DMR is one row. Two contacts whose names share a first word that isn't a callsign stay two. An NXDN ID is never the DMR or P25 ID of the same number |
 | A call that says less | The row keeps the name when the same ID comes back without one |
 | Kept | In RAM until power-off; a channel, zone or mode change keeps it |
+
+With `CONFIG_LAST_HEARD` as well, Home draws the newest entries of the radio-wide list instead, by its rules
+([radio-features.md](radio-features.md) 2.2b): one entry per caller and talkgroup, calls not played included, on FM
+channels too.
 
 ### Home's colors
 

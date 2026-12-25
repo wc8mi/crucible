@@ -11,6 +11,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "screen_drawn.h"
 #include "settings/settings.h"
 #include "aprs/aprs.h"
 #include "aprs/aprs_host.h"
@@ -321,9 +322,10 @@ void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 uint16_t codeplug_channel_count(void) { return 2; }
+static bool chan_gone;	// channel 1 was deleted
 bool codeplug_channel(uint16_t n, channel_t *out)
 {
-	if (n == 1) {
+	if (n == 1 && !chan_gone) {
 		*out = chan;
 		return true;
 	}
@@ -579,7 +581,15 @@ static void test_beacon_on_air(void)
 	}
 	// preamble 300 ms = 45 flags: the first frame bit starts after 360 symbols
 	CHECK(hw.nbits > 45u * 8u && hw.level == APRS_LEVEL_DEFAULT);
+	// On air the channel stays as it is: a change is refused, not kept for later, and the beacon goes on
+	run(25);
+	uint8_t refused = sm.view.refused_seq;
+	CHECK(sm.view.locked == RADIO_LOCK_TX);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.refused_seq == (uint8_t)(refused + 1) && sm.view.state == RS_TX && hw.keyed && hw.tx_hz == APRS_HZ);
 	wait_idle();
+	run(25);
+	CHECK(sm.view.locked == RADIO_LOCK_NONE && sm.view.zone_pos == 0);
 	CHECK(hw.stops == 1 && hw.tx_off_calls == 1 && !hw.keyed && hw.rx_hz == CH_HZ && sm.view.state == RS_IDLE);
 	aprs_view_t v;
 	aprs_get_view(&v);
@@ -656,6 +666,25 @@ static void test_busy_channel(void)
 	hw.noise_on_aprs = 120;
 	run(20u * 1000u);	// tried again after the retry wait
 	CHECK(hw.starts == 1);
+}
+
+// A beacon still listening gives way to a channel change
+static void test_listening_beacon_gives_way(void)
+{
+	reset();
+	zone.count = 2;
+	zone.channels[1] = 2;
+	radio_sm_init(&sm, now);
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(61u * 1000u);
+	CHECK(hw.rx_hz == APRS_HZ && hw.tx_calls == 0 && sm.aprs_phase != 0 && sm.view.locked == RADIO_LOCK_NONE);
+	uint8_t refused = sm.view.refused_seq;
+	req(RREQ_CH_STEP, 1);
+	run(100);
+	CHECK(sm.view.refused_seq == refused && sm.view.channel_number == 2 && hw.rx_hz == CH2_HZ && hw.tx_calls == 0);
+	zone.count = 1;
 }
 
 #if CONFIG_REPEATER_OPERATION
@@ -2860,7 +2889,100 @@ static bool mdc_sent(uint8_t arg, uint16_t id)
 	return hw.space == 1800 && hw.nbits == n && memcmp(hw.tones, want, sizeof(want)) == 0;
 }
 
+// The ID at the end of a transmission: PTT is up, the radio still transmits. The channel changes only after it
+static void test_mdc_ends_before_channel_change(void)
+{
+	mdc_channel(CODEPLUG_ANI_POST, 0x1A2B);
+	zone.count = 2;
+	zone.channels[1] = 2;
+	radio_sm_init(&sm, now);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(sm.view.state == RS_TX && hw.keyed && sm.view.locked == RADIO_LOCK_TX);
+	CHECK(mdc_sent(MDC1200_ARG_PTT_POST, 0x1A2B));
+	uint8_t refused = sm.view.refused_seq;
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.refused_seq == (uint8_t)(refused + 1) && sm.view.channel_number == 1 && hw.keyed);
+	run(600);
+	CHECK(sm.view.state != RS_TX && sm.view.locked == RADIO_LOCK_NONE && sm.view.channel_number == 1);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.channel_number == 2 && sm.view.refused_seq == (uint8_t)(refused + 1));
+	zone.count = 1;
+}
+
 static void set_roger(radio_settings_t *s) { s->roger_beep = true; }
+
+#if CONFIG_QUICK_WATCH && CONFIG_SCAN
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
+// PTT again during the ID at the end, in Quick Watch: the transmission goes on, on the channel loaded. A slot swap on air
+// is refused, and the channel deleted meanwhile is gone only for the press after it
+static void test_mdc_quickwatch_ptt_again(void)
+{
+	enum { SAME, SWAPPED, DELETED, CASES };
+	for (int then = 0; then < CASES; then++) {
+		mdc_channel(CODEPLUG_ANI_POST, 0x1A2B);
+		zone.count = 2;
+		zone.channels[1] = 2;
+		radio_sm_init(&sm, now);
+		req2(RREQ_QUICKWATCH, RQW_PIN_CH, 1);
+		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (1u << 8)), 2);
+		req(RREQ_SCAN, RSCAN_QUICK);
+		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_MARKER | (1u << 9)), 0);
+		run(100);
+		CHECK(sm.view.scan == SCAN_QUICK && sm.view.channel_number == 1 && sm.quickwatch.at == 0);
+		int tx = hw.tx_calls, off = hw.tx_off_calls;
+		req(RREQ_PTT, 1);
+		run(500);
+		CHECK(hw.tx_calls == tx + 1 && hw.tx_hz == CH_HZ);
+		req(RREQ_PTT, 0);
+		run(50);
+		CHECK(sm.view.state == RS_TX && hw.keyed && hw.starts == 1 && mdc_sent(MDC1200_ARG_PTT_POST, 0x1A2B));
+		if (then == SWAPPED) {
+			req2(RREQ_QUICKWATCH, RQW_SWAP, 0u | (1u << 8));
+			CHECK(sm.quickwatch.at == 0 && sm.quickwatch.pin[0].number == 1 && sm.view.channel_number == 1);
+		} else if (then == DELETED) {
+			chan_gone = true;
+			cp_serial++;
+		}
+		req(RREQ_PTT, 1);
+		run(50);
+		CHECK(hw.tx_calls == tx + 1 && hw.tx_off_calls == off && sm.view.state == RS_TX && sm.ptt && !sm.deny_led);
+		req(RREQ_PTT, 0);
+		run(600);
+		CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_off_calls == off + 1);
+		// The next press: on the marked channel, once
+		if (then == DELETED) {
+			req(RREQ_PTT, 1);
+			run(50);
+			CHECK(hw.tx_calls == tx + 1 && !sm.ptt && !hw.keyed && sm.deny_led);
+			req(RREQ_PTT, 0);
+			run(50);
+			req2(RREQ_QUICKWATCH, RQW_MARKER, 1);
+		} else if (then == SWAPPED) {
+			req2(RREQ_QUICKWATCH, RQW_SWAP, 0u | (1u << 8));	// off air the same swap is taken
+		}
+		int calls = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(100);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == calls + 1 && hw.tx_hz == (then == SAME ? CH_HZ : CH2_HZ));
+		req(RREQ_PTT, 0);
+		run(600);
+		CHECK(sm.view.state != RS_TX && !hw.keyed && sm.quickwatch.reply_at == (then == DELETED ? 1 : 0));
+		req(RREQ_SCAN, RSCAN_STOP);
+		if (then == DELETED) {
+			chan_gone = false;
+			cp_serial++;
+		}
+	}
+}
+#endif
 
 // The radio-wide ID: FM channels without one of their own send it when the setting says; a channel with its own ID
 // keeps its own timing; no ID, nothing
@@ -3337,8 +3459,12 @@ int main(void)
 #if CONFIG_DTMF
 	test_mdc_dtmf_handoff();
 #endif
+	test_mdc_ends_before_channel_change();
 	test_mdc_radio_wide();
 	test_mdc_roger();
+#if CONFIG_QUICK_WATCH && CONFIG_SCAN
+	test_mdc_quickwatch_ptt_again();
+#endif
 #if CONFIG_APRS_RX
 	test_mdc_decode();
 #endif
@@ -3349,6 +3475,7 @@ int main(void)
 	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+	test_listening_beacon_gives_way();
 #if CONFIG_REPEATER_OPERATION
 	test_repeater_operation_during_aprs();
 #endif

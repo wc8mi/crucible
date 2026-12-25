@@ -25,11 +25,15 @@ slot list does nothing. Signal bars use style A with fading history; only a real
 matching tone, or FM with no tone open for one second) raises history and Last heard, including a decoded call the
 radio does not play. Noise on FM still opens the speaker and can hold the scan. On a tall display, **Down** past the
 last slot (or **Add channel...**) opens the **Last heard** list under the slots. On a 128×64 display, **Down** past
-the last slot (or **Add channel...**) opens **Last heard** as a second page. **Back**, or **Up** from the top of that list, returns to the
+the last slot (or **Add channel...**) opens **Last heard** as a second page. **Back** returns to the
 slots. **OK** on a slot still opens its menu. **Talk here** stays in Quick Watch and tunes that channel, including a
-channel that is no longer in a slot. **Pin to slot** appears when a slot is free. On 160×128 the view shows one
+channel that is no longer in a slot. **Pin to slot** appears when a slot is free. On a radio with the radio-wide [Last heard](#last-heard) list, **Down** past
+the last slot opens that list on every display size. Highlight a call and press **#** for this menu, or hold **OK** on
+a radio without **#**. On 160×128 the view shows one
 **Heard** line. On 160×120 the view keeps the bars and the PTT line and leaves the Heard line out. PTT does not
-transmit when no slot is filled, while you pick a channel, or while Last heard has the cursor.
+transmit when no slot is filled, while you pick a channel, or while Last heard has the cursor (on the radio-wide list,
+while a Last heard call is highlighted). While you hold **PTT** or the radio is transmitting, the marked slot cannot be
+changed.
 When a slot holds a call, a colour screen shows the caller large, with one detail line that changes about every
 two seconds. The line shows the fields that call provides and skips empty ones. If only one field is left, that
 field stays. A new call starts that line at the first field again. When the call has no callsign, the large text is
@@ -102,6 +106,10 @@ receive screen while a call plays. Starting a new zone scan clears the list.
 | **OK** | While the list is on the screen, stops the scan and goes to the selected channel. On DMR, the talk target is also the talkgroup heard there, until you change the channel or press **Back**. Nothing is transmitted |
 | **Back** | Stops the scan |
 
+On a radio with the radio-wide [Last heard](#last-heard) list, the scan shows that list instead. It also has calls from
+other channels and zones, and a new scan does not clear it. **OK** on such a call gives an error beep, and the scan goes
+on. **OK** with nothing selected opens the full list.
+
 A new call does not move your selection to a different entry. To stop on the newest channel without its talkgroup,
 open the scan actions and select **Go to last heard channel**.
 
@@ -109,7 +117,7 @@ open the scan actions and select **Go to last heard channel**.
 
 | Key | Does |
 |---|---|
-| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits |
+| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits. If the scan has held on another channel since it started, the first press only returns to the start, and the next press transmits. If the starting channel is no longer in the codeplug, the radio beeps and does not transmit |
 | **#** or **P2** (as shown) | Opens the scan actions |
 | **Back** | Stops the scan |
 | Changing channel, zone or VFO yourself | Ends the scan where you put it |
@@ -128,6 +136,37 @@ The scan actions:
 A noisy channel takes two presses this way (**#**, then **1**). Set a side key to **Scan skip** in
 [Settings > Keys](17-settings.md), on its press or its long press, and one press does what action 1 does.
 With no scan running the key only says "Not scanning".
+
+## Last heard
+
+**Last heard** lists the last 20 calls the radio decoded, the newest first, whatever channel, zone or mode they came on.
+Which radios have the list is in the [feature matrix](../feature-matrix.md). To open the list, use any of these:
+
+- **Last heard** at the end of the main menu
+- a key set to **Last heard** in [Settings > Keys](17-settings.md)
+- holding **Up** or **Down**, with **Settings > Keys > Hold Up/Down** set to **Last heard**
+
+<img src="../ux/screens/160x120i5/last_heard.png" width="200" alt="The Last heard list">
+
+Each call shows the channel's number in its zone, the caller and how long ago. The second line shows the mode, the talkgroup
+and the channel's codes. **ENC** marks an encrypted call. A caller has one entry for each talkgroup, and a new call moves the
+entry to the top. An FM channel has one entry with the channel's name. The list also has calls that the radio did not
+play. The list is empty after the radio is turned off.
+
+| Key | Does |
+|---|---|
+| **Up**, **Down**, the knob | The first press highlights the newest call, then the highlight moves. The title shows the zone of the highlighted call |
+| **PTT**, nothing highlighted | Talks as usual. Opening the list changes nothing |
+| **PTT**, a call highlighted | Does not transmit. The bottom line says why, for example **Other channel** or **Press Back first** |
+| **#** (hold **OK** on a radio without **#**) | Opens **Pin to slot** for the highlighted call, and **Talk here** in Quick Watch |
+| **Back** | Closes the list and ends the highlight |
+
+The highlight stays on its call when new calls arrive. The highlight ends after 30 seconds without a key press or a call from that
+caller or talkgroup. If you press **PTT** in the second after that, the radio shows **Row timed out** and does not
+transmit.
+
+If you press **PTT** right after another key, the radio finishes that key's action first. If that takes longer than half a second,
+the radio shows **Press PTT again**.
 
 ## Dual watch
 
@@ -235,7 +274,7 @@ starts no talk back and is not listed under the panes.
 ### Talk on B
 
 Press **#**, **1** ("Talk on B", or **#**, **#**, **1** when a VFO pane is selected with **VFO keys** on **Shortcuts**). B is now the selected channel. On a radio with a Left / Right pair, **Right** selects B and **Left** selects A. A press of the **A/B** key
-switches, and so does any side key set to **A/B** (Settings > Keys). With dual watch off, the **A/B** key only says "Turn on dual watch first". Hold **PTT** to talk. The watch goes on after you let go.
+switches, and so does any side key set to **A/B** (Settings > Keys). With dual watch off, the **A/B** key only says "Turn on dual watch first". Hold **PTT** to talk. The watch goes on after you let go. You cannot change sides while you hold **PTT** or while the radio is transmitting.
 
 <img src="../ux/screens/160x120i5/home_dual_on_b.png" width="200" alt="Dual watch Home with B selected">
 

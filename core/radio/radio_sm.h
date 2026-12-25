@@ -12,6 +12,9 @@
 #include <stdbool.h>
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
+#if CONFIG_LAST_HEARD
+#include "radio/key_order.h"
+#endif
 #include "radio/scan.h"
 #if CONFIG_QUICK_WATCH
 #include "radio/quickwatch.h"
@@ -301,6 +304,9 @@ typedef enum {
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
 	RREQ_PA_KEEPALIVE,
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
+	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted (its serial), 0 none; arg = the answer's view.lh_ack
+	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h)
+	RREQ_SHOWN,		// radio_req_shown: arg = channel number, arg2 = its radio_talk_id()
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -329,6 +335,9 @@ typedef struct {
 #endif
 	int32_t arg;
 	uint32_t arg2;
+#if CONFIG_LAST_HEARD
+	key_order_t keys;	// RREQ_PTT, the tone burst requests and RREQ_KEYS_DONE: the keys before it
+#endif
 #if CONFIG_AIR
 	union {
 		radio_p25_settings_t p25;
@@ -366,6 +375,7 @@ typedef struct {
 // home channel's while a detour runs
 typedef struct {
 	bool valid;
+	uint32_t ch_id;			// view.ch_id then: another record keeps nothing
 	bool temp_power, temp_squelch;
 	uint8_t power, squelch, temp_ts;
 	uint8_t bw, mode, color_code, timeslot;
@@ -415,7 +425,32 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
-#if CONFIG_SCAN
+	radio_shown_t shown;		// radio_req_shown: the talk channel the screen last drew (talk_shown)
+#if CONFIG_LAST_HEARD || CONFIG_VOX
+	bool vox_refused;		// VOX was refused: not again before the voice stops
+#endif
+#if CONFIG_LAST_HEARD
+	last_heard_t lh[LAST_HEARD_MAX];	// the Last heard list, newest first (last_heard.h)
+	volatile uint32_t heard_seq;	// seqlock for radio_get_last_heard (even = stable)
+	uint32_t lh_next;		// serials given
+	uint32_t lh_live;		// the entry of the call being received, always lh[0]; 0: none
+	uint32_t lh_clamp_ms;		// when the ages were last held (last_heard_clamp)
+	last_heard_t lh_row;		// the entry highlighted, as it was then; serial 0: none
+	uint32_t lh_row_ms;		// ... its last activity
+	uint32_t lh_row_cp;		// ... the codeplug_serial() lh_row_ok was found with
+	bool lh_row_ok;			// ... its channel is still in the codeplug
+	uint32_t lh_gone_ms;		// a highlight ended by itself then, 0: none did
+	radio_req_t key_wait;		// a press that waits for the keys before it (key_waits)
+	uint32_t key_wait_ms;		// ... since then
+	uint16_t keys_done;		// the key events the UI has handled
+	uint8_t key_lost, key_ack;	// key_order_t lost: the newest known, and the one a refusal has answered for
+	bool key_waits;
+#if CONFIG_DMR
+	uint16_t key_wait_ch;		// the channel then, and the talk target its reply window gave (0: no window)
+	uint32_t key_wait_reply;
+#endif
+	bool key_refused;		// the PTT held now was refused
+#elif CONFIG_SCAN
 	radio_scan_heard_t heard[RADIO_SCAN_HEARD_MAX];	// view.scan_heard's entries, in its order
 	volatile uint32_t heard_seq;	// seqlock for radio_get_scan_heard (even = stable); avoids a second BSS copy
 #endif
@@ -464,7 +499,6 @@ typedef struct {
 	uint8_t temp_ts;		// a timeslot chosen for now (RREQ_DMR_TS), 0 = none
 	uint32_t base_rx_hz;		// the channel's own frequencies: talkaround and reverse (view.split) start from them
 	uint32_t base_tx_hz;
-	uint8_t ts_pending;		// RREQ_DMR_TS that came during a transmission without PTT: applied at its end
 	uint8_t board_mode;		// radio_mode_t the board was last put in
 	uint8_t vol_step;		// the volume step of a radio without a knob
 	int8_t vol_override;		// the debug link's step over the knob, -1 = none
@@ -473,6 +507,8 @@ typedef struct {
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
+	bool key_down;			// the PTT key (or a host's) itself, also when the press was refused or timed out
+	bool key_host;			// ... a host audio session's
 	bool host_audio;		// this PTT is a host audio session's (USRP): its audio, not the microphone
 	uint32_t host_pushes;		// the host's audio pushes last seen, and when they last moved (the watchdog)
 	uint32_t host_push_ms;
@@ -536,6 +572,7 @@ typedef struct {
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
+	bool air_apply_due;		// the engine is to take the channel's settings, once PTT no longer names the channel
 	bool air_permit_due;		// a PTT transmission: the talk permit plays when its voice goes on air
 	bool air_played;		// the reception showing played: the call end tone when it ends
 	uint32_t air_hold_ms;		// when the talk permit hold before keying began (CAP_BEEP_NOT_ON_AIR); 0: none
@@ -582,7 +619,11 @@ typedef struct {
 	uint32_t fm_open_ms;		// when continuous FM RS_RX with no RX tone began (0 = quiet / gap)
 #if CONFIG_SCAN
 	scan_t scan;
+	uint16_t scan_origin_ch;	// SCAN_ZONE: the number of the channel it started on (scan.origin_pos)
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
+#if CONFIG_DUAL_WATCH
+	uint16_t dual_ch[2];		// ... their numbers when the pair was set (0: the VFO)
+#endif
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on
 #if CONFIG_QUICK_WATCH
@@ -664,7 +705,7 @@ typedef struct {
 #endif
 #if CONFIG_SIG_TONES
 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
-	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
+	uint8_t fm_pre_go;		// the held-back press keys: 1 = the tone has played (key now), 2 = key without waiting
 #endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
@@ -832,6 +873,7 @@ typedef struct {
 	bool roam_shown;		// a survey round is away: the screens keep showing the site it left
 	channel_t roam_shown_ch;	// ... that site's channel
 	uint16_t roam_shown_pos, roam_shown_number;
+	uint32_t roam_shown_id;
 #endif
 #if CONFIG_DMR_EMERGENCY
 	bool em_keyed;			// the emergency hot mic keyed the transmitter (not PTT)
@@ -922,6 +964,8 @@ static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_
 #if CONFIG_AIR
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif
+// Whether PTT is held or the radio transmits: requests that change the channel or the talk target are refused
+bool radio_sm_target_locked(const radio_sm_t *sm);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 #if CONFIG_AIR
 // Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.

@@ -581,6 +581,20 @@ static void test_rigctl(void)
 	CHECK(strcmp(rig(&a, "M USB 2400\n"), "RPRT -1\n") == 0);
 	CHECK(strcmp(rig(&a, "+m\n"), "get_mode:\nMode: FM\nPassband: 12500\nRPRT 0\n") == 0);
 
+	// PTT held or on air: the latest frequency waits for the end, a mode is rejected
+	int sets_before = req_vfo_set;
+	fake_view.locked = RADIO_LOCK_PTT;
+	CHECK(strcmp(rig(&a, "F 146550000\n"), "RPRT 0\n") == 0);
+	run_for(100);
+	CHECK(strcmp(rig(&a, "F 146560000\n"), "RPRT 0\n") == 0);
+	CHECK(strcmp(rig(&a, "M FM 25000\n"), "RPRT -9\n") == 0 && req_bw == RADIO_BW_12K5);
+	run_for(2000);
+	CHECK(req_vfo_set == sets_before);
+	fake_view.locked = RADIO_LOCK_NONE;
+	run_for(50);
+	CHECK(req_vfo_set == sets_before + 1 && req_hz == 146560000u);
+	run_for(1100);
+
 	// A web page's POST, its body a PTT command: the connection is dropped at the request line, nothing runs
 	static peer_t w;
 	static const char post[] = "POST / HTTP/1.1\r\nHost: 12.255.255.254:4532\r\nContent-Type: text/plain\r\n"

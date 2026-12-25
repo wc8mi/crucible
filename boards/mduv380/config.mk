@@ -25,7 +25,7 @@ CONFIG_MIC_TEST ?= n
 ifneq ($(VARIANT),hotspot)
 CONFIG_HOTSPOT_SPLIT ?= n
 endif
-MAXIMAL_VARS := LTO=1
+MAXIMAL_VARS := LTO=1 CONFIG_CRASH_SCREEN=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
@@ -34,7 +34,7 @@ MAXIMAL_VARS := LTO=1
 # they overflow the 720 KB app region by 7,060 B. Mic test stays out of maximal as well: with the Quick Watch
 # big-callsign layout and Mic test on, maximal overflowed by 1,368 B (738,648 B, Mac ARM GCC 15.2)
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
-	VOICE_PROMPTS MIC_TEST
+	VOICE_PROMPTS MIC_TEST CRASH_SCREEN
 # Quick Watch opt-in is in config/crucible.mk. Voice prompts (8,048 B on this image: 7,060 B overflow + 988 B free)
 # leave the default image so Quick Watch fits the 720 KB app region (Mac ARM GCC 15.2).
 # Dave, 2026-12-17 standing rule: voice prompts are the first drop on an overflowing board. Off here;
@@ -44,6 +44,12 @@ MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_
 # follows SCAN, so prompts stay off on the default and maximal images.
 ifneq ($(CONFIG_QUICK_WATCH),n)
 CONFIG_VOICE_PROMPTS ?= n
+endif
+# The Last heard list (4.2 KB) overflowed the 720 KB app region by 1,956 B (10 W: 1,984 B; Mac ARM GCC 15.2). The crash
+# log screen (3,448 B) leaves the default, 10 W and maximal images; the crash log itself stays, read over the debug link
+# (Dave, 2026-12-22). The hotspot image has the room, and a CONFIG_LAST_HEARD=n build keeps the screen
+ifeq ($(filter hotspot,$(VARIANT))$(filter n,$(CONFIG_LAST_HEARD)),)
+CONFIG_CRASH_SCREEN ?= n
 endif
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;

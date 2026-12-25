@@ -182,6 +182,22 @@ static void test_raw_edges(void)
 	CHECK(nev == 2 && evs[1].action == ACT_PTT && evs[1].gesture == GESTURE_UP);
 }
 
+// PTT is the last event of its scan, whatever its place in the map: the radio core counts the events before it
+static void test_ptt_last(void)
+{
+	reset(0);
+	keys = 1u << K_SIDE;		// after PTT in the map
+	run(50, 0);
+	keys = 1u << K_PTT;		// that one released in the scan PTT goes down in, and the knob turned in each scan
+	int steps = 0;
+	while (count(ACT_PTT, GESTURE_DOWN) == 0 && steps < 10) {
+		run(INPUT_SCAN_MS, 1);
+		steps++;
+	}
+	CHECK(nev == steps + 2 && evs[nev - 1].action == ACT_PTT);
+	CHECK(count(ACT_USER_1, GESTURE_PRESS) == 1 && count(ACT_ENC_STEP, GESTURE_DOWN) == steps);
+}
+
 static void test_chord(void)
 {
 	reset(0);
@@ -399,6 +415,7 @@ int main(void)
 	test_repeat();
 	test_timing();
 	test_raw_edges();
+	test_ptt_last();
 	test_chord();
 	test_held_at_start();
 	test_encoder_idle();

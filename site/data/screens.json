@@ -464,6 +464,30 @@
     "QUICK_WATCH"
    ]
   },
+  "last_heard": {
+   "group": "tools",
+   "needs": [
+    "LAST_HEARD"
+   ]
+  },
+  "last_heard_row": {
+   "group": "tools",
+   "needs": [
+    "LAST_HEARD"
+   ]
+  },
+  "last_heard_refused": {
+   "group": "tools",
+   "needs": [
+    "LAST_HEARD"
+   ]
+  },
+  "last_heard_empty": {
+   "group": "tools",
+   "needs": [
+    "LAST_HEARD"
+   ]
+  },
   "tools_zone_offer": {
    "group": "messages",
    "needs": [

@@ -60,6 +60,11 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 	uint32_t long_ms = e->long_ms != 0 ? e->long_ms : INPUT_LONG_MS;
 	uint32_t repeat_ms = e->repeat_ms != 0 ? e->repeat_ms : INPUT_REPEAT_MS;
 
+	// PTT goes last of the scan's events: what the operator did just before it is counted when it is stamped
+	bool ptt = false;
+	if (enc != 0) {
+		send(emit, ctx, ACT_ENC_STEP, GESTURE_DOWN, enc);
+	}
 	for (uint8_t i = 0; i < e->keymap_len; i++) {
 		const keymap_entry_t *m = &e->keymap[i];
 		input_key_t *k = &e->keys[i];
@@ -71,7 +76,9 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 			k->t_down = now_ms;
 			char digit = e->dtmf != NULL ? input_dtmf_digit(m) : 0;
 			k->dtmf = digit != 0 && e->dtmf(digit, true, e->dtmf_ctx);
-			if (m->raw_edges) {
+			if (m->raw_edges && m->short_action == ACT_PTT) {
+				ptt = true;
+			} else if (m->raw_edges) {
 				send(emit, ctx, m->short_action, GESTURE_DOWN, 0);
 			}
 		} else if (k->dtmf) {
@@ -110,7 +117,7 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 		}
 	}
 
-	if (enc != 0) {
-		send(emit, ctx, ACT_ENC_STEP, GESTURE_DOWN, enc);
+	if (ptt) {
+		send(emit, ctx, ACT_PTT, GESTURE_DOWN, 0);
 	}
 }

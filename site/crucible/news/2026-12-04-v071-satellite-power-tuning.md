@@ -13,7 +13,8 @@ Crucible v0.7.1 is out. It is a fix release. The update page selects it for your
   channel after the pass.
 - **Power tuning on the {{boards/md9600}}.** On some radios, a factory value is below the minimum that the radio
   accepts, and the radio refused the save. Now the Channels page shows each value that the radio refuses, with the
-  reason and the values that you can use. **Review changes** waits until you correct them.
+  reason and the values that you can use. **Review changes** waits until you correct them. (Update: the website no
+  longer has power tuning. See [Saved transmit power values](https://tinker.wc8mi.net/crucible/docs/channels.html#saved-transmit-power-values).)
 
 Your settings and channels stay the same.
 The update turns **Mic AGC**, **Digital AGC RX** and **Digital AGC TX** on again, as each update does.

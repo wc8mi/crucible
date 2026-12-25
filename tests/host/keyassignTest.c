@@ -203,6 +203,9 @@ static void test_toggles(void)
 		{ KEYFN_PIN_QUICK_WATCH, 43, ACT_PIN_QUICK_WATCH },
 		{ KEYFN_VIEW, 44, ACT_VIEW },
 #endif
+#if CONFIG_LAST_HEARD
+		{ KEYFN_LAST_HEARD, 45, ACT_LAST_HEARD },
+#endif
 	};
 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
 	CHECK(KEYFN_DEFAULT == 0 && KEYFN_NONE == 1 && KEYFN_MONITOR == 2 && KEYFN_TALK_TARGET == 3 &&
@@ -215,12 +218,12 @@ static void test_toggles(void)
 	      KEYFN_MONITOR_HOLD == 35 && KEYFN_SPLIT == 36 && KEYFN_YSF_DGID_UP == 37 &&
 	      KEYFN_YSF_DGID_DOWN == 38 && KEYFN_LCD_REDRAW == 39 && KEYFN_LCD_RESET == 40 &&
 	      KEYFN_DISPLAY_TOGGLE == 41 && KEYFN_QUICK_WATCH == 42 && KEYFN_PIN_QUICK_WATCH == 43 &&
-	      KEYFN_VIEW == 44 && KEYFN_COUNT == 45);
+	      KEYFN_VIEW == 44 && KEYFN_LAST_HEARD == 45 && KEYFN_COUNT == 46);
 	// Released numbers first (0.9.x: Talkaround, Repeater reverse), then 0.11.0's, then RadioFoundry's Talkaround/Rev
 	CHECK(ACT_TG_PREV == 54 && ACT_TALKAROUND == 55 && ACT_REPEATER_REVERSE == 56 && ACT_SAY_AGAIN == 57 &&
 	      ACT_SAY_STATUS == 58 && ACT_MONITOR_HOLD == 59 && ACT_SPLIT == 60 && ACT_YSF_DGID_UP == 61 &&
 	      ACT_YSF_DGID_DOWN == 62 && ACT_LCD_REDRAW == 63 && ACT_LCD_RESET == 64 && ACT_DISPLAY_TOGGLE == 65 &&
-	      ACT_QUICK_WATCH == 66 && ACT_PIN_QUICK_WATCH == 67 && ACT_VIEW == 68);
+	      ACT_QUICK_WATCH == 66 && ACT_PIN_QUICK_WATCH == 67 && ACT_VIEW == 68 && ACT_LAST_HEARD == 69);
 	CHECK(!keyassign_allowed(KEYFN_LCD_REDRAW, false) && !keyassign_allowed(KEYFN_LCD_REDRAW, true));
 	CHECK(keyassign_action(KEYFN_LCD_REDRAW) == ACT_NONE);
 	uint16_t legacy_lcd[KEYASSIGN_SLOTS] = { KEYASSIGN_MARKER, (uint16_t)(39u | (40u << 8)) };

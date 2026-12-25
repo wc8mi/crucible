@@ -704,7 +704,7 @@
 		"boards/d578uv/board.toml": "2caf60285836fc5776760212a5d18ac128399eff1e42fe5eee02f624b6c36acd",
 		"boards/d578uva/board.toml": "99a12c55c5eaeb879dd012b297a2a62f818cd5b93ffb68379ac72b8812381f55",
 		"boards/db25d/board.toml": "6f532c690b272f382324487fecd3a3c6aa4665c56e0fa626b9bd8b9ea97b1b57",
-		"boards/dm1701/board.toml": "99979e55e3298359ab0c5a10c892d73228624e3365bacefc06e1ed770e4cde80",
+		"boards/dm1701/board.toml": "4cbaed93e003a70c9dbe7e0a54e8f4f152e99f955eee5c0b6bb1c1972e6f065f",
 		"boards/dm1801pro/board.toml": "0e8ee2d8e144bfeb42ff0b851e57ca2e71cd62b33f943ae2c462557ad61e02dc",
 		"boards/dm32/board.toml": "004c8cc880b568407ccfaea45dd9e5f58b108b8a3ba1cbc029b46249459d19b6",
 		"boards/dm36/board.toml": "8a307d68e9c975b8751060f463e10be7c42071e3ac2bd822ea2c993454813452",
@@ -714,12 +714,12 @@
 		"boards/md9600/board.toml": "587306b0dfd8c658222f1514f8791aca5a70b7e9d27d36109594013ece03e15a",
 		"boards/mduv380/board.toml": "ac7e7e866e4af774ed82dc6dcad089d00538e446ca22876fe2588b292b8fccee",
 		"boards/rt10/board.toml": "ab21b2251db5118de6d51e9f7749c8cfd24a0dc6f1fe5fd4634b38a9ec53885a",
-		"crucible.toml": "885821d04138327160f42dc566b02b156feb94d59afc4051222756c8a03eb729",
+		"crucible.toml": "d29e004f66899c36cf95b5a7af40bca241349f131a5a7e6dbbd9141169676bbc",
 		"docs/crucible/discord-helper/live/knowledge.toml": "375a124b0525bdb5a08002db2d728add190d85200a38e8f0d3776e7bea4580ec",
 		"docs/crucible/discord-helper/src/data.js": "6eab691f2b4780914e7bcc16d9b3ed864fc159e156744243ffb16662ce55c5e4",
 		"site/crucible/docs/faq.md": "90a61804261f7a3075ae34c366449bfbb7537a5081892f60c8b895c7d1638eb1",
 		"site/crucible/docs/problems.md": "044bb980f43bcda2e447468d152e27dbeb002b4d5b6f773dc4f479a750f92678",
-		"site/crucible/docs/radios.md": "e9f7ecc22f97ebf3a51c6539a6bcd47760faec25df2e415591fc5702548a19b6",
+		"site/crucible/docs/radios.md": "28d0f85a0e1511e8c717680966d46920fc2229dd40e66b5735b9002439b3e8ca",
 		"site/crucible/docs/support.md": "0d826118f3557fd5a18d151917f1cdc133c9dc5f1a4426dbcde6ed62e0129fa4",
 		"site/crucible/docs/update.md": "61c6d386e2011518d24e8eab64a9b43986b11fddf4f4ba556b797fc080584aaf"
 	}

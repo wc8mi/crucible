@@ -46,6 +46,9 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_PIN_QUICK_WATCH] = ACT_PIN_QUICK_WATCH,
 	[KEYFN_VIEW] = ACT_VIEW,
 #endif
+#if CONFIG_LAST_HEARD
+	[KEYFN_LAST_HEARD] = ACT_LAST_HEARD,
+#endif
 };
 
 bool keyassign_allowed(uint8_t fn, bool hold)
@@ -95,6 +98,11 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 #endif
 #if !CONFIG_QUICK_WATCH
 	if (fn == KEYFN_QUICK_WATCH || fn == KEYFN_PIN_QUICK_WATCH || fn == KEYFN_VIEW) {
+		return false;
+	}
+#endif
+#if !CONFIG_LAST_HEARD
+	if (fn == KEYFN_LAST_HEARD) {
 		return false;
 	}
 #endif

@@ -4138,7 +4138,7 @@ static void test_monitor_both_slots(void)
 	CHECK(sim.locked_ts == 0 && sim.cc_filter == -1);
 	rx_two_slots(lc, 5, 2, NULL, &frame);
 	CHECK(sink_log.begins == 1 && V()->state == DMR_CALL_STATE_RX && V()->caller.src == 3101001);
-	CHECK(V()->rx_ts == 2 && V()->rx_cc == 5 && V()->ts == 1 && V()->cc == 1);
+	CHECK(V()->rx_ts == 2 && V()->rx_cc == 5 && V()->rx_cc_known && V()->ts == 1 && V()->cc == 1);
 
 	// The first call heard keeps the voice: a talker starting on slot 1 meanwhile doesn't take over
 	setup(&c);
@@ -4195,10 +4195,10 @@ static void test_monitor_both_slots(void)
 	run_ms(60);
 	rx_voice(0, 9, 2, DMR_SYNC_MS, &frame, lc, false);
 	run_ms(60);
-	CHECK(V()->state == DMR_CALL_STATE_RX && V()->rx_cc == c.cc && V()->rx_ts == 0);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->rx_cc == c.cc && !V()->rx_cc_known && V()->rx_ts == 0);
 	rx_voice(1, 5, 2, DMR_SYNC_MS, &frame, NULL, false);
 	run_ms(60);
-	CHECK(V()->rx_cc == 5 && V()->rx_ts == 0);
+	CHECK(V()->rx_cc == 5 && V()->rx_cc_known && V()->rx_ts == 0);
 }
 
 static void test_modem_color_code(void)

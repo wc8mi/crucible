@@ -55,6 +55,7 @@ typedef struct {
 	uint8_t repeater_operation;
 #endif
 	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
+	uint32_t ch_id;		// the record's, also while not valid (snap_take)
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;
 	uint8_t power, temp, squelch, split;	// split: talkaround or reverse (RADIO_SPLIT_*), the key's next step
@@ -147,6 +148,11 @@ static int32_t pane_code(uint8_t i)
 	return ref[i].vfo ? UI_DUAL_B_VFO + ref[i].pos : dual()->pane[i].number;
 }
 
+__attribute__((noinline)) static void talking_on(uint8_t pane)
+{
+	ui_toast(pane ? TR(DUAL_TOAST_TALKING_ON_B, "Talking on B") : TR(DUAL_TOAST_TALKING_ON_A, "Talking on A"));
+}
+
 // Kept across power off: B, or while the watch runs, that it runs, which pane is selected (the radio powers up on
 // that one), and the other one. Talk back's selection is for now: the one before it is kept
 static void state_save(void)
@@ -215,10 +221,17 @@ static uint8_t shown_mode(const channel_t *c)
 	}
 }
 
+// The record a pane shows, as a view's ch_id has it: 0 for a VFO, whose id is its frequencies and mode
+static uint32_t pane_record(uint8_t i)
+{
+	const ui_dual_pane_t *p = &dual()->pane[i];
+	return p->vfo ? 0 : p->id;
+}
+
 static void pane_fill(uint8_t i)
 {
 	ui_dual_pane_t *p = &dual()->pane[i];
-	const snap_t *s = &snap[i];
+	snap_t *s = &snap[i];
 	// Calls and signal stay: only what the pane is changes
 	bool rx = p->rx, heard = p->heard;
 	int16_t rssi = p->rssi_dbm;
@@ -243,13 +256,18 @@ static void pane_fill(uint8_t i)
 		if (num == 0 || !codeplug_channel(num, &ui_tmp_ch))
 			return;
 		p->number = num;
+		p->id = codeplug_channel_id(&ui_tmp_ch);
 		strcpy(p->zone, z->name);
 		strcpy(p->name, ui_tmp_ch.name);
 	}
+	if (s->ch_id != pane_record(i))
+		s->valid = false;	// taken from another channel that had this number
 	if (s->valid)
 		ui_tmp_ch = s->ch;	// as the radio has it: changes for now included
 	if (radio_listen_band(ui_tmp_ch.rx_hz))
 		ui_tmp_ch.mode = RADIO_MODE_FM;	// the radio core receives FM (or AM) there, whatever the record says
+	if (p->vfo)
+		p->id = codeplug_vfo_id(ui_tmp_ch.rx_hz, ui_tmp_ch.tx_hz, ui_tmp_ch.mode);
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
@@ -308,6 +326,15 @@ static void pane_fill(uint8_t i)
 static void snap_take(uint8_t i, const radio_view_t *v)
 {
 	snap_t *s = &snap[i];
+	if (v->ch_id != pane_record(i)) {
+		// The pane and the radio have two different records of this number: read it again, once for each the
+		// radio loads. Until they agree the pane shows the codeplug's
+		if (s->ch_id != v->ch_id)
+			refill[i] = true;
+		s->ch_id = v->ch_id;
+		s->valid = false;
+		return;
+	}
 	bool was = s->valid;
 	uint8_t power = s->power, squelch = s->squelch;
 	ui_tmp_ch = s->ch;
@@ -316,6 +343,7 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	uint8_t ts = s->ts;
 #endif
 	s->valid = true;
+	s->ch_id = v->ch_id;
 	s->vfo = v->vfo;
 	s->temporary = v->temporary;
 #if CONFIG_REPEATER_OPERATION
@@ -444,6 +472,9 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 		s->zone_size = z->count;
 		s->channel_number = codeplug_zone_at(z, ref[i].pos);
 		strcpy(s->zone_name, z->name);
+		s->ch_id = codeplug_channel_id(&s->ch);
+		if (s->ch_id != pane_record(i))
+			refill[i] = true;	// another channel has the number now
 	}
 	s->valid = true;
 	if (radio_listen_band(s->ch.rx_hz))
@@ -555,7 +586,7 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 bool ui_dual_start(const ui_dual_ref_t *b)
 {
 	ui_dual_t *d = dual();
-	if (ui_scan_refused())
+	if (ui_locked() || ui_scan_refused())
 		return false;	// dual watch is a scan to the radio: none in All channels
 	ui_dual_ref_t keep[2] = { ref[0], ref[1] };
 	ref_here(ui_view(), &ref[0]);
@@ -625,6 +656,8 @@ void ui_dual_stop(void)
 // Back is pressed without much thought; one press must not end it (docs/ux/dual-watch.md)
 void ui_dual_back(void)
 {
+	if (ui_locked())
+		return;
 	if (back_ms != 0 && ui_st.now_ms - back_ms < BACK_AGAIN_MS) {
 		back_ms = 0;
 		ui_dual_stop();
@@ -639,13 +672,12 @@ void ui_dual_back(void)
 void ui_dual_select(uint8_t pane)
 {
 	ui_dual_t *d = dual();
-	if (!d->on || pane == d->sel)
+	if (!d->on || pane == d->sel || ui_locked())
 		return;
 	d->back_to = UI_DUAL_NONE;	// the user's choice ends talk back
 	if (apply(pane)) {
 		state_save();
-		ui_toast(pane ? TR(DUAL_TOAST_TALKING_ON_B, "Talking on B") :
-			TR(DUAL_TOAST_TALKING_ON_A, "Talking on A"));
+		talking_on(pane);
 	}
 }
 
@@ -665,7 +697,7 @@ static void talk_back_poll(ui_dual_t *d, const radio_view_t *v, uint32_t now)
 {
 	if (d->back_to == UI_DUAL_NONE)
 		return;
-	if (v->state == RS_TX || d->pane[d->sel].rx) {
+	if (v->locked != RADIO_LOCK_NONE || d->pane[d->sel].rx) {
 		d->back_ms = now + TALK_BACK_MS;	// a reply, or the other station again: the time starts over
 		return;
 	}
@@ -674,8 +706,7 @@ static void talk_back_poll(ui_dual_t *d, const radio_view_t *v, uint32_t now)
 	uint8_t to = d->back_to;
 	d->back_to = UI_DUAL_NONE;
 	if (to != d->sel && apply(to))
-		ui_toast(to ? TR(DUAL_TOAST_TALKING_ON_B, "Talking on B") :
-			TR(DUAL_TOAST_TALKING_ON_A, "Talking on A"));
+		talking_on(to);
 }
 
 // Pane `pane` is another channel now (it was `old`): the last call and the calls list forget it, Home shows the new one
@@ -717,6 +748,8 @@ static bool set_pane(uint8_t pane, const ui_dual_ref_t *r)
 			TR(DUAL_TOAST_THAT_IS_B, "That is B: pick another"));
 		return false;
 	}
+	if (ui_locked())
+		return false;
 	d->back_to = UI_DUAL_NONE;
 	ui_dual_ref_t old = ref[pane];
 	ref[pane] = *r;
@@ -734,6 +767,8 @@ static void step_selected(int dir)
 {
 	ui_dual_t *d = dual();
 	ui_dual_ref_t *r = &ref[d->sel];
+	if (ui_locked())
+		return;
 	if (r->vfo) {
 		radio_req_vfo_step((int8_t)dir);
 		apply(d->sel);
@@ -899,6 +934,8 @@ bool ui_dual_zone_home(void)
 // tile 7, the Dual watch key, long SK2
 void ui_dual_key(void)
 {
+	if (ui_locked())
+		return;
 	ui_go_home();
 	if (dual()->on) {
 		ui_dual_stop();
@@ -1060,8 +1097,7 @@ static bool watch_again(ui_dual_t *d, const radio_view_t *v)
 		if (t != UI_DUAL_NONE) {
 			d->sel = t;
 			d->back_to = UI_DUAL_NONE;
-			ui_toast(t ? TR(DUAL_TOAST_TALKING_ON_B, "Talking on B") :
-				TR(DUAL_TOAST_TALKING_ON_A, "Talking on A"));
+			talking_on(t);
 		} else {
 			ui_dual_ref_t old = ref[d->sel];
 			ref_here(v, &ref[d->sel]);
@@ -1139,8 +1175,8 @@ static bool resume_poll(ui_dual_t *d, const radio_view_t *v)
 {
 	if (!resume)
 		return false;
-	if (v->hotspot || (!v->vfo && v->zone_size == 0))
-		return false;	// not on a channel yet
+	if (v->hotspot || v->locked != RADIO_LOCK_NONE || (!v->vfo && v->zone_size == 0))
+		return false;	// not on a channel yet, or PTT held
 	resume = false;
 	int32_t code = ui_svc_setting_get(UI_SET_DUAL_B);
 	if (!(code & UI_DUAL_ON))
@@ -1161,20 +1197,25 @@ static bool resume_poll(ui_dual_t *d, const radio_view_t *v)
 	return true;
 }
 
-// The radio watches without the UI: another task (the debug link's scan dual) started it. It is the same watch as one
-// started here, so Home shows it and the rules apply (only a stop asked for ends it)
-static bool adopt_poll(ui_dual_t *d, const radio_view_t *v)
+// The pair and the selection the radio watches, into the UI's. False: it watches none
+__attribute__((noinline)) static bool radio_watch(ui_dual_t *d)
 {
-	ui_dual_ref_t r[2];
 	uint8_t sel;
-	if (v->scan != 3 /* SCAN_DUAL */ || ui_st.now_ms - off_ms < START_GRACE_MS || !ui_svc_dual_get(r, &sel))
+	if (!ui_svc_dual_get(ref, &sel))
 		return false;
-	ref[0] = r[0];
-	ref[1] = r[1];
 	d->sel = sel ? 1 : 0;
 	b_known = true;
 	started_ms = ui_st.now_ms;
 	watch_on(d);
+	return true;
+}
+
+// The radio watches without the UI: another task (the debug link's scan dual) started it. It is the same watch as one
+// started here, so Home shows it and the rules apply (only a stop asked for ends it)
+static bool adopt_poll(ui_dual_t *d, const radio_view_t *v)
+{
+	if (v->scan != 3 /* SCAN_DUAL */ || ui_st.now_ms - off_ms < START_GRACE_MS || !radio_watch(d))
+		return false;
 	ui_toast(TR(DUAL_TOAST_ON, "Dual watch on"));
 	return true;
 }
@@ -1201,6 +1242,17 @@ bool ui_dual_vfo_key(void)
 	}
 	zone_to(ui_view()->zone_index, 1);	// the first channel of the last zone that isn't the other one
 	return true;
+}
+
+// The radio refused a change to the watch made here (PTT went down as the key was pressed): the watch is the radio's
+void ui_dual_refused(void)
+{
+	ui_dual_t *d = dual();
+	// A stop refused is a watch to take on again (adopt_poll). None there just after a start: it was refused
+	if (d->on && !radio_watch(d) && ui_st.now_ms - started_ms < START_GRACE_MS) {
+		d->on = false;
+		state_save();
+	}
 }
 
 // Every UI tick: which panes hear a call (both at once on a radio with two receivers), the last calls and their
@@ -1234,20 +1286,20 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 		d->sel = v->dual_sel ? 1 : 0;
 		d->back_to = UI_DUAL_NONE;
 		state_save();
-		ui_toast(d->sel ? TR(DUAL_TOAST_TALKING_ON_B, "Talking on B") :
-			TR(DUAL_TOAST_TALKING_ON_A, "Talking on A"));
+		talking_on(d->sel);
 		dirty = true;
 	}
-	if (v->state == RS_TX)
+	bool locked = v->locked != RADIO_LOCK_NONE;	// PTT held or on air: the radio takes no change to the watch
+	if (locked)
 		was_tx = true;
-	if (codeplug_serial() != cp_serial && !find_again(d))
+	if (codeplug_serial() != cp_serial && !locked && !find_again(d))
 		return true;
-	if (v->scan != 3 /* SCAN_DUAL */ && now - started_ms >= START_GRACE_MS && v->state != RS_TX) {
+	if (v->scan != 3 /* SCAN_DUAL */ && now - started_ms >= START_GRACE_MS && !locked) {
 		if (!watch_again(d, v))
 			return true;
 		dirty = true;
 	}
-	if (v->state != RS_TX)
+	if (!locked)
 		was_tx = false;
 	for (uint8_t i = 0; i < 2; i++) {
 		if (refill[i]) {
@@ -1507,7 +1559,7 @@ static void actions_select(uint16_t i, bool hold)
 }
 
 const ui_scr_def_t ui_dual_screen = {
-	.name = "dual", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(DUAL_TITLE, "Dual Watch"),
+	.name = "dual", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD, .prefix = TRN(DUAL_TITLE, "Dual Watch"),
 	.hint = TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
 	.count = actions_count, .item = actions_item, .select = actions_select,
 };
@@ -1626,7 +1678,7 @@ static const char *pick_title(void)
 }
 
 const ui_scr_def_t ui_dual_pick_screen = {
-	.name = "dual_pick", .flags = SF_LIST | SF_FILTER | SF_FIELD, .prefix = TRN(DUAL_TITLE_WATCH_ON, "Watch on"),
+	.name = "dual_pick", .flags = SF_LIST | SF_TUNES | SF_FILTER | SF_FIELD, .prefix = TRN(DUAL_TITLE_WATCH_ON, "Watch on"),
 	.hint = TRN(DUAL_HINT_PICK, TEXT_ALT_OPEN "OK watch  0-9 find  Back"
 		TEXT_ALT_NEXT "OK watch  Back" TEXT_ALT_CLOSE),
 	.count = ui_filter_count, .item = pick_item, .select = pick_select, .title = pick_title,
@@ -1684,7 +1736,7 @@ static const char *zone_title(void)
 }
 
 const ui_scr_def_t ui_dual_zone_screen = {
-	.name = "dual_zone", .flags = SF_LIST | SF_FIELD, .prefix = TRN(DUAL_TITLE_ZONE_FOR, "Zone for"),
+	.name = "dual_zone", .flags = SF_LIST | SF_TUNES | SF_FIELD, .prefix = TRN(DUAL_TITLE_ZONE_FOR, "Zone for"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"), .count = zone_count, .item = zone_item, .select = zone_select,
 	.enter = zone_enter,
 	.title = zone_title,

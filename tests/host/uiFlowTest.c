@@ -172,7 +172,9 @@
 #define KNOB_KEYS	MK_KEYS " up"
 #if CONFIG_MENU_GRID
 #define KEYS_FROM_HUB	" 7 4"
-#if CONFIG_QUICK_WATCH
+#if CONFIG_LAST_HEARD
+#define HUB_LAST_ROW	"focus=Last_heard"
+#elif CONFIG_QUICK_WATCH
 #define HUB_LAST_ROW	"focus=View"
 #elif CONFIG_APRS && CONFIG_APRS_RX
 #define HUB_LAST_ROW	"focus=APRS_heard"
@@ -181,7 +183,11 @@
 #endif
 #else
 #define KEYS_FROM_HUB	" 7 8"
+#if CONFIG_LAST_HEARD
+#define HUB_LAST_ROW	"focus=Last_heard"
+#else
 #define HUB_LAST_ROW	"focus=Settings"
+#endif
 #endif
 #define HOLD_FAST	HOLD_KEYS " ok long:back"
 #define HOLD_NOTHING	HOLD_KEYS " ok ok long:back"
@@ -311,6 +317,11 @@ typedef struct {
 #define MYR_MIC		""
 #endif
 
+#if CONFIG_QUICK_WATCH
+#define MK_QW_ONE	"keyfn:0,43 qwpin qwkey wait:1000"	// Quick Watch, one slot: the channel the radio is on (3, COUNTY DMR)
+#define MK_QW_TWO	"keyfn:0,42 keyfn:0,43 qwpin up qwpin qwkey wait:3000"	// Quick Watch, two slots, the first marked
+#endif
+
 static const flow_t flows[] = {
 	// The squelch chip shows the radio's own level outside a satellite session (sq_force none, #334)
 	{ "Home squelch chip on a plain FM channel", "down", "back", "screen=home mode=fm shows=SQ5", 1, false },
@@ -379,6 +390,7 @@ static const flow_t flows[] = {
 	  "screen=satellite shows=ISS shows=RX shows=144.9988 shows=435.0036 shows=5W hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
 	// The TX row carries the power level, the board's top one from the start of the session (u75), and a key set to
 	// power (Settings > Keys) steps it here too with a toast of the new level (Regula u68)
+	{ "Satellite is the talk channel drawn", "", MK_SATELLITE " ok wait:500", "screen=satellite shownid=1", 13, false },
 	{ "Satellite detail shows the TX power level", "", MK_SATELLITE " ok", "screen=satellite shows=5W", 13, false },
 	{ "A power key on the satellite screen: the next level and a toast", MK_SATELLITE " ok", "powerkey",
 	  "screen=satellite toast=Power_50mW shows=50mW", 1, false },
@@ -745,7 +757,11 @@ static const flow_t flows[] = {
 	{ "M17 home: after the call", "dlmode:m17 m17rx:N1ABC,@ALL,0", "m17end", "screen=home shows=IDLE" AFTER_CALL_HIDES("N1ABC"), 0, false },
 	// the chip gives the CAN of the call heard, so an "Other CAN" call says which; the channel's again after it
 	{ "M17 home: another CAN names it", "dlmode:m17", "m17rx:N1ABC,@ALL,7,1", "screen=home shows=CAN_7 hides=CAN_0", 0, false },
+#if CONFIG_LAST_HEARD
+	{ "M17 home: the channel's CAN after the call", "dlmode:m17 m17rx:N1ABC,@ALL,7,1", "m17end", "screen=home shows=CAN_0", 0, false },
+#else
 	{ "M17 home: the channel's CAN after the call", "dlmode:m17 m17rx:N1ABC,@ALL,7,1", "m17end", "screen=home shows=CAN_0 hides=CAN_7", 0, false },
+#endif
 	// Large text: a call played names the caller, and where it calls unless that is everyone
 	{ "M17 call on Large text Home: caller and destination", MK_DISPLAY " down down down down down ok long:back dlmode:m17",
 	  "m17rx:N1ABC,#ECHO,5", "screen=home shows=N1ABC shows=#ECHO hides=M17_1W", 0, false },
@@ -1475,15 +1491,81 @@ static const flow_t flows[] = {
 	  "keyfn:0,43 qwpin qwkey ok down down down down down", "ok",
 	  "screen=quickwatch-live scanning=0", 1, false },
 #endif
+#if CONFIG_LAST_HEARD
+	// The page (ui.md, Last heard). Three calls: channel 3 TG 91, channel 3 TG 92 and channel 4 FM, the newest
+#define LH_THREE	"call:9991234,91,g rx:9991235,92,g wait:300 rxend wait:300 dlpos:4 fmrx fmrxend wait:300 dlpos:3 wait:300"
+	{ "LH an empty list", "", "lhkey", "screen=last-heard shows=No_calls_heard_yet lhcount=0", 1, false },
+	{ "LH Up/Down on an empty list highlight nothing", "lhkey", "down up", "screen=last-heard lhsel=0 toast=none", 2, false },
+	{ "LH opening the list changes nothing", LH_THREE, "lhkey",
+	  "screen=last-heard shows=Last_heard shows=County_fire lhcount=3 lhsel=0 pos=3 talk=3100 scanning=0 tx=0", 1, false },
+	{ "LH PTT with nothing highlighted is the channel's own", LH_THREE " lhkey", "pttdown", "tx=1 pos=3 talk=3100 refused=0", 1,
+	  false },
+	{ "LH the first Down highlights the newest", LH_THREE " lhkey", "down", "lhrow=1 shows=1/3 shows=Local_repeaters shows=Other_channel pos=3", 1,
+	  false },
+	{ "LH Down past the end stays on the oldest", LH_THREE " lhkey", "down down down down", "lhrow=3", 4, false },
+	{ "LH PTT on another channel's entry is refused", LH_THREE " lhkey down", "ptt",
+	  "tx=0 pos=3 refused=1 toast=Other_channel screen=last-heard", 1, false },
+	{ "LH PTT on this channel's entry is refused until Back", LH_THREE " lhkey down down", "ptt",
+	  "tx=0 pos=3 refused=1 toast=Press_Back_first", 1, false },
+	{ "LH OK on an entry changes nothing yet", LH_THREE " lhkey down", "ok", "screen=last-heard lhrow=1 pos=3 tx=0", 1, false },
+	{ "LH a digit changes nothing", LH_THREE " lhkey", "4", "screen=last-heard lhsel=0 pos=3", 1, false },
+	{ "LH Back ends the highlight, and PTT is normal", LH_THREE " lhkey down", "back pttdown", "tx=1 pos=3 refused=0 lhsel=0", 2,
+	  false },
+	{ "LH the highlight ends after 30 seconds", LH_THREE " lhkey down wait:29000", "wait:1500", "lhsel=0 screen=last-heard", 0,
+	  false },
+	// The radio core ends the highlight while the next key's request waits for it. The row it answers with is the one
+	// shown, so Back ends it, and PTT at Home is the channel's own
+	{ "LH a key as the 30 seconds end moves the highlight", LH_THREE " lhkey down wait:29500 lhslow:1200", "down wait:1500",
+	  "lhrow=2 lhsel=2", 1, false },
+	{ "LH after that, Back leaves nothing highlighted", LH_THREE " lhkey down wait:29500 lhslow:1200 down wait:1500",
+	  "back pttdown", "screen=home lhrow=0 lhsel=0 tx=1 refused=0", 2, false },
+	{ "LH Back while the radio core has not answered", LH_THREE " lhkey down lhslow:900 down", "back wait:1500 pttdown",
+	  "lhrow=0 lhsel=0 tx=1 refused=0", 2, false },
+	{ "LH a key for an entry that has left the list", LH_THREE " lhkey down down lhslow:900 down lhfill", "wait:1500",
+	  "lhrow=0 lhsel=0 lhcount=20", 0, false },
+	{ "LH the highlight does not move while transmitting", LH_THREE " lhkey pttdown", "down wait:200",
+	  "tx=1 lhrow=0 lhsel=0 toast=Release_PTT_first", 1, false },
+	{ "LH a highlight stays while PTT is held after a refusal", LH_THREE " lhkey down pttdown", "down wait:200",
+	  "tx=0 pos=3 lhrow=1 lhsel=1 toast=Release_PTT_first", 1, false },
+	{ "LH after the release, Down moves it again", LH_THREE " lhkey down pttdown down pttup wait:300", "down",
+	  "tx=0 pos=3 lhrow=2 lhsel=2", 1, false },
+	{ "LH a key in the list restarts the 30 seconds", LH_THREE " lhkey down wait:20000 down", "wait:20000", "lhrow=2", 0, false },
+	{ "LH the highlight stays on its entry when a call moves it", LH_THREE " lhkey down", "rx:9991236,91,g wait:300 rxend",
+	  "lhrow=2 lhcount=4", 0, false },
+	{ "LH an entry heard again is one entry", LH_THREE, "rx:9991234,91,g wait:300 rxend wait:300 lhkey", "lhcount=3", 1, false },
+	{ "LH a private call's entry is refused by name", "rx:9991235,9990001,p wait:300 rxend wait:300 lhkey down", "ptt",
+	  "tx=0 refused=1 toast=Private_call shows=Private", 1, false },
+	{ "LH the full list keeps twenty", "lhfill lhkey", "down", "lhcount=20 lhrow=1", 1, false },
+	{ "LH the oldest of twenty is reached", "lhfill lhkey",
+	  "down down down down down down down down down down down down down down down down down down down down",
+	  "lhrow=20 shows=20/20", 20, false },
+	{ "LH the key closes the list again", "lhkey", "lhkey", "screen=home", 1, false },
+#undef LH_THREE
+#endif
 #if CONFIG_SCAN
 	{ "11 Scan display defaults to Traditional", "", MK_DISPLAY " " DISP_SCAN,
 	  "screen=group focus=Scan_display shows=Traditional scan_display=0", 6, false },
+	// The channel PTT is for, as the radio core is told it was drawn (radio-features.md 2.2d)
+	{ "11 talk channel drawn: the channel", "", "down", "shownch=2 drawn=now shownid=1", 1, false },
+	{ "11 talk channel drawn: a menu names none, the last one stays", "ok", "dlpos:4 wait:500", "shownch=3 shownid=0", 0,
+	  false },
+	{ "11 talk channel drawn: ... until the channel is back on the screen", "ok dlpos:4 wait:500", "back wait:500",
+	  "screen=home pos=4 shownch=4 drawn=now", 1, false },
+	{ "11 talk channel drawn: a search names none, the last one stays", MK_SCAN " wait:2500", "scanhop:4 wait:200",
+	  "scanning=1 pos=4 shownch=3 drawn=now shownid=0", 0, false },
+	{ "11 talk channel drawn: held on a call", MK_SCAN " wait:2500", "scanhop:4 fmrx wait:200",
+	  "scanning=1 pos=4 shownch=4 drawn=now shownid=1", 0, false },
 	{ "11 Scan display switches to Last caller", MK_DISPLAY " " DISP_SCAN, "ok",
 	  "focus=Scan_display shows=Last_caller scan_display=1", 1, false },
 	{ "11 Traditional follows the tuned channel", MK_SCAN " wait:2500", "scanhop:4",
 	  "screen=home shows=County_fire hides=Last_heard scanning=1", 0, false },
+#if CONFIG_LAST_HEARD
+	{ "11 Last caller has no entry until a signal", "scandisplay:last " MK_SCAN " wait:2500", "scanhop:4",
+	  "screen=home shows=Scanning hides=County_fire shows=No_calls_heard_yet lhcount=0 scanning=1", 0, false },
+#else
 	{ "11 Last caller has no entry until a signal", "scandisplay:last " MK_SCAN " wait:2500", "scanhop:4",
 	  "screen=home shows=Scanning hides=County_fire hides=Last_heard scanning=1", 0, false },
+#endif
 	{ "11 Go to last heard cannot jump before a signal", MK_SCAN, "ctx 4",
 	  "screen=scan count=4 toast=No_calls_heard_yet scanning=1 pos=3 tx=0", 2, false },
 	{ "11 Last caller keeps the live FM receive screen", "scandisplay:last dlpos:4 " MK_SCAN " wait:2500", "fmrx",
@@ -1492,14 +1574,44 @@ static const flow_t flows[] = {
 	  "fmrxend scanhop:3 wait:2500", "shows=Last_heard shows=County_fire hides=COUNTY_DMR pos=3", 0, false },
 	{ "11 Last caller keeps the live digital call", "scandisplay:last " MK_SCAN " wait:2500", "rx:9991234,91,g",
 	  "shows=Q1ABC hides=Last_heard", 0, false },
+#if CONFIG_LAST_HEARD
+	{ "11 Last caller retains the digital caller during the sweep", "scandisplay:last " MK_SCAN " rx:9991234,91,g",
+	  "rxend scanhop:4 wait:2500", "shows=Last_heard shows=TG_91 shows=Q1ABC hides=County_fire pos=4", 0, false },
+#else
 	{ "11 Last caller retains the digital caller during the sweep", "scandisplay:last " MK_SCAN " rx:9991234,91,g",
 	  "rxend scanhop:4 wait:2500", "shows=Last_heard shows=COUNTY_DMR shows=Q1ABC hides=County_fire pos=4", 0, false },
+#endif
 	{ "11 Go to last heard stops on the recorded channel", "scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4",
 	  "ctx 4", "screen=home scanning=0 pos=3 tx=0", 2, false },
+#if CONFIG_LAST_HEARD
+	{ "11 A new zone scan keeps the list", "scandisplay:last " MK_SCAN " call:9991234,91,g back",
+	  MK_SCAN " wait:2500", "shows=Scanning shows=Last_heard shows=Q1ABC lhcount=1 scanning=1", 3, false },
+#else
 	{ "11 A new zone scan clears the last caller", "scandisplay:last " MK_SCAN " call:9991234,91,g back",
 	  MK_SCAN " wait:2500", "shows=Scanning hides=Last_heard hides=Q1ABC scanning=1", 3, false },
+#endif
 // Two entries: a DMR call on channel 3 (COUNTY DMR), then an FM signal on channel 4 (County fire), the newest
 #define TWO_HEARD	"scandisplay:last " MK_SCAN " call:9991234,91,g scanhop:4 fmrx fmrxend scanhop:5 wait:2500"
+#if CONFIG_LAST_HEARD
+	{ "11 Last caller lists each call heard, newest first", TWO_HEARD, "",
+	  "shows=Last_heard shows=County_fire shows=OK_List scanning=1 lhcount=2 lhsel=0", 0, false },
+	{ "11 The first Down highlights the newest entry", TWO_HEARD, "down", "scanning=1 tx=0 lhrow=1 shows=OK_Go", 1, false },
+	{ "11 Down again takes the older entry and the scan goes on", TWO_HEARD, "down down", "scanning=1 tx=0 lhrow=2", 2,
+	  false },
+	{ "11 Up goes back to the newest entry", TWO_HEARD " down down", "up ok", "screen=home scanning=0 pos=4", 2, false },
+	{ "11 Holding Up does not end the scan", TWO_HEARD, "long:up", "shows=Last_heard scanning=1", 1, false },
+	{ "11 OK goes to the older entry and its talkgroup, without transmitting", TWO_HEARD " down down", "ok",
+	  "screen=home scanning=0 pos=3 talk=91 tx=0", 1, false },
+	{ "11 OK with nothing highlighted opens the list", TWO_HEARD, "ok", "screen=last-heard scanning=1 lhsel=0 tx=0", 1,
+	  false },
+	// The call's own screen covers the list, so the highlight ends; a press at that moment is still refused
+	{ "11 A new call takes the screen and ends the highlight", TWO_HEARD " down down scanhop:1", "fmrx",
+	  "lhcount=3 lhsel=0 scanning=1", 0, false },
+	{ "11 PTT as a call takes the screen is refused", TWO_HEARD " down down scanhop:1 fmrx", "ptt",
+	  "tx=0 refused=1", 1, false },
+	{ "11 PTT on a highlighted entry is refused and the scan goes on", TWO_HEARD " down down", "ptt",
+	  "tx=0 scanning=1 refused=1 toast=Other_channel", 1, false },
+#else
 	{ "11 Last caller lists each channel heard, newest first", TWO_HEARD, "",
 	  "shows=Last_heard shows=County_fire shows=COUNTY_DMR shows=OK_Go scanning=1", 0, false },
 	{ "11 Down picks the older entry and the scan goes on", TWO_HEARD, "down", "scanning=1 tx=0", 1, false },
@@ -1510,6 +1622,7 @@ static const flow_t flows[] = {
 	{ "11 OK goes to the newest entry", TWO_HEARD, "ok", "screen=home scanning=0 pos=4 tx=0", 1, false },
 	{ "11 A new hit leaves the picked entry picked", TWO_HEARD " down scanhop:1 fmrx fmrxend wait:2500", "ok",
 	  "screen=home scanning=0 pos=3 tx=0", 1, false },
+#endif
 	{ "11 Back stops the scan from the list", TWO_HEARD " down", "back", "screen=home scanning=0 tx=0", 1, false },
 	{ "11 Arrows during a held call leave the scan running", "scandisplay:last " MK_SCAN " rx:9991234,91,g",
 	  "down", "scanning=1 shows=Q1ABC", 1, false },
@@ -1854,6 +1967,19 @@ static const flow_t flows[] = {
 	  "dual=1 sel=A apos=3 bpos=5", 0, false },
 	{ "11 dual watch: a codeplug write", "quick 7 ctx 3 5 ok", "cpwrite wait:1000", "dual=1 sel=A apos=4 bpos=6 pos=4", 0,
 	  false },
+	// Channel 3's number given to another channel while the receiver is on B: A shows its name and its frequency, and
+	// the radio core is told what is drawn (radio_req_shown). Then the frequency alone, read when the radio loads it
+	{ "11 dual watch: A replaced under the receiver on B", "quick 7 ctx 3 5 ok tune:b", "chhz:3,146700000 cpname:3,NEW wait:1000",
+	  "dual=1 sel=A shows=NEW shows=146.7 hides=COUNTY drawn=now", 0, false },
+	{ "11 dual watch: A replaced, then tuned", "quick 7 ctx 3 5 ok tune:b chhz:3,146700000", "tune:a wait:1000",
+	  "dual=1 sel=A shows=146.7 drawn=now", 0, false },
+	{ "11 dual watch: the talk channel drawn is the selected one", "quick 7 ctx 3 5 ok", "tune:b wait:500",
+	  "dual=1 sel=A shownch=3 drawn=now", 0, false },
+	{ "11 dual watch: ... B's once selected", "quick 7 ctx 3 5 ok", "ctx 1 tune:a wait:500",
+	  "dual=1 sel=B shownch=5 drawn=now", 2, false },
+	{ "11 dual watch: ... a VFO", "quick 7 ctx 3 5 ok vfokey", "tune:a wait:500",
+	  "dual=1 sel=A avfo=1 drawn=vfo shownid=1", 0, false },
+	{ "11 a channel renamed under the radio: drawn as loaded", "", "cpname:3,NEW wait:1000", "shows=COUNTY drawn=old", 0, false },
 	{ "11 dual watch: B deleted", "quick 7 ctx 3 5 ok", "cpdel:5 wait:1000", "dual=0 pos=3 toast=Dual_watch_off:_on_COUNTY",
 	  0, false },
 	// It comes back at power on, as it was
@@ -3086,6 +3212,68 @@ static const flow_t flows[] = {
 	{ "T after the transmission a digit opens Find again", "down pttdown pttup", "5", "screen=find", 1, false },
 	{ "T a transmission without PTT (beacon) leaves the digits alone", "down autotx", "5", "screen=find", 1, false },
 	{ "T a refused transmission (RX only) leaves the digits alone", "ok 4 down ok up up up up up up up up pttdown", "5", "zone=1 pos=9 screen=find", 1, false },
+	// PTT held or on air: nothing changes the channel or the talk target (radio-features.md 2.2c). The message goes with
+	// the lock, and the same key works after it
+	{ "L PTT held: Up keeps the channel", "", "pttdown up",
+	  "pos=3 toast=Release_PTT_first shows=Release_PTT_first", 2, false },
+	{ "L PTT held: the message goes with the key, Up works", "pttdown up", "pttup expect:toast=none expect:pos=3 up",
+	  "pos=4 toast=none", 2, false },
+	{ "L PTT held: a data burst on air", "datatx", "up",
+	  "pos=3 toast=Transmitting,_try_again shows=Transmitting", 1, false },
+	{ "L PTT held: the data burst over, Up works", "datatx up", "dataend expect:toast=none up",
+	  "pos=4 toast=none", 1, false },
+	{ "L PTT held: the message on the FM transmit screen", "down pttdown", "up",
+	  "pos=2 shows=Release_PTT_first", 1, false },
+	{ "L PTT held after a refusal: the message shows", "ok 4 down ok up up up up up up up up pttdown", "up",
+	  "zone=1 pos=9 shows=Release_PTT_first", 1, false },
+	{ "L PTT held: zone key", "pttdown", "zone+",
+	  "zone=0 pos=3 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: zone key after release", "pttdown zone+ pttup", "zone+",
+	  "zone=1", 1, false },
+	{ "L PTT went down first: Up refused", "", "pttrace up wait:100",
+	  "pos=3 toast=Transmitting,_try_again", 1, false },
+#if CONFIG_VFO
+	{ "L PTT held: VFO key", "pttdown", "vfokey", "vfo=0 pos=3 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: VFO key after release", "pttdown vfokey pttup", "vfokey", "vfo=1", 1, false },
+	{ "L PTT went down first: VFO key says it was refused", "", "pttrace vfokey wait:100", "vfo=0 toast=Transmitting,_try_again", 1, false },
+#endif
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+	{ "L PTT held: VFO swap", "vfokey wait:3000 pttdown", "long:selectab", "vfoindex=0 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: VFO swap after release", "vfokey pttdown long:selectab pttup", "long:selectab", "vfoindex=1", 1, false },
+#endif
+#if CONFIG_DUAL_WATCH
+	{ "L PTT held: dual watch side", "quick 7 wait:3000 pttdown", "long:selectab", "dual=1 sel=A toast=Release_PTT_first",
+	  1, false },
+	{ "L PTT held: dual watch side after release", "quick 7 pttdown long:selectab pttup", "long:selectab",
+	  "dual=1 sel=B", 1, false },
+#endif
+#if CONFIG_DMR
+	{ "L PTT held: Back keeps the talkgroup", "9 9 9 1 2 3 4 ok wait:5000 pttdown", "back",
+	  "tgmanual=1 talk=9991234 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: Back after release", "9 9 9 1 2 3 4 ok wait:5000 pttdown back pttup", "back", "tgmanual=0", 1, false },
+#endif
+#if CONFIG_QUICK_WATCH
+	{ "L PTT held: Quick Watch marker", MK_QW_TWO " pttdown", "down",
+	  "screen=quickwatch-live qwat=0 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: Quick Watch marker after release", MK_QW_TWO " pttdown down pttup", "down",
+	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
+	// The slot on the air names the channel loaded; a codeplug change shows once the transmission has ended
+	{ "L PTT held: Quick Watch names the channel on the air", MK_QW_ONE " pttdown", "cpname:3,NEW wait:500",
+	  "screen=quickwatch-live tx=1 hides=NEW", 0, false },
+	{ "L PTT held: Quick Watch channel deleted", MK_QW_ONE " pttdown", "cpname:3 wait:500",
+	  "screen=quickwatch-live tx=1 hides=Missi", 0, false },
+	{ "L PTT held: Quick Watch new name after release", MK_QW_ONE " pttdown cpname:3,NEW wait:500", "pttup wait:2000",
+	  "screen=quickwatch-live shows=NEW hides=COUNTY", 0, false },
+	{ "L PTT held: Quick Watch channel missing after release", MK_QW_ONE " pttdown cpname:3 wait:500", "pttup wait:2000",
+	  "screen=quickwatch-live shows=Missing hides=COUNTY", 0, false },
+	{ "L PTT went down first: Quick Watch marker goes back", MK_QW_TWO, "pttrace down wait:100 expect:qwat=0 down",
+	  "screen=quickwatch-live qwat=1", 2, false },
+	{ "L Quick Watch: the talk channel drawn is the marked slot's", MK_QW_TWO, "wait:500", "qwat=0 shownch=3 drawn=now", 0,
+	  false },
+	{ "L Quick Watch: ... and moves with the marker", MK_QW_TWO, "down wait:500", "qwat=1 shownch=4 drawn=now", 1, false },
+	{ "L a received call leaves the Quick Watch marker free", MK_QW_TWO " rx:9991234,91,g", "down",
+	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
+#endif
 #if CONFIG_ZONE_EDIT
 	// The zone editor (task-flows.md 23-26, ui.md 2.2). The radio is on channel 3, position 3 of zone 0 "Local
 	// repeaters" (channels 1-16); a zone's list is "Add channel", the channels, "Zone options"
@@ -3357,8 +3545,13 @@ static const flow_t flows_k[] = {
 #endif
 	LONG_MESSAGE_FLOWS
 #if CONFIG_SCAN && CONFIG_CHANNEL_LIST && CONFIG_DMR
+#if CONFIG_LAST_HEARD
+	{ "K Last caller shows the keypad shortcut", "scandisplay:last long:up call:9991234,91,g scanhop:4",
+	  "wait:2500", "shows=OK_List scanning=1 pos=4", 0, false },
+#else
 	{ "K Last caller shows the keypad shortcut", "scandisplay:last long:up call:9991234,91,g scanhop:4",
 	  "wait:2500", "shows=OK_Go scanning=1 pos=4", 0, false },
+#endif
 #endif
 #if CONFIG_MIC_TEST
 	// The mic tester's figures and notes, on a display with room for them
@@ -3475,9 +3668,19 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=42 shows=Quick_Watch", 1, false },
 	{ "K top key hold: Pin to Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=43 shows=Pin_to_Quick_Watch", 1, false },
 	{ "K top key hold: View", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok", "ok", "set47=44 shows=View", 1, false },
+#if CONFIG_LAST_HEARD
+	{ "K top key hold: Last heard", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok", "ok", "set47=45 shows=Last_heard", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok ok", "ok", "set47=0", 1, false },
+#else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok", "ok", "set47=0", 1, false },
+#endif
+#else
+#if CONFIG_LAST_HEARD
+	{ "K top key hold: Last heard", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=45 shows=Last_heard", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=0", 1, false },
 #else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
+#endif
 #endif
 #else
 	{ "K top key hold: DG-ID up", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=37 shows=DG-ID_up", 1, false },
@@ -3487,9 +3690,19 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=42 shows=Quick_Watch", 1, false },
 	{ "K top key hold: Pin to Quick Watch", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=43 shows=Pin_to_Quick_Watch", 1, false },
 	{ "K top key hold: View", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok", "ok", "set47=44 shows=View", 1, false },
+#if CONFIG_LAST_HEARD
+	{ "K top key hold: Last heard", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok", "ok", "set47=45 shows=Last_heard", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok ok", "ok", "set47=0", 1, false },
+#else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok ok ok", "ok", "set47=0", 1, false },
+#endif
+#else
+#if CONFIG_LAST_HEARD
+	{ "K top key hold: Last heard", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=45 shows=Last_heard", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok ok", "ok", "set47=0", 1, false },
 #else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok ok", "ok", "set47=0", 1, false },
+#endif
 #endif
 #endif
 #else
@@ -3509,10 +3722,20 @@ static const flow_t flows_k[] = {
 	{ "K top key hold: Say status", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=34 shows=Say_status", 1,
 	  false },
 	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=41 shows=Display_toggle", 1, false },
+#if CONFIG_LAST_HEARD
+	{ "K top key hold: Last heard", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=45 shows=Last_heard", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=0", 1, false },
+#else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=0", 1, false },
+#endif
 #else
 	{ "K top key hold: Display toggle last", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO, "ok", "set47=41 shows=Display_toggle", 1, false },
+#if CONFIG_LAST_HEARD
+	{ "K top key hold: Last heard", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=45 shows=Last_heard", 1, false },
+	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok ok", "ok", "set47=0", 1, false },
+#else
 	{ "K top key hold wraps to default", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok" K_HOLD_SAT_OK K_HOLD_RO " ok", "ok", "set47=0", 1, false },
+#endif
 #endif
 #endif
 	{ "K top key hold: TG name / number after call back", MK_KEYS " up " NK_UP "up ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok", "ok",
@@ -4042,6 +4265,8 @@ static const flow_t flows_k[] = {
 // Settings > Keys without digits: the menu's first row is Last caller here
 #if CONFIG_MENU_GRID
 #define F_KEYS	"ok down down down down down down down ok down down down ok"
+#elif CONFIG_LAST_HEARD
+#define F_KEYS	"ok up up ok up up up up up ok"	// Last heard is after Settings
 #else
 #define F_KEYS	"ok up ok up up up up up ok"
 #endif
@@ -4427,8 +4652,13 @@ static const flow_t flows_vfo_shortcuts[] = {
 #if CONFIG_KEY_ASSIGN
 static const flow_t flows_d[] = {
 #if CONFIG_SCAN && CONFIG_CHANNEL_LIST && CONFIG_DMR
+#if CONFIG_LAST_HEARD
+	{ "D Last caller shows the panel key", "scandisplay:last long:up call:9991234,91,g scanhop:4",
+	  "wait:2500", "shows=OK_List scanning=1 pos=4", 0, false },
+#else
 	{ "D Last caller shows the panel key", "scandisplay:last long:up call:9991234,91,g scanhop:4",
 	  "wait:2500", "shows=OK_Go scanning=1 pos=4", 0, false },
+#endif
 	{ "D Last heard opens from P2", "scandisplay:last long:up call:9991234,91,g scanhop:4",
 	  "ctx down down down ok", "screen=home scanning=0 pos=3 tx=0", 5, false },
 #endif
@@ -4543,8 +4773,8 @@ static const flow_t flows_s[] = {
 static const flow_t flows_grid[] = {
 #if MENU_GRID_ICONS && CONFIG_APRS_RX
 	{ "G Right is the next tile", "ok", "right", "screen=hub focus=Messages", 1, false },
-#if CONFIG_QUICK_WATCH
-	{ "G Left of the first tile is the last", "ok", "left", "screen=hub focus=View", 1, false },
+#if CONFIG_QUICK_WATCH || CONFIG_LAST_HEARD
+	{ "G Left of the first tile is the last", "ok", "left", "screen=hub " HUB_LAST_ROW, 1, false },
 #else
 	{ "G Left of the first tile is the last", "ok", "left", "screen=hub focus=APRS_heard", 1, false },
 #endif
@@ -4553,6 +4783,9 @@ static const flow_t flows_grid[] = {
 #if CONFIG_QUICK_WATCH
 	{ "G Down to the last tile", "ok right right", "down down", "screen=hub focus=View", 2, false },
 	{ "G Up round to the last tile", "ok right right", "up", "screen=hub focus=View", 1, false },
+#elif CONFIG_LAST_HEARD
+	{ "G Down to the last tile", "ok right right", "down down", "screen=hub focus=Last_heard", 2, false },
+	{ "G Up round to the last tile", "ok right right", "up", "screen=hub focus=Last_heard", 1, false },
 #else
 	{ "G Down to the last tile", "ok right right", "down down", "screen=hub focus=Recent", 2, false },
 	{ "G Up round to the last tile", "ok right right", "up", "screen=hub focus=Tools", 1, false },
@@ -4641,6 +4874,26 @@ static const flow_t qw_tall_flows[] = {
 	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
 	{ "QW tall OK on a slot still opens the slot menu after a call", QW_HEARD_CALL, "ok",
 	  "screen=quickwatch-menu shows=Hold_here scanning=1", 1, false },
+#if CONFIG_LAST_HEARD
+	{ "QW tall Down past Add opens Last heard", QW_HEARD_CALL, "down down",
+	  "screen=last-heard shows=Last_heard shows=Q1ABC scanning=1 lhsel=0", 2, false },
+	{ "QW tall Back on Last heard returns to the slots", QW_HEARD_CALL " down down", "back",
+	  "screen=quickwatch-live scanning=1", 1, false },
+	{ "QW tall Up on Last heard highlights, it does not leave", QW_HEARD_CALL " down down", "up",
+	  "screen=last-heard scanning=1 lhrow=1", 1, false },
+	{ "QW tall PTT is refused on a highlighted entry", QW_HEARD_CALL " down down down", "ptt",
+	  "screen=last-heard scanning=1 tx=0 refused=1", 1, false },
+	{ "QW tall # on an entry opens Talk here and Pin", QW_HEARD_CALL " down down down", "ctx",
+	  "screen=quickwatch-lh shows=Talk_here", 1, false },
+	{ "QW tall Talk here stays in Quick Watch without TX", QW_HEARD_CALL " down down down ctx", "ok",
+	  "screen=quickwatch-live scanning=1 talk=91 tx=0", 1, false },
+	{ "QW tall Back in the slot list does nothing", QW_HEARD_CALL, "back",
+	  "screen=quickwatch-live scanning=1", 1, false },
+	{ "QW tall Talk here after Clear slot still tunes and stays",
+	  "keyfn:0,43 qwpin up qwpin down qwkey call:9991234,91,g wait:1500 rxend wait:800"
+	  " ok down down down down down ok dlpos:4 down down down ctx", "ok",
+	  "screen=quickwatch-live scanning=1 talk=91 tx=0 pos=3", 1, false },
+#else
 	{ "QW tall Down past Add then OK opens Last heard menu", QW_HEARD_CALL " down down", "ok",
 	  "screen=quickwatch-lh shows=Talk_here", 1, false },
 	{ "QW tall Talk here stays in Quick Watch without TX", QW_HEARD_CALL " down down ok", "ok",
@@ -4657,31 +4910,49 @@ static const flow_t qw_tall_flows[] = {
 	  "screen=quickwatch-live scanning=1 talk=91 tx=0 pos=3", 1, false },
 	{ "QW tall PTT does not key on the Last heard page", QW_HEARD_CALL " down down", "ptt",
 	  "screen=quickwatch-live scanning=1 tx=0", 1, false },
+#endif
 	{ "QW tall Hold Up does not end Quick Watch", QW_HEARD_CALL, "long:up",
 	  "screen=quickwatch-live shows=Last_heard scanning=1", 1, false },
 };
+// The 160x128 class, run at its full size and at the MD-UV380's 158x127 (one row and two columns under the bezel)
 static const flow_t qw_160_flows[] = {
-	{ "QW 160x128 one Heard line after a call", QW_HEARD_CALL, "",
+	{ "QW 160 class one Heard line after a call", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=Heard shows=Q1ABC hides=Last_heard scanning=1", 0, false },
-	{ "QW 160x128 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
+	{ "QW 160 class slot rows have two lines", QW_LIVE, "",
+	  "screen=quickwatch-live shows=453.625 shows=PTT scanning=1", 0, false },
+	{ "QW 160 class live call: big callsign and first cycle field", QW_DMR_LIVE, "",
 	  "screen=quickwatch-live shows=Q1ABC shows=ID_9991234 shows=Slot_1 scanning=1", 0, false },
-	{ "QW 160x128 live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
+	{ "QW 160 class live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
 	  "screen=quickwatch-live shows=Q1ABC shows=Joe hides=ID_9991234 scanning=1", 0, false },
-	{ "QW 160x128 live call: unknown ID takes the big slot and skips the empty name",
+	{ "QW 160 class live call: unknown ID takes the big slot and skips the empty name",
 	  "dlpos:3 keyfn:0,43 qwpin qwkey rx:9991999,91,g", "",
 	  "screen=quickwatch-live shows=9991999 hides=Joe hides=Q1ABC scanning=1", 0, false },
 #if CONFIG_RX_AGC
-	{ "QW 160x128 live call: AGC pair shows with receive audio levels off",
+	{ "QW 160 class live call: AGC pair shows with receive audio levels off",
 	  QW_DMR_LIVE " agc:0,2,3277 audiolevels:0 wait:8500", "",
 	  "screen=quickwatch-live shows=Q1ABC shows=AGC_-20_->_-33 scanning=1", 0, false },
 #endif
-	{ "QW 160x128 FM live call: stored CTCSS on the cycle line",
+	{ "QW 160 class FM live call: stored CTCSS on the cycle line",
 	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "",
 	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
+#if CONFIG_LAST_HEARD
+	{ "QW 160x128 Down past Add opens Last heard", QW_HEARD_CALL, "down down",
+	  "screen=last-heard shows=Last_heard shows=Q1ABC scanning=1 lhsel=0", 2, false },
+	{ "QW 160x128 Back on Last heard returns to the slots", QW_HEARD_CALL " down down", "back",
+	  "screen=quickwatch-live scanning=1", 1, false },
+	{ "QW 160x128 Up on Last heard highlights, it does not leave", QW_HEARD_CALL " down down", "up",
+	  "screen=last-heard scanning=1 lhrow=1", 1, false },
+	{ "QW 160x128 PTT is refused on a highlighted entry", QW_HEARD_CALL " down down down", "ptt",
+	  "screen=last-heard scanning=1 tx=0 refused=1", 1, false },
+	{ "QW 160x128 # on an entry opens Talk here and Pin", QW_HEARD_CALL " down down down", "ctx",
+	  "screen=quickwatch-lh shows=Talk_here", 1, false },
+	{ "QW 160x128 Talk here stays in Quick Watch without TX", QW_HEARD_CALL " down down down ctx", "ok",
+	  "screen=quickwatch-live scanning=1 talk=91 tx=0", 1, false },
+#endif
 };
 static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
-	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard hides=453.625 scanning=1", 0, false },
 	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 	{ "QW 160x120i5 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
@@ -4691,6 +4962,20 @@ static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 FM live call: stored CTCSS on the cycle line",
 	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "",
 	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
+#if CONFIG_LAST_HEARD
+	{ "QW 160x120i5 Down past Add opens Last heard", QW_HEARD_CALL, "down down",
+	  "screen=last-heard shows=Last_heard shows=Q1ABC scanning=1 lhsel=0", 2, false },
+	{ "QW 160x120i5 Back on Last heard returns to the slots", QW_HEARD_CALL " down down", "back",
+	  "screen=quickwatch-live scanning=1", 1, false },
+	{ "QW 160x120i5 Up on Last heard highlights, it does not leave", QW_HEARD_CALL " down down", "up",
+	  "screen=last-heard scanning=1 lhrow=1", 1, false },
+	{ "QW 160x120i5 PTT is refused on a highlighted entry", QW_HEARD_CALL " down down down", "ptt",
+	  "screen=last-heard scanning=1 tx=0 refused=1", 1, false },
+	{ "QW 160x120i5 # on an entry opens Talk here and Pin", QW_HEARD_CALL " down down down", "ctx",
+	  "screen=quickwatch-lh shows=Talk_here", 1, false },
+	{ "QW 160x120i5 Talk here stays in Quick Watch without TX", QW_HEARD_CALL " down down down ctx", "ok",
+	  "screen=quickwatch-live scanning=1 talk=91 tx=0", 1, false },
+#endif
 };
 static const flow_t qw_64_flows[] = {
 	{ "QW 128x64 four filled slots still show Add channel",
@@ -4704,14 +4989,34 @@ static const flow_t qw_64_flows[] = {
 	{ "QW 128x64 live call stays one line",
 	  "dlpos:3 keyfn:0,43 qwpin qwkey rx:9991234,91,g", "",
 	  "screen=quickwatch-live shows=Receiving hides=Slot_1 hides=Q1ABC scanning=1", 0, false },
+#if CONFIG_LAST_HEARD
+	{ "QW 128x64 Down past Add opens Last heard", QW_HEARD_CALL, "down down",
+	  "screen=last-heard shows=Last_heard shows=Q1ABC scanning=1 lhsel=0", 2, false },
+	{ "QW 128x64 Back on Last heard returns to the slots", QW_HEARD_CALL " down down", "back",
+	  "screen=quickwatch-live scanning=1", 1, false },
+	{ "QW 128x64 Up on Last heard highlights, it does not leave", QW_HEARD_CALL " down down", "up",
+	  "screen=last-heard scanning=1 lhrow=1", 1, false },
+	{ "QW 128x64 PTT is refused on a highlighted entry", QW_HEARD_CALL " down down down", "ptt",
+	  "screen=last-heard scanning=1 tx=0 refused=1", 1, false },
+	{ "QW 128x64 # on an entry opens Talk here and Pin", QW_HEARD_CALL " down down down", "ctx",
+	  "screen=quickwatch-lh shows=Talk_here", 1, false },
+	{ "QW 128x64 Talk here stays in Quick Watch without TX", QW_HEARD_CALL " down down down ctx", "ok",
+	  "screen=quickwatch-live scanning=1 talk=91 tx=0", 1, false },
+#else
 	{ "QW 128x64 Down past Add opens Last heard", QW_HEARD_CALL, "down down",
 	  "screen=quickwatch-live shows=Last_heard shows=Q1ABC scanning=1", 2, false },
 	{ "QW 128x64 Up from Last heard returns to the slots", QW_HEARD_CALL " down down", "up",
 	  "screen=quickwatch-live scanning=1 hides=Last_heard", 1, false },
 	{ "QW 128x64 Back on Last heard returns to the slots", QW_HEARD_CALL " down down", "back",
 	  "screen=quickwatch-live scanning=1 hides=Last_heard", 1, false },
+#endif
 	{ "QW 128x64 Back in the slot list does nothing", QW_HEARD_CALL, "back",
 	  "screen=quickwatch-live scanning=1", 1, false },
+#if CONFIG_LAST_HEARD
+	{ "QW 128x64 Pin from Last heard fills the next free slot",
+	  QW_HEARD_CALL " ok down down down down down ok down down ctx down", "ok",
+	  "toast=Pinned", 1, false },
+#else
 	{ "QW 128x64 PTT does not key on the Last heard page", QW_HEARD_CALL " down down", "ptt",
 	  "screen=quickwatch-live scanning=1 tx=0", 1, false },
 	{ "QW 128x64 OK on Last heard opens Talk here and Pin", QW_HEARD_CALL " down down", "ok",
@@ -4721,6 +5026,7 @@ static const flow_t qw_64_flows[] = {
 	{ "QW 128x64 Pin from Last heard fills the next free slot",
 	  QW_HEARD_CALL " ok down down down down down ok down ok", "down ok",
 	  "toast=Pinned screen=quickwatch-live", 2, false },
+#endif
 };
 #undef QW_HEARD_CALL
 #undef QW_DMR_LIVE
@@ -5671,7 +5977,7 @@ static void quickwatch_tall_checks(void)
 }
 #endif
 
-#if CONFIG_HEARD_LIST
+#if CONFIG_HEARD_LIST && !CONFIG_LAST_HEARD
 static uint32_t heard_at;
 static radio_view_t heard_v;
 
@@ -7381,8 +7687,10 @@ int main(int argc, char **argv)
 		for (size_t g = 0; g < sizeof qw_tall_geoms / sizeof qw_tall_geoms[0]; g++)
 			for (size_t i = 0; i < sizeof qw_tall_flows / sizeof qw_tall_flows[0]; i++)
 				run_flow(&qw_tall_flows[i], sim_geom_find(qw_tall_geoms[g]), SIM_MAP_K, "K tall QW");
-		for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
-			run_flow(&qw_160_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160 QW");
+		static const char *const qw_160_geoms[] = { "160x128", "158x127" };
+		for (size_t g = 0; g < sizeof qw_160_geoms / sizeof qw_160_geoms[0]; g++)
+			for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
+				run_flow(&qw_160_flows[i], sim_geom_find(qw_160_geoms[g]), SIM_MAP_K, qw_160_geoms[g]);
 		for (size_t i = 0; i < sizeof qw_tight_flows / sizeof qw_tight_flows[0]; i++)
 			run_flow(&qw_tight_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K tight QW");
 		static const struct { sim_map_t map; const char *name; } qw_64_runs[] = {
@@ -7515,7 +7823,7 @@ int main(int argc, char **argv)
 	nxdn_call_checks();
 #endif
 #endif
-#if CONFIG_HEARD_LIST
+#if CONFIG_HEARD_LIST && !CONFIG_LAST_HEARD
 	heard_list_checks();
 #endif
 	air_call_size_checks();

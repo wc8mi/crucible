@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The crash log (docs/spec/crash-log.md): the view section, and on purpose crashes that must leave a record the next
 start shows. The crash tests restart the radio: opt-in with --allow-reboot (marker reboot)."""
 import struct
@@ -72,7 +73,7 @@ def test_link_watch_restarts(radio):
         L.request(LINK_HOLD, bytes([1]) + struct.pack("<H", 5))
     except DebugLinkError as e:
         skip("not_built", f"no link watch: {e}")
-    L._held = False                     # close without letting go: the client is gone
+    L._held = L._hold_maybe = False   # close without letting go: the client is gone
     L.close()
     time.sleep(12.0)
     radio.reconnect(30.0, "the link watch")

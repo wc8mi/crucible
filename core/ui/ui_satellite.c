@@ -57,6 +57,11 @@ static void satellite_warn_stale_tle(uint8_t record_index)
 	ui_toast(TR(SATELLITE_TLE_STALE, "TLE is 14+ days old; refresh from site"));
 }
 
+static void unavailable(void)
+{
+	ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+}
+
 static void satellite_line2_kept(void)
 {
 	if (strlen(edit_lines.line2) != SATELLITE_TLE_LINE_LENGTH) {
@@ -66,7 +71,7 @@ static void satellite_line2_kept(void)
 	if (ui_svc_satellite_replace(selected, &edit_lines))
 		ui_toast(TR(TLE_UPDATE_QUEUED, "TLE update queued"));
 	else
-		ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+		unavailable();
 }
 
 static void satellite_line1_kept(void)
@@ -82,7 +87,7 @@ static void satellite_line1_kept(void)
 static void satellite_edit(void)
 {
 	if (ui_svc_satellite_update_busy() || selected >= ui_svc_satellite_count()) {
-		ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+		unavailable();
 		return;
 	}
 	edit_lines.line1[0] = '\0';
@@ -799,7 +804,7 @@ void ui_satellite_notice_tick(void)
 		ui_toast(TR(SATELLITE_TOAST_DUAL_PAUSED, "Dual watch paused"));
 		break;
 	case RADIO_SAT_NOTICE_UNAVAILABLE:
-		ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+		unavailable();
 		break;
 	default:
 		break;
@@ -834,7 +839,7 @@ static void satellite_pass_select(uint16_t row_index, bool hold)
 	if (!ui_svc_satellite_pass((uint8_t)(row_index - first), &pass))
 		return;
 	if (!ui_svc_satellite_track(true, pass.record_index)) {
-		ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+		unavailable();
 		return;
 	}
 	ui_push(SCR_SATELLITE, pass.record_index);
@@ -1000,7 +1005,7 @@ static bool satellite_key(const input_event_t *ev)
 			ui_svc_satellite_view(&satellite);
 			bool active = satellite.tracking.tracking && satellite.tracking.index == selected;
 			if (!ui_svc_satellite_track(!active, selected))
-				ui_toast(TR(SATELLITE_UNAVAILABLE_4, "Satellite unavailable"));
+				unavailable();
 			ui_dirty();
 			return true;
 		}

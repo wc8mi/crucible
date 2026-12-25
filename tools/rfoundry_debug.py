@@ -87,6 +87,7 @@ The port is found by its USB ID 1FC9:0094 (the only one present), else a radio i
 a radio error, 2 on a usage or connection problem.
 """
 import argparse
+import contextlib
 import json
 import os
 import socket
@@ -241,6 +242,7 @@ REBOOT_REASONS = {1: "wrong confirmation token (not the chip UID's low word)",
 F4_SECTORS = [(0x08000000 + i * 0x4000, 0x4000) for i in range(4)] + [(0x08010000, 0x10000)] + \
     [(0x08020000 + i * 0x20000, 0x20000) for i in range(7)]
 ST_OK, ST_BAD_ARG, ST_BUSY, ST_UNAVAILABLE = 0, 2, 3, 4
+ST_UNKNOWN_CMD = 1
 SHOT_LZ4 = 3            # SCREENSHOT's packed form (debuglink.md 3.3)
 SHOT_HDR = 28           # its reply bytes before the palette, status included
 
@@ -252,7 +254,7 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "talkaround": 55, "repeater_reverse": 56, "say_again": 57, "say_status": 58,
            "monitor_hold": 59, "split": 60, "ysf_dgid_up": 61,
            "ysf_dgid_down": 62, "lcd_reset": 64, "display_toggle": 65,
-           "quick_watch": 66, "pin_quick_watch": 67, "view": 68}
+           "quick_watch": 66, "pin_quick_watch": 67, "view": 68, "last_heard": 69}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
@@ -330,6 +332,16 @@ class DebugLinkError(Exception):
         super().__init__(msg)
         self.status = status
         self.data = data
+
+
+class SendCutoff(DebugLinkError):
+    """A send was refused because its cutoff (time.monotonic()) had passed, and nothing of that request frame has
+    gone. An earlier one the radio answered busy may have (request()'s sent says so). A refused DMRIP resend or
+    recovery is a lost answer instead: a DebugLinkError without a status."""
+
+
+def _least(*times):
+    return min((t for t in times if t is not None), default=None)
 
 
 def crc16(data, crc=0xFFFF):
@@ -491,8 +503,17 @@ class DebugLink:
 
     hold_session = False                # True: every link opened on a serial port holds it (LINK_HOLD)
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
-    _held = False
-    _hold_t = 0.0
+    exchange_until = None               # no request frame is sent from this time (time.monotonic()) on
+    retry_until = None                  # nor a BUSY retransmission
+    hold_until = None                   # nor the first LINK_HOLD take
+    hold_retry_until = None             # nor a later one (renewal, retake)
+    _until = None                       # the cutoff of the scope in force (bounded)
+    _cleanup = False
+    _held = False                       # the radio confirmed a hold
+    _hold_maybe = False                 # a hold frame went and no answer says what the radio did with it
+    _hold_asked = False                 # a take has been sent on this link
+    _hold_t = 0.0                       # when a take last went and was not refused: a renewal is due 20 s later
+    _hold_take = bytes([1])             # the take a renewal repeats: the last one asked for and not refused
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
         """rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
@@ -530,32 +551,114 @@ class DebugLink:
         if self.hold_session and not self.port.startswith("udp:"):
             self.hold(True)
 
+    @contextlib.contextmanager
+    def bounded(self, until):
+        """No request frame is sent inside this scope from until (time.monotonic()) on. A scope inside another only
+        tightens it, so requests, hold renewals and checks made on the way inherit the cutoff. None adds no bound."""
+        prev = self._until
+        self._until = _least(prev, until)
+        try:
+            yield self
+        finally:
+            self._until = prev
+
+    @contextlib.contextmanager
+    def cleanup(self):
+        """A scope for what must still be sent after a deadline (giving back a hold, releasing PTT): the enclosing
+        cutoffs, exchange_until and retry_until don't apply in it"""
+        prev = self._until, self._cleanup
+        self._until, self._cleanup = None, True
+        try:
+            yield self
+        finally:
+            self._until, self._cleanup = prev
+
     def hold(self, on=True):
         """Hold the host port for this client, or let go (LINK_HOLD, always the SoC on the cable), with hold_watch_s
-        as the link watch's limit. True if the radio did: a build without the command doesn't. Letting go is retried:
-        a hold left behind keeps the next protocol off the port."""
-        payload = bytes([1 if on else 0])
-        if on and self.hold_watch_s:
-            payload += struct.pack("<H", self.hold_watch_s)
-        ok = False
-        for _ in range(1 if on else 3):
-            try:
-                data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
-            except (DebugLinkError, OSError):
-                continue
-            ok = bool(data) and data[0] == ST_OK
-            break
-        self._hold_t = time.monotonic()
+        as the link watch's limit. True if the radio did: a build without the command doesn't, and a take refused at
+        its cutoff didn't go. A build without the link watch refuses it, so the hold is then taken without one.
+        Letting go is cleanup, and retried: a hold left behind keeps the next protocol off the port."""
         if not on:
-            self._held = False
-        elif ok:
-            self._held = True
-        return ok
+            with self.cleanup():
+                return self._let_go()
+        want = bytes([1])
+        if self.hold_watch_s:
+            want += struct.pack("<H", self.hold_watch_s)
+        return self._take(want)
+
+    def _take(self, want):
+        """Ask for the hold as `want` (a LINK_HOLD take payload), without its watch if the radio refuses that"""
+        bound = self.hold_retry_until if self._hold_asked else self.hold_until
+        with self.bounded(_least(None if self._cleanup else self.exchange_until, bound)):
+            st = self._hold_once(want)
+            fallback_went = []
+            if st == ST_UNAVAILABLE and len(want) > 1:
+                st = self._hold_once(want[:1], lambda: fallback_went.append(True))
+        if st == ST_OK or (fallback_went and st is None):
+            self._hold_take = want          # a fallback doesn't forget the watch: a later renewal asks again
+        return st == ST_OK
+
+    def _let_go(self):
+        for _ in range(3):
+            st = self._hold_once(bytes([0]))
+            if st not in (None, ST_BUSY):
+                break
+        if self._held:                  # the release never went: still owed, and no more renewals
+            self._held, self._hold_maybe = False, True
+        return st == ST_OK
+
+    def _hold_once(self, payload, sent=None):
+        """One LINK_HOLD frame: the radio's status, or None when nothing answered or nothing went. sent() is called
+        if the frame went, which tells those two apart"""
+        try:
+            data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5), sent)
+        except (DebugLinkError, OSError) as e:
+            return getattr(e, "status", None)
+        return data[0] if data else None
+
+    def _hold_settle(self, payload, st):
+        """What a LINK_HOLD frame that went leaves this link owing, whoever sent it (hold() or request()), by the
+        radio's status (None: no answer)"""
+        if not payload:
+            return
+        if payload[0]:
+            self._hold_asked = True
+            if st in (None, ST_OK):         # a refused take renews nothing: the next one stays due
+                self._hold_t = time.monotonic()
+                if len(payload) in (1, 3):
+                    self._hold_take = payload
+            if st == ST_OK:
+                self._held, self._hold_maybe = True, False
+            elif st is None:
+                self._hold_maybe = True     # a refused take adds nothing and settles nothing
+        elif st in (ST_OK, ST_UNKNOWN_CMD):    # "unavailable" refuses a watch: the radio did not let go
+            self._held = self._hold_maybe = False
+        else:                               # not let go: close() tries again
+            self._held, self._hold_maybe = False, self._held or self._hold_maybe
+
+    def _settle(self, cmd, payload, data, st):
+        """A request frame that went, settled by what came back (data: the answer, st: its status, None: none) as
+        the command meant for the SoC that ran it. Runs in wire order, before the caller's sent()"""
+        if self.rx2 and cmd == RX2 and payload[:1] == bytes([RX2_OP_FORWARD]):
+            if st == ST_OK:                 # the second SoC's status follows the first's
+                st = data[1] if len(data) > 1 else None
+            elif st == ST_UNAVAILABLE:      # no answer from the second SoC: it may have run the command
+                st = None
+            cmd, payload = payload[1], payload[2:]
+        elif cmd == LINK_HOLD:
+            self._hold_settle(payload, st)
+        self.frame_settled(cmd, payload, st)
+
+    def frame_settled(self, cmd, payload, status):
+        """A hook for what records the radio's state (the HIL TX guard): status None means the command may or may
+        not have run, ST_OK that it did, any other that the radio refused it"""
 
     def close(self):
-        if self._held:
-            self.hold(False)            # the port is another protocol's from here
-        self.s.close()
+        try:
+            if self._held or self._hold_maybe:
+                self.hold(False)        # the port is another protocol's from here
+        finally:
+            self.s.close()
 
     def __enter__(self):
         return self
@@ -590,17 +693,60 @@ class DebugLink:
                 return f[2], f[3], f[HDR:HDR + n]
         return None
 
-    def _exchange(self, cmd, payload, timeout):
-        """One request frame out, its answer's payload (status byte first) back. Raises on a time-out and on an
-        error frame."""
-        self.seq = (self.seq + 1) & 0xFF
-        seq = self.seq
+    def _write(self, data, went):
+        """One request frame to the port, refused from the cutoff on. The check is made at the send: a port that
+        prepares datagrams (DmripPort.before_send) makes it for each one it emits, HELLOs and resends included.
+        Appends to went when the request itself is about to go. Nothing of the caller's runs between the check and
+        the send"""
+        def gate(carries_request=True):
+            if self._until is not None and time.monotonic() >= self._until:
+                raise SendCutoff(f"command 0x{data[2]:02X}: not sent, its cutoff has passed")
+            if carries_request:
+                went.append(True)
+
         try:
-            self.s.write(frame(cmd, seq, payload))
+            if not hasattr(self.s, "before_send"):
+                gate()
+                self.s.write(data)
+                return
+            self.s.before_send = gate
+            try:
+                self.s.write(data)
+            finally:
+                self.s.before_send = None
+        except SendCutoff as e:
+            if not went:
+                raise
+            # A resend was refused: the request went before, so this is a lost answer, not a refusal
+            raise DebugLinkError(f"command 0x{data[2]:02X}: no answer, and not sent again: its cutoff has passed") from e
         except Exception as e:
             if not self.air:
                 raise
-            raise DebugLinkError(str(e))    # the transport's own: no answer, no key
+            raise DebugLinkError(str(e)) from e     # the transport's own: no answer, no key
+
+    def _exchange(self, cmd, payload, timeout, sent=None):
+        """One request frame out, its answer's payload (status byte first) back. Raises on a time-out and on an
+        error frame. The cutoff stops sends only: an answer on the way is still taken. If the frame went, sent()
+        runs once the answer is in or given up, so it can't delay a send or lose an answer."""
+        self.seq = (self.seq + 1) & 0xFF
+        seq = self.seq
+        went, st, data = [], None, b""
+        try:
+            self._write(frame(cmd, seq, payload), went)
+            try:
+                data = self._answer(cmd, seq, timeout)
+            except DebugLinkError as e:
+                st = e.status
+                raise
+            st = data[0] if data else None
+            return data
+        finally:
+            if went:
+                self._settle(cmd, payload, data, st)
+                if sent:
+                    sent()
+
+    def _answer(self, cmd, seq, timeout):
         deadline = time.monotonic() + timeout
         while True:
             r = self._read_frame(deadline)
@@ -616,7 +762,7 @@ class DebugLink:
             if rcmd == (cmd | 0x80):
                 return data
 
-    def _forward(self, cmd, payload, timeout):
+    def _forward(self, cmd, payload, timeout, sent=None):
         """cmd sent to the second SoC through the first's RX2 FORWARD (debuglink.md 3.22): the second SoC's answer,
         its own status first, with the first SoC's status taken off."""
         if cmd == RX2:
@@ -625,7 +771,8 @@ class DebugLink:
             raise DebugLinkError(f"command 0x{cmd:02X}: a payload of {len(payload)} bytes can't be forwarded to the "
                                  f"second SoC (at most {RX2_FORWARD_MAX})")
         # The first SoC waits up to 1 s for the second's last reply part: our wait covers that and the cable
-        data = self._exchange(RX2, bytes([RX2_OP_FORWARD, cmd]) + bytes(payload), max(timeout, RX2_FORWARD_WAIT_S) + 1.0)
+        data = self._exchange(RX2, bytes([RX2_OP_FORWARD, cmd]) + bytes(payload), max(timeout, RX2_FORWARD_WAIT_S) + 1.0,
+                              sent)
         st = data[0] if data else None
         if st == ST_BUSY:
             return bytes([ST_BUSY])         # the first SoC is busy: request() retries as for any busy answer
@@ -638,31 +785,46 @@ class DebugLink:
             raise DebugLinkError(f"RX2 FORWARD of command 0x{cmd:02X}: an empty answer from the second SoC")
         return data[1:]
 
-    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0):
+    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0, *, until=None, sent=None):
         """(status, data) of a command; retries a busy answer for up to busy_wait seconds. Raises on errors other
-        than busy after the wait. With self.rx2 set, the command goes to the second SoC (RX2 FORWARD)."""
+        than busy after the wait. With self.rx2 set, the command goes to the second SoC (RX2 FORWARD). until: nothing
+        of it is sent from this time.monotonic() on (SendCutoff); a bounded request also sends no retry after its busy
+        wait. sent() is called for each frame of this request that went (not for a HELLO or a hold renewal), after its
+        answer or time-out, so a caller can tell a refusal from an answer that was lost. A LINK_HOLD made here counts
+        like hold()'s: hold_until and hold_retry_until bound a take, close() hands back what may be held, and a
+        renewal repeats the take's watch."""
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
+        payload = bytes(payload)            # a BUSY retry repeats these bytes
         timeout = self.timeout if timeout is None else timeout
-        if self._held and time.monotonic() - self._hold_t > 20.0:
-            self.hold(True)             # the radio may have restarted since
-        end_busy = time.monotonic() + busy_wait
-        while True:
-            data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)
-            st = data[0] if data else None
-            if st == ST_BUSY and time.monotonic() < end_busy:
+        take = cmd == LINK_HOLD and not self.rx2 and bytes(payload[:1]) not in (b"", b"\x00")
+        hold_bound = (self.hold_retry_until if self._hold_asked else self.hold_until) if take else None
+        with self.bounded(_least(until, hold_bound, None if self._cleanup else self.exchange_until)):
+            if cmd != LINK_HOLD and self._held and time.monotonic() - self._hold_t > 20.0:
+                self._take(self._hold_take)     # the radio may have restarted since
+            end_busy = time.monotonic() + busy_wait
+            retry = None                    # the cutoff a retransmission adds
+            while True:
+                with self.bounded(retry):
+                    data = (self._forward(cmd, payload, timeout, sent) if self.rx2
+                            else self._exchange(cmd, payload, timeout, sent))
+                st = data[0] if data else None
+                if st != ST_BUSY or time.monotonic() >= end_busy:
+                    break
                 time.sleep(0.03)
-                continue
-            if st != ST_OK:
-                hint = " (over the air: reads and detours only, debuglink.md 7.3)" if self.air and st == ST_REFUSED else ""
-                raise DebugLinkError(f"command 0x{cmd:02X}{' (second SoC)' if self.rx2 else ''}: {STATUS.get(st, st)}{hint}",
-                                     st, bytes(data[1:]))
-            return st, data[1:]
+                retry_until = None if self._cleanup else self.retry_until
+                if self._until is not None or retry_until is not None:
+                    retry = _least(retry_until, end_busy)
+        if st != ST_OK:
+            hint = " (over the air: reads and detours only, debuglink.md 7.3)" if self.air and st == ST_REFUSED else ""
+            raise DebugLinkError(f"command 0x{cmd:02X}{' (second SoC)' if self.rx2 else ''}: {STATUS.get(st, st)}{hint}",
+                                 st, bytes(data[1:]))
+        return st, data[1:]
 
     # ── commands ──
-    def ping(self, data=b"rfoundry"):
+    def ping(self, data=b"rfoundry", until=None):
         t = time.monotonic()
-        _, r = self.request(PING, data)
+        _, r = self.request(PING, data, until=until)
         if r != data:
             raise DebugLinkError(f"ping echo mismatch: {r!r}")
         return time.monotonic() - t
@@ -2317,7 +2479,8 @@ class ItemRecorder(DebugLink):
         super().__init__("items", s=object())
         self.items = []
 
-    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0):
+    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0, *, until=None, sent=None):
+        # nothing is sent here: a cutoff applies to the DETOUR request that carries the items
         if cmd not in (RADIO, PTT, CHIP_REG, AUDIO_PROBE):
             raise DebugLinkError(f"command 0x{cmd:02X} can't be a detour step (only RADIO, PTT, CHIP_REG, AUDIO_PROBE "
                                  "and waits)")

@@ -20,6 +20,9 @@
 #include "ui_backlight.h"
 #include "ui_screens.h"
 #include "ui_svc.h"
+#if CONFIG_LAST_HEARD
+#include "ui_last_heard.h"
+#endif
 #include "input/input.h"
 #include "radio/radio.h"
 #include "radio/battery.h"
@@ -230,6 +233,9 @@ static void ui_task(void *arg)
 	uint32_t serial = radio_view_serial() - 1u;
 	uint32_t last_draw = 0;
 	bool dirty = true;
+#if CONFIG_LAST_HEARD
+	uint16_t keys_reported = 0;
+#endif
 	ui_backlight_init(&bl, hal_millis());
 	bl.pct = backlight_now;
 	for (;;) {
@@ -275,6 +281,9 @@ static void ui_task(void *arg)
 		}
 		if (ui_app_tick(&view, now))
 			dirty = true;
+#if CONFIG_LAST_HEARD
+		uint16_t taken = input_keys_taken();
+#endif
 		ui_backlight_in_t bl_in = {
 			.now_ms = now,
 			.idle_ms = input_idle_ms(),
@@ -301,12 +310,24 @@ static void ui_task(void *arg)
 		    (!input_pending() || now - last_draw >= FRAME_DEFER_MS)) {
 			dirty = false;
 			last_draw = now;
+			ui_app_shown_take();
 			gfx_frame_begin();
 			ui_app_draw();
 			gfx_flush();
 		} else if (!have_fb) {
 			dirty = false;
+			ui_app_shown_take();
 		}
+		bool told = ui_app_shown_send();	// every pass: what a full request queue refused goes out on a later one
+#if CONFIG_LAST_HEARD
+		// Every request of the keys taken so far is in the radio core's queue now, those of a key that only lit the
+		// screen among them, and the frame that shows what they did is on the panel and reported: a press that waited
+		// for them may go on
+		if (taken != keys_reported && told && !dirty && !ui_lh_pending() && radio_req_keys_done(taken))
+			keys_reported = taken;
+#else
+		(void)told;
+#endif
 		ui_app_status(&status);
 	}
 }

@@ -249,6 +249,7 @@ typedef struct {
 	uint8_t ts;
 	uint8_t rx_cc;			// the current / last call's color code (any_cc: may differ from cc)
 	uint8_t rx_ts;			// its timeslot, 0 = unknown (simplex without TDMA direct mode sync)
+	bool rx_cc_known;		// rx_cc came with the call; false: only the channel's (a late entry at burst A)
 	bool rmo;
 	bool repeater_up;		// RMO: outbound heard recently
 	int16_t rssi_dbm;		// last burst of the current / last call, 0 = unknown

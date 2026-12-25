@@ -71,6 +71,9 @@ CONFIG_CALLER_BIG ?= $(CONFIG_CALLER_DETAILS)
 CONFIG_SIGNAL_SLOPE ?= y
 CONFIG_HOME_COLORS ?= $(CONFIG_UI_COLOR)
 CONFIG_HEARD_LIST ?= $(CONFIG_DMR)
+# The radio-wide list of the last callers (docs/crucible/last-heard-plan.md). The AnyTone boards get no new features:
+# their config.mk leaves it off
+CONFIG_LAST_HEARD ?= y
 # Home's number keys (u209): a setting makes them shortcuts, Search until the user changes it
 CONFIG_HOME_KEYS ?= y
 # The menus (u210): the same key numbers on every radio, and a grid of icons on a color display (a setting: Grid or List)

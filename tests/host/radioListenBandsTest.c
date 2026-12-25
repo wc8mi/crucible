@@ -10,6 +10,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "screen_drawn.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bcast.h"
 #include "dmr/ambe/ambeVoice.h"

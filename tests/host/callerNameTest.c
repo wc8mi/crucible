@@ -105,7 +105,16 @@ int main(void)
 	finish();
 	CHECK(named(100, "Local caller") && named(400, ""));
 	caller(500); finish();
-	caller(100); // oldest of four answers was evicted
+#if CONFIG_LAST_HEARD
+	caller(501); finish();	// a longer cache, for the Last heard rows: these fit as well
+	caller(502); finish();
+	caller(503); finish();
+	CHECK(named(200, "DB caller 200"));
+	caller(100);
+	CHECK(!busy);
+	caller(504); finish();
+#endif
+	caller(100); // the oldest answer was evicted
 	CHECK(busy);
 	finish();
 

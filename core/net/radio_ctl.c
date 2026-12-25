@@ -54,10 +54,10 @@ static bool query_int(const char *q, const char *key, int32_t *out)
 	return false;
 }
 
-// As radio_get_zone_pos: not transmitting, not a hotspot
+// As radio_get_zone_pos: PTT up and nothing on air, not a hotspot
 static bool can(const radio_view_t *v)
 {
-	return v->state != RS_TX && !v->hotspot;
+	return v->state != RS_TX && v->locked == RADIO_LOCK_NONE && !v->hotspot;
 }
 
 static void apply(uint32_t now)

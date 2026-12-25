@@ -79,4 +79,10 @@ the firmware fits in the radio.
   crash report.
 - A zone has no priority channel. A zone scan treats each channel the same.
 
+## {{boards/mduv380}} default image
+
+On {{boards/mduv380}}, **Settings > Advanced** has no **Crash log**. This gives space for the **Last heard** list. After
+a crash the radio still starts again. A computer that is connected over USB can still read the crash record. The
+radio does not send a crash report.
+
 The [Features](features.md) page shows which radio has each menu.
