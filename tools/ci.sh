@@ -16,8 +16,7 @@
 #   tools/ci.sh --matrix        only the feature matrix (no default builds; what the nightly CI adds per push)
 #   tools/ci.sh --steps host,python   only these steps (registry, host, bench, codeplug, python, firmware,
 #                                     licenses, similarity; default all)
-#   JOBS=8 tools/ci.sh          parallel make jobs, host suites and parts of the registry and python steps (default:
-#                               the CPU count; 1 runs them one after another)
+#   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
 #   RFOUNDRY_CI_ALLOW_SKIP=1 tools/ci.sh   with crucible.toml: the HIL steps may skip without pytest and numpy
 #                                     (else the python step fails)
@@ -102,7 +101,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="${PLATFORMS:+$PLATFORMS,}$2"; shift ;;
 	--toolchain) TOOLCHAINS="${TOOLCHAINS:+$TOOLCHAINS,}$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,73p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -117,7 +116,6 @@ JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)}
 OUT=${RFOUNDRY_CI_OUT:-build/ci}
 mkdir -p "$OUT"
 REPORT="$OUT/size-report.md"
-rm -f "$OUT/part-times.txt"
 FAILED=""
 SKIPPED=""
 
@@ -129,63 +127,6 @@ skip() { echo "ci: skip  $*"; SKIPPED="$SKIPPED
 WARNED=""
 warn() { echo "ci: warn  $*"; WARNED="$WARNED
   $*"; }
-# Parts of a step that don't depend on each other run at the same time, at most JOBS at once. Each reports into its own
-# file; the shell prints the files in a fixed order once every part ended, so the output reads as a run one after
-# another would. A part that stopped before its end, or left no result, fails by name.
-#   parts_begin; launch NAME COMMAND...; parts_wait; then show NAME (a part of ok / bad / skip / warn lines) or
-#   part_ok NAME (a command that passes with status 0), its output in $OUT/part-NAME.txt. Seconds: $OUT/part-times.txt
-PART_PIDS=""
-parts_begin() {
-	rm -f "$OUT"/part-*.txt "$OUT"/part-*.rc "$OUT/parts.fifo"
-	mkfifo "$OUT/parts.fifo" && exec 9<> "$OUT/parts.fifo" || { echo "ci: no fifo in $OUT" >&2; exit 2; }
-	rm -f "$OUT/parts.fifo"
-	i=0
-	while [ "$i" -lt "$JOBS" ]; do echo >&9; i=$((i + 1)); done		# one line per free place
-}
-launch() {
-	part=$1; shift
-	read -r _ <&9
-	(
-		t0=$(date +%s)
-		("$@") 9>&- > "$OUT/part-$part.txt" 2>&1
-		echo $? > "$OUT/part-$part.rc"
-		echo "$part $(($(date +%s) - t0)) s" >> "$OUT/part-times.txt"
-		echo >&9
-	) &
-	PART_PIDS="$PART_PIDS $!"
-}
-parts_wait() {
-	for pid in $PART_PIDS; do wait "$pid"; done
-	PART_PIDS=""
-	exec 9>&-
-}
-part_ok() { [ "$(cat "$OUT/part-$1.rc" 2>/dev/null)" = 0 ]; }
-# a launched function's own status says nothing (its last command's): whole() makes 0 mean that it reached its end
-whole() { "$@"; return 0; }
-show() {
-	[ ! -f "$OUT/part-$1.txt" ] || while IFS= read -r line || [ -n "$line" ]; do
-		case "$line" in
-		"ci: FAIL  "*) bad "${line#ci: FAIL  }" ;;
-		"ci: skip  "*) skip "${line#ci: skip  }" ;;
-		"ci: warn  "*) warn "${line#ci: warn  }" ;;
-		*) printf '%s\n' "$line" ;;
-		esac
-	done < "$OUT/part-$1.txt"
-	part_ok "$1" || bad "$1: this part of the step stopped before its end (see $OUT/part-$1.txt)"
-}
-# An interrupted run stops the parts it started and nothing else: background jobs don't get the terminal's Ctrl-C
-stop_tree() (
-	kids=$(pgrep -P "$1" 2>/dev/null)
-	kill "$1" 2>/dev/null
-	for k in $kids; do stop_tree "$k"; done
-)
-stop_parts() {
-	trap - INT TERM
-	for pid in $PART_PIDS; do stop_tree "$pid"; done
-	exit "$1"
-}
-trap 'stop_parts 130' INT
-trap 'stop_parts 143' TERM
 # The registry tools (tools/boards.py) read TOML: Python 3.11 or later. Empty when there is none (the steps that need it
 # fail with the reason)
 REG_PY=$(tools/rfoundry_python.sh 2> "$OUT/rfoundry-python.log") || REG_PY=""
@@ -221,10 +162,16 @@ if step registry; then
 echo "== registry"
 if [ -z "$REG_PY" ]; then
 	bad "board registry: $(cat "$OUT/rfoundry-python.log")"
+elif reg check > "$OUT/registry.log" 2>&1 &&
+     reg self-test >> "$OUT/registry.log" 2>&1; then
+	ok "board registry: $(grep '^boards: ' "$OUT/registry.log" | sed 's/^boards: //') and self-test"
 else
+	tail -20 "$OUT/registry.log"
+	bad "board registry (see $OUT/registry.log)"
+fi
 # the docs blocks generated from the registry are current, and no radio reads lower than on the base branch
 # (RFOUNDRY_FLOOR_REF, default origin/main; skipped when this checkout doesn't have it)
-reg_docs() {
+if [ -n "$REG_PY" ]; then
 	FLOOR_REF="${RFOUNDRY_FLOOR_REF:-origin/main}"
 	if git rev-parse -q --verify "$FLOOR_REF^{commit}" > /dev/null; then
 		FLOOR_ARGS="--floor $FLOOR_REF"
@@ -238,11 +185,9 @@ reg_docs() {
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
 	fi
-}
 	# every board's defaults resolve with DMR or FM off (unless the board requires it), as the nightly's fm-minimal and
 	# no-<F> builds turn them off: a default that needs a backend the radio lacks stops print-config, and pull requests
 	# build only one board per platform
-reg_switches() {
 	cfg_bad=
 	for b in $(reg list); do
 		required=" $(make -s BOARD="$b" print-required 2>/dev/null) "
@@ -256,22 +201,6 @@ reg_switches() {
 	else
 		bad "switch defaults stop with:$cfg_bad (see $OUT/config-<board>-<switch>.log)"
 	fi
-}
-	parts_begin
-	launch reg_selftest reg self-test
-	launch reg_check reg check
-	launch reg_docs whole reg_docs
-	launch reg_switches whole reg_switches
-	parts_wait
-	cat "$OUT/part-reg_check.txt" "$OUT/part-reg_selftest.txt" > "$OUT/registry.log" 2>&1
-	if part_ok reg_check && part_ok reg_selftest; then
-		ok "board registry: $(grep '^boards: ' "$OUT/registry.log" | sed 's/^boards: //') and self-test"
-	else
-		for part in reg_check reg_selftest; do part_ok "$part" || tail -20 "$OUT/part-$part.txt"; done
-		bad "board registry (see $OUT/registry.log)"
-	fi
-	show reg_docs
-	show reg_switches
 fi
 fi
 
@@ -354,8 +283,6 @@ PY_FILES=$(git ls-files 'tools/*.py' 'tools/**/*.py' 'tests/hil/*.py' 'boards/*/
 # The HIL checks below read no rig file: the result doesn't depend on the rig, and it needs no tomllib
 export RFOUNDRY_HIL_CONFIG=none
 if command -v python3 > /dev/null; then
-# Each function is one part (launch, above); the list that runs them is after the last one
-py_hil() {
 	if python3 -c 'import ast, sys
 for f in sys.argv[1:]:
     ast.parse(open(f, encoding="utf-8").read(), f)' $PY_FILES; then
@@ -421,11 +348,9 @@ for f in sys.argv[1:]:
 			bad "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI and view section helper tests (see $OUT/hil-skip-test.log)"
 		fi
 	fi
-}
 	# the feature checklist (tests/hil/README.md, "Bring-up mode"): tools/bringup.py check, and the bring-up
 	# plugin's tests with a fake radio. bringup.py needs Python 3.11+ (tomllib): the shared lookup's ($REG_PY)
 	BRINGUP_PY=$REG_PY
-py_checklist() {
 	if [ -n "$BRINGUP_PY" ]; then
 		if env -u RFOUNDRY_PORT "$BRINGUP_PY" tools/bringup.py check --pytest-python python3 > "$OUT/bringup-check.log" 2>&1
 		then
@@ -437,8 +362,6 @@ py_checklist() {
 	else
 		skip "feature checklist: no Python 3.11 or later (set RFOUNDRY_PYTHON)"
 	fi
-}
-py_bringup() {
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if RFOUNDRY_PYTHON=$BRINGUP_PY python3 -m pytest -q -p no:cacheprovider tests/hil/test_bringup.py \
 			> "$OUT/bringup-test.log" 2>&1; then
@@ -448,39 +371,23 @@ py_bringup() {
 			bad "bring-up mode tests (see $OUT/bringup-test.log)"
 		fi
 	fi
-}
 	# the flashing tools: rfoundry's host tests (sector planning, manifests, codec merge, fake bootloader runs), and
-	# the self-test of every tool that has one (no USB, synthetic keys and stock files), each a part of its own. The
-	# APRS decoder and the stack check have their own steps below (a WAV from the host tests, numpy). The stubs' tools
-	# come first: theirs are the longest
-	SELFTESTS=$(grep -l -e '"--self-test"' stub/*.py tests/host/*.py tools/*.py tools/*/*.py | grep -v -e aprs_afsk_check -e stack_check)
-tool_part() { echo "tool-$(echo "${1%.py}" | tr '/' '-')"; }
-py_tools_launch() {
-	launch rfoundry_tests python3 -W ignore -m unittest discover -s tools/rfoundry/tests
-	for t in $SELFTESTS; do launch "$(tool_part "$t")" python3 "$t" --self-test; done
-}
-py_tools_report() {
+	# the self-test of every tool that has one (no USB, synthetic keys and stock files). The APRS decoder and the
+	# stack check have their own steps below (a WAV from the host tests, numpy)
 	selftests=""
-	st_bad=""
-	cat "$OUT/part-rfoundry_tests.txt" > "$OUT/rfoundry-tests.log"
-	part_ok rfoundry_tests || { st_bad=" tools/rfoundry/tests"; tail -30 "$OUT/part-rfoundry_tests.txt"; }
-	for t in $SELFTESTS; do
-		st_part=$(tool_part "$t")
-		{ echo "== $t --self-test"; cat "$OUT/part-$st_part.txt"; } >> "$OUT/rfoundry-tests.log"
-		if ! part_ok "$st_part"; then
-			st_bad="$st_bad $t"
-			echo "FAILED: $t" | tee -a "$OUT/rfoundry-tests.log"
-			tail -30 "$OUT/part-$st_part.txt"
-		fi
+	python3 -W ignore -m unittest discover -s tools/rfoundry/tests > "$OUT/rfoundry-tests.log" 2>&1 && st_ok=1 || st_ok=""
+	for t in $(grep -l -e '"--self-test"' tools/*.py tools/*/*.py stub/*.py tests/host/*.py | grep -v -e aprs_afsk_check -e stack_check); do
+		[ -n "$st_ok" ] || break
+		echo "== $t --self-test" >> "$OUT/rfoundry-tests.log"
+		python3 "$t" --self-test >> "$OUT/rfoundry-tests.log" 2>&1 || { st_ok=""; echo "FAILED: $t" >> "$OUT/rfoundry-tests.log"; }
 		selftests="$selftests${selftests:+, }$(basename "$t" .py)"
 	done
-	if [ -z "$st_bad" ]; then
-		ok "flashing tools: $(grep -E '^Ran [0-9]+ tests' "$OUT/part-rfoundry_tests.txt") (rfoundry); self-tests of $selftests"
+	if [ -n "$st_ok" ]; then
+		ok "flashing tools: $(grep -E '^Ran [0-9]+ tests' "$OUT/rfoundry-tests.log") (rfoundry); self-tests of $selftests"
 	else
-		bad "flashing tool tests:$st_bad (see $OUT/rfoundry-tests.log)"
+		tail -30 "$OUT/rfoundry-tests.log"
+		bad "flashing tool tests (see $OUT/rfoundry-tests.log)"
 	fi
-}
-py_aprs() {
 	# the APRS AFSK decoder the HIL tests run on the SDR bench: frames, synthesized I/Q and the firmware's own WAV
 	if python3 -c 'import numpy' 2>/dev/null; then
 		if make -s -C tests/host aprsTest > "$OUT/aprs-afsk.log" 2>&1 &&	# built by the host step, unless skipped
@@ -494,8 +401,6 @@ py_aprs() {
 	else
 		skip "APRS AFSK decoder self-test: numpy not installed"
 	fi
-}
-py_checks() {
 	# the stack check's parsers and search on a fixture (the check itself runs with each firmware build)
 	if python3 tools/stack_check.py --self-test > "$OUT/stack-check-test.log" 2>&1; then
 		ok "stack check self-test ($(grep -c '^ok' "$OUT/stack-check-test.log") checks)"
@@ -539,8 +444,6 @@ py_checks() {
 		head -20 "$OUT/glossary.log"
 		bad "glossary (see $OUT/glossary.log)"
 	fi
-}
-py_i18n() {
 	# translations (docs/dev/translating.md): the radio's catalogs in step with the source, every translation drawable,
 	# none missing or fuzzy, on the radio or the site
 	if python3 tools/i18n.py --check > "$OUT/i18n.log" 2>&1 && python3 tools/i18n_test.py >> "$OUT/i18n.log" 2>&1 &&
@@ -556,8 +459,6 @@ py_i18n() {
 	python3 tools/i18n_changes.py > "$OUT/i18n-changes.log" 2>&1 || true
 	grep -v '^i18n changes: ' "$OUT/i18n-changes.log" || true
 	ok "$(grep '^i18n changes: ' "$OUT/i18n-changes.log" || echo "i18n changes: not run")"
-}
-py_site() {
 	# the web site (docs/dev/website.md): its generator with site/requirements.txt, from the environment or through uv
 	if python3 -c "import markdown_it, resvg_py" 2> /dev/null; then SITE_PY="python3"
 	elif command -v uv > /dev/null; then SITE_PY="uv run --no-project -q --with-requirements site/requirements.txt python3"
@@ -603,8 +504,6 @@ py_site() {
 	else
 		skip "web site build: site/requirements.txt not installed (pip install -r site/requirements.txt, or install uv)"
 	fi
-}
-py_site_tests() {
 	if command -v node > /dev/null; then
 		if RFOUNDRY_SITE_FIXTURES="$OUT/site-tests" site/tests/run.sh > "$OUT/site-tests.log" 2>&1; then
 			ok "web flasher tests: $(grep -E '^. pass' "$OUT/site-tests.log" | sed 's/^. //') against rfoundry"
@@ -615,8 +514,6 @@ py_site_tests() {
 	else
 		skip "web flasher tests: node not installed"
 	fi
-}
-py_discord() {
 	# Crucible's Discord helper simulator (docs/crucible/discord-helper): the page is current and its tests pass
 	if [ -f docs/crucible/discord-helper/build.py ]; then
 		if command -v node > /dev/null; then
@@ -647,8 +544,6 @@ py_discord() {
 			skip "Discord helper live adapter: node not installed"
 		fi
 	fi
-}
-py_job_gate() {
 	if command -v bash > /dev/null; then
 		if tools/ci-runner/job-gate-test.sh > "$OUT/job-gate.log" 2>&1; then
 			ok "runner job gate: $(tail -1 "$OUT/job-gate.log" | sed 's/^job-gate: //')"
@@ -659,19 +554,6 @@ py_job_gate() {
 	else
 		skip "runner job gate: bash not installed"
 	fi
-}
-# Both build in tests/host: one after the other in one part, or two makes would write the same generated files
-py_host_built() { py_aprs; py_site_tests; }
-	parts_begin
-	launch py_host_built whole py_host_built		# the longest first
-	py_tools_launch
-	for part_fn in py_bringup py_site py_i18n py_hil py_checklist py_checks py_discord py_job_gate; do
-		launch "$part_fn" whole "$part_fn"
-	done
-	parts_wait
-	for part_fn in py_hil py_checklist py_bringup; do show "$part_fn"; done
-	py_tools_report
-	for part_fn in py_checks py_i18n py_site py_host_built py_discord py_job_gate; do show "$part_fn"; done
 else
 	skip "python checks: no python3"
 fi
