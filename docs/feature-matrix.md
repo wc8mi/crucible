@@ -233,7 +233,7 @@ is `tools/bringup.py list --radio <id>`.
 | `rx_agc` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_meter` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `rssi_graph` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | not recorded | not recorded |
-| `battery_graph` | not recorded | not recorded | not recorded | ✕ | not recorded | off | ✕ | not recorded | ✕ | ✕ | not recorded |
+| `battery_graph` | not recorded | off | not recorded | ✕ | not recorded | off | ✕ | not recorded | ✕ | ✕ | not recorded |
 | `caller_big` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `heard_list` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `signal_slope` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -393,7 +393,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `CALLER_DETAILS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_METER` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `RSSI_GRAPH` | ● | ● | ● | ● | ● | ● | ○ | ● | ○ | ● | ● |
-| `BATTERY_GRAPH` | ● | ● | ● | ✕ | ● | ○ | ✕ | ● | ✕ | ✕ | ● |
+| `BATTERY_GRAPH` | ● | ○ | ● | ✕ | ● | ○ | ✕ | ● | ✕ | ✕ | ● |
 | `MENU_GRID` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CALLER_BIG` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
 | `SIGNAL_SLOPE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
