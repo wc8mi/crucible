@@ -710,7 +710,7 @@ static void contact_label(const contact_t *c, char *buf, uint8_t len, bool with_
 static bool contacts_raw_label(uint16_t raw, char *buf, uint8_t len)
 {
 	contact_t c;
-	if (!codeplug_contact((uint16_t)(raw + 1u), &c))
+	if (!unread_as_absent(codeplug_contact((uint16_t)(raw + 1u), &c)))
 		return false;
 	contact_label(&c, buf, len, true);
 	return true;
@@ -738,7 +738,7 @@ static bool ct_row(uint16_t index, const contact_t *c, void *p)
 static bool contacts_rows(uint16_t first, ui_raw_fn fn, void *ctx, bool with_id)
 {
 	ct_rows_t r = { .fn = fn, .ctx = ctx, .first = first, .with_id = with_id };
-	codeplug_contacts_each(ct_row, &r);
+	unread_as_absent(codeplug_contacts_each(ct_row, &r));
 	return !r.stopped;
 }
 
@@ -746,7 +746,7 @@ static bool contacts_rows(uint16_t first, ui_raw_fn fn, void *ctx, bool with_id)
 static bool contact_target_raw(uint16_t raw, ui_target_t *t)
 {
 	contact_t c;
-	if (!codeplug_contact((uint16_t)(raw + 1u), &c))
+	if (!unread_as_absent(codeplug_contact((uint16_t)(raw + 1u), &c)))
 		return false;
 	memset(t, 0, sizeof *t);
 	t->id = c.id;
@@ -1474,8 +1474,11 @@ static bool chans_is_vfo(uint16_t raw) { return CONFIG_VFO && raw == 0; }
 // After the VFO, All channels (CODEPLUG_ZONE_ALL), always there; then the stored zones
 static bool chans_is_all(uint16_t raw) { return raw == CH_VFO; }
 // With the zone editor the last row makes a new zone (named first, then empty: its list adds channels)
-static bool chans_is_new(uint16_t raw) { return CONFIG_ZONE_EDIT && raw == CH_VFO + 1u + codeplug_zone_count(); }
-static uint16_t chans_raw_count(void) { return (uint16_t)(CH_VFO + 1u + codeplug_zone_count() + (CONFIG_ZONE_EDIT ? 1u : 0u)); }
+static bool chans_is_new(uint16_t raw) { return CONFIG_ZONE_EDIT && raw == CH_VFO + 1u + unread_as_absent(codeplug_zone_count()); }
+static uint16_t chans_raw_count(void)
+{
+	return (uint16_t)(CH_VFO + 1u + unread_as_absent(codeplug_zone_count()) + (CONFIG_ZONE_EDIT ? 1u : 0u));
+}
 // A zone row's zone index (All channels': CODEPLUG_ZONE_ALL), and a zone index's row
 static uint16_t chans_zone(uint16_t raw) { return chans_is_all(raw) ? CODEPLUG_ZONE_ALL : (uint16_t)(raw - CH_VFO - 1u); }
 static uint16_t chans_row(uint16_t zi) { return zi == CODEPLUG_ZONE_ALL ? CH_VFO : (uint16_t)(CH_VFO + 1u + zi); }
@@ -1498,7 +1501,7 @@ static bool chans_raw_label(uint16_t raw, char *buf, uint8_t len)
 		str_copy(buf, len, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
 		return true;
 	}
-	if (!codeplug_zone_name(chans_zone(raw), name))
+	if (!unread_as_absent(codeplug_zone_name(chans_zone(raw), name)))
 		return false;
 	str_copy(buf, len, name);
 	return true;
@@ -1532,13 +1535,13 @@ static void chans_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 	uint16_t zi = chans_zone(raw);
-	if (!codeplug_zone(zi, z))
+	if (!unread_as_absent(codeplug_zone(zi, z)))
 		return;
 	if (z->all)
 		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
 	else
 		str_copy(it->label, sizeof it->label, z->name);
-	uint16_t count = codeplug_zone_len(z);
+	uint16_t count = unread_as_absent(codeplug_zone_len(z));
 	// The zone's name whole; beside it "Here" for the zone in use and the channel count, as much as fits:
 	// "Here, 16 channels", "Here, 16 ch", "Here" (or "16 channels", "16 ch", nothing)
 	bool here = !v->vfo && zi == v->zone_index;
@@ -1592,7 +1595,7 @@ static void chans_select(uint16_t i, bool hold)
 	radio_req_zone(zi);
 	ui_go_home();
 	char name[CODEPLUG_NAME_LEN + 1];
-	if (zi == CODEPLUG_ZONE_ALL || codeplug_zone_name(zi, name)) {
+	if (zi == CODEPLUG_ZONE_ALL || unread_as_absent(codeplug_zone_name(zi, name))) {
 		sbuf_t b;
 		sb_init(&b, msg, sizeof msg);
 		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
@@ -1668,7 +1671,7 @@ static bool ch_locked(uint16_t num)
 #if CONFIG_DMR_TRUNK
 	channel_t *const ch = &ui_tmp_ch;
 	bool usable = true;
-	if (codeplug_channel(num, ch) && ui_svc_t3_channel(num, ch, &usable) >= 0 && !usable) {
+	if (unread_as_absent(codeplug_channel(num, ch)) && ui_svc_t3_channel(num, ch, &usable) >= 0 && !usable) {
 		ui_toast(TR(TRUNK_WHY_SYSTEM_NOT_SET_UP, "System not set up"));
 		return true;
 	}
@@ -1699,7 +1702,7 @@ static bool sb_channel_row(sbuf_t *b, uint16_t num, const channel_t *ch)
 		// DMR: TG 9 when the contact can't be read; P25: TG 1 with no contact (p25-codeplug.md 2)
 		static contact_t c;
 		uint16_t talk = p25 ? ch->contact : codeplug_channel_talk_contact(ch);
-		bool known = talk != 0 && codeplug_contact(talk, &c);
+		bool known = talk != 0 && unread_as_absent(codeplug_contact(talk, &c));
 		if (p25)
 			sb_str(&wb, "P25 ");
 		sb_str(&wb, known && c.type == CONTACT_PRIVATE ? "ID" : "TG");
@@ -1802,7 +1805,7 @@ static const zone_t *zone_of_frame(void)
 {
 	uint16_t zi = ui_frame()->arg;
 	if (zi != zone_cached) {
-		if (!codeplug_zone(zi, &zone_cache))
+		if (!unread_as_absent(codeplug_zone(zi, &zone_cache)))
 			zone_cache.count = 0;
 		zone_cached = zi;
 	}
@@ -1838,7 +1841,7 @@ static bool zone_raw_label(uint16_t raw, char *buf, uint8_t len)
 	}
 #endif
 	uint16_t pos = (uint16_t)(raw - ZE_ADD);
-	if (pos >= z->count || !codeplug_channel_name(z->channels[pos], name))
+	if (pos >= z->count || !unread_as_absent(codeplug_channel_name(z->channels[pos], name)))
 		return false;
 	sb_u32(&b, pos + 1u, 1);
 	sb_chr(&b, ' ');
@@ -1905,7 +1908,7 @@ static void zone_item(uint16_t i, ui_item_t *it)
 	}
 #endif
 	raw = (uint16_t)(raw - ZE_ADD);		// the position in the zone
-	if (raw >= z->count || !codeplug_channel(z->channels[raw], ch))
+	if (raw >= z->count || !unread_as_absent(codeplug_channel(z->channels[raw], ch)))
 		return;
 	sbuf_t b;
 	sb_init(&b, it->label, sizeof it->label);
@@ -2358,7 +2361,7 @@ static const ui_scr_def_t preview_screen = {
 };
 
 // A channel offer joins a zone the user picks, or All channels (row 0: the channel in no zone)
-static uint16_t offer_zone_count(void) { return (uint16_t)(1u + codeplug_zone_count()); }
+static uint16_t offer_zone_count(void) { return (uint16_t)(1u + unread_as_absent(codeplug_zone_count())); }
 static uint16_t offer_zone_of(uint16_t i) { return i == 0 ? CODEPLUG_ZONE_ALL : (uint16_t)(i - 1u); }
 
 static void offer_zone_item(uint16_t i, ui_item_t *it)
@@ -2368,7 +2371,7 @@ static void offer_zone_item(uint16_t i, ui_item_t *it)
 		str_copy(it->label, sizeof it->label, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
 		return;
 	}
-	if (!codeplug_zone(offer_zone_of(i), z))
+	if (!unread_as_absent(codeplug_zone(offer_zone_of(i), z)))
 		return;
 	str_copy(it->label, sizeof it->label, z->name);
 	sbuf_t b;
@@ -2382,7 +2385,7 @@ static void offer_zone_item(uint16_t i, ui_item_t *it)
 // The first zone focused, as before All channels joined the list: a shared channel still lands in a zone by default
 static void offer_zone_enter(void)
 {
-	ui_frame()->focus = codeplug_zone_count() > 0 ? 1u : 0u;
+	ui_frame()->focus = unread_as_absent(codeplug_zone_count()) > 0 ? 1u : 0u;
 }
 
 static void offer_zone_select(uint16_t i, bool hold)
@@ -2843,9 +2846,9 @@ static uint16_t chlist_current(void)
 {
 	zone_t *const z = &ui_tmp_zone;
 	const radio_view_t *v = ui_view();
-	if (v->vfo || !codeplug_zone(v->zone_index, z))
+	if (v->vfo || !unread_as_absent(codeplug_zone(v->zone_index, z)))
 		return 0;
-	return codeplug_zone_at(z, v->zone_pos);
+	return unread_as_absent(codeplug_zone_at(z, v->zone_pos));
 }
 
 static uint16_t chlist_raw_count(void)
@@ -2870,7 +2873,7 @@ static bool chlist_raw_label(uint16_t raw, char *buf, uint8_t len)
 		str_copy(buf, len, TR(CHAN_ROW_NEW_FROM_CURRENT, "New from current"));
 		return true;
 	}
-	if (!codeplug_channel_name(CHLIST_NUM(raw), name))
+	if (!unread_as_absent(codeplug_channel_name(CHLIST_NUM(raw), name)))
 		return false;
 	ch_label(CHLIST_NUM(raw), name, buf, len);
 	return true;
@@ -2902,7 +2905,7 @@ static bool ch_row(uint16_t num, const char *name, void *p)
 static void ch_rows(uint16_t first, const zone_t *skip, ui_raw_fn fn, void *ctx, bool labels)
 {
 	ch_rows_t r = { .fn = fn, .ctx = ctx, .first = first, .skip = skip };
-	codeplug_channel_names_each(ch_row, &r, labels);
+	unread_as_absent(codeplug_channel_names_each(ch_row, &r, labels));
 }
 
 static bool chlist_raw_used(uint16_t raw)
@@ -2938,7 +2941,7 @@ static void chlist_enter(void)
 static void chlist_row(uint16_t num, ui_item_t *it)
 {
 	channel_t *const ch = &ui_tmp_ch;
-	if (!codeplug_channel(num, ch))
+	if (!unread_as_absent(codeplug_channel(num, ch)))
 		return;
 	ch_label(num, ch->name, it->label, sizeof it->label);
 	sbuf_t b;
@@ -2964,13 +2967,14 @@ static bool chlist_tune(uint16_t num)
 {
 	zone_t *const z = &ui_tmp_zone;
 	const radio_view_t *v = ui_view();
-	uint16_t zones = codeplug_zone_count();
+	uint16_t zones = unread_as_absent(codeplug_zone_count());
 	if (ch_locked(num))
 		return false;
 	for (uint16_t k = 0; k <= zones + 1u; k++) {
 		// k == 0 tries the zone in use first, then every zone in order, then All channels
 		uint16_t zi = k == 0 ? v->zone_index : k <= zones ? (uint16_t)(k - 1u) : CODEPLUG_ZONE_ALL;
-		if ((k == 0 && v->vfo) || (k > 0 && zi == v->zone_index && !v->vfo) || !codeplug_zone(zi, z))
+		if ((k == 0 && v->vfo) || (k > 0 && zi == v->zone_index && !v->vfo) ||
+		    !unread_as_absent(codeplug_zone(zi, z)))
 			continue;
 		int at = z->all ? (codeplug_all_pos(num) == CODEPLUG_ALL_NONE ? -1 : (int)codeplug_all_pos(num)) :
 			zone_list_find(z, num);
@@ -3544,8 +3548,8 @@ static void sb_chinfo_zones(sbuf_t *b, uint16_t num)
 	sbuf_t ab;
 	sb_init(&ab, all, sizeof all);
 	uint16_t found = 0;
-	for (uint16_t zi = 0; zi < codeplug_zone_count(); zi++) {
-		if (!codeplug_zone(zi, z))
+	for (uint16_t zi = 0; zi < unread_as_absent(codeplug_zone_count()); zi++) {
+		if (!unread_as_absent(codeplug_zone(zi, z)))
 			continue;
 		for (uint16_t pos = 0; pos < z->count; pos++) {
 			if (z->channels[pos] != num)
@@ -3891,7 +3895,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		// saved here is not the one the radio uses and nothing on the screen tells why
 		static contact_t c;
 		uint16_t talk = ch->mode == RADIO_MODE_DMR ? codeplug_channel_talk_contact(ch) : 0;
-		if (talk != 0 && codeplug_contact(talk, &c) && c.timeslot != 0 && c.timeslot != (ch->timeslot == 2 ? 2 : 1)) {
+		if (talk != 0 && unread_as_absent(codeplug_contact(talk, &c)) && c.timeslot != 0 &&
+		    c.timeslot != (ch->timeslot == 2 ? 2 : 1)) {
 			sb_str(&b, c.timeslot == 2 ?
 				TR(CHAN_VALUE_TS1_CONTACT_TS2, TEXT_ALT_OPEN "1 (contact: 2)" TEXT_ALT_NEXT "1 (ct: 2)" TEXT_ALT_CLOSE) :
 				TR(CHAN_VALUE_TS2_CONTACT_TS1, TEXT_ALT_OPEN "2 (contact: 1)" TEXT_ALT_NEXT "2 (ct: 1)" TEXT_ALT_CLOSE));
@@ -3911,7 +3916,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			uint32_t dst = P25_CP_TG_DEFAULT;
 			bool unit = false;
 			uint16_t idx = codeplug_channel_talk_contact(ch);	// as the radio core: else the list's first group
-			bool have = idx != 0 && codeplug_contact(idx, &c);
+			bool have = idx != 0 && unread_as_absent(codeplug_contact(idx, &c));
 			if (have)
 				p25_cp_contact_target(&c, &dst, &unit);
 			sb_str(&b, unit ? "ID " : "TG ");
@@ -3930,7 +3935,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			uint16_t dst = NXDN_CP_GROUP_NULL;
 			bool unit = false;
 			uint16_t idx = codeplug_channel_talk_contact(ch);	// as the radio core: else the list's first group
-			bool have = idx != 0 && codeplug_contact(idx, &c);
+			bool have = idx != 0 && unread_as_absent(codeplug_contact(idx, &c));
 			if (have)
 				nxdn_cp_contact_target(&c, &dst, &unit);
 			if (!have) {
@@ -3948,7 +3953,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			break;
 		}
 #endif
-		if (ch->contact != 0 && codeplug_contact(ch->contact, &c))
+		if (ch->contact != 0 && unread_as_absent(codeplug_contact(ch->contact, &c)))
 			sb_str(&b, c.name);
 		else
 			sb_str(&b, TR(VALUE_NONE, "None"));
@@ -3956,7 +3961,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	}
 	case CE_LIST: {
 		static listen_list_t l;
-		if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &l))
+		if (ch->listen_list != 0 && unread_as_absent(codeplug_listen_list(ch->listen_list, &l)))
 			sb_str(&b, l.name);
 		else
 			sb_str(&b, TR(VALUE_NONE, "None"));
@@ -5003,7 +5008,7 @@ static void zchan_enter(void)
 	ze_read();
 	uint16_t pos = ui_frame()->arg;
 	zc_name[0] = 0;
-	if (pos < ze_z.count && codeplug_channel(ze_z.channels[pos], ch))
+	if (pos < ze_z.count && unread_as_absent(codeplug_channel(ze_z.channels[pos], ch)))
 		strcpy(zc_name, ch->name);
 }
 
@@ -5160,7 +5165,7 @@ static bool zpick_raw_label(uint16_t raw, char *buf, uint8_t len)
 {
 	uint16_t num = (uint16_t)(raw + 1u);
 	char name[CODEPLUG_NAME_LEN + 1];
-	if (zone_list_find(&ze_z, num) >= 0 || !codeplug_channel_name(num, name))
+	if (zone_list_find(&ze_z, num) >= 0 || !unread_as_absent(codeplug_channel_name(num, name)))
 		return false;
 	ch_label(num, name, buf, len);
 	return true;
@@ -5182,7 +5187,7 @@ static void zpick_item(uint16_t i, ui_item_t *it)
 {
 	channel_t *const ch = &ui_tmp_ch;
 	uint16_t num = (uint16_t)(ui_filter_raw(i) + 1u);
-	if (!codeplug_channel(num, ch))
+	if (!unread_as_absent(codeplug_channel(num, ch)))
 		return;
 	ch_label(num, ch->name, it->label, sizeof it->label);
 	sbuf_t b;
@@ -5227,7 +5232,7 @@ static const ui_scr_def_t zpick_screen = {
 // chz_pos reads the zone into ui_tmp_zone (ui_nav.h); its callers use it before anything else reads one
 static int chz_pos(uint16_t zi)
 {
-	if (!codeplug_zone(zi, &ui_tmp_zone))
+	if (!unread_as_absent(codeplug_zone(zi, &ui_tmp_zone)))
 		return -2;
 	return zone_list_find(&ui_tmp_zone, ui_frame()->arg);
 }
@@ -5246,13 +5251,12 @@ static void chz_item(uint16_t i, ui_item_t *it)
 static void chz_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	if (codeplug_zone_got(i, &ui_tmp_zone) == CODEPLUG_UNREAD) {
+	int got = codeplug_zone_got(i, &ui_tmp_zone);
+	if (got == CODEPLUG_UNREAD)
 		ui_svc_save_refused();
+	if (got < 0)
 		return;
-	}
-	int at = chz_pos(i);
-	if (at == -2)
-		return;
+	int at = zone_list_find(&ui_tmp_zone, ui_frame()->arg);
 	if (at < 0 && ui_tmp_zone.count >= codeplug_zone_capacity()) {
 		ui_toast("Zone full");
 		return;
@@ -5463,7 +5467,9 @@ static bool chpick_raw_label(uint16_t raw, char *buf, uint8_t len)
 	static listen_list_t l;
 	const char *name = TR(VALUE_NONE, "None");
 	if (raw != 0) {
-		if (ui_frame()->arg == 0 ? !codeplug_contact(raw, &chpick_c) : !codeplug_listen_list(raw, &l))
+		if (ui_frame()->arg == 0
+		    ? !unread_as_absent(codeplug_contact(raw, &chpick_c))
+		    : !unread_as_absent(codeplug_listen_list(raw, &l)))
 			return false;
 		name = ui_frame()->arg == 0 ? chpick_c.name : l.name;
 	}
@@ -5517,10 +5523,17 @@ static void chpick_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	uint16_t raw = ui_filter_raw(i);
+#if CONFIG_P25 || CONFIG_NXDN
+	// Unread, the contact's ID can't be checked against the channel's kind
+	if (ui_frame()->arg == 0 && raw != 0 && codeplug_contact_got(raw, &chpick_c) == CODEPLUG_UNREAD) {
+		ui_svc_save_refused();
+		return;
+	}
+#endif
 #if CONFIG_P25
 	// A P25 channel calls a group contact as its talk group, 1 to 65535: past that it would call talk group 1
-	if (ui_frame()->arg == 0 && raw != 0 && ced_is_p25(&ced_ch) && codeplug_contact(raw, &chpick_c) &&
-	    chpick_c.type == CONTACT_GROUP) {
+	if (ui_frame()->arg == 0 && raw != 0 && ced_is_p25(&ced_ch) &&
+	    codeplug_contact(raw, &chpick_c) && chpick_c.type == CONTACT_GROUP) {
 		uint32_t dst;
 		bool unit;
 		p25_cp_contact_target(&chpick_c, &dst, &unit);
@@ -5532,8 +5545,8 @@ static void chpick_select(uint16_t i, bool hold)
 #endif
 #if CONFIG_NXDN
 	// An NXDN channel calls a contact by its ID, 1 to 65519 (65535 for all): past that it would call group 1
-	if (ui_frame()->arg == 0 && raw != 0 && ced_is_nxdn(&ced_ch) && codeplug_contact(raw, &chpick_c) &&
-	    !nxdn_cp_contact_fits(&chpick_c)) {
+	if (ui_frame()->arg == 0 && raw != 0 && ced_is_nxdn(&ced_ch) &&
+	    codeplug_contact(raw, &chpick_c) && !nxdn_cp_contact_fits(&chpick_c)) {
 		ui_toast(TR(CHAN_TOAST_NXDN_ID_MAX, "NXDN IDs go up to 65519"));
 		return;
 	}
@@ -5644,7 +5657,7 @@ static const char *info_body(void)
 			sb_chr(&b, '\n');
 		}
 		sb_str(&b, TR(CPLUG_BODY_ZONES, "Zones: "));
-		sb_u32(&b, codeplug_zone_count(), 1);
+		sb_u32(&b, unread_as_absent(codeplug_zone_count()), 1);
 		sb_chr(&b, '\n');
 		sb_str(&b, TR(CPLUG_BODY_CHANNELS_UP_TO, "Channels: up to "));
 		sb_u32(&b, codeplug_channel_count(), 1);
@@ -7646,7 +7659,7 @@ static void crash_target(char *out, size_t len)
 #if CONFIG_CRASH_REPORT
 	contact_t c;
 	int32_t num = ui_svc_setting_get(UI_SET_CRASH_CONTACT);
-	if (num <= 0 || !codeplug_contact((uint16_t)num, &c))
+	if (num <= 0 || !unread_as_absent(codeplug_contact((uint16_t)num, &c)))
 		return;
 	if (c.name[0]) {
 		sb_str(&b, c.name);
@@ -11828,7 +11841,7 @@ static void picker_enter(void)
 	}
 	// The channel's default
 	uint16_t def = codeplug_channel_talk_contact(&v->ch);
-	if (def && codeplug_contact(def, &c)) {
+	if (def && unread_as_absent(codeplug_contact(def, &c))) {
 		memset(&t, 0, sizeof t);
 		t.id = c.id;
 		t.group = c.type != CONTACT_PRIVATE;
@@ -11853,9 +11866,9 @@ static void picker_enter(void)
 	}
 	// The channel's listen list
 	listen_list_t l;
-	if (v->ch.listen_list && codeplug_listen_list(v->ch.listen_list, &l)) {
+	if (v->ch.listen_list && unread_as_absent(codeplug_listen_list(v->ch.listen_list, &l))) {
 		for (uint8_t i = 0; i < l.count; i++) {
-			if (codeplug_contact(l.contacts[i], &c)) {
+			if (unread_as_absent(codeplug_contact(l.contacts[i], &c))) {
 				memset(&t, 0, sizeof t);
 				t.id = c.id;
 				t.group = c.type != CONTACT_PRIVATE;
@@ -12178,7 +12191,7 @@ static void jump_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 			return;
 		r.exact = (uint16_t)num;
 	}
-	codeplug_channel_names_each(ch_row, &r, labels);
+	unread_as_absent(codeplug_channel_names_each(ch_row, &r, labels));
 }
 
 static void jump_enter(void)

@@ -113,7 +113,7 @@ static void select_zone(uint16_t z, int32_t pos, uint32_t now)
 static bool step(bool zones, int32_t n, uint32_t now, const radio_view_t *v)
 {
 	if (zones) {
-		uint16_t count = codeplug_zone_count();
+		uint16_t count = unread_as_absent(codeplug_zone_count());
 		if (count == 0) {
 			return false;
 		}
@@ -151,7 +151,7 @@ int radio_ctl_request(const char *r, uint32_t now, const radio_view_t *v)
 	}
 	int32_t z, p = -1, n;
 	if (sel) {
-		if (!query_int(q, "zone", &z) || z < 0 || z >= codeplug_zone_count() ||
+		if (!query_int(q, "zone", &z) || z < 0 || z >= unread_as_absent(codeplug_zone_count()) ||
 		    (strstr(q, "pos=") != NULL && !query_int(q, "pos", &p)) || p < -1 ||
 		    (p >= 0 && z == v->zone_index && !v->vfo && p >= v->zone_size)) {
 			return 400;	// another zone's size isn't read (no zone in RAM): the radio ignores a position past its end

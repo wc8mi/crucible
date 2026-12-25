@@ -26,7 +26,7 @@ static uint16_t added_ct[ZS_CONTACTS_MAX];			// contacts this import added
 static uint8_t added_ct_count;
 static zsRecord_t rec;
 // The import's failed reads: every decision here (is the system here, who else has this channel, which name is free) is
-// taken from what the plain readers find, so once one failed nothing more is decided (docs/spec/codeplug-settings.md 7)
+// taken from what the plain readers find, so once one failed nothing more is decided (docs/spec/codeplug-settings.md 4.1)
 static uint32_t faults;
 #if CONFIG_ZONE_SHARE_MODES
 // The modes part (zone-share.md 4.2): systems and entries this import added (keys, for the undo), the record's systems

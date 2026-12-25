@@ -67,9 +67,9 @@ bool radio_aes_configure(const channel_t *ch, dmr_call_config_t *cfg)
 	channel_key_ref = 0;
 	channel_key_system = ch->system;
 	dmrAesSetKey(&channel_keys, 0, 0, 0, NULL);
-	if (ch->aes_ref && ch->aes_ref <= 256 && codeplug_system(ch->system, &sys, block, 0) >= 0 &&
+	if (ch->aes_ref && ch->aes_ref <= 256 && unread_as_absent(codeplug_system(ch->system, &sys, block, 0)) >= 0 &&
 	    sys.type == CODEPLUG_SYSTYPE_DMR_AES &&
-	    codeplug_traffic_key(ch->system, DMR_AES_ALG_AES256, id, key, sizeof key) == sizeof key) {
+	    unread_as_absent(codeplug_traffic_key(ch->system, DMR_AES_ALG_AES256, id, key, sizeof key)) == sizeof key) {
 		dmrAesSetKey(&channel_keys, 0, DMR_AES_ALG_AES256, id, key);
 		dmrAesSetTx(&channel_keys, 0);
 		channel_key_ref = ch->aes_ref;

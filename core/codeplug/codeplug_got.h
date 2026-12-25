@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Codeplug reads for code that writes (docs/spec/codeplug-settings.md 7). The plain readers answer "not there" for a
+// Codeplug reads for code that writes (docs/spec/codeplug-settings.md 4.1). The plain readers answer "not there" for a
 // flash read that failed too, which is right for a screen or the receiver and wrong for an edit: a channel taken for
 // missing gets its number reused, a zone taken for missing is added a second time. These answer the three apart, in
 // one register: 0 or more, CODEPLUG_ABSENT, or CODEPLUG_UNREAD, on which an edit changes nothing and fails.

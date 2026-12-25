@@ -118,13 +118,17 @@ bool codeplug_foreign(void);
 // offered for "Start new", and every edit is refused until the flash reads
 bool codeplug_doubtful(void);
 
-// --- Reads that fail (docs/spec/codeplug-settings.md 7) ---
+// --- Reads that fail (docs/spec/codeplug-settings.md 4.1) ---
 // What a read answers in one int: 0 or more is the value (or just "read"), and the two that must never be mixed up
 #define CODEPLUG_ABSENT	(-1)	// not there: an empty slot, no such key
 #define CODEPLUG_UNREAD	(-2)	// a flash read failed: not known. A writer that depends on it changes nothing
 // Counts every codeplug flash read that failed, so any reader here that answers false or a default for "not there" can
 // be told apart by a caller that writes: unread when the count moved during the call (codeplug_got.h does that)
 uint32_t codeplug_read_faults(void);
+
+// A caller that takes an answer cut short by a failed read as what is there: the radio core, and the screens that only
+// show. It changes nothing, it names them (codeplug-settings.md 4.1)
+#define unread_as_absent(answer)	(answer)
 // Whether the zone list is what the flash holds: false while a read that failed at the index may hide zones
 bool codeplug_zones_known(void);
 void codeplug_read_failed(void);	// for the parts of the codeplug that read the flash themselves (codeplug_kv.c)

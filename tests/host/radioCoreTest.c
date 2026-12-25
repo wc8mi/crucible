@@ -10417,7 +10417,7 @@ static void test_number_keys(void)
 #endif
 }
 
-// A codeplug read that fails under the UI's writes (docs/spec/codeplug-settings.md 7): refused with the message of a
+// A codeplug read that fails under the UI's writes (docs/spec/codeplug-settings.md 4.1): refused with the message of a
 // failed save, nothing written, and the same change works once reads do
 static bool refused(void)
 {

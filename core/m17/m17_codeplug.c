@@ -80,7 +80,7 @@ void m17_radio_load(m17_radio_t *out)
 {
 	uint8_t b[M17_CP_CALL_LEN + 8];
 
-	m17_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b), out);
+	m17_radio_decode(b, unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b)), out);
 }
 
 static bool text_ok(const char *s, bool dest)
@@ -141,11 +141,11 @@ void m17_callsign(const char *radio_name, char out[M17_CP_CALL_LEN + 1])
 	uint8_t b[M17_CP_CALL_LEN + 8];
 	m17_radio_t r;
 
-	m17_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b), &r);
+	m17_radio_decode(b, unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_M17, b, sizeof b)), &r);
 	if (r.callsign[0] == '\0') {
 		// The YSF record (read whatever CONFIG_YSF says): ten characters, which M17's nine may not hold
 		uint8_t y[16];
-		int len = codeplug_mode_settings(CODEPLUG_KIND_YSF, y, sizeof y);
+		int len = unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_YSF, y, sizeof y));
 		char ysf[11];
 
 		ysf[0] = '\0';
@@ -167,7 +167,7 @@ bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 
 	if (ch->kind != CODEPLUG_KIND_M17)
 		return false;
-	len = codeplug_tag_params(number, ch, b, (uint16_t)cap);
+	len = unread_as_absent(codeplug_tag_params(number, ch, b, (uint16_t)cap));
 	if (len < 0)
 		return false;
 	m17_chan_decode(b, len < cap ? len : cap, out);

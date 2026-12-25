@@ -317,7 +317,7 @@ void debuglink_view_keys(dl_text_t *t)
 #if CONFIG_KEY_ASSIGN
 	if (board.side_key_count != 0) {
 		uint16_t slots[CODEPLUG_QUICK_KEYS];
-		(void)codeplug_quick_keys(slots);
+		(void)unread_as_absent(codeplug_quick_keys(slots));
 		// The saved assignment lets HIL restore the key through Settings after exercising its physical bit.
 		dl_text(t, "key.first.bit=%u\nkey.first.press=%u\n", board.side_keys[0], keyassign_get(slots, 0, false));
 	}

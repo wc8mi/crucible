@@ -308,7 +308,7 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 		return;
 	}
 	char name[CODEPLUG_NAME_LEN + 1];
-	if (codeplug_channel_name(p->number, name)) {
+	if (unread_as_absent(codeplug_channel_name(p->number, name))) {
 		size_t n = 0;
 		while (name[n] != 0 && n < 9 && n + 1 < cap)
 			n++;
@@ -322,7 +322,7 @@ static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 static bool qw_pin_missing(const quickwatch_pin_t *p)
 {
 	channel_t ch;
-	return p->kind == QUICKWATCH_CHANNEL && (p->number == 0 || !codeplug_channel(p->number, &ch));
+	return p->kind == QUICKWATCH_CHANNEL && (p->number == 0 || !unread_as_absent(codeplug_channel(p->number, &ch)));
 }
 
 static uint8_t qw_pin_mode(const quickwatch_pin_t *p)
@@ -330,7 +330,7 @@ static uint8_t qw_pin_mode(const quickwatch_pin_t *p)
 	if (p->kind == QUICKWATCH_VFO)
 		return p->mode;
 	channel_t ch;
-	if (codeplug_channel(p->number, &ch))
+	if (unread_as_absent(codeplug_channel(p->number, &ch)))
 		return ch.mode;
 	return RADIO_MODE_FM;
 }
@@ -459,7 +459,7 @@ static void qw_slot_subline(uint8_t i, char *out, size_t cap, uint32_t now)
 		sb_freq(&b, p->kind == QUICKWATCH_VFO ? p->rx_hz : 0);
 		if (p->kind == QUICKWATCH_CHANNEL) {
 			channel_t ch;
-			if (codeplug_channel(p->number, &ch)) {
+			if (unread_as_absent(codeplug_channel(p->number, &ch))) {
 				sb_init(&b, out, cap);
 				sb_freq(&b, ch.rx_hz);
 			}
@@ -497,7 +497,7 @@ static void qw_slot_subline(uint8_t i, char *out, size_t cap, uint32_t now)
 	}
 	sb_freq(&b, 0);
 	channel_t ch;
-	if (p->kind == QUICKWATCH_CHANNEL && codeplug_channel(p->number, &ch)) {
+	if (p->kind == QUICKWATCH_CHANNEL && unread_as_absent(codeplug_channel(p->number, &ch))) {
 		sb_init(&b, out, cap);
 		sb_freq(&b, ch.rx_hz);
 	}
@@ -563,7 +563,7 @@ static void qw_draw_heard_list(int y, int bottom, uint32_t now)
 			fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
 		}
 		char ch_name[CODEPLUG_NAME_LEN + 1], who[24], tg[16], age[12], fit[48], line[48];
-		const char *channel = codeplug_channel_name(e.number, ch_name) ? ch_name : "";
+		const char *channel = unread_as_absent(codeplug_channel_name(e.number, ch_name)) ? ch_name : "";
 		qw_heard_who(&e, who, sizeof who);
 		qw_heard_tg_or_mode(&e, tg, sizeof tg);
 		sbuf_t ab;
@@ -621,7 +621,7 @@ static void qw_draw_heard_page(void)
 			fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
 		}
 		char ch_name[CODEPLUG_NAME_LEN + 1], who[24], tg[16], fit[48], line[48];
-		const char *channel = codeplug_channel_name(e.number, ch_name) ? ch_name : "";
+		const char *channel = unread_as_absent(codeplug_channel_name(e.number, ch_name)) ? ch_name : "";
 		qw_heard_who(&e, who, sizeof who);
 		qw_heard_tg_or_mode(&e, tg, sizeof tg);
 		sbuf_t b;
@@ -1396,13 +1396,13 @@ const ui_scr_def_t ui_quickwatch_menu_screen = {
 
 static uint16_t qw_zone_count(void)
 {
-	return (uint16_t)(codeplug_zone_count() + 1u);	// last row: VFO
+	return (uint16_t)(unread_as_absent(codeplug_zone_count()) + 1u);	// last row: VFO
 }
 
 static void qw_zone_item(uint16_t i, ui_item_t *it)
 {
 	item_num_set(it, (uint16_t)(i + 1u));
-	uint16_t nz = codeplug_zone_count();
+	uint16_t nz = unread_as_absent(codeplug_zone_count());
 	if (i >= nz) {
 		str_copy(it->label, sizeof it->label, tr(TRX(QUICKWATCH_LABEL_VFO, "VFO")));
 		const radio_view_t *v = ui_view();
@@ -1412,14 +1412,14 @@ static void qw_zone_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 	zone_t z;
-	if (codeplug_zone(i, &z))
+	if (unread_as_absent(codeplug_zone(i, &z)))
 		str_copy(it->label, sizeof it->label, z.name);
 }
 
 static void qw_zone_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	uint16_t nz = codeplug_zone_count();
+	uint16_t nz = unread_as_absent(codeplug_zone_count());
 	if (i >= nz) {
 		const radio_view_t *v = ui_view();
 		int dup = quickwatch_find_vfo(&qw, v->ch.rx_hz);
@@ -1460,7 +1460,7 @@ static zone_t qw_ch_zone;
 
 static uint16_t qw_ch_count(void)
 {
-	if (!codeplug_zone(qw_pick_zone, &qw_ch_zone))
+	if (!unread_as_absent(codeplug_zone(qw_pick_zone, &qw_ch_zone)))
 		return 0;
 	return qw_ch_zone.count;
 }
@@ -1472,7 +1472,7 @@ static void qw_ch_item(uint16_t i, ui_item_t *it)
 		return;
 	uint16_t num = qw_ch_zone.channels[i];
 	char name[CODEPLUG_NAME_LEN + 1];
-	if (codeplug_channel_name(num, name))
+	if (unread_as_absent(codeplug_channel_name(num, name)))
 		str_copy(it->label, sizeof it->label, name);
 	else {
 		sbuf_t b;
@@ -1493,13 +1493,13 @@ static void qw_ch_item(uint16_t i, ui_item_t *it)
 static void qw_ch_enter(void)
 {
 	qw_pick_zone = (uint16_t)ui_frame()->arg;
-	(void)codeplug_zone(qw_pick_zone, &qw_ch_zone);
+	(void)unread_as_absent(codeplug_zone(qw_pick_zone, &qw_ch_zone));
 }
 
 static void qw_ch_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	if (!codeplug_zone(qw_pick_zone, &qw_ch_zone) || i >= qw_ch_zone.count)
+	if (!unread_as_absent(codeplug_zone(qw_pick_zone, &qw_ch_zone)) || i >= qw_ch_zone.count)
 		return;
 	uint16_t num = qw_ch_zone.channels[i];
 	int dup = quickwatch_find_channel(&qw, num);
@@ -1582,7 +1582,7 @@ static void qw_lh_select(uint16_t i, bool hold)
 		return;
 	}
 	channel_t ch;
-	if (!codeplug_channel(number, &ch)) {
+	if (!unread_as_absent(codeplug_channel(number, &ch))) {
 		ui_toast(TR(QUICKWATCH_TOAST_CANT_PIN, "Can't pin that channel"));
 		return;
 	}
@@ -1594,10 +1594,10 @@ static void qw_lh_select(uint16_t i, bool hold)
 	// Resolve zone/pos for the channel
 	uint16_t zone = 0, pos = 0;
 	bool found = false;
-	uint16_t nz = codeplug_zone_count();
+	uint16_t nz = unread_as_absent(codeplug_zone_count());
 	zone_t z;
 	for (uint16_t zi = 0; zi < nz && !found; zi++) {
-		if (!codeplug_zone(zi, &z))
+		if (!unread_as_absent(codeplug_zone(zi, &z)))
 			continue;
 		for (uint16_t p = 0; p < z.count; p++) {
 			if (z.channels[p] == number) {

@@ -40,7 +40,7 @@ static bool nxdn_lookup(uint32_t id, char *out, size_t len)
 {
 	contact_t c;
 	out[0] = '\0';
-	if (codeplug_contact_find(id, false, &c)) {
+	if (unread_as_absent(codeplug_contact_find(id, false, &c))) {
 		strncpy(out, c.name, len - 1);
 		out[len - 1] = '\0';
 		return false;

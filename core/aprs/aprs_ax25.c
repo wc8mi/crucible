@@ -275,7 +275,7 @@ void aprs_ax25_identity_from(const settings_t *st)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
 	codeplug_aprs_t cp;
-	bool have_cp = codeplug_aprs(1, &cp);
+	bool have_cp = unread_as_absent(codeplug_aprs(1, &cp));
 	LOCK();
 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
 	UNLOCK();
@@ -284,7 +284,7 @@ void aprs_ax25_identity_from(const settings_t *st)
 		name[SETTINGS_NAME_LEN] = '\0';
 	}
 	if (name[0] == '\0') {
-		codeplug_radio_name(name);
+		unread_as_absent(codeplug_radio_name(name));
 	}
 	char call[AX25_CALL_LEN + 1];
 	size_t n = 0;

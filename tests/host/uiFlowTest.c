@@ -1255,6 +1255,8 @@ static const flow_t flows[] = {
 	{ "NXDN edit: a DMR unit ID refused", "chkind:3,nxdn ok 5 ok down down down down down down down down down ok", "5 6 3 ok",
 	  "screen=chpick toast=NXDN_IDs_go_up_to_65519", 4, false },
 	// A contact past 65519 would call group 1: refused in the picker
+	{ "U NXDN edit: a contact not read isn't taken", "contacts:full chkind:3,nxdn ok 5 ok down down down down down down down down down ok 5 6 6 4 unread:1",
+	  "ok wait:100", "screen=chpick toast=Couldn't_save:_try_again", 2, false },
 	{ "NXDN edit: a group past 65519 refused", "contacts:full chkind:3,nxdn ok 5 ok down down down down down down down down down ok", "5 6 6 4 ok",
 	  "screen=chpick toast=NXDN_IDs_go_up_to_65519", 5, false },
 	{ "stored P25 channel: Mode steps back to P25", "chkind:3,p25 ok 5 ok down down", "ok ok ok long:ok",
@@ -3173,7 +3175,7 @@ static const flow_t flows[] = {
 	{ "26 new zone: an empty name makes none", "ok 4 down down down ok", "back", "screen=zones writes=0", 1, false },
 	{ "26 new zone: its list adds channels", "ok 4 down down down ok 2 ok", "ctx", "screen=zone shows=A count=2 focus=Add_channel", 1, false },
 	// The codeplug can't be read (unread:1): nothing is saved from what a screen couldn't read, and the same action works
-	// once it can (codeplug-settings.md 7)
+	// once it can (codeplug-settings.md 4.1)
 	{ "U channel form: empty, and says so", "ok 5 unread:1", "ok wait:100",
 	  "screen=channel writes=0 toast=Couldn't_save:_try_again shows=Empty", 1, false },
 	{ "U channel form: nothing to save later", "ok 5 unread:1 ok unread:0", "long:ok", "writes=0", 1, false },

@@ -115,13 +115,13 @@ static bool find_code(int32_t code, uint16_t first, ui_dual_ref_t *r)
 	}
 	if (code <= 0 || code > CODEPLUG_CHANNELS_MAX)
 		return false;
-	uint16_t n = codeplug_zone_count();
+	uint16_t n = unread_as_absent(codeplug_zone_count());
 	for (uint16_t k = 0; k < n; k++) {
 		uint16_t zi = (uint16_t)((first + k) % n);
-		if (!codeplug_zone(zi, z))
+		if (!unread_as_absent(codeplug_zone(zi, z)))
 			continue;
 		for (uint16_t p = 0; p < z->count && p < CODEPLUG_ZONE_MAX; p++) {
-			if (codeplug_zone_at(z, p) == code) {
+			if (unread_as_absent(codeplug_zone_at(z, p)) == code) {
 				*r = (ui_dual_ref_t){ false, zi, p };
 				return true;
 			}
@@ -239,8 +239,9 @@ static void pane_fill(uint8_t i)
 		if (!ui_svc_vfo_get((uint8_t)ref[i].pos, &ui_tmp_ch) && ui_view()->vfo && ui_view()->vfo_index == ref[i].pos)
 			ui_tmp_ch = ui_view()->ch;
 	} else {
-		uint16_t num = codeplug_zone(ref[i].zone, z) ? codeplug_zone_at(z, ref[i].pos) : 0;
-		if (num == 0 || !codeplug_channel(num, &ui_tmp_ch))
+		uint16_t num = unread_as_absent(codeplug_zone(ref[i].zone, z))
+			? unread_as_absent(codeplug_zone_at(z, ref[i].pos)) : 0;
+		if (num == 0 || !unread_as_absent(codeplug_channel(num, &ui_tmp_ch)))
 			return;
 		p->number = num;
 		strcpy(p->zone, z->name);
@@ -279,7 +280,7 @@ static void pane_fill(uint8_t i)
 			t.group = !s->target_private;
 			strcpy(t.name, s->target_name);
 			ui_sb_target(p->target, sizeof p->target, &t);
-		} else if (talk && codeplug_contact(talk, &tmp_c)) {
+		} else if (talk && unread_as_absent(codeplug_contact(talk, &tmp_c))) {
 			ui_target_t t;
 			memset(&t, 0, sizeof t);
 			t.id = tmp_c.id;
@@ -361,7 +362,7 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 		uint16_t talk = codeplug_channel_talk_contact(&v->ch);
 		s->target_id = 0;
 		s->target_name[0] = '\0';
-		if (talk && codeplug_contact(talk, &tmp_c)) {
+		if (talk && unread_as_absent(codeplug_contact(talk, &tmp_c))) {
 			s->target_id = tmp_c.id;
 			s->target_private = tmp_c.type == CONTACT_PRIVATE;
 			strcpy(s->target_name, tmp_c.name);
@@ -437,12 +438,13 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 			return;
 		strcpy(s->zone_name, "VFO");
 	} else {
-		if (!codeplug_zone(ref[i].zone, z) || !codeplug_channel(codeplug_zone_at(z, ref[i].pos), &s->ch))
+		if (!unread_as_absent(codeplug_zone(ref[i].zone, z)) ||
+		    !unread_as_absent(codeplug_channel(unread_as_absent(codeplug_zone_at(z, ref[i].pos)), &s->ch)))
 			return;
 		s->zone_index = ref[i].zone;
 		s->zone_pos = ref[i].pos;
 		s->zone_size = z->count;
-		s->channel_number = codeplug_zone_at(z, ref[i].pos);
+		s->channel_number = unread_as_absent(codeplug_zone_at(z, ref[i].pos));
 		strcpy(s->zone_name, z->name);
 	}
 	s->valid = true;
@@ -460,7 +462,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	s->cc = s->ch.color_code;
 	s->ts = s->ch.timeslot ? s->ch.timeslot : 1u;
 	uint16_t talk = codeplug_channel_talk_contact(&s->ch);
-	if (talk && codeplug_contact(talk, &tmp_c)) {
+	if (talk && unread_as_absent(codeplug_contact(talk, &tmp_c))) {
 		s->target_id = tmp_c.id;
 		s->target_private = tmp_c.type == CONTACT_PRIVATE;
 		strcpy(s->target_name, tmp_c.name);
@@ -526,18 +528,20 @@ static void watch_on(ui_dual_t *d)
 // B with no last B to use: the next channel of a's zone, else the first one of a later zone, else the VFO. False: none
 static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 {
-	uint16_t n = codeplug_zone_count();
+	uint16_t n = unread_as_absent(codeplug_zone_count());
 	uint16_t first = a->vfo ? ui_view()->zone_index : a->zone;
 	if (first >= n)
 		first = 0;	// All channels (or a zone gone): from the first zone
 	for (uint16_t k = 0; k < n; k++) {
 		uint16_t zi = (uint16_t)((first + k) % n);
-		if (!codeplug_zone(zi, z) || z->count == 0)
+		if (!unread_as_absent(codeplug_zone(zi, z)) || z->count == 0)
 			continue;
 		uint16_t start = k == 0 && !a->vfo ? (uint16_t)(a->pos + 1u) : 0;
 		for (uint16_t j = 0; j < z->count && j < CODEPLUG_ZONE_MAX; j++) {
 			ui_dual_ref_t r = { false, zi, (uint16_t)((start + j) % z->count) };
-			if (!ref_same(&r, a) && codeplug_channel(codeplug_zone_at(z, r.pos), &ui_tmp_ch)) {
+			if (!ref_same(&r, a) &&
+			    unread_as_absent(codeplug_channel(unread_as_absent(codeplug_zone_at(z, r.pos)),
+							      &ui_tmp_ch))) {
 				*out = r;
 				return true;
 			}
@@ -688,7 +692,8 @@ static void pane_changed(uint8_t pane, const ui_dual_ref_t *old)
 		chan[pane] = *old;	// the VFO key goes back to it
 		chan_ok[pane] = true;
 #if CONFIG_ZONE_WRITE
-		chan_num[pane] = codeplug_zone(old->zone, z) ? codeplug_zone_at(z, old->pos) : 0;
+		chan_num[pane] = unread_as_absent(codeplug_zone(old->zone, z))
+			? unread_as_absent(codeplug_zone_at(z, old->pos)) : 0;
 		chan_ok[pane] = chan_num[pane] != 0;
 #endif
 	}
@@ -740,7 +745,7 @@ static void step_selected(int dir)
 		pane_fill(d->sel);
 		return;
 	}
-	if (!codeplug_zone(r->zone, z))
+	if (!unread_as_absent(codeplug_zone(r->zone, z)))
 		return;
 	if (z->count < 2) {
 		ui_toast(TR(DUAL_TOAST_ONE_CHANNEL_IN_ZONE, TEXT_ALT_OPEN "Only one channel in this zone"
@@ -838,10 +843,10 @@ void ui_dual_ab_key(void)
 static void zone_to(uint16_t zi, int dir)
 {
 	ui_dual_t *d = dual();
-	uint16_t n = codeplug_zone_count();
+	uint16_t n = unread_as_absent(codeplug_zone_count());
 	static char msg[CODEPLUG_NAME_LEN + 12];
 	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n)) {
-		if (!codeplug_zone(zi, z))
+		if (!unread_as_absent(codeplug_zone(zi, z)))
 			continue;
 		ui_dual_ref_t r = { false, zi, 0 };
 		while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
@@ -868,7 +873,7 @@ bool ui_dual_zone_step(int dir)
 	// The same stops as the single Home's (ui_app.c zone_step): the VFO first, then the zones. A pane holds the VFO
 	// the other pane isn't on (vfo_for)
 	const uint16_t vfo = CONFIG_VFO ? 1u : 0u;
-	uint16_t stops = (uint16_t)(codeplug_zone_count() + vfo);
+	uint16_t stops = (uint16_t)(unread_as_absent(codeplug_zone_count()) + vfo);
 	if (stops < 2) {
 		ui_toast(TR(ZONE_TOAST_ONLY_ONE, "Only one zone"));
 		return true;
@@ -1522,7 +1527,7 @@ static bool pick_z_ok;
 
 static uint16_t pick_raw_count(void)
 {
-	pick_z_ok = codeplug_zone(pick_zone, &pick_z);
+	pick_z_ok = unread_as_absent(codeplug_zone(pick_zone, &pick_z));
 	return (uint16_t)(1u + (pick_z_ok ? pick_z.count : 0u));
 }
 
@@ -1536,8 +1541,8 @@ static bool pick_raw_label(uint16_t raw, char *buf, uint8_t len)
 		sb_str(&b, TR(WORD_ZONE, "Zone"));
 		return true;
 	}
-	uint16_t ch = pick_z_ok ? codeplug_zone_at(pz, (uint16_t)(raw - 1u)) : 0;
-	if (ch == 0 || !codeplug_channel_name(ch, name))
+	uint16_t ch = pick_z_ok ? unread_as_absent(codeplug_zone_at(pz, (uint16_t)(raw - 1u))) : 0;
+	if (ch == 0 || !unread_as_absent(codeplug_channel_name(ch, name)))
 		return false;
 	sb_u32(&b, ch, 1);
 	sb_chr(&b, ' ');
@@ -1567,7 +1572,7 @@ static void pick_item(uint16_t i, ui_item_t *it)
 	sbuf_t b;
 	// Read again: a zone edit elsewhere may have moved pick_zone since the list's last pass (and pick_raw_label below
 	// then reads this copy)
-	pick_z_ok = codeplug_zone(pick_zone, &pick_z);
+	pick_z_ok = unread_as_absent(codeplug_zone(pick_zone, &pick_z));
 	if (raw == 0) {
 		pick_raw_label(0, it->label, sizeof it->label);
 		if (pick_z_ok) {
@@ -1576,7 +1581,8 @@ static void pick_item(uint16_t i, ui_item_t *it)
 		}
 		return;
 	}
-	if (!pick_z_ok || raw - 1u >= pick_z.count || !codeplug_channel(pick_z.channels[raw - 1u], &ui_tmp_ch))
+	if (!pick_z_ok || raw - 1u >= pick_z.count ||
+	    !unread_as_absent(codeplug_channel(pick_z.channels[raw - 1u], &ui_tmp_ch)))
 		return;
 	pick_raw_label(raw, it->label, sizeof it->label);
 	sb_init(&b, it->value, sizeof it->value);
@@ -1636,7 +1642,7 @@ const ui_scr_def_t ui_dual_pick_screen = {
 
 // ======================= The zone for the picker, or the VFO =======================
 
-static uint16_t zone_count(void) { return (uint16_t)(1u + codeplug_zone_count()); }
+static uint16_t zone_count(void) { return (uint16_t)(1u + unread_as_absent(codeplug_zone_count())); }
 
 static void zone_item(uint16_t i, ui_item_t *it)
 {
@@ -1649,7 +1655,7 @@ static void zone_item(uint16_t i, ui_item_t *it)
 		}
 		return;
 	}
-	if (!codeplug_zone((uint16_t)(i - 1u), z))
+	if (!unread_as_absent(codeplug_zone((uint16_t)(i - 1u), z)))
 		return;
 	strcpy(it->label, z->name);
 	if (i - 1u == pick_zone)

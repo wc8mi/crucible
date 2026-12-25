@@ -160,7 +160,7 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	}
 #endif
 	dl_text(t, "zone_index=%u\nzone_pos=%u\nzone_size=%u\nzone_count=%u\n", v->zone_index, v->zone_pos, v->zone_size,
-		(unsigned)codeplug_zone_count());
+		(unsigned)unread_as_absent(codeplug_zone_count()));
 	dl_text_kv_str(t, "zone_name", v->zone_name);
 	dl_text(t, "channel_number=%u\n", v->channel_number);
 	dl_text_kv_str(t, "channel_name", v->ch.name);
@@ -696,7 +696,7 @@ static void storage_section(dl_text_t *t)
 	dl_text(t, "codeplug.foreign=%u\ncodeplug.accepted=%u\ncodeplug.evidence=%u,%u\n", codeplug_foreign(),
 		codeplug_acceptance() == CODEPLUG_ACCEPT_YES, ev_good, ev_bad);
 	uint16_t other_tags;
-	bool other = codeplug_tag_other_layout(&other_tags);
+	bool other = unread_as_absent(codeplug_tag_other_layout(&other_tags));
 	dl_text(t, "codeplug.other_layout=%u\ncodeplug.other_tags=%u\n", other, other_tags);
 	uint32_t zone_edits;
 	uint8_t zone_last;

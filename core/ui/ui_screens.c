@@ -3451,13 +3451,13 @@ static bool heard_own(const radio_view_t *v, const air_call_t *c, const char *wh
 #if CONFIG_P25
 	case RADIO_MODE_P25: {
 		uint32_t id = ui_svc_p25_unit_id();
-		return c->src == (id != 0 ? id : codeplug_dmr_id());
+		return c->src == (id != 0 ? id : unread_as_absent(codeplug_dmr_id()));
 	}
 #endif
 #if CONFIG_NXDN
 	case RADIO_MODE_NXDN: {
 		uint32_t id = ui_svc_nxdn_unit_id();
-		return c->src == (id != 0 ? id : codeplug_dmr_id());
+		return c->src == (id != 0 ? id : unread_as_absent(codeplug_dmr_id()));
 	}
 #endif
 	default: return false;
@@ -4775,7 +4775,7 @@ static void draw_scan_heard_row(const radio_scan_heard_t *e, int y, bool focus)
 		fg = sub = gfx_bpp() == 1 ? ui_col.bg : ui_col.focus_fg;
 	}
 	char ch_name[CODEPLUG_NAME_LEN + 1];
-	const char *channel = codeplug_channel_name(e->number, ch_name) ? ch_name : "";
+	const char *channel = unread_as_absent(codeplug_channel_name(e->number, ch_name)) ? ch_name : "";
 	const char *caller = e->caller;
 #if CONFIG_P25
 	if (e->mode == RADIO_MODE_P25 && e->caller_id != 0)

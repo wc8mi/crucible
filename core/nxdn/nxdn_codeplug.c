@@ -59,7 +59,8 @@ uint16_t nxdn_radio_unit_id(void)
 {
 	uint8_t b[8];
 
-	return nxdn_unit_id_decode(b, codeplug_mode_settings(CODEPLUG_KIND_NXDN, b, sizeof b), codeplug_dmr_id());
+	return nxdn_unit_id_decode(b, unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_NXDN, b, sizeof b)),
+		unread_as_absent(codeplug_dmr_id()));
 }
 
 void nxdn_unit_id_encode(uint16_t id, uint8_t out[NXDN_CP_RADIO_LEN])
@@ -71,7 +72,7 @@ void nxdn_unit_id_encode(uint16_t id, uint8_t out[NXDN_CP_RADIO_LEN])
 uint16_t nxdn_radio_unit_id_stored(void)
 {
 	uint8_t b[8];
-	int len = codeplug_mode_settings(CODEPLUG_KIND_NXDN, b, sizeof b);
+	int len = unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_NXDN, b, sizeof b));
 	uint32_t id = len >= 2 ? (uint32_t)(b[0] | (b[1] << 8)) : 0u;
 
 	return unit_ok(id) ? (uint16_t)id : 0u;
@@ -97,7 +98,7 @@ static void talk_target(const channel_t *ch, uint16_t *target, bool *unit)
 #endif
 
 	*unit = false;
-	if (idx == 0u || !codeplug_contact(idx, &c)) {
+	if (idx == 0u || !unread_as_absent(codeplug_contact(idx, &c))) {
 		*target = NXDN_CP_GROUP_NULL;
 		return;
 	}
@@ -112,7 +113,7 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 
 	if (ch->kind != CODEPLUG_KIND_NXDN)
 		return false;
-	len = codeplug_tag_params(number, ch, b, (uint16_t)cap);
+	len = unread_as_absent(codeplug_tag_params(number, ch, b, (uint16_t)cap));
 	if (len < 0)
 		return false;
 	nxdn_conv_decode(b, len < cap ? len : cap, &out->conv);
@@ -129,7 +130,7 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id)
 	uint8_t header[CODEPLUG_SYS_HDR];
 
 	*own_id = 0;
-	if (codeplug_system(system, &s, header, 0) < 0 || s.type != CODEPLUG_SYSTYPE_NXDN)
+	if (unread_as_absent(codeplug_system(system, &s, header, 0)) < 0 || s.type != CODEPLUG_SYSTYPE_NXDN)
 		return false;
 	if (unit_ok(s.own_id))
 		*own_id = (uint16_t)s.own_id;
@@ -143,8 +144,8 @@ uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 	uint8_t header[CODEPLUG_SYS_HDR], key[2];
 
 	if (cipher != NXDN_CIPHER_SCRAMBLE || id >= NXDN_KEY_IDS ||
-	    codeplug_system(system, &s, header, 0) < 0 || s.type != CODEPLUG_SYSTYPE_NXDN ||
-	    codeplug_traffic_key(system, cipher, id, key, sizeof key) != sizeof key)
+	    unread_as_absent(codeplug_system(system, &s, header, 0)) < 0 || s.type != CODEPLUG_SYSTYPE_NXDN ||
+	    unread_as_absent(codeplug_traffic_key(system, cipher, id, key, sizeof key)) != sizeof key)
 		return 0;
 	uint16_t seed = (uint16_t)(key[0] | (key[1] << 8));
 	return seed <= NXDN_SCRAMBLE_KEY_MAX ? seed : 0;

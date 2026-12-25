@@ -43,7 +43,7 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 #endif
 	// Who we are on air. rid_weak=1: no usable MCU unique ID, the RID is the fallback and may not be unique
 	radio_ysf_rid(rid, &weak);
-	codeplug_radio_name(name);
+	unread_as_absent(codeplug_radio_name(name));
 	radio_ysf_callsign(name, call);
 	dl_text(t, "ysf.rid=%s\nysf.rid_weak=%u\nysf.callsign=%s\n", rid, weak, call);
 	// What the board's provider gives YSF (AIR_FIT_*: 1 receive, 2 transmit, 4 soft values, 32768 untested)

@@ -514,7 +514,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 #endif
 #if CONFIG_DMR
 	case UI_SET_DMR_ID:
-		return (int32_t)codeplug_dmr_id();
+		return (int32_t)unread_as_absent(codeplug_dmr_id());
 #endif
 	case UI_SET_NOISE_REDUCTION:
 		return (SETTINGS_FIELD(accent) & SETTINGS_AUDIO_NO_NOISE_REDUCTION) == 0;
@@ -1583,7 +1583,8 @@ static uint8_t contact_masks_slot(const channel_t *ch)
 {
 	contact_t c;
 	uint16_t talk;
-	if (ch->mode != RADIO_MODE_DMR || (talk = codeplug_channel_talk_contact(ch)) == 0 || !codeplug_contact(talk, &c))
+	if (ch->mode != RADIO_MODE_DMR || (talk = codeplug_channel_talk_contact(ch)) == 0 ||
+	    !unread_as_absent(codeplug_contact(talk, &c)))
 		return 0;
 	return c.timeslot != 0 && c.timeslot != (ch->timeslot == 2 ? 2 : 1) ? c.timeslot : 0;
 }

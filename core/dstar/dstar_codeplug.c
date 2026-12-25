@@ -99,7 +99,7 @@ bool dstar_chan_load(uint16_t number, const channel_t *ch, dstar_route_t *out)
 
 	if (ch->kind != CODEPLUG_KIND_DSTAR)
 		return false;
-	len = codeplug_tag_params(number, ch, b, ROUTE_LEN);
+	len = unread_as_absent(codeplug_tag_params(number, ch, b, ROUTE_LEN));
 	if (len < 0)
 		return false;
 	dstar_route_decode(b, len < ROUTE_LEN ? len : ROUTE_LEN, out);
@@ -203,7 +203,7 @@ void dstar_radio_load(dstar_radio_t *out)
 {
 	uint8_t b[DSTAR_REC_BYTES + 8];
 
-	dstar_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_DSTAR, b, sizeof b), out);
+	dstar_radio_decode(b, unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, b, sizeof b)), out);
 }
 
 // The flags byte's other bits are kept as stored: a later firmware or the editor may set them. Not known when the
@@ -257,7 +257,7 @@ void dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
 	if (r.my[0] == '\0') {
 		// The YSF record (read whatever CONFIG_YSF says): ten characters, which MY's eight may not hold
 		uint8_t y[16];
-		int len = codeplug_mode_settings(CODEPLUG_KIND_YSF, y, sizeof y);
+		int len = unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_YSF, y, sizeof y));
 		char ysf[11];
 
 		ysf[0] = '\0';

@@ -85,7 +85,7 @@ void ysf_radio_load(ysf_radio_t *out)
 {
 	uint8_t b[YSF_CP_CALL_LEN + 8];
 
-	ysf_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_YSF, b, sizeof b), out);
+	ysf_radio_decode(b, unread_as_absent(codeplug_mode_settings(CODEPLUG_KIND_YSF, b, sizeof b)), out);
 }
 
 void ysf_callsign_from_name(const char *name, char out[YSF_CP_CALL_LEN + 1])
@@ -121,7 +121,7 @@ bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out)
 
 	if (ch->kind != CODEPLUG_KIND_YSF)
 		return false;
-	len = codeplug_tag_params(number, ch, b, (uint16_t)cap);
+	len = unread_as_absent(codeplug_tag_params(number, ch, b, (uint16_t)cap));
 	if (len < 0)
 		return false;
 	ysf_chan_decode(b, len < cap ? len : cap, out);

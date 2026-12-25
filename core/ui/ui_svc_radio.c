@@ -491,8 +491,10 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		if (r[i].vfo) {
 			if (!CONFIG_VFO)
 				return false;
-		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
-			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {
+		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !unread_as_absent(codeplug_zone(r[i].zone, &z)) ||
+			   r[i].pos >= z.count ||
+			   !unread_as_absent(codeplug_channel(z.channels[r[i].pos], &ch)) ||
+			   codeplug_kind_trunked(ch.kind)) {
 			return false;	// a trunked channel (P25 or Tier III) follows its system: not one to watch
 		}
 	}
@@ -682,7 +684,7 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s)
 	}
 #if CONFIG_DMR
 	codeplug_dmr_settings_t gs;
-	if (codeplug_dmr_settings(&gs) && gs.group_hang_ms != 0) {
+	if (unread_as_absent(codeplug_dmr_settings(&gs)) && gs.group_hang_ms != 0) {
 		int32_t sec = (int32_t)((gs.group_hang_ms + 999u) / 1000u);
 		return sec > 30 ? 30 : sec;
 	}
