@@ -28,6 +28,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "dmr/call/dmr_lc.h"
 #include "dmr/fec/dmrFec.h"
 #include "dmr/ambe/ambeVoice.h"
+#include "modem/sct/sct_key_listen.h"
 #include "imbe/imbeVoice.h"
 #include "sim/dmr_sim_modem.h"
 #if RCT_HRC_AIR
@@ -10917,6 +10918,71 @@ static void test_rx_ext(void)
 	req(RREQ_RELOAD, 0);	// what turning it off in Settings does: a VFO left past the table returns to a band
 	run(20);
 	CHECK(sm.view.vfo && rx_band_has(sm.view.ch.rx_hz));
+}
+
+// A board deaf while keyed (hal_radio_t.dmr_wake_listen), switched by the SCT3258 boards' key/listen rules
+static key_listen_t deaf_k;
+static bool deaf_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
+{
+	bool listen_first = key_listen_tx(&deaf_k);
+	if (tx_fail) {
+		return false;
+	}
+	if (listen_first) {
+		key_listen_arm(&deaf_k);
+		return true;
+	}
+	return r_tx(hz, bw, p, t);
+}
+
+static void deaf_listen(bool listen)
+{
+	switch (key_listen_set(&deaf_k, hw.keyed, listen)) {
+	case KEY_LISTEN_RECEIVE:
+		hw.keyed = false;
+		key_listen_arm(&deaf_k);
+		break;
+	case KEY_LISTEN_KEY:
+		hw.keyed = true;
+		hw.tx_calls++;
+		break;
+	case KEY_LISTEN_NONE:
+		break;
+	}
+}
+
+// A call start the board refuses through a repeater: it shows as any refusal, nothing keys, and the next press works
+static void test_dmr_refused_repeater(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = 433500000;
+	reload_channel();
+	run(50);
+	CHECK(sm.view.dmr.rmo);
+	memset(&deaf_k, 0, sizeof(deaf_k));
+	fake_radio.tx = deaf_tx;
+	dmr_call_set_wake_listen(deaf_listen);
+	int calls = hw.tx_calls;
+
+	tx_fail = true;
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	CHECK(!hw.keyed && hw.tx_calls == calls && sim.tx_begins == 0);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_calls == calls);
+
+	tx_fail = false;
+	sim.wake_repeater_on_csbk = true;
+	req(RREQ_PTT, 1);
+	run(500);
+	CHECK(sm.view.state == RS_TX && sim.tx_begins > 0 && hw.tx_calls > calls);
+	req(RREQ_PTT, 0);
+	run(3000);
+	CHECK(sm.view.state != RS_TX && !hw.keyed);
+	dmr_call_set_wake_listen(NULL);
+	fake_radio.tx = r_tx;
 }
 
 // ---- Error paths: the radio refuses to key, a channel without a TX frequency, retuning or scanning while
@@ -22965,6 +23031,7 @@ int main(void)
 #endif
 	test_rx_ext();
 	test_error_paths();
+	test_dmr_refused_repeater();
 	test_ptt_line_stuck();
 	test_hotspot();
 	test_hotspot_session();

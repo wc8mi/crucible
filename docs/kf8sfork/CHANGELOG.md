@@ -11,6 +11,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **AT-D578UV: a refused DMR key-up no longer keys (from RadioFoundry #2121).** Through a repeater, a call start
+  refused for being out of band or having no drive calibration could leave the transmitter keyed and the receiver off.
+  The radio now stays in receive, shows the refusal, and the next press works. Both board builds. Host tested; untested
+  on a Crucible radio.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

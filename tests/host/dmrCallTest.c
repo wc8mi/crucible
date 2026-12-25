@@ -1748,6 +1748,41 @@ static void test_wake_deaf_board(void)
 	CHECK(V()->wake_sent == 1 && deaf.keyed && deaf.keys == 2);
 }
 
+// tx() refused (out of band, no drive calibration) after the stack told the board to listen, as radio_sm's
+// dmr_ptt_down does it: nothing keys, and the next press keys and gets its call through
+static void test_deaf_board_refused(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.tx_listen = NULL;
+	m.tx_listen_split = NULL;
+	modem_under_test = &m;
+	memset(&deaf, 0, sizeof(deaf));
+	dmr_call_set_wake_listen(deaf_board_listen);
+	setup(&c);
+	dmr_call_key_listening();
+	CHECK(key_listen_tx(&deaf.k));	// what the board's tx() does before it refuses
+	dmr_call_key_refused();
+	run_ms(100);
+	CHECK(!deaf.keyed && deaf.keys == 0 && !deaf.k.first && !deaf.k.armed);
+	CHECK(V()->state != DMR_CALL_STATE_TX && sim.air_count == 0);
+
+	// The next press
+	sim.wake_repeater_on_csbk = true;
+	dmr_call_key_listening();
+	deaf_board_tx();
+	CHECK(!deaf.keyed);
+	dmr_call_ptt(true);
+	run_ms(500);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && deaf.keyed && sim.air_count >= 1);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
 // The key/listen rules one by one
 static void test_key_listen_rules(void)
 {
@@ -5885,6 +5920,7 @@ int main(void)
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
 	test_wake_deaf_board();
+	test_deaf_board_refused();
 	test_key_listen_rules();
 	test_slot_verified();
 	test_slot_verify_listens();
