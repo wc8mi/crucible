@@ -49,11 +49,31 @@ static uint32_t unit_addr(const decision_t *d, unsigned u)
 	return d->base + u * STORAGE_SECTOR;
 }
 
+// Flash that replaces a whole unit at once has a layer below it. Until that layer has finished its start step, a unit whose
+// write was cut may be the old one now and the new one at the next start, and nothing written here could end that. A save
+// that fails makes it so again until the next start, so this is asked after every change and never remembered
+static bool dependable(void)
+{
+	return board.flash->replace == NULL || (board.flash->settled != NULL && board.flash->settled());
+}
+
+// No answer, and no write, until the next start
+static bool lost(decision_t *d)
+{
+	if (dependable()) {
+		return false;
+	}
+	d->state = DECISION_UNKNOWN;
+	d->ready = false;
+	d->failed = true;
+	return true;
+}
+
 // Program and read back
 static bool put(uint32_t a, const void *p, uint32_t n)
 {
 	uint8_t b[BODY_LEN];
-	return board.flash->write(a, p, n) && board.flash->read(a, b, n) && memcmp(b, p, n) == 0;
+	return board.flash->write(a, p, n) && board.flash->read(a, b, n) && memcmp(b, p, n) == 0 && dependable();
 }
 
 static bool blank(const uint8_t *p, uint32_t n)
@@ -181,6 +201,9 @@ void decision_start(decision_t *d, uint32_t base)
 		d->failed = true;
 		return;
 	}
+	if (lost(d)) {
+		return;
+	}
 	storage_lock();
 	load(d, 0, &s[0], false);
 	load(d, 1, &s[1], false);
@@ -195,13 +218,13 @@ void decision_start(decision_t *d, uint32_t base)
 		}
 		evaluate(d, s);
 	}
+	lost(d);
 	storage_unlock();
 }
 
 // Erase a unit. A cut erase of NOR flash may leave any bits, so every body is zeros for certain before it begins. Flash
-// that replaces a whole unit at once keeps the old content or the new: there an unreadable unit can be erased too. An
-// erase of a unit that reads blank may write nothing there, and so not finish an erase that was cut before. The one zero
-// write makes it write (docs/spec/decision-record.md 4 says when it can go)
+// that replaces a whole unit at once keeps the old content or the new: it needs no zeros, and an unreadable unit can be
+// erased too
 static bool wipe(const decision_t *d, unsigned u)
 {
 	uint32_t a = unit_addr(d, u);
@@ -212,12 +235,12 @@ static bool wipe(const decision_t *d, unsigned u)
 	if (s.newer || (!s.ok && !whole)) {
 		return false;
 	}
-	for (unsigned i = 0; s.ok && i < (whole ? 1u : SLOTS); i++) {
+	for (unsigned i = 0; !whole && i < SLOTS; i++) {
 		if (!put(a + i * SLOT_LEN, zeros, BODY_LEN)) {
 			return false;
 		}
 	}
-	if (!board.flash->erase(a)) {
+	if (!board.flash->erase(a) || !dependable()) {
 		return false;
 	}
 	load(d, u, &s, false);
@@ -237,7 +260,7 @@ static bool append(const decision_t *d, unsigned u, unsigned slot, const uint8_t
 	return put(a, b, BODY_LEN) && step(a, 1) && put(a + AT_SEAL, zeros, SEAL_LEN);
 }
 
-// Always the same bytes, so writing it again over one that a cut left invisible finishes that one
+// Always the same bytes. A place that reads blank may still hold a cut entry: put() reads back what this one became
 static void cannot_tell_body(uint8_t b[BODY_LEN])
 {
 	memset(b, 0, BODY_LEN);
@@ -254,7 +277,8 @@ static bool append_cannot_tell(const decision_t *d, unsigned u, unsigned slot)
 
 // Raise "cannot tell" on unit k, a new entry each time: one that is there already may be half wiped, and look whole at this
 // start only. When the list is full, after some 30 cut recoveries in a row: flash that replaces a unit at once starts it
-// again. On NOR the entry there is certain when the other unit has none, for a unit is wiped only with one on the other
+// again. A cut there leaves the old list or the new one, and the layer fixes which at the next start (dependable). On NOR
+// the entry there is certain when the other unit has none, for a unit is wiped only with one on the other
 static bool raise_unit(const decision_t *d, unsigned k, const unit_t *s, const unit_t *other)
 {
 	bool empty = !s->counts && !s->unsure;
@@ -273,7 +297,11 @@ static bool raise_unit(const decision_t *d, unsigned k, const unit_t *s, const u
 	cannot_tell_body(b);
 	b[AT_STEP] = 0;
 	memset(b + AT_SEAL, 0, SEAL_LEN);
-	bool ok = board.flash->replace(unit_addr(d, k), b);
+	bool ok = board.flash->replace(unit_addr(d, k), b) && dependable();
+	for (uint32_t i = 0; ok && i < STORAGE_SECTOR; i += BODY_LEN) {		// before the other unit is wiped
+		uint8_t is[BODY_LEN];
+		ok = board.flash->read(unit_addr(d, k) + i, is, BODY_LEN) && memcmp(is, b + i, BODY_LEN) == 0;
+	}
 	storage_buffer_release();
 	return ok;
 }
@@ -307,6 +335,13 @@ bool decision_prepare(decision_t *d)
 	if (d->failed || d->state == DECISION_NEWER) {
 		return false;
 	}
+	if (lost(d)) {
+		return false;
+	}
+	if (d->number >= UINT32_MAX - 1u) {	// an entry with the last number would not count
+		d->failed = true;
+		return false;
+	}
 	storage_lock();
 	load(d, 0, &s[0], false);
 	load(d, 1, &s[1], false);
@@ -318,11 +353,12 @@ bool decision_prepare(decision_t *d)
 		// With no decision yet both, so that nothing older firmware looks for stays in either
 		d->target = d->state == DECISION_MADE ? (uint8_t)(1u - d->live) : 1u;
 		d->slot = 0;
-		ok = (d->state == DECISION_MADE || wipe(d, 0)) && wipe(d, d->target);
+		ok = (d->state == DECISION_MADE ? s[d->live].ok : wipe(d, 0)) && wipe(d, d->target);
 	}
-	storage_unlock();
 	d->ready = ok;
 	d->failed = !ok;
+	ok = !lost(d) && ok;
+	storage_unlock();
 	return ok;
 }
 
@@ -338,8 +374,9 @@ bool decision_write(decision_t *d, uint8_t answer, const uint8_t id[DECISION_ID_
 	finish_body(b);
 	storage_lock();
 	bool ok = append(d, d->target, d->slot, b);
-	storage_unlock();
 	d->failed = !ok;
+	ok = !lost(d) && ok;
+	storage_unlock();
 	if (ok) {
 		d->ready = false;
 		d->state = DECISION_MADE;

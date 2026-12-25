@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
 // core/storage/decision_record.c against a model of the flash (docs/spec/decision-record.md 7). The model knows the three
-// functions of the record and the format of a newer entry, nothing of the rest of the layout. It keeps what the flash
+// functions of the record, the format of a newer entry, and how a sector looks at one of the limits. It keeps what the flash
 // may show, and which results the next start may give. A result that a start gave without a flash error is the only one
 // allowed from then on, until something is written.
 //
 //   decisionModelTest lives <nor|nand> <lives> <seed>
 //	random lives of 2 to 9 stages of cuts and errors, up to 35 times the same one, then syncs that must work
-//   decisionModelTest faults <nor|nand> <faults> <clean> <blank|foreign|zeros> <part> <parts>
+//   decisionModelTest faults <nor|nand> <faults> <clean> <blank|foreign|zeros|answer|unknown> <part> <parts>
 //	every place for up to <faults> faults, with up to <clean> rounds without a fault after each. The part splits the
-//	work by the flash content after the first fault
+//	work by the flash content after the first fault. answer, unknown: the list of one sector is full, and its last
+//	entry that counts is an answer or "cannot tell"
 //
 // NOR: a cut write leaves each byte old or new, a cut erase leaves anything between the old content and blank. A byte may
 // show another one at each start until it is written or erased to the end. NAND: a cut one leaves the whole sector old or
-// new, and each start may pick again until something new is written there.
+// new. The layer below fixes which before the record's start, except at a start where it could not, or after a save of its
+// own that failed: then the sector may change again later, and nothing can be written until the next start.
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,9 +29,11 @@
 #define CONTENTS	5u	// contents a NAND sector may show
 #define TOP_ANSWER	6u
 enum { RESULT_NONE, RESULT_UNKNOWN = 7, RESULT_NEWER };		// 1 to TOP_ANSWER: an answer
-// A record cut this often in a row may say "cannot tell" after an answer (limit 1), and refuse a sync (limit 2)
-#define LIMIT_SETTLE	28u
-#define LIMIT_LISTS	60u
+// The layout, to see that a limit is really reached (docs/spec/decision-record.md 5)
+#define SLOT		128u
+#define AT_SEAL		32u
+#define AT_STEP		64u
+#define STEPS		64u
 
 typedef struct {
 	uint8_t high[SECTOR], low[SECTOR];	// the two contents. The same: certain
@@ -46,12 +50,12 @@ typedef struct {
 		uint8_t last;			// the last answer written
 		uint8_t clean, faults;		// rounds since the last fault, and faults so far (every place)
 		uint8_t newer;			// the sector with a newer format, from 1
-		uint8_t row;			// rounds with a fault since a sync worked
 	} c;
 } world_t;
 
-// The fault of one round. LIE: a write or erase that reports success and did nothing
-typedef enum { NO_FAULT, CUT, CHANGE_ERROR, READ_ERROR, LIE } fault_t;
+// The fault of one round. UNSETTLES: NAND, a change that worked or not, and the layer can't be relied on until the next
+// start. LIE: a write or erase that reports success and did nothing
+typedef enum { NO_FAULT, CUT, CHANGE_ERROR, READ_ERROR, UNSETTLES, LIE } fault_t;
 // How a sector is unreadable: at the start only, all the time, all the time and it takes no writes. Or only the last
 typedef enum { BAD_START, BAD_READ, BAD_ALL, BAD_WRITE } bad_t;
 static struct {
@@ -61,6 +65,7 @@ static struct {
 	int sector;			// the bad one, 2: both, -1: none
 	bad_t bad;
 	long erase_cut;			// this erase is cut as well, -1: none
+	bool unsettled;			// NAND: the layer could not finish its start step, or a save failed since
 } plan;
 
 static world_t w;
@@ -71,6 +76,7 @@ static uint32_t mix_seed;
 static bool starting, off, hit, saw_newer;
 static long reads, changes, erases, wrote;	// of this round. wrote: that changed something
 static const char *reason;
+static unsigned long limit_1, limit_2;		// how often a limit was reached
 static jmp_buf stop;
 
 static char trace[60000];
@@ -202,6 +208,10 @@ static landing_t landing(int u, bool erase)	// of the next change of this sector
 		return DONE;
 	}
 	hit = true;
+	if (plan.fault == UNSETTLES) {
+		plan.unsettled = true;
+		return plan.land == 2 ? DONE : plan.land ? ERROR_NEW : ERROR_OLD;
+	}
 	return plan.fault == CUT ? IS_CUT : plan.fault == LIE ? NOTHING : plan.land & 1 ? ERROR_NEW : ERROR_OLD;
 }
 
@@ -249,7 +259,7 @@ static bool flash_write(uint32_t a, const void *buf, uint32_t n)
 	if (u > 1 || a + n > SECTOR) {
 		fail("writes outside its sectors");
 	}
-	if (off || (plan.bad == BAD_WRITE && plan.sector == u)) {
+	if (off || plan.unsettled || (plan.bad == BAD_WRITE && plan.sector == u)) {
 		return false;
 	}
 	NOTE(" w%d:%u,%u", u, (unsigned)a, (unsigned)n);
@@ -289,7 +299,7 @@ static bool flash_erase(uint32_t a)
 	if (u > 1 || a % SECTOR != 0) {
 		fail("erases outside its sectors");
 	}
-	if (off) {
+	if (off || plan.unsettled) {
 		return false;
 	}
 	NOTE(" E%d", u);
@@ -328,7 +338,7 @@ static bool flash_replace(uint32_t a, const void *data)
 {
 	int u = (int)(a / SECTOR);
 
-	if (off) {
+	if (off || plan.unsettled) {
 		return false;
 	}
 	NOTE(" R%d", u);
@@ -336,6 +346,8 @@ static bool flash_replace(uint32_t a, const void *data)
 	plan.sector = ok && plan.sector == u ? -1 : plan.sector;
 	return ok;
 }
+
+static bool flash_settled(void) { return !plan.unsettled; }
 
 static hal_flash_t flash = { .erase_size = SECTOR, .size = 2u * SECTOR, .read = flash_read, .write = flash_write,
 			     .erase = flash_erase };
@@ -370,6 +382,13 @@ static void show(uint32_t how)		// what this start sees: 0 all old, 1 all new, e
 		if (nand) {
 			unsigned n = w.sector[u].nand.contents;
 			shown[u] = how == 0 ? 0 : how == 1 ? n - 1u : mix(how * 41u + u) % n;
+#ifndef LAYER_STAYS_OPEN
+			if (!plan.unsettled && n > 1) {		// from now on this, until it is written
+				memmove(w.sector[u].nand.content[0], w.sector[u].nand.content[shown[u]], SECTOR);
+				w.sector[u].nand.contents = 1;
+				shown[u] = 0;
+			}
+#endif
 		}
 	}
 }
@@ -423,9 +442,39 @@ static void newer_format(int u)			// as newer firmware would leave it
 
 typedef enum { FAULT_FOUND = -1, NOT_DONE, SYNCED } round_t;
 
-static void bump(void)
+static uint8_t is(int u, uint32_t i)
 {
-	w.c.row += w.c.row < 200;
+	return nand ? w.sector[u].nand.content[shown[u]][i] : nor_byte(u, i);
+}
+
+// Limit 1: an entry without its seal is at the last step but one, so nothing two above it can settle it
+static bool steps_used_up(void)
+{
+	for (uint32_t i = 0; i < 2u * SECTOR; i += SLOT) {
+		int u = (int)(i / SECTOR);
+		uint32_t a = i % SECTOR, seal = 0;
+		for (uint32_t k = 0; k < 4; k++) {
+			seal |= is(u, a + AT_SEAL + k);
+		}
+		if (seal != 0 && is(u, a + AT_STEP + STEPS - 2u) == 0 && is(u, a + AT_STEP + STEPS - 1u) != 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Limit 2: NOR, no free place in either list
+static bool lists_full(void)
+{
+	bool full = !nand;
+	for (int u = 0; u < 2; u++) {
+		uint8_t all = 0xFF;
+		for (uint32_t i = SECTOR - SLOT; i < SECTOR; i++) {
+			all &= is(u, i);
+		}
+		full = full && all != 0xFF;
+	}
+	return full;
 }
 
 static round_t one_round(bool with_sync)
@@ -445,14 +494,18 @@ static round_t one_round(bool with_sync)
 		     d.state == DECISION_NEWER ? RESULT_NEWER : RESULT_UNKNOWN;
 	bool error = hit || plan.sector >= 0;
 	NOTE(" =%u%s\n", r, off ? " off" : "");
-	if (off) {
-		bump();
+	if (nand && plan.unsettled) {
+		if (r != RESULT_UNKNOWN || decision_prepare(&d) || decision_write(&d, 1, id)) {
+			fail("goes on over flash that may still change");
+		}
 		return NOT_DONE;
 	}
-	if (hit && wrote != 0) {
-		bump();
+	if (off) {
+		return NOT_DONE;
 	}
-	if (r == RESULT_UNKNOWN && w.c.row >= LIMIT_SETTLE) {
+	bool at_limit = r == RESULT_UNKNOWN && steps_used_up();
+	if (at_limit) {
+		limit_1++;
 		w.c.allowed |= 1u << RESULT_UNKNOWN;
 	}
 	if (saw_newer != (r == RESULT_NEWER)) {
@@ -465,7 +518,7 @@ static round_t one_round(bool with_sync)
 		return NOT_DONE;
 	}
 	if (w.c.newer == 0) {
-		bool tells = r != RESULT_UNKNOWN || (!error && w.c.row < LIMIT_SETTLE);
+		bool tells = r != RESULT_UNKNOWN || (!error && !at_limit);
 		if (!(w.c.allowed >> r & 1u) && !(r == RESULT_UNKNOWN && error)) {
 			NOTE(" result %u, allowed %x\n", r, w.c.allowed);
 			fail("a result that is not allowed");
@@ -481,9 +534,14 @@ static round_t one_round(bool with_sync)
 	bool ready = decision_prepare(&d);
 	error = error || hit || plan.sector >= 0;
 	if (!ready) {
-		bump();
-		if (!off && !error && d.state != DECISION_NEWER && w.c.row < LIMIT_LISTS) {
-			fail("a sync is refused without an error");
+		if (plan.unsettled && d.state != DECISION_UNKNOWN) {
+			fail("an answer on flash that may still change");
+		}
+		if (!off && !error && d.state != DECISION_NEWER) {
+			if (!lists_full()) {
+				fail("a sync is refused without an error");
+			}
+			limit_2++;
 		}
 		if (wrote != before && r == RESULT_UNKNOWN) {
 			w.c.allowed |= 1u << RESULT_UNKNOWN;
@@ -493,6 +551,9 @@ static round_t one_round(bool with_sync)
 			fail("goes on after an error");
 		}
 		return NOT_DONE;
+	}
+	if (plan.unsettled) {
+		fail("goes on over flash that may still change");
 	}
 	if (saw_newer) {
 		fail("goes on over a newer format");
@@ -504,12 +565,14 @@ static round_t one_round(bool with_sync)
 	do {
 		w.c.last = (uint8_t)(w.c.last % TOP_ANSWER + 1u);
 	} while (w.c.allowed >> w.c.last & 1u);
-	if (decision_write(&d, w.c.last, id)) {
+	bool written = decision_write(&d, w.c.last, id);
+	if (plan.unsettled && (written || d.state != DECISION_UNKNOWN)) {
+		fail("an answer on flash that may still change");
+	}
+	if (written) {
 		w.c.allowed = (uint16_t)(1u << w.c.last);
-		w.c.row = 0;
 		return SYNCED;
 	}
-	bump();
 	if (!hit && plan.sector < 0) {
 		fail("a write is refused without an error");
 	}
@@ -564,6 +627,10 @@ static void random_plan(bool prone, bool *with_sync)
 		plan.bad = rnd(4) ? BAD_START : BAD_READ;
 	}
 	plan.erase_cut = rnd(3) ? -1 : (long)rnd(3);
+	plan.unsettled = nand && rnd(12) == 0;
+	if (nand && !plan.unsettled && rnd(8) == 0) {
+		plan.fault = UNSETTLES;
+	}
 	if (rnd(12) == 0) {			// a sector that refuses its zeros, then an erase that is cut
 		no_fault();
 		plan.sector = (int)rnd(2);
@@ -584,7 +651,7 @@ static bool one_life(void)
 		random_plan(prone, &with_sync);
 		__typeof__(plan) p = plan;
 		uint32_t how = rnd(3) ? rnd(2) : 2u + rnd(1000);
-		if (w.c.newer == 0 && w.c.row < 3 && rnd(60) == 0) {
+		if (w.c.newer == 0 && rnd(60) == 0) {
 			newer_format((int)rnd(2));
 			NOTE("newer format in %d\n", w.c.newer - 1);
 		}
@@ -625,7 +692,7 @@ static bool one_life(void)
 		if (r == FAULT_FOUND) {
 			return false;
 		}
-		if (i < 4 && r != SYNCED && w.c.newer == 0 && w.c.row < LIMIT_LISTS) {
+		if (i < 4 && r != SYNCED && w.c.newer == 0 && !lists_full()) {
 			reason = "no way to recover";
 			return false;
 		}
@@ -749,12 +816,15 @@ static void recall(long q)
 }
 
 static world_t from;
+#define UNSETTLED	6			// after the ways to be bad, two sectors each
 
 static round_t again(uint32_t how, int bad, bool with_sync)	// from the state in hand. bad -1: every sector is good
 {
 	w = from;
 	no_fault();
-	if (bad >= 0) {
+	if (bad == UNSETTLED) {
+		plan.unsettled = true;
+	} else if (bad >= 0) {
 		plan.sector = bad % 2;
 		plan.bad = (bad_t)(bad / 2);
 	}
@@ -784,15 +854,17 @@ static bool every_place(unsigned max_faults, unsigned max_clean, uint32_t how, i
 		reason = "no way to recover";
 		return false;
 	}
-	const long places[] = { [CUT] = changes, [CHANGE_ERROR] = changes, [READ_ERROR] = reads };
+	const long places[] = { [CUT] = changes, [CHANGE_ERROR] = changes, [READ_ERROR] = reads,
+				[UNSETTLES] = changes };
 	w.c.faults = (uint8_t)(from.c.faults + (bad >= 0));
 	w.c.clean = bad < 0 ? (uint8_t)(from.c.clean + 1u) : 0;
 	if (w.c.clean <= max_clean) {
 		remember();
 	}
-	for (fault_t f = CUT; more && f <= READ_ERROR; f++) {
+	for (fault_t f = CUT; more && bad != UNSETTLED && f <= (nand ? UNSETTLES : READ_ERROR); f++) {
 		for (long at = 0; at < places[f]; at++) {
-			for (int n = 0; n < (f == READ_ERROR ? 1 : 2); n++) {	// a cut twice, an error both ways
+			// A cut twice, an error both ways, and one that unsettles also with the change done
+			for (int n = 0; n < (f == READ_ERROR ? 1 : f == UNSETTLES ? 3 : 2); n++) {
 				world_t first = w;
 				w = from;
 				if (f == CUT && n == 1) {
@@ -824,7 +896,42 @@ static bool every_place(unsigned max_faults, unsigned max_clean, uint32_t how, i
 	return true;
 }
 
-static bool every_state(unsigned max_faults, unsigned max_clean, uint8_t fill, uint32_t part, uint32_t parts)
+static void put_entry(uint32_t slot, uint8_t kind, uint8_t second_step)	// in sector 1, settled
+{
+	uint8_t b[SLOT];
+
+	memset(b, 0xFF, sizeof(b));
+	memset(b, 0, AT_SEAL + 4u);
+	memcpy(b, "CFDC\1", 5);
+	b[5] = b[8] = kind == 0;			// answer 1, number 1
+	b[6] = kind;
+	uint32_t crc = storage_crc32(0, b, 28);
+	for (unsigned i = 0; i < 4; i++) {
+		b[28 + i] = (uint8_t)(crc >> (8u * i));
+	}
+	b[AT_STEP] = 0;
+	b[AT_STEP + 1u] = second_step;
+	if (nand) {
+		memcpy(w.sector[1].nand.content[0] + slot * SLOT, b, SLOT);
+	} else {
+		memcpy(w.sector[1].nor.high + slot * SLOT, b, SLOT);
+		memcpy(w.sector[1].nor.low + slot * SLOT, b, SLOT);
+	}
+}
+
+// An answer, then "cannot tell" in every other place: each one counts, or was cut and settled as not counting
+static void full_list(bool unknown)
+{
+	fresh(0xFF);
+	put_entry(0, 0, 0xFF);
+	for (uint32_t i = 1; i < SECTOR / SLOT; i++) {
+		put_entry(i, 1, unknown ? 0xFF : 0);
+	}
+	w.c.last = 1;
+	w.c.allowed = 1u << (unknown ? (unsigned)RESULT_UNKNOWN : 1u);
+}
+
+static bool every_state(unsigned max_faults, unsigned max_clean, char fill, uint32_t part, uint32_t parts)
 {
 	room = malloc(ROOM);
 	state_at = malloc(MAX_STATES * sizeof(*state_at));
@@ -833,7 +940,11 @@ static bool every_state(unsigned max_faults, unsigned max_clean, uint8_t fill, u
 		reason = "no memory";
 		return false;
 	}
-	fresh(fill);
+	if (fill == 'a' || fill == 'u') {
+		full_list(fill == 'u');
+	} else {
+		fresh(fill == 'b' ? 0xFF : fill == 'f' ? 0x42 : 0);
+	}
 	remember();
 	for (long q = 0; q < states; q++) {
 		recall(q);
@@ -843,7 +954,7 @@ static bool every_state(unsigned max_faults, unsigned max_clean, uint8_t fill, u
 		}
 		uint32_t shows = open_bytes() ? 5 : 1;
 		for (uint32_t how = 0; how < shows; how++) {
-			for (int bad = -1; bad < (from.c.faults < max_faults ? 6 : 0); bad++) {
+			for (int bad = -1; bad < (from.c.faults >= max_faults ? 0 : nand ? UNSETTLED + 1 : UNSETTLED); bad++) {
 				w = from;
 				if (!every_place(max_faults, max_clean, how, bad)) {
 					return false;
@@ -870,6 +981,7 @@ int main(int argc, char **argv)
 	}
 	nand = strcmp(argv[2], "nand") == 0;
 	flash.replace = nand ? flash_replace : NULL;
+	flash.settled = nand ? flash_settled : NULL;
 	if (lives) {
 		rng = 1u + (uint32_t)strtoul(argv[4], NULL, 0) * 7919u;
 		for (unsigned long n = strtoul(argv[3], NULL, 0); ok && n > 0; n--) {
@@ -877,8 +989,7 @@ int main(int argc, char **argv)
 		}
 	} else {
 		ok = every_state((unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]),
-				 argv[5][0] == 'b' ? 0xFF : argv[5][0] == 'f' ? 0x42 : 0, (uint32_t)atoi(argv[6]),
-				 (uint32_t)atoi(argv[7]));
+				 argv[5][0], (uint32_t)atoi(argv[6]), (uint32_t)atoi(argv[7]));
 		if (ok && room_full) {
 			ok = false;
 			reason = "no room for every state";
@@ -887,7 +998,7 @@ int main(int argc, char **argv)
 	if (!ok) {
 		printf("%s\nFAULT %s\n", trace_len > 2600 ? trace + trace_len - 2600 : trace, reason);
 	}
-	printf("decisionModelTest: %s %s: %lu rounds, %lu faults, %ld states, %s\n", argv[1], argv[2], rounds, faults, states,
-	       ok ? "ok" : "failed");
+	printf("decisionModelTest: %s %s: %lu rounds, %lu faults, %ld states, limits %lu and %lu, %s\n", argv[1], argv[2],
+	       rounds, faults, states, limit_1, limit_2, ok ? "ok" : "failed");
 	return ok ? 0 : 1;
 }

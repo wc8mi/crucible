@@ -2521,13 +2521,17 @@ settingsFwPosTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CO
 # decisionRecordRuns.py: random lives in decisionModelTest and each rule broken once. With SANITIZE=1 the same programs
 # with fewer lives and without the broken rules
 DRSRC   := $(CORE)/storage/decision_record.c
-DRNAND  := $(ROOT)/drivers/flash/nand_sectors/nand_sectors
+# DRLAYER=<dir>, with make -B: another copy of the NAND sector layer, in <dir>/flash/nand_sectors/
+DRLAYER ?= $(ROOT)/drivers
+DRNAND  := $(DRLAYER)/flash/nand_sectors/nand_sectors
+# Once the layer tells whether its start step finished, decisionNandTest asks it
+DRSETTLES := $(if $(shell grep -l nand_sectors_settled $(DRNAND).h),1)
 DRRUNS  := CC="$(CC)" CFLAGS="$(CFLAGS)" $(PYTHON) decisionRecordRuns.py
 TESTS   += decisionRecordTest decisionNandTest decisionModelTest
 decisionRecordTest decisionModelTest: %: %.c $(DRSRC) $(CORE)/storage/decision_record.h
 	$(CC) $(CFLAGS) -O2 -U_FORTIFY_SOURCE -I$(ROOT)/hal -Wshadow -o $@ $< $(DRSRC)
 decisionNandTest: decisionNandTest.c $(DRSRC) $(CORE)/storage/decision_record.h $(DRNAND).c $(DRNAND).h
-	$(CC) $(CFLAGS) -O2 -U_FORTIFY_SOURCE -I$(ROOT)/hal -Wshadow -o $@ $< $(DRSRC) $(DRNAND).c
+	$(CC) -I$(DRLAYER) $(CFLAGS) -O2 -U_FORTIFY_SOURCE -I$(ROOT)/hal -Wshadow $(if $(DRSETTLES),-DLAYER_SETTLES) -o $@ $< $(DRSRC) $(DRNAND).c
 
 run: run-decision-record
 run-decision-record: decisionRecordTest decisionNandTest
@@ -2539,7 +2543,9 @@ decision-record-full: decisionRecordTest decisionNandTest
 	./decisionRecordTest
 	./decisionNandTest 10000 2
 	$(DRRUNS) --full
-# Not in run: torn NAND pages that read differently at each start, which the NAND layer does not hide yet, so it fails
+# Not in run, because it FAILS today: torn NAND pages that read differently at each start. The layer does not hide them
+# yet, so the record gives wrong answers on it. It must pass, and then join run, before any NAND radio uses the record
+# (docs/spec/decision-record.md 7). DRLAYER tries another copy of the layer
 decision-record-nand-open: decisionNandTest
 	./decisionNandTest 10000 1 open
 .PHONY: run-decision-record decision-record-full decision-record-nand-open

@@ -33,14 +33,17 @@ typedef struct {
 
 // At each start, before the answer is used: settle what a cut left, then read. base: two erase units of STORAGE_SECTOR
 // bytes next to each other, that nothing else writes. A place the flash can't have gives "cannot tell" and refuses all
-// writes. The other two calls need this one first, on the same decision_t
+// writes, and so does flash with replace whose settled() is missing or false. The other two calls need this one first, on
+// the same decision_t. When settled() turns false later, the next of them sets state to DECISION_UNKNOWN and refuses
 void decision_start(decision_t *d, uint32_t base);
 // Free the unit for the next entry, before anything the next answer names is touched. The answer stays as it is. False:
-// refused (a newer format, no unit to rely on, NOR flash that can't be read or is full of cut recoveries, no
-// decision_start since a failure) or a flash error. Calling it again before decision_write is allowed: it starts over
+// refused (a newer format, no unit to rely on, NOR flash that can't be read or is full of cut recoveries, no number left,
+// no decision_start since a failure) or a flash error. Calling it again before decision_write is allowed: it starts over.
+// The caller must not hold the shared storage buffer (storage_buffer_acquire): a recovery may need it
 bool decision_prepare(decision_t *d);
 // Write the new answer, after decision_prepare and once what it names is complete. False with ready set: the write may
-// have landed, and only the next decision_start tells
+// have landed, and only the next decision_start tells: state is then the answer before, or DECISION_UNKNOWN when
+// settled() turned false
 bool decision_write(decision_t *d, uint8_t answer, const uint8_t id[DECISION_ID_LEN]);
 
 #endif

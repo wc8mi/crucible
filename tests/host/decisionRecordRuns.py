@@ -3,7 +3,8 @@
 # Copyright (c) 2026 David Behnke
 """The runs of core/storage/decision_record.c (docs/spec/decision-record.md 7), started by the Makefile here.
 
-  decisionRecordRuns.py            random lives in the model, and every rule of the record broken once
+  decisionRecordRuns.py            random lives in the model, every place for one fault from a full list, and every rule
+                                   of the record broken once
   decisionRecordRuns.py --lives    the random lives only (the sanitized run: the same code, fewer lives)
   decisionRecordRuns.py --full     many more lives, and every place for one and for two faults (about two hours of
                                    processor time)
@@ -26,15 +27,39 @@ ROOT = HERE.parent.parent
 SOURCE = ROOT / "core/storage/decision_record.c"
 LIVES = 1500    # for a broken rule
 
-# (name, [(old, new), ...], test, what it says). test: a test of decisionRecordTest and the flash, or "lives nor", "lives
-# nand" for random lives. Not here: the zero write before an erase on NAND, which no run needs (decision-record.md 4)
+# (name, [(old, new), ...], test, what it says). test: a test of decisionRecordTest and the flash, or the first words for
+# decisionModelTest: "lives nor", "lives nand" for random lives, "faults nand" for one fault from a full list. No edits:
+# the record as it is, on a NAND layer that says settled and is not
 RULES = [
+    ("the NAND layer does not fix what a cut left", [], "full_list, NAND", "the result changes at a later start"),
+    ("the NAND layer does not fix what a cut left, in the model", [], "faults nand", "a result that is not allowed"),
+    ("settled() is not asked",
+     [("board.flash->replace == NULL || (board.flash->settled != NULL && board.flash->settled())", "true")],
+     "not_settled, NAND", "answers on flash that may still change"),
+    ("settled() is not asked again before a sync",
+     [("	if (lost(d)) {\n		return false;\n	}\n	if (d->number", "	if (d->number")],
+     "not_settled, NAND", "changes the flash where it must refuse"),
+    ("settled() is not asked after the record's own writes",
+     [("memcmp(b, p, n) == 0 && dependable();", "memcmp(b, p, n) == 0;")],
+     "settled_ends, NAND", "goes on after settled() turned false"),
+    ("settled() is not asked after an erase", [("!board.flash->erase(a) || !dependable()", "!board.flash->erase(a)")],
+     "settled_ends, NAND", "goes on after settled() turned false"),
+    ("the last answer stays when settled() turns false", [("	d->state = DECISION_UNKNOWN;\n	d->ready = false;\n", "")],
+     "settled_ends, NAND", "answers after settled() turned false"),
+    ("a missing settled() is taken as true", [("(board.flash->settled != NULL && board.flash->settled())",
+                                              "board.flash->settled == NULL || board.flash->settled()")],
+     "not_settled, NAND", "answers on flash that may still change"),
+    ("a replaced list is not read back", [("i = 0; ok && i < STORAGE_SECTOR;", "i = 0; false && i < STORAGE_SECTOR;")],
+     "replace_lies, NAND", "goes on after a replace that did nothing"),
+    ("a sync goes on when the sector that answers can't be read", [("DECISION_MADE ? s[d->live].ok : wipe", "DECISION_MADE ? true : wipe")],
+     "read_errors, NOR", "goes on where it must refuse"),
+    ("the last number is written", [("	if (d->number >= UINT32_MAX - 1u) {", "	if (0) {")], "last_number, NOR", "goes on where it must refuse"),
     ("the kept sector's own entry is trusted, not raised again",
      [("	bool empty = !s->counts && !s->unsure;\n", "	bool empty = !s->counts && !s->unsure;\n	if (cannot_tell(s)) return true;\n")],
-     "lives nand", "a result that is not allowed"),
+     "half_wiped, NOR", "an answer that is not allowed"),
     ("a recovery wipes without a \"cannot tell\" on the other sector",
      [("raise_unit(d, k, &s[k], &s[x]) && wipe(d, x)", "wipe(d, x)")], "repeated_cuts, NOR", "the result changes at a later start"),
-    ("no zeros before an erase on NOR", [("s.ok && i < (whole ? 1u : SLOTS)", "s.ok && whole && i < 1u")], "lives nor", "a result that is not allowed"),
+    ("no zeros before an erase on NOR", [("!whole && i < SLOTS", "false")], "lives nor", "a result that is not allowed"),
     ("the zeros are not checked", [("		if (!put(a + i * SLOT_LEN, zeros, BODY_LEN)) {\n			return false;\n		}\n",
                                   "		(void)put(a + i * SLOT_LEN, zeros, BODY_LEN);\n")], "unreadable_sector, NOR", "erases a sector that refused its zeros"),
     ("the start settles nothing", [("			if (!settle(a, h)) {", "			if (0 && !settle(a, h)) {")], "one_cut, NOR", "the result changes at a later start"),
@@ -51,7 +76,7 @@ RULES = [
     ("a NOR sector that can't be read is erased anyway",
      [("(!s.ok && !whole)", "false"), ("(!s[x].ok && board.flash->replace == NULL)", "false")], "unreadable_sector, NOR", "changes the flash where it must refuse"),
     ("an entry that can't be settled is passed over", [("s[u].unsure || ", ""), ("&& !s->unsure && s->body", "&& s->body")], "strange_content, NOR", "an entry that nobody writes is used or passed over"),
-    ("only the first entry gets zeros on NOR", [("(whole ? 1u : SLOTS)", "1u")], "ended_entry, NOR", "a cut erase brings an ended entry back"),
+    ("only the first entry gets zeros on NOR", [("!whole && i < SLOTS", "!whole && i < 1u")], "ended_entry, NOR", "a cut erase brings an ended entry back"),
     ("a sector is kept that the start could not settle", [("	if (!d->settled[k] || !s[k].ok", "	if (!s[k].ok")], "unsettled_sector, NOR", "goes on where it must refuse"),
     ("the erase is not checked", [("	return s.ok && s.next == 0;", "	return true;")], "lives nand", "a result that is not allowed"),
     ("a full list on NOR is always taken as certain", [("		return cannot_tell(s) && other->ok && !cannot_tell(other);", "		return true;")], "full_list, NOR", "goes on where it must refuse"),
@@ -91,12 +116,14 @@ def broken(out, number, rule):
     copy = out / f"rule{number}.c"
     copy.write_text(source)
     # A broken copy may leave a function or a variable unused
-    quiet = ("-Wno-unused-function", "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-parameter")
-    if test.startswith("lives "):
-        code, said = run([build(out, "decisionModelTest", copy, quiet), "lives", test.split()[1], LIVES, 1])
+    flags = [] if edits else ["-DLAYER_STAYS_OPEN"]
+    flags += ["-Wno-unused-function", "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-parameter"]
+    if test.startswith(("lives ", "faults ")):
+        rest = [LIVES, 1] if test.startswith("lives ") else [1, 2, "answer", 0, 1]
+        code, said = run([build(out, "decisionModelTest", copy, flags), *test.split(), *rest])
         want = f"FAULT {text}"
     else:
-        code, said = run([build(out, "decisionRecordTest", copy, quiet), test.split(",")[0]])
+        code, said = run([build(out, "decisionRecordTest", copy, flags), test.split(",")[0]])
         want = f"FAIL {test}: {text}"
     if code != 1 or want not in said.splitlines():
         return f"rule {number} ({name}): not found by {test} as \"{text}\"\n{said[-1500:]}", ""
@@ -121,12 +148,15 @@ def main():
         binary = build(out, "decisionModelTest")
         jobs = [pool.submit(model, binary, "lives", kind, lives, seed)
                 for kind in ("nor", "nand") for seed in range(1, seeds + 1)]
+        jobs += [pool.submit(model, binary, "faults", kind, 1, 2, fill, 0, 1)
+                 for kind in ("nor", "nand") for fill in ("answer", "unknown")]
         if not args.lives:
             jobs += [pool.submit(broken, out, n, rule) for n, rule in enumerate(RULES)]
         if args.full:
-            for fill in ("blank", "foreign", "zeros"):
+            for fill in ("blank", "foreign", "zeros", "answer", "unknown"):
                 for kind, parts in (("nor", 60), ("nand", 1)):
-                    jobs.append(pool.submit(model, binary, "faults", kind, 1, 2, fill, 0, 1))
+                    if fill not in ("answer", "unknown"):
+                        jobs.append(pool.submit(model, binary, "faults", kind, 1, 2, fill, 0, 1))
                     jobs += [pool.submit(model, binary, "faults", kind, 2, 2, fill, part, parts) for part in range(parts)]
         bad, totals = 0, {}
         for job in jobs:

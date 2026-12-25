@@ -7,7 +7,10 @@
 //   decisionNandTest <lives> <seed> [open]
 //
 // Without open a torn page keeps what it showed first. With open it may show other content at each start, as a real one
-// can. The layer does not hide that yet (docs/spec/nand-sectors.md 7), so those runs fail: a measurement, not a test.
+// can. The layer has to hide that, and the one in this tree does not: with open this FAILS today, so make run leaves it
+// out (make decision-record-nand-open). It must pass before any NAND radio uses the record. To try another copy of the
+// layer: make -B decision-record-nand-open DRLAYER=<dir>, with the copy in <dir>/flash/nand_sectors/. One that has
+// nand_sectors_settled is asked (-DLAYER_SETTLES, set by the Makefile).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,12 +130,23 @@ static uint8_t ns_live[BLOCKS], ns_flags[BLOCKS];
 static uint32_t ns_order[BLOCKS];
 static nand_sectors_t ns;
 
-static bool flash_read(uint32_t a, void *buf, uint32_t n) { return !off && nand_sectors_read(&ns, a, buf, n); }
+static int unread = -1;			// a sector whose reads fail, -1: none
+
+static bool flash_read(uint32_t a, void *buf, uint32_t n)
+{
+	return !off && unread != (int)(a / STORAGE_SECTOR) && nand_sectors_read(&ns, a, buf, n);
+}
 static bool flash_write(uint32_t a, const void *buf, uint32_t n) { return nand_sectors_write(&ns, a, buf, n) && !off; }
 static bool flash_erase(uint32_t a) { return nand_sectors_erase(&ns, a) && !off; }
 static bool flash_replace(uint32_t a, const void *buf) { return nand_sectors_replace(&ns, a, buf) && !off; }
+#ifdef LAYER_SETTLES
+static bool flash_settled(void) { return nand_sectors_settled(&ns); }
+#else
+static bool flash_settled(void) { return true; }	// it can't tell. True for pages that stay as they are, so without open
+#endif
 static hal_flash_t flash = { .erase_size = STORAGE_SECTOR, .size = SECTORS * STORAGE_SECTOR, .read = flash_read,
-			     .write = flash_write, .erase = flash_erase, .replace = flash_replace };
+			     .write = flash_write, .erase = flash_erase, .replace = flash_replace,
+			     .settled = flash_settled };
 const board_t board = { .flash = &flash };
 
 static uint8_t buffer[STORAGE_SECTOR];
@@ -167,15 +181,20 @@ static bool power_on(long cut)
 	return nand_sectors_mount(&ns) || off;
 }
 
+static void blank_chip(void)
+{
+	memset(page, 0, sizeof(page));
+	for (unsigned p = 0; p < PAGES; p++) {
+		memset(page[p].data, 0xFF, RAW);
+	}
+}
+
 static const char *one_life(void)
 {
 	uint8_t id[DECISION_ID_LEN] = { 7 }, answer = 0, before = 0, last = 0;	// 0: no answer yet
 	decision_t d;
 
-	memset(page, 0, sizeof(page));
-	for (unsigned p = 0; p < PAGES; p++) {
-		memset(page[p].data, 0xFF, RAW);
-	}
+	blank_chip();
 	for (unsigned round = 0; round < 40; round++) {
 		bool clean = round >= 36 || rnd(4) == 0;
 		if (!power_on(clean ? -1 : (long)rnd(rnd(2) ? 6 : 30))) {
@@ -225,6 +244,77 @@ static const char *one_life(void)
 	return NULL;
 }
 
+// A start without a cut. What it says, 0: "cannot tell". bad: this sector can't be read, only now
+static uint8_t say(decision_t *d, int bad)
+{
+	if (!power_on(-1)) {
+		return 255;
+	}
+	unread = bad;
+	decision_start(d, BASE);
+	unread = -1;
+	return d->state == DECISION_MADE ? d->answer : 0;
+}
+
+static bool sync_cut(decision_t *d, uint8_t answer, long cut)		// cut: operations of the chip until it, -1: none
+{
+	static const uint8_t id[DECISION_ID_LEN] = { 7 };
+	cut_in = cut;
+	return decision_prepare(d) && decision_write(d, answer, id);
+}
+
+// Recoveries cut at one operation until the list of the sector that answers is full (its last entry that counts is then
+// an answer or "cannot tell"), then a cut in the replace that starts the list again. Every start after that must say the
+// same, and every start after the next sync too
+static const char *full_list(long at, long last_cut, unsigned *kinds)
+{
+	decision_t d;
+	uint8_t end[128];
+	bool full = false;
+
+	blank_chip();
+	say(&d, -1);
+	if (!sync_cut(&d, 1, -1)) {			// in the second sector of the record
+		return "a sync without a cut does not work";
+	}
+	for (unsigned i = 0; !full && i < 80; i++) {
+		say(&d, BASE / STORAGE_SECTOR);
+		sync_cut(&d, 2, at);
+		say(&d, -1);
+		if (!flash_read(BASE + 2u * STORAGE_SECTOR - sizeof(end), end, sizeof(end))) {
+			return "the list can't be read";
+		}
+		full = end[0] == 'C';
+	}
+	uint8_t was = say(&d, -1);
+	if (!full || was > 1) {
+		return NULL;				// this cut comes after the sync, or in the other sector
+	}
+	*kinds |= 1u << was;
+	say(&d, BASE / STORAGE_SECTOR);
+	if (sync_cut(&d, 2, last_cut) || !off) {
+		return "the replace is not cut";
+	}
+	uint8_t r = say(&d, -1);
+	if (r != was && r != 0) {
+		return "a wrong answer after the cut replace";
+	}
+	for (unsigned i = 0; i < 12; i++) {
+		if (say(&d, -1) != r) {
+			return "the result changes after the cut replace";
+		}
+	}
+	if (!sync_cut(&d, 3, -1)) {
+		return "a sync without a cut does not work";
+	}
+	for (unsigned i = 0; i < 12; i++) {
+		if (say(&d, -1) != 3) {
+			return "the result changes after the next sync";
+		}
+	}
+	return NULL;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long lives = argc > 1 ? strtoul(argv[1], NULL, 0) : 300, failed = 0;
@@ -237,7 +327,20 @@ int main(int argc, char **argv)
 			printf("FAIL life %lu, start %lu: %s\n", n, starts, why);
 		}
 	}
-	printf("decisionNandTest: %lu lives%s, %lu starts, %lu cuts, %lu syncs, %lu lives failed\n", lives,
+	unsigned kinds = 0;
+	for (long at = 0; at < 18; at++) {
+		for (long k = 0; k < 2 * 4; k++) {		// the two pages of the replace, each torn in several ways
+			const char *why = full_list(at, k & 1, &kinds);
+			if (why != NULL && failed++ < 10) {
+				printf("FAIL full list, cut %ld, then %ld: %s\n", at, k & 1, why);
+			}
+		}
+	}
+	if (kinds != 3) {
+		printf("FAIL full list: never full with an answer and with \"cannot tell\"\n");
+		failed++;
+	}
+	printf("decisionNandTest: %lu lives%s, %lu starts, %lu cuts, %lu syncs, %lu failed\n", lives,
 	       open_pages ? " with open pages" : "", starts, cuts, syncs, failed);
 	return failed != 0;
 }

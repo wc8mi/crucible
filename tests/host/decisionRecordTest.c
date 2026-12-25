@@ -8,7 +8,9 @@
 //   decisionRecordTest <name>    one test
 //
 // The flash is two sectors. Each byte has two contents, before and after a cut, and each start shows one of them or a
-// mix. On copy-on-write flash (NAND) a whole sector shows one or the other.
+// mix. On copy-on-write flash (NAND) a whole sector shows one or the other. There the layer below the record fixes, before
+// the record's own start, what that start reads, unless the test says that it could not (settles).
+// -DLAYER_STAYS_OPEN: a layer that claims to have fixed it and has not. The record can't stand that, so full_list fails.
 #include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +27,10 @@ enum { UNKNOWN = 100, NEWER, NONE = 0 };	// results that are not an answer
 
 static uint8_t before[SIZE], after[SIZE], now[SIZE];
 static bool nand, off;
+static bool settles;				// NAND: the layer finished its start step
+static long unsettle_at;			// NAND: after this change settled() is false, -1: never
+static int unsettle_how;			// and that change: 0 done, 1 failed and reads old, 2 failed and reads new
+static bool lies;				// NAND: replace reports success and does nothing
 static int unread;				// a sector that can't be read, 2: both, -1: none
 static int refuse;				// a sector whose writes fail
 static long changes, cut_at;			// writes and erases so far, and the one that is cut
@@ -89,6 +95,14 @@ static bool renew(uint32_t sector, const uint8_t *data)
 {
 	uint8_t *is = &now[sector * SECTOR], *old = &before[sector * SECTOR], *new = &after[sector * SECTOR];
 	bool torn = cut();
+	if (changes - 1 == unsettle_at) {
+		unsettle_at = -1;
+		settles = false;		// later writes would still work here: the record must not try them
+		memcpy(old, unsettle_how ? is : data, SECTOR);
+		memcpy(new, data, SECTOR);
+		memcpy(is, unsettle_how == 1 ? old : new, SECTOR);
+		return unsettle_how == 0;
+	}
 	memcpy(new, data, SECTOR);
 	memcpy(old, torn ? is : data, SECTOR);
 	memcpy(is, old, SECTOR);
@@ -154,8 +168,10 @@ static bool flash_erase(uint32_t a)
 static bool flash_replace(uint32_t a, const void *data)
 {
 	check(nand && a % SECTOR == 0 && a < SIZE, "replaces outside its sectors");
-	return !off && renew(a / SECTOR, data);
+	return !off && (lies || renew(a / SECTOR, data));
 }
+
+static bool flash_settled(void) { return settles; }
 
 static hal_flash_t flash = { .erase_size = SECTOR, .size = SIZE, .read = flash_read, .write = flash_write,
 			     .erase = flash_erase };
@@ -165,7 +181,7 @@ const board_t board = { .flash = &flash };
 
 static void no_faults(void)
 {
-	off = false;
+	off = lies = false;
 	unread = refuse = -1;
 	cut_at = read_at = erase_only = -1;
 	read_nth = 0;
@@ -175,6 +191,9 @@ static void blank_flash(void)
 {
 	no_faults();
 	flash.replace = nand ? flash_replace : NULL;
+	flash.settled = nand ? flash_settled : NULL;
+	settles = true;
+	unsettle_at = -1;
 	memset(before, 0xFF, SIZE);
 	memset(after, 0xFF, SIZE);
 	memset(now, 0xFF, SIZE);
@@ -197,6 +216,12 @@ static int start(int mix, int bad)
 		uint8_t m = mix < 2 ? (mix ? 0 : 0xFF) : nand || mix % 3 ? byte : draw;
 		now[i] = (uint8_t)((before[i] & m) | (after[i] & ~m));
 	}
+#ifndef LAYER_STAYS_OPEN
+	if (nand && settles) {
+		memcpy(before, now, SIZE);
+		memcpy(after, now, SIZE);
+	}
+#endif
 	starts++;
 	decision_start(&d, 0);
 	unread = -1;
@@ -320,7 +345,7 @@ static void one_cut(void)
 				recovers();
 			}
 		}
-		check(changes >= 5, "the sync ended too early for this test");
+		check(changes >= (nand ? 3 : 5), "the sync ended too early for this test");
 	}
 }
 
@@ -378,7 +403,11 @@ static void unreadable_sector(void)
 		start(0, -1);
 		refuse = 1 - d.live;
 		changes = 0;
-		check(!decision_prepare(&d) && (nand || changes == 0) && d.failed, "erases a sector that refused its zeros");
+		if (nand) {			// no zeros there: the write of the answer fails
+			check(!sync_cut(9, -1) && d.failed, "a sector that takes no writes is used");
+		} else {
+			check(!decision_prepare(&d) && changes == 0 && d.failed, "erases a sector that refused its zeros");
+		}
 		stays(nand ? 3 : 2);
 		recovers();
 	}
@@ -395,6 +424,12 @@ static void read_errors(void)
 	check(!decision_prepare(&d) && d.failed, "an error on both sectors does not stop the sync");
 	unread = -1;
 	refuses();
+	stays(1);
+	start(0, -1);
+	unread = d.live;				// the sector that answers
+	refuses();
+	unread = -1;
+	check(d.failed, "an error on the sector that answers does not stop the sync");
 	stays(1);
 	recovers();
 	for (int recovery = 0; recovery < 2; recovery++) {
@@ -430,11 +465,8 @@ static void fill(unsigned sector, unsigned used, uint8_t kind)
 
 // NOR, one list full: recoveries cut at the same place until all 32 places of one sector say "cannot tell". The next
 // start still says "cannot tell", and the next sync goes on without a new entry, because the one there is certain
-static void full_list(void)
+static void full_list_nor(void)
 {
-	if (nand) {
-		return;
-	}
 	for (long at = 3; at < 37; at++) {		// after the new entry, while the other sector is wiped
 		for (int mix = 0; mix < 5; mix++) {
 			blank_flash();
@@ -465,6 +497,158 @@ static void full_list(void)
 	stays(UNKNOWN);
 }
 
+// NAND: every place of a recovery is cut until the list is full, once with an answer as the last entry that counts and once
+// with "cannot tell". Then the replace that starts the list again is cut. The starts after it all say the same, and so
+// do those after the next sync
+static void full_list_nand(void)
+{
+	unsigned answers = 0, unknowns = 0;
+
+	for (long at = 0; at < 9; at++) {
+		for (int shows = 0; shows < 4; shows++) {	// what each cut shows, and what the last one shows first
+			blank_flash();
+			start(0, -1);
+			sync_works(1);				// in sector 1
+			for (unsigned i = 0; i < 80u && now[2u * SECTOR - SLOT] != 'C'; i++) {
+				int r = start(shows & 1, 0);
+				check(r == UNKNOWN, "a sector that can't be read is passed over");
+				bool ok = sync_cut(2, at);
+				check(!ok || at > 7, "the cut comes after the sync");
+				r = start(shows & 1, -1);
+				check(r == 1 || r == UNKNOWN || r == 2, "an answer that is not allowed");
+			}
+			if (now[2u * SECTOR - SLOT] != 'C') {
+				continue;			// this cut ends in a list that is used from its first place
+			}
+			int was = start(0, -1);
+			answers += was == 1;
+			unknowns += was == UNKNOWN;
+			start(0, 0);
+			check(!sync_cut(2, 0) && off && changes == 1, "the list is not replaced first");
+			int r = start(shows >> 1, -1);
+			check(r == UNKNOWN || r == was, "an answer that is not allowed");
+			for (int i = 0; i < 6; i++) {
+				check(start(i & 1, -1) == r, "the result changes at a later start");
+			}
+			recovers();
+		}
+	}
+	check(answers > 0 && unknowns > 0, "no full list of each kind, so this tests nothing");
+}
+
+static void full_list(void)
+{
+	if (nand) {
+		full_list_nand();
+	} else {
+		full_list_nor();
+	}
+}
+
+// NAND: the layer could not finish its start step, or does not tell. A sector may then still change, and nothing can be
+// written that ends it. So the record gives no answer, writes nothing, and says the right thing at the next good start
+static void not_settled(void)
+{
+	if (!nand) {
+		return;
+	}
+	for (int kind = 0; kind < 3; kind++) {
+		for (long at = 0; at < 6; at++) {
+			blank_flash();
+			start(0, -1);
+			sync_works(1);
+			bool done = sync_cut(2, at);
+			settles = kind == 0;
+			flash.settled = kind == 1 ? NULL : flash_settled;
+			if (kind == 2) {			// it stops being true after the start
+				settles = true;
+				start(0, -1);
+				settles = false;
+				refuses();
+			}
+			for (int i = 0; kind < 2 && i < 6; i++) {
+				settles = kind == 1;
+				check(start(i & 1, -1) == UNKNOWN, "answers on flash that may still change");
+				refuses();
+			}
+			settles = true;
+			flash.settled = flash_settled;
+			int r = start(1, -1);
+			check(r == 2 || (r == 1 && !done), "an answer that is not allowed");
+			stays(r);
+			recovers();
+		}
+	}
+}
+
+// NAND: settled() turns false at any one change of a start, a sync or a recovery, the writes of the answer among them. The
+// change itself may have worked. The record says "cannot tell" at once and writes nothing more. After a restart with a
+// finished start step it gives one answer that stays, and the next sync works
+static void settled_ends(void)
+{
+	if (!nand) {
+		return;
+	}
+	for (int kind = 0; kind < 9; kind++) {
+		const int during = kind / 3;		// 0: a sync, 1: a recovery, 2: a start that settles an entry
+		long at = 0;
+		for (bool ended = true; ended; at++) {
+			for (int mix = 0; mix < 4; mix++) {
+				blank_flash();
+				unsettle_how = kind % 3;
+				if (during == 2) {
+					put_entry(1, 0, 1, 0, 0, 1);
+					memset(&before[SECTOR + 32u], 0xFF, 4);
+					memset(&after[SECTOR + 32u], 0xFF, 4);
+				} else {
+					start(0, -1);
+					sync_works(1);
+					sync_works(2);			// in sector 0, so a recovery erases it
+					start(0, during == 1 ? 0 : -1);
+				}
+				changes = 0;
+				unsettle_at = at;
+				bool ok = during == 2 ? start(0, -1) == 7 : sync_cut(3, -1);
+				ended = !settles;
+				check(ok == !ended, "a sync without a fault does not work, or one with a fault does");
+				if (!ended) {
+					break;
+				}
+				check(result() == UNKNOWN && d.failed, "answers after settled() turned false");
+				check(changes == at + 1, "goes on after settled() turned false");
+				refuses();
+				check(start(mix & 1, -1) == UNKNOWN, "answers on flash that may still change");
+				refuses();
+				settles = true;
+				int r = start(mix, -1);
+				check(during == 2 ? r == 7 : r == 3 || r == 2 || (during == 1 && r == UNKNOWN),
+				      "an answer that is not allowed");
+				stays(r);
+				recovers();
+			}
+		}
+		check(at > (during == 2 ? 2 : 3), "too few changes, so this tests nothing");
+	}
+}
+
+// NAND: a replace that reports success and did nothing. It is read back, so the other sector is not wiped
+static void replace_lies(void)
+{
+	if (!nand) {
+		return;
+	}
+	blank_flash();
+	fill(1, SLOTS, 1);
+	fill(0, 1, 0);
+	check(start(0, -1) == UNKNOWN, "a full list of \"cannot tell\" gives an answer");
+	lies = true;
+	changes = 0;
+	check(!decision_prepare(&d) && d.failed && changes == 0, "goes on after a replace that did nothing");
+	refuses();
+	stays(UNKNOWN);
+	recovers();
+}
+
 // Known limit 2: both lists full. The sync is refused, now and after every later start, and nothing changes. It takes
 // more than 60 recoveries in a row, all of them cut
 static void both_lists_full(void)
@@ -491,7 +675,8 @@ static void both_lists_full(void)
 	}
 }
 
-// Remark (wrap): the last number is never followed by 0. A recovery starts the numbers again
+// Remarks (wrap, uint32_max_minus_1): an entry with the last number does not count, so a sync that would write it is
+// refused, and the answer stays. A recovery starts the numbers again
 static void last_number(void)
 {
 	blank_flash();
@@ -500,11 +685,14 @@ static void last_number(void)
 	recovers();
 	check(d.number == 1, "the numbers do not start again");
 	blank_flash();
-	put_entry(1, 0, 1, 0, 0, UINT32_MAX - 1u);
-	check(start(0, -1) == 7, "the number before the last does not answer");
+	put_entry(1, 0, 1, 0, 0, UINT32_MAX - 2u);
+	check(start(0, -1) == 7, "a number near the last does not answer");
 	sync_works(8);
-	stays(UNKNOWN);
-	recovers();
+	refuses();					// without a start between
+	stays(8);
+	start(0, -1);
+	refuses();
+	stays(8);
 }
 
 // Never written, so never a guess. A sync ends each
@@ -576,6 +764,34 @@ static void ended_entry(void)
 	}
 }
 
+// A recovery that is cut while it wipes the sector it kept: "cannot tell" is there whole or in part, another way at each
+// start. At the next start the other sector, which has it for certain, can't be read. The recovery then keeps the half
+// wiped one, and must write "cannot tell" on it again before it wipes the certain one
+static void half_wiped(void)
+{
+	bool done = false;
+	for (long at = 0; !done; at++) {
+		for (int mix = 0; !done && mix < 2; mix++) {
+			bool end = false;
+			for (long then = 0; !end; then++) {
+				blank_flash();
+				start(0, -1);
+				sync_works(1);			// in sector 1
+				start(0, 0);
+				done = sync_cut(2, at);
+				if (done || start(mix, -1) != UNKNOWN) {
+					break;
+				}
+				start(mix, 0);
+				end = sync_cut(3, then);
+				int r = start(1 - mix, -1);
+				check(r == 3 || (r == UNKNOWN && !end), "an answer that is not allowed");
+				check(start(mix, -1) == r && start(1 - mix, -1) == r, "the result changes at a later start");
+			}
+		}
+	}
+}
+
 static void order_of_calls(void)
 {
 	const uint8_t id[DECISION_ID_LEN] = { 1 };
@@ -617,8 +833,9 @@ static void bad_place(void)			// never a call into flash that can't hold the rec
 static const struct { const char *name; void (*run)(void); } tests[] = {
 	{ "repeated_cuts", repeated_cuts }, { "one_cut", one_cut }, { "newer_format", newer_format },
 	{ "unreadable_sector", unreadable_sector }, { "read_errors", read_errors }, { "full_list", full_list },
+	{ "not_settled", not_settled }, { "settled_ends", settled_ends }, { "replace_lies", replace_lies },
 	{ "both_lists_full", both_lists_full }, { "last_number", last_number }, { "strange_content", strange_content },
-	{ "unsettled_sector", unsettled_sector }, { "ended_entry", ended_entry },
+	{ "unsettled_sector", unsettled_sector }, { "ended_entry", ended_entry }, { "half_wiped", half_wiped },
 	{ "order_of_calls", order_of_calls }, { "bad_place", bad_place },
 };
 
