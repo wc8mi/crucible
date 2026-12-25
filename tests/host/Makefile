@@ -45,7 +45,7 @@ TESTS   := digitalAgcTest dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmr
 
 # Every suite, several at once (JOBS, else the CPU count); `make run` is the same, one after another in this order
 all:
-	@$(PYTHON) run_suites.py --make '$(firstword $(MAKE_COMMAND))' --tests '$(sort $(filter-out $(HELPERS),$(TESTS)))'
+	@$(PYTHON) run_suites.py --make '$(firstword $(MAKE_COMMAND))' --shell '$(SHELL)'
 
 # A board can size each CDC FIFO independently in serial and network builds.
 run: run-usb-cdc-config
