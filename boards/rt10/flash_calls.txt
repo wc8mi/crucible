@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The functions that use the data flash: <file> <function> <mark> <uses> <reason> (tools/check_flash_calls.py)
+boards/rt10/radio_rt10.c cal_read raw     1 the factory calibration, below the images

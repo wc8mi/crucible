@@ -456,6 +456,26 @@ the decision record and calls `storage_start` once with the place in use, which 
 The settings ring needs no journal, so settings are saved in all of these states. The journal that isn't in use stays as
 it is, with any unfinished save in it, until its place is in use again.
 
+**Reading and writing the codeplug.** Code names a codeplug byte by its address in the open-firmware images, also while
+a bank is in use, and goes through these functions (`core/storage/storage.h`). With the switch off they are the plain
+flash read and the writes of section 4.
+
+| Function | With a bank in use |
+|---|---|
+| `storage_codeplug_read` | reads the bank for the 34 sectors a bank holds, and the flash as it is for every other address. A read that crosses the edge is split. False, with nothing read, while the place isn't known |
+| `storage_codeplug_write`, `storage_codeplug_sector_write` | write the bank, through the banks' journal |
+| `storage_codeplug_closed(addr, len)` | true when the range touches the 34 sectors of the images and the images are not in use: a writer that only knows the images asks this first and refuses |
+
+| Who | With a bank in use |
+|---|---|
+| The radio's own reads and edits, the CPS's, the fast protocol's and TFTP's reads, the debug link's CPKV reads | the bank |
+| CPS writes to the codeplug, fast protocol sessions on the image, TFTP writes of `codeplug.bin` and `iddb.bin`, CPKV writes | refused |
+| The rewrite of the channels' power bytes after an update ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3) | does nothing: it is about the images. While the place isn't known it counts as failed, so the old level count is kept and a later start does it |
+
+Every function that uses the data flash is listed with how it treats the banks, in `core/storage/flash_calls.txt` and in
+`flash_calls.txt` of a board that has any. `tools/check_flash_calls.py` (in `ci.sh`) fails on one that isn't listed, on
+a new use in one that is, and where the flash or one of these functions is handed on or stored.
+
 **The banks' journal and the wrong bank.** An entry holds the address it is for. At the start, an entry whose target is in
 the reserved part but not in the bank in use is retired without being written. An entry for an address outside the
 reserved part (the calibration) is finished as in section 4.

@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The functions that use the data flash: <file> <function> <mark> <uses> <reason> (tools/check_flash_calls.py)
+core/codeplug/codeplug.c          codeplug_power_migrate bank    2 the channel records; does nothing in a bank, whose levels are converted when it is written
+core/codeplug/codeplug.c          codeplug_reload        raw     1 no address: the flash finishes what it keeps pending
+core/codeplug/codeplug.c          flash_read             bank    1 every record the radio reads
+core/codeplug/codeplug.c          flash_write            bank    1 every record the radio edits
+core/codeplug/codeplug_kv.c       check_flash            bank    3 the key-value area
+core/codeplug/codeplug_kv.c       codeplug_kv_commit     refused 1 a sector from a whole codeplug writer; storage_codeplug_closed is asked first
+core/codeplug/codeplug_kv.c       codeplug_kv_next       bank    2 the key-value area
+core/codeplug/codeplug_kv.c       codeplug_kv_write      bank    2 the key-value area
+core/codeplug/codeplug_kv.c       seen_flash             bank    1 the key-value area
+core/codeplug/codeplug_kv.c       walk_data              bank    1 the key-value area
+core/codeplug/dmr_iddb.c          rd                     raw     1 the ID database, one for the radio
+core/cps/cps_fast.c               ferase                 raw     1 staging, voice and theme areas; the codeplug goes through codeplug_kv_commit
+core/cps/cps_fast.c               fprog                  raw     1 staging, voice and theme areas; the codeplug goes through codeplug_kv_commit
+core/cps/cps_fast.c               fread_                 bank    1 the images, and areas outside them, which read as they are
+core/cps/cps_openfw.c             cmd_write              bank    1 the sector a write starts in; refused before it while a bank is in use
+core/cps/cps_openfw.c             read_flash             bank    2 any address a host asks for
+core/cps/cps_openfw.c             vfo_record             bank    1 a VFO's channel record
+core/debuglink/debuglink.c        cmd_storage            raw     1 settings, journal and calibration copy, as storage_debug_read_allowed checks
+core/net/tftp_codeplug.c          copy_sector            refused 1 staging into the images; a commit is refused at its start and at a resume
+core/net/tftp_codeplug.c          flash_erase            raw     1 the staging area
+core/net/tftp_codeplug.c          flash_program          raw     1 the staging area
+core/net/tftp_codeplug.c          flash_read             bank    1 the images and the staging area
+core/net/tftp_iddb.c              fl_erase               refused 1 the ID database parts, one of which lies in the images' address range
+core/net/tftp_iddb.c              fl_program             refused 1 the ID database parts, one of which lies in the images' address range
+core/net/tftp_iddb.c              fl_read                raw     1 the ID database parts, one for the radio
+core/satellite/store.c            flash_erase            raw     1 the satellite area
+core/satellite/store.c            flash_read             raw     1 the satellite area
+core/satellite/store.c            flash_write            raw     1 the satellite area
+core/settings/settings.c          put_record             raw     3 the settings ring
+core/settings/settings.c          read_slot              raw     1 the settings ring
+core/storage/decision_record.c    load                   raw     3 the decision record
+core/storage/decision_record.c    put                    raw     2 the decision record
+core/storage/decision_record.c    raise_unit             raw     2 the decision record
+core/storage/decision_record.c    wipe                   raw     1 the decision record
+core/storage/record_sector.c      record_sector_load     raw     1 a board's own record sector, outside the codeplug
+core/storage/record_sector.c      record_sector_save     raw     5 a board's own record sector, outside the codeplug
+core/storage/record_sector.c      scan                   raw     1 a board's own record sector, outside the codeplug
+core/storage/storage.c            er                     raw     1 the storage layer: settings, journals and translated sectors
+core/storage/storage.c            rd                     raw     1 the storage layer: settings, journals and translated sectors
+core/storage/storage.c            sector_write           raw     1 the storage layer: settings, journals and translated sectors
+core/storage/storage.c            storage_codeplug_read  bank    2 the translation itself
+core/storage/storage.c            storage_sync           raw     1 no address: the flash finishes what it keeps pending
+core/storage/storage.c            wr                     raw     1 the storage layer: settings, journals and translated sectors
+core/ui/theme_pack.c              area_read              raw     1 the theme area
+core/voice/voice_play.c           flash_read             raw     1 the voice area
+drivers/cal/baofeng/baofeng_cal.c bf_cal_load            raw     3 factory calibration pages and a decoded copy, below the images
+drivers/cal/baofeng/baofeng_cal.c read_factory           raw     3 factory calibration pages and a decoded copy, below the images

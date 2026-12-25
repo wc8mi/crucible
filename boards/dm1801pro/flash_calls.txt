@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The functions that use the data flash: <file> <function> <mark> <uses> <reason> (tools/check_flash_calls.py)
+boards/dm1801pro/board.c board_init raw     1 the flash for the calibration loader

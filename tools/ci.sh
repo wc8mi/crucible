@@ -49,7 +49,8 @@
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
 #      (tools/check_modes.py); the editor's standard signaling tones match the firmware's (tools/sig_defaults.py --check);
 #      host tools and tests name every debug link and MMDVM command and the names agree with
-#      the firmware (tools/check_protocol_ids.py);
+#      the firmware (tools/check_protocol_ids.py); every function that uses the data flash is listed with how it treats
+#      the codeplug banks (tools/check_flash_calls.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+); with crucible.toml, Crucible's site tools and its
 #      documentation build and audit (tools/crucible_site.py --docs-only); the Discord helper simulator is current and its
@@ -440,6 +441,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/protocol-ids.log"
 		bad "protocol command numbers (see $OUT/protocol-ids.log)"
+	fi
+	if { python3 tools/check_flash_calls.py --self-test && python3 tools/check_flash_calls.py; } > "$OUT/flash-calls.log" 2>&1; then
+		ok "data flash users: $(tail -1 "$OUT/flash-calls.log" | sed 's/^check_flash_calls: //')"
+	else
+		head -20 "$OUT/flash-calls.log"
+		bad "data flash users (see $OUT/flash-calls.log)"
 	fi
 	if python3 tools/glossary.py --check > "$OUT/glossary.log" 2>&1; then
 		ok "glossary: $(tail -1 "$OUT/glossary.log" | sed 's/^glossary: //')"

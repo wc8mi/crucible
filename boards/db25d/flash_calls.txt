@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The functions that use the data flash: <file> <function> <mark> <uses> <reason> (tools/check_flash_calls.py)
+boards/db25d/flash_db25d.c db25d_flash_pa_load  raw     2 the power tuning sector
+boards/db25d/flash_db25d.c db25d_flash_pa_store raw     2 the power tuning sector

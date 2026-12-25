@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The functions that use the data flash: <file> <function> <mark> <uses> <reason> (tools/check_flash_calls.py)
+boards/md9600/flash_md9600.c md9600_flash_pa_load   raw     1 the power tuning sector
+boards/md9600/flash_md9600.c md9600_flash_pa_store  raw     1 the power tuning sector
+boards/md9600/flash_md9600.c md9600_flash_rev_load  raw     1 the hardware revision sector
+boards/md9600/flash_md9600.c md9600_flash_rev_store raw     1 the hardware revision sector
+boards/md9600/store_md9600.c md9600_store_pa_load   raw     3 the power tuning sector
+boards/md9600/store_md9600.c md9600_store_pa_save   raw     2 the power tuning sector
+boards/md9600/store_md9600.c md9600_store_rev_load  raw     1 the hardware revision sector
+boards/md9600/store_md9600.c md9600_store_rev_save  raw     4 the hardware revision sector
+boards/md9600/store_md9600.c scan                   raw     1 the hardware revision sector

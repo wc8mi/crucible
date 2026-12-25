@@ -1139,7 +1139,8 @@ dmr-trunking.md 6), `unverified` (1 while the last PDU taken failed it: listen-o
 
 A key of the codeplug settings area ([codeplug-settings.md](codeplug-settings.md)) read, written or removed, as a
 codeplug tool would. Every op starts with the op u8 and the key u16. Writes go through `codeplug_kv_set` and
-`codeplug_kv_remove`: one journaled sector rewrite each, BUSY when the area can't be written (3). Little endian.
+`codeplug_kv_remove`: one journaled sector rewrite each, BUSY when the area can't be written (3). REFUSED (7) while the radio uses
+a codeplug bank ([settings-store.md](settings-store.md) 4.1); reads then give the bank's keys. Little endian.
 
 | Op | Name | Arguments | Reply |
 |---|---|---|---|

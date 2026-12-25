@@ -68,7 +68,8 @@ Why this one:
 The CPS writes over USB without asking, so TFTP over USB does too: writes are **allowed by default**, under the same
 rules as the CPS shim (`cps-protocol.md` 2.3), plus a setting to turn them off: **Settings > Connections > TFTP
 codeplug write** (`settings_t.net_flags` bit 0 set = off; read at boot and when changed). Refused (error 2) while off,
-while the flash region is foreign (`settings-store.md` 5), or without a staging area.
+while the flash region is foreign (`settings-store.md` 5), while the radio uses a codeplug bank (`settings-store.md`
+4.1), or without a staging area.
 
 | Step | What |
 |---|---|
@@ -82,7 +83,8 @@ Power cuts: before the commit record exists the old codeplug is intact. After it
 at boot right after `storage_init()` and before the codeplug is read, checks the record and the staged CRC and copies
 every sector again (each one journaled, so a cut inside a sector write is finished by the journal first), then erases
 the record. A torn record fails its CRC and is erased. So a cut transfer or a cut commit leaves the old or the new
-codeplug, never parts of both.
+codeplug, never parts of both. While a bank is in use the record is left as it is: it is for the images, and is
+finished at the next start that uses them.
 
 Not carried over from the CPS: the VFO A record is written as it is in the image, and the live VFO doesn't follow it
 (the CPS decodes a changed VFO A into the settings).
@@ -101,8 +103,8 @@ receive screen, not a usable radio. So it is written in place, in an order that 
    reads the database again. `codeplug_reload` bumps the codeplug serial, so the radio drops the names it cached.
 
 A transfer that stops, an error from the client or a timeout leaves the header erased: no database, never a broken
-one. No journal, no commit record and no staging area are involved, so `iddb.bin` works on radios without one. Writes follow the same rules as codeplug.bin: refused while TFTP codeplug writes are off or the flash region
-is foreign. They are not refused while transmitting, as codeplug.bin's aren't: the flash calls take the storage lock
+one. No journal, no commit record and no staging area are involved, so `iddb.bin` works on radios without one. Writes follow the same rules as codeplug.bin: refused while TFTP codeplug writes are off, the flash region
+is foreign or a codeplug bank is in use (area 1 covers sectors of the open-firmware images' address range). They are not refused while transmitting, as codeplug.bin's aren't: the flash calls take the storage lock
 like every other writer. A put isn't power-cut safe beyond that rule: a cut mid-transfer leaves no database.
 
 Accepted headers: `Id`, a record size the radio reads (more than the ID, at most `DMR_IDDB_RECORD_MAX`), at most

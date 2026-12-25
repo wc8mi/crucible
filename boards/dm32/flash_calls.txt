@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 David Behnke
+# The functions that use the data flash: <file> <function> <mark> <uses> <reason> (tools/check_flash_calls.py)
+boards/dm32/board.c        board_init        raw     2 the flash for the calibration and power tuning loaders
+boards/dm32/pa_tune_dm32.c dm32_pa_tune_load raw     6 the power tuning sector
+boards/dm32/pa_tune_dm32.c save              raw     2 the power tuning sector

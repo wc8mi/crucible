@@ -78,6 +78,9 @@ HR_C7000 ones; `tools/cps_client.py --offset`).
 | 6, 7, 8, other | `-` (screen capture, WAV and AMBE are not offered) |
 
 A range that runs off the end of the flash or the EEPROM image is refused with `-` before any data goes out.
+So is a range the flash can't read: the radio reads all of it once before it answers. Filling the unread part with 0xFF
+would look like an empty codeplug to the host. Only a fault that starts between that read and the answer still sends
+0xFF, because the length has gone out by then.
 
 The board's `hal_cps_t` (`board.cps`) supplies the radio-specific answers:
 
@@ -96,6 +99,8 @@ written and verified (about 100 ms). Rules:
 
 - **Writable**: the EEPROM image (0 to 64 KB) and the open-firmware flash image (`openfw_flash` to `openfw_end`). Anything
   else is refused at `X 1`. That includes the settings ring, the journal and the native area.
+- **Another codeplug in use**: while the radio uses a bank ([settings-store.md](settings-store.md) 4.1), every `X 1` in
+  the 34 sectors a bank holds is refused, and reads of them give the bank.
 - **Foreign journal**: while the settings / journal region holds foreign data (`settings-store.md` 5),
   every `X 1` is refused, because a commit would erase the journal. Reads still work, so a backup can be taken
   first.

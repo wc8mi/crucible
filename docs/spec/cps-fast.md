@@ -309,7 +309,7 @@ a count outside its range, an offset past a stream), 3 busy (the storage sector 
 | Reason | Name | When |
 |---|---|---|
 | 1 | RANGE | a block outside the image, misaligned, or touching the settings ring, the journal, the native area, the staging area or the calibration window |
-| 2 | STORAGE | BEGIN while the flash can't be written: no usable flash, or the settings region holds another firmware's data (`settings-store.md` 5) |
+| 2 | STORAGE | BEGIN while the flash can't be written: no usable flash, or the settings region holds another firmware's data (`settings-store.md` 5), or a session on the image while a bank is in use (`settings-store.md` 4.1) |
 | 3 | NO_STAGING | BEGIN staged on a radio without a staging area |
 | 4 | STAGE_FULL | a new block when the session already holds stage_max blocks |
 | 5 | STAGE_BUSY | BEGIN staged while a TFTP write holds the staging area, or a commit record waits for the next boot |
