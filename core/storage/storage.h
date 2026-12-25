@@ -25,8 +25,8 @@ void storage_quick_lock(void);
 void storage_quick_unlock(void);
 
 // After the board's flash works, before the settings and the codeplug are read: check that the settings ring and the
-// journal are ours (else the region is foreign, below), then finish a journaled rewrite that a power cut
-// interrupted. False if there is no usable flash or the region is foreign (then every write is refused)
+// journal are ours (else the region is foreign or unreadable, below), then finish a journaled rewrite that a power cut
+// interrupted. False if there is no usable flash or the region isn't proved ours (then every write is refused)
 bool storage_init(void);
 // Flash usable and the region ours: writes allowed
 bool storage_ready(void);
@@ -37,11 +37,15 @@ bool storage_pending(void);
 // A flash that held another firmware may have its own data where our settings ring and journal go. When the region
 // holds bytes that are neither erased nor ours, and not one valid record of ours (a settings record, a journal
 // header) is anywhere in it, it is foreign: nothing is erased or programmed there (and so no codeplug or CPS write
-// goes through the journal) until the debug link claims it (after the host dumped it)
-typedef enum {
+// goes through the journal) until the debug link claims it (after the host dumped it).
+// A read that fails is no evidence. One valid record still proves the region ours. Without one, and with something
+// unread after three looks, or when the mark that says it is ours can't be written, it is unreadable: nothing is written
+// and no claim is accepted until the next start looks again
+typedef enum {	// the debug link reports the numbers: a new one goes at the end
 	STORAGE_REGION_NONE,		// no flash map / unusable flash
 	STORAGE_REGION_OURS,		// blank, or holding our records
 	STORAGE_REGION_FOREIGN,		// someone else's data: hands off
+	STORAGE_REGION_UNREADABLE,	// not known whose: hands off until the next start
 } storage_region_t;
 storage_region_t storage_region(void);
 // The region is ours, but the flash keeps a range of its own unmounted because it holds foreign data (a NAND ID
@@ -52,8 +56,9 @@ bool storage_range_foreign(void);
 // neither is foreign
 bool storage_claim_request(void);
 bool storage_claim_pending(void);
-// Erase the region and take it, or the foreign range (false if neither is foreign or the flash failed). Slow: some 10
-// sector erases, or one block erase per foreign block of the range
+// Erase the region and take it, or the foreign range. The region is looked at again first and erased only when it still
+// is foreign and every read worked. False if neither is foreign or the flash failed: the region then stays foreign and
+// the claim can be repeated. Slow: some 10 sector erases, or one block erase per foreign block of the range
 bool storage_claim(void);
 // The flash ranges the debug link may read (the settings ring, the journal, the calibration copy): true when the
 // whole of [addr, addr + len) is inside one of them
@@ -115,7 +120,7 @@ uint32_t storage_theme_size(void);
 typedef enum {
 	STORAGE_NATIVE_BLANK,		// nothing there (or no native area in the map): nothing to do
 	STORAGE_NATIVE_ERASED,		// our native data was there and is erased now
-	STORAGE_NATIVE_FOREIGN,		// something that isn't ours (no magic in the header sector): left alone
+	STORAGE_NATIVE_FOREIGN,		// no magic in the header sector, and not all blank or not all readable: left alone
 	STORAGE_NATIVE_FAILED,		// no flash or map, the region isn't ours, or an erase failed
 } storage_native_t;
 // Empty the native area (factory reset): only when it holds our data (the magic) or nothing. The data sectors go

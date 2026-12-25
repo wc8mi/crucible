@@ -952,9 +952,12 @@ static void test_journal_stale_header(void)
 	}
 	memcpy(&sim_flash_data[J0 + 24], e, sizeof(e));
 	sim_flash_bad_read(J0, 8);
-	CHECK(!storage_init() && storage_region() == STORAGE_REGION_FOREIGN);
+	// Not called foreign while a read fails: the part that can't be read may prove the area ours. No claim, no write
+	CHECK(!storage_init() && storage_region() == STORAGE_REGION_UNREADABLE);
+	CHECK(!storage_claim_request() && !storage_claim());
 	CHECK(sim_flash_units() == 0);
 	sim_flash_bad_read(0, 0);
+	CHECK(!storage_init() && storage_region() == STORAGE_REGION_FOREIGN && sim_flash_units() == 0);
 }
 
 static void test_journal_old_entries(void)
@@ -2266,7 +2269,7 @@ static void test_settings_bad_records(void)
 	settings_get_stats(&st);
 	CHECK(st.seq == 3 && s.squelch == 1);
 
-	// A ring with no free slot and nothing valid (every slot torn): the save erases a sector and works
+	// A ring with no free slot and nothing valid (every slot torn): the start erases a sector for its marker
 	sim_flash_create(FLASH_SIZE, &map);
 	for (unsigned sec = 0; sec < map.settings_size / STORAGE_SECTOR; sec++) {
 		for (unsigned sl = 0; sl < 16; sl++) {
@@ -2275,7 +2278,7 @@ static void test_settings_bad_records(void)
 	}
 	boot();
 	settings_get_stats(&st);
-	CHECK(st.load == SETTINGS_DEFAULTS && st.skipped == 8 * 16);
+	CHECK(st.load == SETTINGS_DEFAULTS && st.skipped == 7 * 16);
 	settings_begin()->squelch = 9;
 	settings_end(1);
 	CHECK(settings_flush());
