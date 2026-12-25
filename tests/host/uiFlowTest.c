@@ -792,6 +792,9 @@ static const flow_t flows[] = {
 	{ "M17 quick: a stored channel's target", "chkind:3,m17 dlpos:3 dlmode:m17", "quick 8",
 	  "screen=quick toast=M17:_set_in_the_channel", 2, false },
 #endif
+	// No squelch to open on YSF: a Monitor toggle key says so, and the held key doesn't show RX
+	{ "YSF channel: a key set to monitor toggle", "dlmode:ysf", "monkey", "monitor=0 toast=FM_only:_this_is_YSF", 1, false },
+	{ "YSF channel: monitor held isn't RX", "dlmode:ysf", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	{ "YSF channel shows its mode", "dlmode:ysf", "", "mode=ysf screen=home shows=YSF shows=DG-ID_00 hides=K7Q2Z hides=No_tone hides=SQ5", 0, false },
 	{ "YSF home: a call", "dlmode:ysf", "ysfrx:N1ABC,12", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
 #if CONFIG_CALLER_DETAILS

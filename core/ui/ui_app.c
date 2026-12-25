@@ -2166,6 +2166,7 @@ static void quick_unavailable(uint8_t kind)
 	switch (kind) {
 	case QT_TONE:
 	case QT_BANDWIDTH:
+	case QT_MONITOR:
 		ui_toast(view->ch.mode == RADIO_MODE_DMR ?
 			TR(QUICK_WHY_FM_ONLY_DMR_CHANNEL, "FM only: this is a DMR channel") :
 			view->ch.mode == RADIO_MODE_P25 ? TR(QUICK_WHY_FM_ONLY_P25_CHANNEL, "FM only: this is a P25 channel") :
@@ -2205,8 +2206,8 @@ static void quick_unavailable(uint8_t kind)
 }
 
 // Quick tile 5's action, on its own so a side key set to Monitor toggle runs the very same code: FM latches
-// the squelch open (or closes it again), DMR, NXDN and P25 turn digital monitor on or off. kind is QT_MONITOR or
-// QT_HEAR_ALL
+// the squelch open (or closes it again), DMR, NXDN and P25 turn digital monitor on or off, the other modes say FM
+// only. kind is QT_MONITOR or QT_HEAR_ALL
 static void quick_monitor(uint8_t kind)
 {
 #if CONFIG_DMR
@@ -2220,7 +2221,7 @@ static void quick_monitor(uint8_t kind)
 		return;
 	}
 #endif
-	if (!ui_svc_monitor(!view->monitor))
+	if (view->ch.mode != RADIO_MODE_FM || !ui_svc_monitor(!view->monitor))
 		quick_unavailable(kind);
 }
 
