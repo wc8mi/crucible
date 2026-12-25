@@ -29,10 +29,11 @@ void storage_quick_unlock(void) {}
 #define RECORD		0x07F000u
 #define NATIVE		0x070000u
 #define KEY		0x7001u
+#define JOURNAL		0x019000u	// two sectors
 
 static uint8_t mem[SIZE], before[SIZE], after[SIZE];
 static bool is_settled;
-static unsigned changes;		// erases and programs asked for
+static unsigned changes;		// erases and programs asked for outside the journal, which makes itself ready for a save
 
 static bool f_init(void) { return true; }
 static bool f_settled(void) { return is_settled; }
@@ -45,7 +46,7 @@ static bool f_read(uint32_t a, void *b, uint32_t n)
 
 static bool f_write(uint32_t a, const void *b, uint32_t n)
 {
-	changes++;
+	changes += a - JOURNAL >= 2u * STORAGE_SECTOR;
 	for (uint32_t i = 0; i < n && is_settled; i++) {
 		mem[a + i] &= ((const uint8_t *)b)[i];
 	}
@@ -54,7 +55,7 @@ static bool f_write(uint32_t a, const void *b, uint32_t n)
 
 static bool f_erase(uint32_t a)
 {
-	changes++;
+	changes += a - JOURNAL >= 2u * STORAGE_SECTOR;
 	if (is_settled) {
 		memset(mem + a / STORAGE_SECTOR * STORAGE_SECTOR, 0xFF, STORAGE_SECTOR);
 	}
@@ -63,7 +64,7 @@ static bool f_erase(uint32_t a)
 
 static bool f_replace(uint32_t a, const void *b)
 {
-	changes++;
+	changes += a - JOURNAL >= 2u * STORAGE_SECTOR;
 	if (is_settled) {
 		memcpy(mem + a, b, STORAGE_SECTOR);
 	}
@@ -71,7 +72,7 @@ static bool f_replace(uint32_t a, const void *b)
 }
 
 static const hal_flash_map_t map = {
-	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = JOURNAL,
 	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = NATIVE,
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u, .native_addr = NATIVE, .native_size = 2u * STORAGE_SECTOR,
 };
