@@ -485,44 +485,32 @@ VOX is set in Settings (the `vox` setting); Crucible's quick menu has no VOX til
 ([ADR 009](../crucible/adr/009-quick-menu-and-identity.md) 3). `vox_on` in the view says whether VOX is armed on the
 current channel; it stays off on a board without the hook.
 
-### 3.4a A press held back for a tone
+### 3.4a The PTT key's press through a tone
 
-A start tone or a talk permit played before keying holds the transmission back (4, 4.3). The rule, in every mode: a
-press transmits only if PTT is still held when the tone ends, and only on the channel that was selected when it was made.
-A release at any moment of the tone sends nothing, and through a repeater no further wake-up. The next press starts
-afresh, on the channel shown.
+A start tone or a talk permit played before keying holds the transmission back (4, 4.3). The rule for the radio's own
+PTT key and a wired hand mic, in every mode: a press transmits only if the key is still held when the tone ends, and only
+on the channel it was made on. A release at any moment of the tone sends nothing, then or later, and through a repeater
+no further wake-up. The next press starts afresh, on the channel shown.
 
-Several sources can hold PTT at once, so each one has a hold of its own (`radio_sm_t.ptt_holds`), and a release or a
-channel change ends only the hold it belongs to:
-
-| Source | Hold | Ended by |
-|---|---|---|
-| The PTT key: built-in, wired hand mic, or injected over the debug link (the input task joins them into one key) | `RADIO_HOLD_KEY` | its release; a channel change while a tone holds the keying back |
-| A program over the network (rigctld) | `RADIO_HOLD_REMOTE` | its release |
-| A host audio session (USRP) | `RADIO_HOLD_HOST` | its release, or its audio no longer coming |
-| Started by the radio: VOX, the tone burst, the emergency's open microphone, APRS, data | none | what started it, or a press that takes it over |
-
-PTT is up when the last hold ends. After a channel change, a source that still holds PTT transmits on the channel then
-shown. The host's audio is on air only while the host holds PTT, and the microphone never is for the host alone: when one
-of the two lets go, the other goes on with a transmission of its own. Power off ends every hold.
-
-The radio core enforces it in one place (`core/radio/radio_sm.c`, `ptt_follow`), before anything in a poll, a tick or a
-PTT request can key:
+The core can't rely on the release request alone. The tone can hide the key on a shared line
+([gotchas.md](gotchas.md) 16.2), the request can still be in the queue when the tone ends, and a full queue drops it.
+So the input task tells the core about the key itself, outside the queue:
 
 | Part | What |
 |---|---|
-| Release count | Every PTT release is counted for its source before its request is queued (`radio_sm_ptt_released`), so a full queue can't hide it. On a board whose own sound can hide the key, the input task counts the releases the key scan finds (`hal_input_t.ptt_releases`) for the key alone, and not while an injected key holds it (`core/input/ptt_sound.h`) |
-| Stamp | A PTT request carries its source's count at the press (`radio_sm_ptt_stamp`). Once that count has moved on, that hold is over, whether or not its release request came |
-| Channel | In FM and the air modes, the key's hold ends when the selected channel or its transmit frequency changes while the keying is held back, with the error beep if nothing else holds PTT. A DMR call held back refuses the channel change |
-| Wait | FM and the air modes (`press_waits`) and the DMR stack (`permit_waits`, [dmr-modem.md](dmr-modem.md)) wait on the same three things: the minimum, a PTT that may be up (the key is the only hold and `hal_input_t.ptt_unsure` is true, or every hold's count moved), and the tone with its 30 ms settling time. Only the tone's part has a maximum (1200 ms, longer than any tone) |
-| Takeover | A press takes over a transmission the radio started. The marks that say so (`vox_keyed` and the like) are cleared with every end of PTT, so none is left to swallow the next press |
+| Key scan | Each scan says whether the key may be up (`RADIO_KEY_UNSURE`: `hal_input_t.ptt_unsure`, or a release not yet debounced) and whether an injected key shares the press (`RADIO_KEY_SHARED`; `core/input/ptt_key.h`, `radio_sm_key_scan`) |
+| Release count | Each release is counted before its request is queued (`radio_sm_key_edge`). A press carries the count at its start (`radio_req_t.key_press`). Once the count has moved on, that press is over: it doesn't key, a press request that arrives later than its own release is dropped, and if the release request hasn't come after 100 ms, the core ends the press itself |
+| Wait | FM and the air modes (`press_waits`) and the DMR stack (`key_waits`, [dmr-modem.md](dmr-modem.md)) wait for the whole tone, at most 1200 ms, and 30 ms more so that a key let go at its very end is found. They wait on while the key may be up |
+| Channel | In FM and the air modes, a press whose channel or transmit frequency has changed when the tone ends is refused with the TX deny tone until the key is let go. A DMR call held back refuses the channel change |
+| Other keying | The press takes over a transmission started by VOX, the tone burst or the emergency's open microphone. The tone burst key doesn't take over a press that waits for its tone |
 
-The hold and its waits are built only for a board whose tones play before keying (`BOARD_TONE_HOLD`,
-[build-config.md](../build-config.md)); the release count is in every build.
+This rule is for the physical key alone. PTT from a program, network audio (USRP), an injected key or VOX has no release
+count and no channel check, and keeps the maximum waits of 4 and 4.3. A press that one of them joins follows their
+behavior from then on: PTT is one state, and the first release ends it.
 
-The rule is for a press a user makes, at the radio or through a host. VOX, the tone burst, emergency calls and the other
-transmissions the radio starts by itself end by their own conditions. A short press that ends before any talk permit
-still wakes a sleeping repeater.
+The rule is built only for a board whose tones play before keying (`BOARD_TONE_HOLD`,
+[build-config.md](../build-config.md)). A short press that ends before any talk permit still wakes a sleeping repeater.
+A press so short that its release is counted before the core reads the press does nothing.
 
 ### 3.5 Channel squelch and tail elimination
 
@@ -1057,7 +1045,7 @@ free.
 | key | 1000 Hz 25 ms | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
 | TX permit | 40 ms silence, then 1570, 1050, 1570 and 1320 Hz, 40 ms each (200 ms) | DMR: the channel is granted. P25, NXDN, YSF and M17: a PTT transmission's engine reports its voice on air (`AIR_TX_ON`); M17's encoder hears silence while it plays (`radio_m17_set_mic_gate`). Not for a channel with "no beep", or with `talk_permit` off (Settings > Sound > Talk permit tone) |
-| TX permit, before keying | The TX permit's tones (200 ms) | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while the radio transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, and 30 ms after the last sound (`PERMIT_SETTLE_MS`: a key let go at the very end is noticed), at most 1200 ms (`DMR_CALL_PERMIT_MAX_MS`, longer than any tone: only a speaker path that never drains gets there). P25, NXDN, YSF and M17 hold the same way at PTT (`air_hold_ms`, the same limits). The [held press rule](#34a-a-press-held-back-for-a-tone) applies. The same conditions as the TX permit |
+| TX permit, before keying | The TX permit's tones (200 ms) | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while the radio transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). P25, NXDN, YSF and M17 hold the same way at PTT (`air_hold_ms`, the same limits); PTT released in the hold keys nothing. The physical key's press waits longer ([3.4a](#34a-the-ptt-keys-press-through-a-tone)). The same conditions as the TX permit |
 | TX deny | 300 Hz 400 ms | any TX refusal but a busy channel (3.1), unless Settings > Sound > TX denied tone is off (settings area key 0x0006) |
 | call end | 640 Hz 100 ms, then 950 Hz 50 ms (150 ms) | DMR, P25, NXDN, YSF and M17: a played call ended (a reception only shown gives none) (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
 | TOT warning | 1000 Hz 100 ms twice | 3.2, unless Settings > Sound > TOT warning tone is off (settings area key 0x0004) |
@@ -1329,10 +1317,9 @@ keying, in the talk permit's hold (`permit_before_key`, `air_hold`). A board wit
 the speaker before keying (`fm_start_before_key`): it can't play the speaker while it transmits FM (it gates the codec's
 speaker PCM because the ring playback mixes into the modulator, or it switches the speaker amplifier off). The two flags
 are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
-not DMR is built in. The radio stays on the receive frequency while the tone plays, for at most `PERMIT_HOLD_MAX_MS`
+not DMR is built in. The radio stays on the receive frequency while the tone plays, for at most `FM_PREKEY_MAX_MS`
 (1200 ms), and the carrier follows. The squelch handling doesn't run during the wait, so a signal that arrives then isn't
-heard. The [held press rule](#34a-a-press-held-back-for-a-tone) applies, and the channel is checked again before the
-radio keys. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
+heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. [3.4a](#34a-the-ptt-keys-press-through-a-tone) has the rule for the physical key's press. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.

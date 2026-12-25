@@ -135,10 +135,7 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 		s->sound_chars = 0;
 		s->quiet_high = false;
 	}
-	if (was && !pressed) {
-		s->releases = (uint8_t)(s->releases + 1u);
-	}
-	s->unsure = false;	// after the count: a reader that finds the press sure again finds its release too
+	s->unsure = false;
 	return pressed;
 }
 

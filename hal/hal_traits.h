@@ -44,15 +44,9 @@
 #define RFOUNDRY_HELD_STAR_QUICK	1
 #endif
 
-// The radio's own speaker sound can reach its PTT line (a wired hand mic on a line shared with the serial port), so a
-// press can't be told from a release for a moment (hal_input_t.ptt_unsure): the core doesn't key until it can
-#ifndef RFOUNDRY_PTT_SOUND
-#define RFOUNDRY_PTT_SOUND	1
-#endif
-
 // Beeps can't sound during a transmission, in DMR or in FM (CAP_BEEP_NOT_ON_AIR, CAP_BEEP_NOT_IN_FM_TX), so a start tone
-// or a talk permit plays before keying and holds the press back. board.h has the two flags only with the trait: a board
-// that sets one without it doesn't build
+// or a talk permit plays before keying and holds the press back; the core then checks that the PTT key is still held
+// (input/ptt_key.h). board.h has the two flags only with the trait: a board that sets one without it doesn't build
 #ifndef RFOUNDRY_TONE_HOLD
 #define RFOUNDRY_TONE_HOLD	1
 #endif

@@ -1202,7 +1202,7 @@ static radio_sm_t sm;
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { .type = type, .ptt_stamp = radio_sm_ptt_stamp(RADIO_HOLD_KEY), .arg = arg, .arg2 = 0 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -1298,8 +1298,7 @@ static void pa_try(uint32_t hz, uint16_t drive, uint8_t token, bool timed)
 
 static void pa_ptt(int edge, radio_ptt_source_t ptt_source)
 {
-	const radio_req_t r = { .type = RREQ_PTT, .ptt_stamp = radio_sm_ptt_stamp(radio_ptt_hold(ptt_source)), .arg = edge,
-		.arg2 = ptt_source };
+	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = ptt_source };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -14365,12 +14364,9 @@ static void test_p25_parrot(void)
 {
 	setup_codeplug_p25(); start(); p25_defaults();
 	req(RREQ_ZONE_POS, 2);
-	const radio_req_t host_down = { .type = RREQ_PTT, .ptt_stamp = radio_sm_ptt_stamp(RADIO_HOLD_HOST), .arg = 2,
-		.arg2 = RADIO_PTT_HOST };
-	const radio_req_t host_up = { .type = RREQ_PTT, .arg2 = RADIO_PTT_HOST };
-	radio_sm_request(&sm, &host_down, now);
+	req(RREQ_PTT, 2);
 	CHECK(sm.ptt && sm.host_audio && !radio_req_p25_parrot(P25_PARROT_OPEN, false, -25));
-	radio_sm_request(&sm, &host_up, now);
+	req(RREQ_PTT, 0);
 	run(500);
 	CHECK(!sm.ptt && sm.view.state != RS_TX && sm.host_audio);
 	int tx_before = hw.tx_calls;
@@ -18781,12 +18777,12 @@ static void air_tones_one(const air_tones_mode_t *m)
 	// The mic heard it (radio-features.md 4): on air, every block encoded from the one after its first to
 	// BEEP_ECHO_BLOCKS after its last goes out as silence (the permit's blocks, plus a lead-in block), and
 	// nothing after. A voice path whose encoder starts during the beep (NXDN's) encodes fewer of them, never fewer than
-	// the tail. Before keying, keying waits for the beep and a short settling time, not for its tail: the rest of the
-	// tail mutes the first blocks, at most BEEP_ECHO_BLOCKS. NXDN's encoder starts after the tail: none left to mute
+	// the tail. Before keying, keying waits for the beep, not for its tail: the rest of the tail mutes the first
+	// blocks, at most BEEP_ECHO_BLOCKS
 	uint32_t muted = m->muted();
 	printf("#   permit: %u mic blocks muted\n", (unsigned)muted);
 	if (early) {
-		CHECK((muted >= 1 || sm.view.ch.mode == RADIO_MODE_NXDN) && muted <= BEEP_ECHO_BLOCKS);
+		CHECK(muted >= 1 && muted <= BEEP_ECHO_BLOCKS);
 	} else {
 		const beep_seg_t *segs;
 		uint32_t ms = 0;
@@ -18851,61 +18847,6 @@ static void air_tones_hold(void)
 	req(RREQ_PTT, 0);
 	run(600);
 	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && sm.view.state == RS_IDLE);
-	// PTT unsure while the permit plays (radio_sm_ptt_key): held back past the maximum, then let go: nothing keys
-	radio_sm_ptt_key(false, true);
-	req(RREQ_PTT, 1);
-	run(700);
-	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed);
-	req(RREQ_PTT, 0);
-	radio_sm_ptt_key(false, false);
-	run(600);
-	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && sm.view.state == RS_IDLE);
-	// ... or the release is found and its edge never comes; another channel selected meanwhile isn't keyed either
-	uint16_t on = sm.view.channel_number;
-	uint16_t pos = sm.view.zone_pos;
-	radio_sm_ptt_key(false, true);
-	req(RREQ_PTT, 1);
-	run(300);
-	radio_sm_ptt_key(true, false);
-	req(RREQ_ZONE_POS, 0);
-	run(1500);
-	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && !sm.ptt);
-	req(RREQ_ZONE_POS, pos);
-	run(200);
-	req(RREQ_PTT, 1);
-	run(10);
-	req(RREQ_ZONE_POS, 0);
-	run(1500);
-	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && !sm.ptt && sm.view.channel_number != on);	// held all along
-	CHECK(beep_last() == BEEP_ERROR);
-	req(RREQ_PTT, 0);
-	req(RREQ_ZONE_POS, pos);
-	run(200);
-	CHECK(sm.view.channel_number == on && sm.view.state == RS_IDLE);
-	// Neither ends a program's PTT, which has a hold of its own: a release found on the key's line, then a channel change
-	// that ends the permit's hold. It transmits once, on the channel then shown
-	for (int k = 0; k < 2; k++) {
-		const radio_req_t down = { .type = RREQ_PTT, .ptt_stamp = radio_sm_ptt_stamp(RADIO_HOLD_REMOTE), .arg = 1,
-			.arg2 = RADIO_PTT_REMOTE };
-		const radio_req_t up = { .type = RREQ_PTT, .arg2 = RADIO_PTT_REMOTE };
-		keyed0 = hw.tx_calls;
-		radio_sm_request(&sm, &down, now);
-		run(10);
-		radio_sm_ptt_key(true, false);
-		if (k == 1)
-			req(RREQ_ZONE_POS, 0);
-		run(1500);
-		CHECK(sm.ptt && sm.view.state == RS_TX && hw.tx_calls == keyed0 + 1 && (sm.view.channel_number == on) == (k == 0));
-		radio_sm_request(&sm, &up, now);
-		for (int i = 0; i < 200 && sm.view.state == RS_TX; i++) {
-			run(10);
-		}
-		CHECK(!sm.ptt && sm.view.state != RS_TX);
-		req(RREQ_ZONE_POS, pos);
-		run(200);
-	}
-	CHECK(sm.view.channel_number == on);
-	keyed0 = hw.tx_calls - 1;
 	// With the permit off it keys at once
 	air_tones_set(false, true);
 	b0 = beeps_asked();

@@ -441,7 +441,7 @@ static void wait_idle(void)
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { .type = type, .ptt_stamp = radio_sm_ptt_stamp(RADIO_HOLD_KEY), .arg = arg, .arg2 = 0 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 

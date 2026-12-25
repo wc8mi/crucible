@@ -1040,8 +1040,6 @@ static void test_tx_modem_stalled(void)
 
 static bool permit_busy_flag;
 static bool permit_busy(void) { return permit_busy_flag; }
-static bool permit_unsure_flag;
-static bool permit_unsure(void) { return permit_unsure_flag; }
 
 // Talk permit before keying (permit_hold_ms): the admitted call holds in its own phase, still receiving, until the
 // minimum has passed and permit_busy() is false, at most DMR_CALL_PERMIT_MAX_MS
@@ -1076,31 +1074,6 @@ static void test_tx_permit_hold(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
 	dmr_call_ptt(false);
 	run_ms(600);
-
-	// PTT unsure (hal_input_t.ptt_unsure): the hold goes on past the maximum and the tone. The release that then comes
-	// sends nothing; a key found held keys, and so does the next press
-	c.permit_unsure = permit_unsure;
-	setup(&c);
-	permit_busy_flag = false;
-	permit_unsure_flag = true;
-	dmr_call_ptt(true);
-	run_ms(DMR_CALL_PERMIT_MAX_MS + 300);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
-	dmr_call_ptt(false);
-	permit_unsure_flag = false;
-	run_ms(600);
-	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.tx_begins == 0);
-	permit_unsure_flag = true;
-	dmr_call_ptt(true);
-	run_ms(100);
-	CHECK(sim.tx_begins == 0);
-	permit_unsure_flag = false;
-	run_ms(10);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
-	dmr_call_ptt(false);
-	run_ms(600);
-	c.permit_unsure = NULL;
-	permit_busy_flag = true;
 
 	// PTT released in the hold: nothing is sent
 	setup(&c);
@@ -1138,11 +1111,6 @@ static void test_tx_permit_hold(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_ACCESS && V()->state == DMR_CALL_STATE_RX && sim.tx_begins == 0);
 	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
 	run_ms(20);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_ACCESS && sim.tx_begins == 0);	// the first permit still playing
-	permit_busy_flag = false;
-	run_ms(10);
-	permit_busy_flag = true;
-	run_ms(10);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && V()->permit_seq == (uint8_t)(seq + 2) && sim.tx_begins == 0);
 	permit_busy_flag = false;
 	run_ms(50);
@@ -1181,8 +1149,7 @@ static void test_tx_permit_hold(void)
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->permit_seq == seq && sim.air_count == 1);
 
-	// The repeater drops in the hold (it outlasts DMR_CALL_REPEATER_HOLD_MS): woken again once the permit has played,
-	// never keyed blind
+	// The repeater drops in the hold (it outlasts DMR_CALL_REPEATER_HOLD_MS): woken again, never keyed blind
 	setup(&c);
 	sim.repeater = true;
 	run_ms(180);
@@ -1193,37 +1160,133 @@ static void test_tx_permit_hold(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
 	sim.repeater = false;
 	run_ms(DMR_CALL_REPEATER_HOLD_MS + 40);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.air_count == 0);
-	permit_busy_flag = false;
-	run_ms(40);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP && sim.air_count == 1 && sim.air[0].kind == DMR_BURST_CSBK);
+	permit_busy_flag = false;
 	dmr_call_ptt(false);
 	run_ms(3000);
-	// ... by one wake-up: let go after a permit it is no short press, which would send all its wake-ups
-	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.air_count == 1);
+}
 
-	// The same with PTT let go while the tone hides it (permit_unsure): not one wake-up more, however long the release
-	// takes to come. The next press wakes the repeater and talks
-	c.permit_unsure = permit_unsure;
+static uint8_t permit_key_now;
+static uint8_t permit_key(void) { return permit_key_now; }
+
+// The physical key's press (permit_key): keys only once the tone has played out and the key is known to be held. Any
+// other press keeps DMR_CALL_PERMIT_MAX_MS, whatever is known of the key's line
+static void test_tx_permit_key(void)
+{
+	dmr_call_config_t c = base_cfg();
+	c.permit_hold_ms = 40;
+	c.permit_busy = permit_busy;
+	c.permit_key = permit_key;
+
+	// Not the key's press: as without permit_key
+	permit_key_now = DMR_CALL_KEY_OTHER;
 	setup(&c);
-	sim.wake_repeater_on_csbk = true;
-	permit_unsure_flag = true;
+	permit_busy_flag = true;
 	dmr_call_ptt(true);
-	run_ms(500);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.air_count == 1);	// the press's own wake-up
-	sim.repeater = false;
-	run_ms(DMR_CALL_PERMIT_MAX_MS + DMR_CALL_REPEATER_HOLD_MS);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.air_count == 1);
-	dmr_call_ptt(false);
-	permit_unsure_flag = false;
-	run_ms(3000);
-	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.air_count == 1);
-	dmr_call_ptt(true);
-	run_ms(1000);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.air[1].kind == DMR_BURST_CSBK &&
-	      sim.air[2].kind == DMR_BURST_VOICE_LC_HEADER);
+	run_ms(DMR_CALL_PERMIT_MAX_MS - 20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	run_ms(40);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
 	dmr_call_ptt(false);
 	run_ms(600);
+
+	// Held through a 900 ms permit, then through the key's own doubt: keys after both
+	permit_key_now = DMR_CALL_KEY_UNSURE;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(900);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	permit_busy_flag = false;
+	run_ms(100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	permit_key_now = DMR_CALL_KEY_HELD;
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+
+	// A tone that never ends: the held key keys at DMR_CALL_KEY_PERMIT_MAX_MS
+	setup(&c);
+	permit_busy_flag = true;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_KEY_PERMIT_MAX_MS - 20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	run_ms(40);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Let go in the tone, seen only later: nothing is sent, and the next press keys
+	setup(&c);
+	permit_key_now = DMR_CALL_KEY_UNSURE;
+	dmr_call_ptt(true);
+	run_ms(900);
+	dmr_call_ptt(false);
+	permit_busy_flag = false;
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.tx_begins == 0 && sim.air_count == 0);
+	permit_key_now = DMR_CALL_KEY_HELD;
+	dmr_call_ptt(true);
+	run_ms(80);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The repeater drops in the permit. In doubt, no other wake-up goes out; let go, none ever does
+	c.rmo = true;
+	c.ts = 2;
+	for (int held = 0; held < 2; held++) {
+		setup(&c);
+		sim.repeater = true;
+		run_ms(180);
+		permit_key_now = DMR_CALL_KEY_UNSURE;
+		permit_busy_flag = true;
+		dmr_call_ptt(true);
+		run_ms(10);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT);
+		sim.repeater = false;
+		run_ms(900);
+		permit_busy_flag = false;
+		run_ms(60);
+		CHECK(sim.tx_begins == 0 && sim.air_count == 0);
+		if (held == 0) {
+			dmr_call_ptt(false);
+			run_ms(3000);
+			CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.tx_begins == 0 && sim.air_count == 0);
+		}
+		// Known to be held (or the next press): the repeater is woken, then the call keys
+		permit_key_now = DMR_CALL_KEY_HELD;
+		sim.wake_repeater_on_csbk = true;
+		if (held == 0)
+			dmr_call_ptt(true);
+		run_ms(700);
+		CHECK(sim.air_count >= 1 && sim.air[0].kind == DMR_BURST_CSBK);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+		dmr_call_ptt(false);
+		run_ms(600);
+	}
+	// The repeater fades and is back before the tone ends: the same permit, no second one and no wake-up
+	setup(&c);
+	sim.repeater = true;
+	run_ms(180);
+	permit_key_now = DMR_CALL_KEY_HELD;
+	permit_busy_flag = true;
+	uint8_t seq = V()->permit_seq;
+	dmr_call_ptt(true);
+	run_ms(10);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 40);
+	sim.repeater = true;
+	run_ms(180);
+	permit_busy_flag = false;
+	run_ms(60);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && V()->permit_seq == (uint8_t)(seq + 1));
+	CHECK(sim.air_count == 0 || sim.air[0].kind != DMR_BURST_CSBK);
+	dmr_call_ptt(false);
+	run_ms(600);
+	permit_busy_flag = false;
+	permit_key_now = DMR_CALL_KEY_OTHER;
 }
 
 static void test_rmo_air_slot_alignment(void)
@@ -1831,21 +1894,16 @@ static void test_rmo_permit_wake_budget(void)
 	dmr_call_config_t c = base_cfg();
 	c.rmo = true;
 	c.wakeup_attempts = 3;
-	c.permit_hold_ms = 40;
-	c.permit_busy = permit_busy;
+	c.permit_hold_ms = DMR_CALL_PERMIT_MAX_MS;
 	setup(&c);
 	sim.wake_repeater_on_csbk = true;
 	dmr_call_ptt(true);
 	for (unsigned i = 0; i < c.wakeup_attempts; i++) {
-		permit_busy_flag = false;	// the permit before has played: the next wake-up goes, and its permit is a new one
-		for (unsigned ms = 0; ms < 300 && (ms < 20 || V()->phase != DMR_CALL_PHASE_TX_PERMIT); ms += 10)
-			run_ms(10);
-		permit_busy_flag = true;
+		run_ms(150);
 		CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && csbks_on_air() == i + 1);
 		sim.repeater = false;
 		run_ms(DMR_CALL_REPEATER_HOLD_MS);
 	}
-	permit_busy_flag = false;
 	run_ms(90); // A fourth wake would have reached the air by now.
 	unsigned csbks = csbks_on_air(), headers = air_of(DMR_BURST_VOICE_LC_HEADER);
 	if (csbks != c.wakeup_attempts)
@@ -1856,7 +1914,6 @@ static void test_rmo_permit_wake_budget(void)
 	dmr_call_ptt(false);
 	run_ms(20);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
-	permit_busy_flag = false;
 }
 
 static unsigned rpt_drops(void)
@@ -5815,6 +5872,7 @@ int main(void)
 	test_tx_release_keeps_said();
 	test_tx_tail_hold();
 	test_tx_permit_hold();
+	test_tx_permit_key();
 	test_tx_timeout_and_starve();
 	test_tx_timeout_boundary();
 	test_tx_rc_cease();

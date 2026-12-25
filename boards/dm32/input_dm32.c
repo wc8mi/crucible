@@ -160,15 +160,9 @@ static bool ptt_unsure(void)
 	return shared_ptt_unsure(&ptt_gate);
 }
 
-static uint8_t ptt_releases(void)
-{
-	return ptt_gate.releases;
-}
-
 const hal_input_t dm32_input = {
 	.ptt_line_stuck = ptt_line_stuck,
 	.ptt_unsure = ptt_unsure,
-	.ptt_releases = ptt_releases,
 	.init = init,
 	.scan = scan,
 	.encoder = encoder,

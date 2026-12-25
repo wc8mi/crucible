@@ -156,7 +156,6 @@ static void test_sound(void)
 			CHECK(tone_scan(&s, t) && shared_ptt_unsure(&s));
 		}
 		uint32_t quiet = t, up = 0;
-		uint8_t releases = s.releases;
 		for (; t != quiet + 80u; t += 10u) {
 			CHECK(gate(&s, false, false, 0, t) && shared_ptt_unsure(&s));
 		}
@@ -165,10 +164,10 @@ static void test_sound(void)
 			if (!gate(&s, false, false, 0, t)) {
 				up = t - quiet;
 			}
-			CHECK(shared_ptt_unsure(&s) == (up == 0u) && s.releases == (uint8_t)(releases + (up != 0u)));
+			CHECK(shared_ptt_unsure(&s) == (up == 0u));
 		}
 		CHECK(up != 0u && up <= 80u + SHARED_PTT_SOUND_TAIL_MS);
-		CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s) && s.releases == (uint8_t)(releases + 1u));
+		CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s));
 		// ... and the next press is a press
 		CHECK(press_after(&s, false, 0, t + 10u, 10, 100) == SHARED_PTT_HOLD_MS && !shared_ptt_unsure(&s));
 	}
@@ -184,13 +183,13 @@ static void test_sound(void)
 	for (uint32_t d = 0; d < SHARED_PTT_SOUND_UP_MS; d += 10u, t += 10u) {
 		CHECK(gate(&s, false, false, 0, t) && shared_ptt_unsure(&s));
 	}
-	CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s) && s.releases == 1u);
+	CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s));
 	t += 10u;
 	CHECK(press_after(&s, false, 0, t, 10, 100) == SHARED_PTT_HOLD_MS);
 	t += SHARED_PTT_HOLD_MS + 10u;
-	// The new press starts clean: held through the rest of the tone, sure, and no release counted
+	// The new press starts clean: held through the rest of the tone, and sure
 	for (int i = 0; i < 10; i++, t += 10u) {
-		CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s) && s.releases == 1u);
+		CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));
 	}
 
 	// The key bounces open for one scan during the tone: still the same press
@@ -236,7 +235,7 @@ static void test_sound(void)
 		while (p && t < from + 5000u) {
 			t += 10u;
 			p = tone_scan(&s, t);
-			CHECK(shared_ptt_unsure(&s) == p && s.releases == (p ? 0u : 1u));
+			CHECK(shared_ptt_unsure(&s) == p);
 		}
 		CHECK(!p && t - from <= SHARED_PTT_SOUND_MAX_MS + 10u);
 		for (int i = 0; i < 100; i++) {
