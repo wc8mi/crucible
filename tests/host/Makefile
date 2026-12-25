@@ -2501,29 +2501,40 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 
 # settingsTest's fault at every flash call of a save and of the repair after it (0-2, a kind of save each), two
 # cuts that leave weak cells (3-5), such a cut and then an error (6-8), or the other way around (9-11): only that, in
-# programs of their own, as they are long
+# programs of their own, as they are long. -U__OPTIMIZE__: glibc's headers then define no extern inline functions, which
+# don't link with __attribute__ defined away (SANITIZE above)
 JOURNAL_SWEEPS := $(foreach n,0 1 2 3 4 5 6 7 8 9 10 11,journalSweep$(n)Test)
 TESTS   += $(JOURNAL_SWEEPS)
 $(JOURNAL_SWEEPS): journalSweep%Test: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
-	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -I. -Wno-unused-function -DCONFIG_RADIO_DETOUR=1 -DJOURNAL_SWEEP=$* -o $@ settingsTest.c $(STORE)
+	$(CC) $(CFLAGS) -O2 -U__OPTIMIZE__ -I$(ROOT)/hal -I. -Wno-unused-function -DCONFIG_RADIO_DETOUR=1 -DJOURNAL_SWEEP=$* -o $@ settingsTest.c $(STORE)
 
-# Two groups, so make -j runs the longest one next to the others
-run: run-journal-sweeps run-journal-sweep-two
-run-journal-sweeps: $(filter-out journalSweep2Test,$(JOURNAL_SWEEPS))
+# A target for each, so make -j runs them side by side; by name, for check-run
+run: $(addprefix run-,$(JOURNAL_SWEEPS))
+run-journalSweep0Test: journalSweep0Test
 	$(call summary,journalSweep0Test)
+run-journalSweep1Test: journalSweep1Test
 	$(call summary,journalSweep1Test)
-	$(call summary,journalSweep3Test)
-	$(call summary,journalSweep4Test)
-	$(call summary,journalSweep5Test)
-	$(call summary,journalSweep6Test)
-	$(call summary,journalSweep7Test)
-	$(call summary,journalSweep8Test)
-	$(call summary,journalSweep9Test)
-	$(call summary,journalSweep10Test)
-	$(call summary,journalSweep11Test)
-run-journal-sweep-two: journalSweep2Test
+run-journalSweep2Test: journalSweep2Test
 	$(call summary,journalSweep2Test)
-.PHONY: run-journal-sweeps run-journal-sweep-two
+run-journalSweep3Test: journalSweep3Test
+	$(call summary,journalSweep3Test)
+run-journalSweep4Test: journalSweep4Test
+	$(call summary,journalSweep4Test)
+run-journalSweep5Test: journalSweep5Test
+	$(call summary,journalSweep5Test)
+run-journalSweep6Test: journalSweep6Test
+	$(call summary,journalSweep6Test)
+run-journalSweep7Test: journalSweep7Test
+	$(call summary,journalSweep7Test)
+run-journalSweep8Test: journalSweep8Test
+	$(call summary,journalSweep8Test)
+run-journalSweep9Test: journalSweep9Test
+	$(call summary,journalSweep9Test)
+run-journalSweep10Test: journalSweep10Test
+	$(call summary,journalSweep10Test)
+run-journalSweep11Test: journalSweep11Test
+	$(call summary,journalSweep11Test)
+.PHONY: $(addprefix run-,$(JOURNAL_SWEEPS))
 
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)

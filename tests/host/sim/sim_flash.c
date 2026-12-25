@@ -21,6 +21,7 @@ static uint32_t bad_addr, bad_len;
 static uint32_t unread_addr, unread_len;
 static uint8_t *weak, *weak_old, *weak_new;	// per byte: the bits an interrupted call left weak, and what they were on
 						// their way from and to. NULL until the first SIM_WEAK
+static uint32_t weak_from, weak_to;	// no weak bit is outside, so a power on needn't look at the whole flash
 static sim_draw_t draw;
 static uint32_t noise = 1;
 
@@ -104,7 +105,7 @@ static void program(uint32_t addr, uint8_t v)
 // What the weak bits read as until the next power on
 static void redraw(void)
 {
-	for (uint32_t i = 0; weak != NULL && i < sim_flash.size; i++) {
+	for (uint32_t i = weak_from; i < weak_to; i++) {
 		if (weak[i] != 0) {
 			uint8_t v = draw == SIM_READ_OLD ? weak_old[i] : draw == SIM_READ_NEW ? weak_new[i] : (uint8_t)(rnd() >> 11);
 			sim_flash_data[i] = (uint8_t)((sim_flash_data[i] & ~weak[i]) | (v & weak[i]));
@@ -117,6 +118,8 @@ static void weaken(uint32_t addr, uint8_t to, uint8_t bits)
 	weak_old[addr] = sim_flash_data[addr];
 	weak_new[addr] = to;
 	weak[addr] |= bits;
+	weak_from = addr < weak_from ? addr : weak_from;
+	weak_to = addr >= weak_to ? addr + 1u : weak_to;
 }
 
 void sim_flash_draw(sim_draw_t d, uint32_t seed)
@@ -124,6 +127,7 @@ void sim_flash_draw(sim_draw_t d, uint32_t seed)
 	draw = d;
 	noise = seed * 2654435761u | 1u;
 	if (weak == NULL) {
+		weak_from = sim_flash.size;
 		weak = calloc(sim_flash.size, 1);
 		weak_old = calloc(sim_flash.size, 1);
 		weak_new = calloc(sim_flash.size, 1);
@@ -132,9 +136,11 @@ void sim_flash_draw(sim_draw_t d, uint32_t seed)
 
 void sim_flash_sure(void)
 {
-	if (weak != NULL) {
-		memset(weak, 0, sim_flash.size);
+	if (weak_from < weak_to) {
+		memset(&weak[weak_from], 0, weak_to - weak_from);
 	}
+	weak_from = sim_flash.size;
+	weak_to = 0;
 }
 
 static bool sim_write(uint32_t addr, const void *buf, uint32_t len)
@@ -250,6 +256,7 @@ void sim_flash_free(void)
 	free(weak_old);
 	free(weak_new);
 	weak = weak_old = weak_new = NULL;
+	weak_from = weak_to = 0;
 	sim_flash_data = NULL;
 	erase_count = NULL;
 }

@@ -207,9 +207,11 @@ fi
 # ── 1. host tests ────────────────────────────────────────────────────────────
 if step host; then
 echo "== host tests"
-if make -C tests/host > "$OUT/host-tests.log" 2>&1; then
+if make -C tests/host -j"$JOBS" > "$OUT/host-tests.log" 2>&1; then
 	ok "host tests ($(grep -cE 'PASS|passed' "$OUT/host-tests.log") suites reported passing)"
 else
+	# with -j the failing test's output can be above that of tests still running
+	grep -B 20 '\*\*\* \[' "$OUT/host-tests.log" | tail -60
 	tail -30 "$OUT/host-tests.log"
 	bad "host tests (see $OUT/host-tests.log)"
 fi
