@@ -6,14 +6,11 @@
    or sends the personality switch outside it, and a lost acknowledgment, a refused grant and a failed setup all end on
    the serial port again.
 2. No list outside the run's frequencies is ever installed: the firmware stays blocked.
-4. The P25 filter observer needs the scan and Dual Watch keys: absent is no evidence.
 (3 and 5, the serial wrapper, are in test_hil_review12_serial_sim.py: their fixtures are autouse.)"""
-import glob
 import os
 import re
 
 import pytest
-from _pytest.outcomes import Skipped
 
 import hil_config
 import rfoundry_debug as D
@@ -176,39 +173,3 @@ def test_the_limit_test_asks_for_no_list_of_its_own():
     text = open(os.path.join(HERE, "test_radio_features.py")).read()
     body = text[text.index("def test_tx_limit(fm_tx):"):text.index("def test_tx_drive_op(radio):")]
     assert "tx_limit(mhz" not in body and "tx_limit(**limit" not in body
-
-
-# ── 4. the P25 filter observer: absent is not inactive ──────────────────────────────────────────────────────────────────
-
-from test_hil_observe_only_sim import Spy, observe, rf_b  # noqa: E402, F401
-
-
-@pytest.mark.parametrize("key", ["scan", "scan_phase", "dual.a"])
-def test_a_missing_scan_or_dual_key_skips_before_the_register_is_read(key):
-    r = Spy()
-    inner = r.view
-    r.view = lambda sections=None: {k: v for k, v in inner(sections).items() if k != key}
-    r.chip_reg = lambda chip, reg: pytest.fail("the register was read")
-    with pytest.raises(Skipped, match=re.escape(key)):
-        observe(r)
-
-
-def test_a_scan_view_does_not_stand_in_for_the_missing_keys():
-    r = Spy()
-    inner = r.view
-
-    def view(sections=None):
-        v = inner(sections)
-        for k in ("scan", "scan_phase", "dual.a"):
-            v.pop(k)
-        if "scan" in (sections or ()):
-            v.update({"scan.built": "1", "scan.quiet": "0"})
-        return v
-
-    r.view = view
-    with pytest.raises(Skipped, match="cannot be ruled out"):
-        observe(r)
-
-
-def test_all_three_keys_present_and_inactive_is_judged():
-    assert observe(Spy())[0] == "dmr"

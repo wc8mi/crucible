@@ -7,8 +7,6 @@ restore are unchanged for every other test. No radio: these run anywhere."""
 import glob
 import os
 import struct
-import subprocess
-import sys
 import types
 
 import pytest
@@ -19,10 +17,9 @@ import rfoundry_debug as D
 import rfoundry_hil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The board's observation test is found by its place and name, never by a radio's name here
-BOARD_TEST = sorted(glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*_p25_filter.py")))[0]
+# Any board's own test, found by its place, never by a radio's name here: board_only reads the board from the path
+BOARD_TEST = sorted(glob.glob(os.path.join(ROOT, "boards", "*", "hil", "test_*.py")))[0]
 BOARD_ID = os.path.basename(os.path.dirname(os.path.dirname(BOARD_TEST)))
-TEST_NAME = os.path.splitext(os.path.basename(BOARD_TEST))[0]
 
 
 def plain(fixture):
@@ -218,19 +215,6 @@ def test_the_two_fixtures_share_one_link_in_a_run():
     finish(gr)
     finish(go)
     assert len(FakeRadio.made) == 1
-
-
-def test_documented_invocation_selects_exactly_the_board_test():
-    env = dict(os.environ, RFOUNDRY_PORT="/dev/crucci-no-radio", RFOUNDRY_HIL_RADIO_PORT="/dev/crucci-no-radio",
-               RFOUNDRY_HIL_PORT="/dev/crucci-no-radio")
-    out = subprocess.run([sys.executable, "-m", "pytest", "tests/hil", "-k", TEST_NAME, "--collect-only",
-                          "-q", "--radio-port", "/dev/crucci-no-radio"], cwd=ROOT, env=env, capture_output=True,
-                         text=True, timeout=120).stdout
-    ids = [line for line in out.splitlines() if "::" in line]
-    assert ids == [f"boards/{BOARD_ID}/hil/{TEST_NAME}.py::{TEST_NAME}"], out
-    alone = subprocess.run([sys.executable, "-m", "pytest", BOARD_TEST, "--collect-only", "-q"], cwd=ROOT, env=env,
-                           capture_output=True, text=True, timeout=120)
-    assert alone.returncode != 0, "a standalone run imports without the plugin: the docs must not give it"
 
 
 @pytest.mark.parametrize("error", [rfoundry_hil.DebugLinkError("busy", status=D.ST_BUSY),

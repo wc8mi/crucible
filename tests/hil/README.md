@@ -386,23 +386,6 @@ A serial port lost while the run's link is being opened is no radio: the `radio`
 (`bench`), a bring-up run fails, the port is closed and the next test opens it again. A port lost later is an error
 (`test_hil_startup_loss_sim.py`).
 
-A board's observation test of a filter or setting that only some firmware has asks the firmware first (the DM-36's P25
-receive filter test reads `board.p25_rx_word` and judges conventional P25 Phase 1 only, a DMR channel on every build
-including one without `CONFIG_P25`): without the key the expectation does not apply and the test skips (`not_built`)
-for that channel. The test judges only a receiver that stays on the selected channel. A hotspot session, a running Mode
-Search, a roaming search or survey and an APRS RF transmission make the run inconclusive (skip, `state`), and so does a
-change of their state or counts between two views. A view that does not say who has the receiver also skips: a status
-key that is missing, unreadable or cut off is no evidence. So is a value the firmware never sends, or two keys that
-contradict each other, even when every view says the same (the table in the test lists what each section may say).
-A status that cannot be read
-skips the same way, in every sample: a busy, unanswered, refused, unsupported or short reply, or a port that fails, on
-the radio's version, its diagnostics lines, feature list, views or register reads. Only a section a build may not have
-may answer "bad argument", and a wrong register word read from a steady radio still fails.
-Large builds cut the core view before its `hotspot` key, so the test also reads the hotspot view. Run the test again after the other activity ends. Run it from the repository root
-(the command fails from `tests/hil`), once on each channel, with the operator's channel chosen on the radio:
-
-    python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>
-
 `test_hil_fixture_observe_sim.py` checks the fixtures on a fake radio,
 `test_hil_observe_transport_sim.py` the frames of the hold's life on a fake serial port,
 `test_hil_round7_sim.py` the port's authority, the replacement of a link and the limit's transitions over a fake
