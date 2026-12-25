@@ -10,13 +10,16 @@ from _pytest.outcomes import Failed, Skipped
 import hil_plugin as H
 import rfoundry_debug as D
 import test_hil_observe_transport_sim as sim
+from rfoundry_hil import skip
 
 wired = sim.wired       # the run's DebugLink settings and serial_for_url on the fake
 
 
 def gone(kind):
     if kind == "termios":
-        termios = pytest.importorskip("termios")
+        if H.termios is None:
+            skip("no_hw", "this host has no termios")
+        termios = H.termios
         return termios.error(6, "Device not configured")
     return OSError(6, "Device not configured")
 
