@@ -189,6 +189,10 @@
 #ifndef CONFIG_DIAG
 #define CONFIG_DIAG			1
 #endif
+// Two banks for a codeplug besides the open-firmware images (docs/spec/settings-store.md 4.1): needs nothing else
+#ifndef CONFIG_CODEPLUG_BANKS
+#define CONFIG_CODEPLUG_BANKS		0
+#endif
 #ifndef CONFIG_BENCH_DIAG
 #define CONFIG_BENCH_DIAG		0
 #endif

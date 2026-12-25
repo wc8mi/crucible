@@ -12,6 +12,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "board.h"
 
 #define STORAGE_SECTOR		4096u	// the erase unit the core works in (boards with another erase size: no writes)
@@ -28,6 +29,38 @@ void storage_quick_unlock(void);
 // journal are ours (else the region is foreign, below), then finish a journaled rewrite that a power cut
 // interrupted. False if there is no usable flash or the region is foreign (then every write is refused)
 bool storage_init(void);
+
+// --- The reserved start of the native area (docs/spec/codeplug-native.md 4), as offsets from native_addr ---
+// An area of at least STORAGE_NATIVE_PLAN bytes holds these in front of the native codeplug; a smaller one doesn't
+#define STORAGE_DECISION_AT	0x00000u	// the decision record, two sectors (storage/decision_record.h)
+#define STORAGE_JOURNAL_AT	0x06000u	// the banks' own journal, two sectors
+#define STORAGE_BANK_P_AT	0x20000u
+#define STORAGE_BANK_Q_AT	0x42000u
+#define STORAGE_BANK_SIZE	0x22000u	// 34 sectors: those of the open-firmware images that a codeplug uses
+#define STORAGE_NATIVE_PLAN	0x64000u	// where the native codeplug starts
+
+#if CONFIG_CODEPLUG_BANKS
+// --- Two more places for a codeplug (docs/spec/settings-store.md 4.1) ---
+// storage_init in two steps, for a radio that must read which codeplug it uses in between: storage_mount checks the
+// region as above and leaves both journals as they are, storage_start finishes what a power cut interrupted in the
+// journal of that place. storage_init is both, for the open-firmware images
+typedef enum {
+	STORAGE_PLACE_NONE,		// not known (the state after storage_mount): no journal is read or written, and
+					// every write but the settings' is refused
+	STORAGE_PLACE_A,		// the open-firmware images, with the journal at journal_addr
+	STORAGE_PLACE_P,		// a bank, with the banks' own journal
+	STORAGE_PLACE_Q,
+} storage_place_t;
+// As storage_init's result
+bool storage_mount(void);
+// Once per start, after storage_mount. False, with the place not known: a bank on a radio that has none
+// (storage_banks), or no usable flash
+bool storage_start(storage_place_t place);
+storage_place_t storage_place(void);
+// Whether the radio has the banks: NOR flash (without replace) and a native area that is large enough and clear of
+// every other area
+bool storage_banks(void);
+#endif
 // Flash usable and the region ours: writes allowed
 bool storage_ready(void);
 // An earlier save isn't finished: the sectors it covers may hold anything, and saves are refused until it is
@@ -109,8 +142,8 @@ uint32_t storage_voice_size(void);
 uint32_t storage_theme_size(void);
 
 // --- The native codeplug area (docs/spec/codeplug-native.md 4) ---
-// Its header sector starts with this magic (bytes 4F 44 52 4E, little endian). Nothing writes the area yet; the magic is what
-// tells our data from another firmware's there
+// Its header sector, at STORAGE_NATIVE_PLAN (in an area smaller than that, at its start), starts with this magic (bytes
+// 4F 44 52 4E, little endian). Nothing writes it yet; the magic is what tells our data from another firmware's there
 #define STORAGE_NATIVE_MAGIC	0x4E52444Fu
 typedef enum {
 	STORAGE_NATIVE_BLANK,		// nothing there (or no native area in the map): nothing to do
@@ -118,7 +151,8 @@ typedef enum {
 	STORAGE_NATIVE_FOREIGN,		// something that isn't ours (no magic in the header sector): left alone
 	STORAGE_NATIVE_FAILED,		// no flash or map, the region isn't ours, or an erase failed
 } storage_native_t;
-// Empty the native area (factory reset): only when it holds our data (the magic) or nothing. The data sectors go
+// Empty the native area from its header sector on (factory reset): only when that part holds our data (the magic) or
+// nothing. What is in front of it stays: the decision record, the banks' journal and the banks. The data sectors go
 // first and the header sector last, so a cut in between leaves the magic and the reset can run again. Slow: one
 // erase per sector that isn't blank (a 1 MB area: up to 256)
 storage_native_t storage_native_erase(void);

@@ -2536,6 +2536,41 @@ run-journalSweep11Test: journalSweep11Test
 	$(call summary,journalSweep11Test)
 .PHONY: $(addprefix run-,$(JOURNAL_SWEEPS))
 
+# Three of them on a codeplug bank with the banks' own journal (docs/spec/settings-store.md 4.1): the journal's code is
+# the same there, only the addresses differ, so not all twelve
+BANK_SWEEPS := bankSweep3Test bankSweep4Test bankSweep9Test
+TESTS   += $(BANK_SWEEPS)
+$(BANK_SWEEPS): bankSweep%Test: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -O2 -U__OPTIMIZE__ -I$(ROOT)/hal -I. -Wno-unused-function -DCONFIG_RADIO_DETOUR=1 -DCONFIG_CODEPLUG_BANKS=1 -DBANK_SWEEP -DJOURNAL_SWEEP=$* -o $@ settingsTest.c $(STORE)
+run: $(addprefix run-,$(BANK_SWEEPS))
+run-bankSweep3Test: bankSweep3Test
+	$(call summary,bankSweep3Test)
+run-bankSweep4Test: bankSweep4Test
+	$(call summary,bankSweep4Test)
+run-bankSweep9Test: bankSweep9Test
+	$(call summary,bankSweep9Test)
+.PHONY: $(addprefix run-,$(BANK_SWEEPS))
+
+# The banks themselves, with the switch on and off. Everything on the open-firmware images must do the same flash calls
+# in both: the "as today" line holds their number and a checksum over them
+TESTS   += storageBanksTest storageBanksOffTest settingsBanksTest
+STORAGE_BANKS := storageBanksTest.c $(CORE)/storage/storage.c sim/sim_flash.c
+storageBanksTest: $(STORAGE_BANKS) $(wildcard $(CORE)/storage/*.h) sim/sim_flash.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_CODEPLUG_BANKS=1 -o $@ $(STORAGE_BANKS)
+storageBanksOffTest: $(STORAGE_BANKS) $(wildcard $(CORE)/storage/*.h) sim/sim_flash.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_CODEPLUG_BANKS=0 -o $@ $(STORAGE_BANKS)
+settingsBanksTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_CODEPLUG_BANKS=1 -o $@ settingsTest.c $(STORE)
+run: run-storageBanks
+run-storageBanks: storageBanksTest storageBanksOffTest settingsBanksTest
+	./storageBanksTest > storageBanksTest.out || { cat storageBanksTest.out; exit 1; }
+	./storageBanksOffTest > storageBanksOffTest.out || { cat storageBanksOffTest.out; exit 1; }
+	@tail -1 storageBanksTest.out; tail -1 storageBanksOffTest.out
+	@on=$$(grep "^as today" storageBanksTest.out); off=$$(grep "^as today" storageBanksOffTest.out); \
+	if [ -z "$$on" ] || [ "$$on" != "$$off" ]; then echo "FAIL: with the banks on: $$on; off: $$off"; exit 1; fi
+	./settingsBanksTest
+.PHONY: run-storageBanks
+
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ settingsTest.c $(STORE)

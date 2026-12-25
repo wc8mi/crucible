@@ -26,7 +26,22 @@ void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 
+#ifdef BANK_SWEEP
+// The sweeps on bank P and the banks' own journal: a native area that holds both, and a start that takes P
+#define FLASH_SIZE	0xB0000u
+#define NATIVE_AT	0x40000u
+#define NATIVE_SIZE	0x70000u
+static bool bank_init(void)
+{
+	storage_mount();
+	return storage_start(STORAGE_PLACE_P);
+}
+#define storage_init	bank_init
+#else
 #define FLASH_SIZE	0x40000u
+#define NATIVE_AT	0u
+#define NATIVE_SIZE	0u
+#endif
 
 #ifdef JOURNAL_SWEEP
 #define RING_SIZE	0x2000u		// each of the sweep's restarts reads it
@@ -36,8 +51,8 @@ void storage_quick_unlock(void) {}
 
 static const hal_flash_map_t map = {
 	.settings_addr = 0x11000u, .settings_size = RING_SIZE, .journal_addr = 0x19000u,
-	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = FLASH_SIZE,
-	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x40000u,
+	.calibration_addr = 0x10000u, .calibration_size = 0x200u, .native_addr = NATIVE_AT, .native_size = NATIVE_SIZE,
 };
 
 static bool range_foreign(void);
@@ -149,11 +164,17 @@ static void test_journal_cuts(void)
 
 // --- the journal's entries and torn erases ---
 
+#ifdef BANK_SWEEP
+#define J0	(NATIVE_AT + STORAGE_JOURNAL_AT)
+#define SECTORS	(NATIVE_AT + STORAGE_BANK_P_AT)
+#else
 #define J0	(map.journal_addr)
-#define J1	(map.journal_addr + STORAGE_SECTOR)
-#define SEC_A	0x3000u
-#define SEC_B	0x4000u
-#define SEC_C	0x6000u
+#define SECTORS	0u
+#endif
+#define J1	(J0 + STORAGE_SECTOR)
+#define SEC_A	(SECTORS + 0x3000u)
+#define SEC_B	(SECTORS + 0x4000u)
+#define SEC_C	(SECTORS + 0x6000u)
 
 // Torn erases of a journal header that leave the header and the data as they were. The marks that were programmed come
 // back to 0xFF: all of them, or all but the first (staged)

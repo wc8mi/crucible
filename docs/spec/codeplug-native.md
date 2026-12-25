@@ -129,14 +129,27 @@ until the native format exists every channel uses the radio-wide slot.
 
 - **Area.** `hal_flash_map_t.native_addr` / `native_size`, set by the board: 1 MB above anything an open-firmware tool
   writes (`openfw_end`). The CPS shim refuses writes there. Each radio's flash map is in its hardware spec.
+- **Reserved start.** An area of at least 0x64000 bytes keeps its first 0x64000 bytes for the two codeplug banks and what
+  belongs to them (`core/storage/storage.h`). The native codeplug starts behind them. A smaller area has no reserved start.
+
+  | Offset | Size | What |
+  |---|---|---|
+  | 0x00000 | 2 sectors | the [decision record](decision-record.md) |
+  | 0x02000 | 4 sectors | free |
+  | 0x06000 | 2 sectors | the banks' journal ([settings-store.md](settings-store.md#41-the-banks-and-their-journal) 4.1) |
+  | 0x08000 | 2 sectors | kept for a record of the caller ID database, not written yet |
+  | 0x0A000 | 22 sectors | free |
+  | 0x20000 | 34 sectors | bank P |
+  | 0x42000 | 34 sectors | bank Q |
+  | 0x64000 | the rest | the native codeplug, from its header sector on |
 - **Layout.** A header sector (magic, format version, table offsets, CRC) then fixed-size tables (channels, zones,
   contacts, lists) with a used bitmap each, sector-aligned so an edit rewrites one sector through the journal.
   The magic is the header's first word, `STORAGE_NATIVE_MAGIC` 0x4E52444F (bytes 4F 44 52 4E in memory order), already fixed
   because factory reset keys on it.
-- **Factory reset (built).** `storage_native_erase()` erases the native area only when it starts with the magic
+- **Factory reset (built).** `storage_native_erase()` erases the native codeplug only when it starts with the magic
   (non-blank sectors from the end, the header sector last, so a power cut leaves the magic in place and the next
   reset finishes the job), reports it blank when it is all 0xFF, and otherwise leaves it alone as
-  foreign (another firmware's data). It never touches the open-firmware image, the calibration or a foreign-guarded region.
+  foreign (another firmware's data). It never touches the reserved start, the open-firmware image, the calibration or a foreign-guarded region.
 - **Switching.** `codeplug_init()` prefers a valid native header and otherwise uses the open-firmware image. A one-way
   "convert" (UI or CPS) writes the native area from the open-firmware image. The open-firmware image is left as it was, so a
   firmware downgrade still finds it.

@@ -229,8 +229,11 @@ storage jobs: `storage_job_post(fn, ctx)` hands a function to the housekeeping t
 the UI keeps drawing during the flash write; the job reports back through `ui_notify`.
 
 Factory reset (a job): `settings_defaults` into the live copy and save it at once, then `storage_native_erase`.
-That erases the native area only when its first word is the native magic `STORAGE_NATIVE_MAGIC` (0x4E52444F, bytes 4F 44 52 4E)
-or when it is blank already; anything else is reported as foreign and left alone. The open-firmware codeplug, the
+That erases the native codeplug only when its first word is the native magic `STORAGE_NATIVE_MAGIC` (0x4E52444F, bytes 4F 44 52 4E)
+or when it is blank already; anything else is reported as foreign and left alone. In a native area of 0x64000 bytes or
+more, the native codeplug starts at offset 0x64000 (`STORAGE_NATIVE_PLAN`), and the reset neither reads nor erases what is
+in front of it: the decision record, the banks' journal and the banks (4.1). So a factory reset doesn't change which
+codeplug the radio uses. In a smaller area it starts at the area's first byte. The open-firmware codeplug, the
 calibration and the foreign-guarded regions (section 5) are never touched; a reset of those would need its own
 second confirmation and is not offered.
 
@@ -420,6 +423,53 @@ waiters. A give alone only makes a lower-priority waiter ready, and the writer t
 the waiter would wait out the whole run (6 s for a zone import on an SPI NOR radio). The last give therefore yields
 one tick when a task is waiting: each waiter waits one record at most.
 
+### 4.1 The banks and their journal
+
+`CONFIG_CODEPLUG_BANKS`, off on every radio: nothing fills a bank yet. With the switch off, none of this section is
+built and the radio always uses the open-firmware images.
+
+A radio can hold three codeplugs, one of them in use:
+
+| Place | Where | Journal |
+|---|---|---|
+| A | the open-firmware images | J0 and J1 at `journal_addr` (section 4) |
+| P | the native area, offset 0x20000, 34 sectors | the banks' own, at offsets 0x06000 and 0x07000 |
+| Q | the native area, offset 0x42000, 34 sectors | the same as P's |
+
+The [decision record](decision-record.md) says which one is in use. The banks have a journal of their own because
+firmware from before them replays the journal at `journal_addr`: an entry for a bank there would be finished, dropped or
+written over by a firmware that knows nothing of the bank.
+
+**Which radios.** `storage_banks()`: the flash rewrites sectors in place (no `hal_flash_t.replace`), and the native area
+is at least 0x64000 bytes and overlaps no other area of the flash map.
+
+**The start** is in two steps. `storage_mount` checks the region (section 5) and touches no journal. The caller then reads
+the decision record and calls `storage_start` once with the place in use, which replays that place's journal only.
+`storage_init` is both steps for A.
+
+| State | Journal replayed and used | Sector and patch writes in the reserved part (the first 0x64000 bytes) | Elsewhere |
+|---|---|---|---|
+| A in use | `journal_addr` | refused | as in section 4 |
+| P or Q in use | the banks' | only in the bank in use | allowed |
+| Place not known: before `storage_start`, or the decision record can't tell | none | refused | refused |
+
+The settings ring needs no journal, so settings are saved in all of these states. The journal that isn't in use stays as
+it is, with any unfinished save in it, until its place is in use again.
+
+**The banks' journal and the wrong bank.** An entry holds the address it is for. At the start, an entry whose target is in
+the reserved part but not in the bank in use is retired without being written. An entry for an address outside the
+reserved part (the calibration) is finished as in section 4.
+
+Whoever fills a bank has two duties, because the flash can't promise more:
+
+1. Erase both sectors of the banks' journal before the first change to a bank, every time, also when they read as blank.
+   After a cut erase, a sector can read as blank once and show its old entry at a later start.
+2. Never depend on an entry having been retired. A mark cut while it was programmed can read either way at each later
+   start. Until the erase in duty 1, an entry for a bank can come back whenever that bank is in use.
+
+**Foreign region.** `storage_claim` (section 5) erases the settings ring and the journal at `journal_addr`, not the banks'
+journal.
+
 ## 5. Foreign region guard
 
 The flash of a radio that ran other firmware may hold that firmware's data where our settings ring and journal go.
@@ -497,6 +547,8 @@ storage lock: the driver keeps the range to itself until the claim ends.
 
 | Test | What |
 |---|---|
+| `tests/host/storageBanksTest.c`, with `CONFIG_CODEPLUG_BANKS` on and off | 4.1: which journal a start replays, which writes each state allows, a power cut at every step of a save in a bank, an entry for the bank not in use with weak marks (never written there), a claim, radios without the banks, factory reset beside the reserved part. The run fails unless a fixed series of saves, cuts and starts on A does the same flash operations with the switch on and off |
+| `bankSweep3Test`, `bankSweep4Test`, `bankSweep9Test` | three of `settingsTest.c`'s journal sweeps, in bank P with the banks' journal |
 | `tests/host/settingsTest.c` | load, save, debounce, ring wrap, layout change, older and newer payload sizes; pages (a page 0 alone from an older firmware, a page newer than page 0, a save that passes over a sector holding an old page); power levels stored against another level count reset, and that count reported and replaced by the next save; a power cut at every flash operation of a save (the previous or the new set is in force, never neither, and never pages of two saves) |
 | AES migration in `settingsTest.c` | Layout-1 records before AES, old ambiguous records, truncated reservations or markers, and current records. Tests cover preservation of unrelated settings, recovery choices, and an interrupted recovery write before page 0 commits. |
 | the journal part of `settingsTest.c` | a power cut at every one of the 701 flash operations of a sequence of sector rewrites, then a boot: every sector holds either its old or its new content, and the replayed ones the new |

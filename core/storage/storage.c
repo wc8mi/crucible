@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 RadioFoundry Theme Pack contributors
 // Copyright (c) 2026 David Behnke
-// The sector journal (storage.h, docs/spec/settings-store.md 4). Two erase units at map->journal_addr:
+// The sector journal (storage.h, docs/spec/settings-store.md 4). Two erase units at map->journal_addr, or for the two
+// banks (CONFIG_CODEPLUG_BANKS) at a place of their own. One start uses one of the two journals:
 //   J0  header: magic, target address, CRC-32 of the copy, header CRC, then a "done" byte (0xFF = pending)
 //   J1  the new content of the target sector
 // A rewrite: J1 erased and programmed, J0 erased and the header programmed, the target erased and programmed, then
@@ -91,10 +92,28 @@ const hal_flash_map_t *storage_map(void)
 }
 
 // The addresses of J0 and J1
+#if CONFIG_CODEPLUG_BANKS
+static storage_place_t place;		// of the codeplug in use: which journal is, and which bank may be written
+static bool banks;			// storage_banks, looked up when the flash is mounted
+
+static uint32_t j0_addr(void)
+{
+	const hal_flash_map_t *m = storage_map();
+	return place > STORAGE_PLACE_A ? m->native_addr + STORAGE_JOURNAL_AT : m->journal_addr;
+}
+
+// Whether a journal is in use: without one nothing may be written through it, nor its state asked
+static bool journal_known(void)
+{
+	return place != STORAGE_PLACE_NONE;
+}
+#else
 static uint32_t j0_addr(void)
 {
 	return storage_map()->journal_addr;
 }
+#define journal_known()	true
+#endif
 
 static uint32_t j1_addr(void)
 {
@@ -111,6 +130,27 @@ static bool range_ok(const hal_flash_map_t *m, uint32_t addr, uint32_t len)
 {
 	return addr + len > addr && addr + len <= board.flash->size &&
 	       !overlaps(addr, len, m->journal_addr, 2u * STORAGE_SECTOR);
+}
+
+static bool inside(uint32_t addr, uint32_t len, uint32_t base, uint32_t size)
+{
+	return size != 0 && addr >= base && len <= size && addr - base <= size - len;
+}
+
+// Whether len bytes at addr may be written through the journal: as range_ok, and of the reserved start of the native area
+// only the bank in use. An entry the replay finds for the other bank fails this too, so it is dropped
+static bool writable(uint32_t addr, uint32_t len)
+{
+	const hal_flash_map_t *m = storage_map();
+#if CONFIG_CODEPLUG_BANKS
+	if (banks && overlaps(addr, len, m->native_addr, STORAGE_NATIVE_PLAN) &&
+	    (place <= STORAGE_PLACE_A ||
+	     !inside(addr, len, m->native_addr + (place == STORAGE_PLACE_P ? STORAGE_BANK_P_AT : STORAGE_BANK_Q_AT),
+		     STORAGE_BANK_SIZE))) {
+		return false;
+	}
+#endif
+	return range_ok(m, addr, len);
 }
 
 // The area whose address is word w of the flash map (its size follows): its size when it is on the flash, starts at a
@@ -399,7 +439,7 @@ static replay_t replay(void)
 	// Not one: torn, or finished by firmware that didn't retire its entries
 	// A patch without its first staged mark hasn't touched its sectors: dropped, as its own write may have been cut
 	bool live = n != 0 && (patch() ? HEAD_BYTE(P_MARK) == 0 : head[1] % STORAGE_SECTOR == 0) &&
-		    range_ok(storage_map(), head[1], span());
+		    writable(head[1], span());
 	// The same for a whole-sector entry's header and for a mark that reads as set: written again as they read, so
 	// that they stay so once a sector is erased for them
 	if (live && !put(j0_addr(), (const uint8_t *)head, P_DATA)) {
@@ -549,7 +589,8 @@ static storage_region_t scan_region(const hal_flash_map_t *m)
 	return STORAGE_REGION_OURS;
 }
 
-bool storage_init(void)
+// Up to the choice of a journal
+static bool mount(void)
 {
 	const hal_flash_map_t *m = storage_map();
 
@@ -559,19 +600,74 @@ bool storage_init(void)
 	stats.pending = false;
 	sure = false;
 	started = false;
+#if CONFIG_CODEPLUG_BANKS
+	place = STORAGE_PLACE_NONE;
+	banks = false;
+#endif
 	if (m == NULL || board.flash->size == 0 || board.flash->erase_size != STORAGE_SECTOR ||
 	    board.flash->write == NULL || board.flash->erase == NULL) {
 		return false;
 	}
 	ready = true;
+#if CONFIG_CODEPLUG_BANKS
+	banks = board.flash->replace == NULL && area_size(AREA(native_addr)) >= STORAGE_NATIVE_PLAN;
+#endif
 	storage_lock();
 	region = scan_region(m);
-	if (region == STORAGE_REGION_OURS) {
-		journal_start();
-	}
 	storage_unlock();
 	return region == STORAGE_REGION_OURS;
 }
+
+#if CONFIG_CODEPLUG_BANKS
+bool storage_mount(void)
+{
+	return mount();
+}
+
+bool storage_banks(void)
+{
+	return banks;
+}
+
+bool storage_start(storage_place_t p)
+{
+	if (!ready || (p > STORAGE_PLACE_A && !banks)) {
+		return false;
+	}
+	place = p;
+	// The banks' journal isn't in the region the guard looks at (storage.h "Foreign region guard"), so its entry is
+	// finished also when that one is foreign
+	if (p > STORAGE_PLACE_A || (p == STORAGE_PLACE_A && region == STORAGE_REGION_OURS)) {
+		storage_lock();
+		journal_start();
+		storage_unlock();
+	}
+	return true;
+}
+
+storage_place_t storage_place(void)
+{
+	return place;
+}
+
+bool storage_init(void)
+{
+	bool ok = mount();
+	(void)storage_start(STORAGE_PLACE_A);
+	return ok;
+}
+#else
+bool storage_init(void)
+{
+	if (!mount()) {
+		return false;
+	}
+	storage_lock();
+	journal_start();
+	storage_unlock();
+	return true;
+}
+#endif
 
 bool storage_ready(void)
 {
@@ -639,18 +735,13 @@ bool storage_claim(void)
 		if (ok) {
 			region = STORAGE_REGION_OURS;
 			stats.foreign_slots = 0;
-			sure = true;		// J0 was just erased
+			sure = sure || j0_addr() == m->journal_addr;	// J0 was just erased
 			mark_ours(m);
 		}
 	}
 	claim_pending = false;
 	storage_unlock();
 	return ok;
-}
-
-static bool inside(uint32_t addr, uint32_t len, uint32_t base, uint32_t size)
-{
-	return size != 0 && addr >= base && len <= size && addr - base <= size - len;
 }
 
 bool storage_debug_read_allowed(uint32_t addr, uint32_t len)
@@ -693,7 +784,7 @@ static bool commit(const uint8_t *b, uint32_t len)
 
 bool storage_sector_write(uint32_t addr, const uint8_t *data)
 {
-	if (!storage_ready() || addr % STORAGE_SECTOR != 0 || !range_ok(storage_map(), addr, STORAGE_SECTOR)) {
+	if (!storage_ready() || !journal_known() || addr % STORAGE_SECTOR != 0 || !writable(addr, STORAGE_SECTOR)) {
 		return refused();
 	}
 	storage_lock();
@@ -750,10 +841,10 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 {
 	const uint8_t *p = buf;
 
-	if (!storage_ready()) {
+	if (!storage_ready() || !journal_known()) {
 		return refused();
 	}
-	if (len != 0 && !range_ok(storage_map(), addr, len)) {
+	if (len != 0 && !writable(addr, len)) {
 		return false;
 	}
 	storage_lock();
@@ -805,28 +896,34 @@ storage_native_t storage_native_erase(void)
 	    m->native_addr + m->native_size > board.flash->size) {
 		return STORAGE_NATIVE_FAILED;
 	}
+	// The native codeplug: behind the reserved part, which stays, where the area has room for that
+	uint32_t from = m->native_addr, size = m->native_size;
+	if (size >= STORAGE_NATIVE_PLAN) {
+		from += STORAGE_NATIVE_PLAN;
+		size -= STORAGE_NATIVE_PLAN;
+	}
 	// a map without a native area (a small chip's): nothing there to empty, so a factory reset goes on
-	if (m->native_size == 0) {
+	if (size == 0) {
 		return STORAGE_NATIVE_BLANK;
 	}
 	storage_native_t r = STORAGE_NATIVE_FAILED;
 	uint8_t h[4];
 	storage_lock();
 	bool mine = storage_buffer_acquire() != NULL;	// as in storage_write
-	if (!mine || !journal_ready(0, NULL, 0) || !rd(m->native_addr, h, sizeof(h))) {
+	if (!mine || (journal_known() && !journal_ready(0, NULL, 0)) || !rd(from, h, sizeof(h))) {
 		goto out;
 	}
 	if (get32(h) != STORAGE_NATIVE_MAGIC) {
-		r = blank(m->native_addr, m->native_size) ? STORAGE_NATIVE_BLANK : STORAGE_NATIVE_FOREIGN;
+		r = blank(from, size) ? STORAGE_NATIVE_BLANK : STORAGE_NATIVE_FOREIGN;
 		goto out;
 	}
-	for (uint32_t a = m->native_addr + m->native_size; a > m->native_addr; ) {
+	for (uint32_t a = from + size; a > from; ) {
 		a -= STORAGE_SECTOR;		// from the end: the header sector last
 		if (!blank(a, STORAGE_SECTOR) && !er(a)) {
 			goto out;
 		}
 	}
-	r = blank(m->native_addr, STORAGE_SECTOR) ? STORAGE_NATIVE_ERASED : STORAGE_NATIVE_FAILED;
+	r = blank(from, STORAGE_SECTOR) ? STORAGE_NATIVE_ERASED : STORAGE_NATIVE_FAILED;
 out:
 	if (mine) {
 		storage_buffer_release();

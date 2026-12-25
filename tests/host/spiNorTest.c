@@ -498,9 +498,9 @@ static void test_store_16mb(void)
 	CHECK(storage_sector_write(0xFFF000u, a) && memcmp(&chip.mem[0xFFF000u], a, sizeof(a)) == 0);
 	CHECK(chip.mem[0] == 0xFF && chip.mem[0xFFF] == 0xFF);	// no wrap to the bottom
 	static const uint8_t magic[4] = { 0x4F, 0x44, 0x52, 0x4E };
-	CHECK(f_write(map16.native_addr, magic, 4) && f_write(map16.native_addr + 0xFF000u, a, 64));
+	CHECK(f_write(map16.native_addr + STORAGE_NATIVE_PLAN, magic, 4) && f_write(map16.native_addr + 0xFF000u, a, 64));
 	CHECK(storage_native_erase() == STORAGE_NATIVE_ERASED);
-	CHECK(chip.mem[map16.native_addr] == 0xFF && chip.mem[map16.native_addr + 0xFF000u] == 0xFF);
+	CHECK(chip.mem[map16.native_addr + STORAGE_NATIVE_PLAN] == 0xFF && chip.mem[map16.native_addr + 0xFF000u] == 0xFF);
 	CHECK(!storage_sector_write(16u << 20, a));		// past the end
 	// Settings round trip through the driver
 	settings_begin()->squelch = 6;
