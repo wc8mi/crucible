@@ -110,10 +110,11 @@ python3 tools/load_gate.py --status
 | A run is stopped after this time | `--max-time` | 10800 s |
 | A run without output, a new process or CPU use for this time is stuck, and is stopped | `--idle-time` | 1200 s |
 
-Waiting runs start in the order they came. The gate prints why a run waits, again every minute. The
-interval comes from the load average itself, which follows a new run with a delay: 4 busy processes started on an 8
-core Linux computer showed 65 % of their load after 60 s and 82 % after 110 s. At 120 s, 1 - 1/e² = 86 % of the last
-run is in the reading. A shorter interval lets in runs on a reading that misses most of the last one.
+Waiting runs start in the order they came. The gate prints why a run waits, again every minute.
+
+The load average follows a new run with a delay, and the interval's default comes from that: 4 busy processes started on
+an 8 core Linux computer showed 40 % of their load after 30 s, 65 % after 60 s and 84 % after 120 s. A shorter interval
+can let a run in on a reading that misses much of the last one.
 
 A stopped run ends with status 124, never as a success; the gate prints its limit and the processes that were still
 running. The gate stops only processes the run started. When the gate itself is killed, its run is stopped too. A slot
