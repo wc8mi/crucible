@@ -69,7 +69,7 @@ class Unit:
             else f"make {group}: " + " ".join(cmd.replace("\\\n", " ").split())[:150]
         self.name = "./" + summary.group(1) if summary else self.header
         # For the status lines: no shell text, which can hold words that readers of the log look for ("passed").
-        names = re.findall(r"[\w-]+\.py\b|\./\w+", cmd) or cmd.split()[:1]
+        names = re.findall(r"[\w-]+\.py\b|(?<![\w.])\./\w+", cmd) or cmd.split()[:1]
         self.short = re.split(r" *[>;|&#]", self.name)[0] if self.name.startswith("./") \
             else f"make {group}: " + ", ".join(dict.fromkeys(names))
         self.alone = bool(ALONE.search(cmd))
