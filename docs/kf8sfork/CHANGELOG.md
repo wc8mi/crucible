@@ -39,10 +39,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   that call is done, if you still hold PTT. Host-tested; untested on a radio.
 - **PTT never transmits on a channel the screen has not shown.** If a codeplug change gives a channel's number to
   another channel, or deletes the channel, the first press before the screen shows the change does not transmit. The
-  radio beeps, and the screen shows the channel now stored. The next press transmits on that channel. This applies to
-  the channel screen, a scan, Quick Watch, dual watch, VOX and WIRES-X room commands, and to a channel the radio goes
-  back to by itself: the start channel of a scan, the channel under the VFO, the site a DMR roaming search left. After
-  a scan stops on a new channel, PTT waits until the screen shows that channel. If only the talkgroup, code,
+  radio beeps, and the screen shows the channel now stored. The next press transmits on that channel. The same check
+  runs before every transmission, however the radio came to the channel: on the channel screen, in a scan, Quick Watch
+  and dual watch, for VOX and for WIRES-X room commands. If you press PTT while a scan searches again after it held on a
+  call, the radio goes back to the start channel, and the next press transmits there. If a computer changes the channel
+  while a menu is open, go back to the channel screen before you press PTT. If only the talkgroup, code,
   tone or power changed, the first press transmits with the new settings. Host-tested; untested on a radio
   ([radio-features.md](../spec/radio-features.md) 2.2d).
 - **No channel change while you transmit.** While PTT is held or the radio transmits, the channel and the talk target

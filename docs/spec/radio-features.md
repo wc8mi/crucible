@@ -226,7 +226,7 @@ While a scan, Quick Watch or dual watch runs, `talk_here` then finds the channel
 | Quick Watch, marked slot unreadable or its tune gave another channel | Refused; Quick Watch goes on. The next press sends once the marker is on a slot that can be tuned |
 | Quick Watch, no slot filled | Refused; Quick Watch goes on |
 | Dual watch, the selected channel can't be read | The watch ends and the press is refused |
-| Quick Watch or dual watch, the slot's or the pane's number holds another channel than the one drawn | Refused; the new one is loaded and the watch goes on. The next press after the redraw sends on it (2.2d) |
+| Any of these, and the channel found is not the one last drawn as the talk channel | Refused; it is loaded, and a watch goes on. The next press after the redraw sends on it (2.2d) |
 | Dual watch, another channel now at the selected one's position | Refused; the watch goes on until the UI sends the pair's new positions, after PTT is released |
 | Off the air, the codeplug changed and the radio has not read it again yet | Read at the press (`codeplug_follow`, the poll's own reload), then as above: a channel left alone sends at once, and so does one whose settings changed but not its name, frequencies or mode (2.2d). It sends with its stored settings. A search ended by the reload is refused, since it has no channel to go back to |
 | Pressed again while the last FM transmission ends (roger beep, MDC ID, tail) | It goes on, on the channel loaded, whatever the codeplug says by then (below). Were the watch on another channel, it would end there, and the press would start its own transmission or be refused |
@@ -444,8 +444,8 @@ highlighted entry. An emergency is never refused; it ends the highlight.
 numbers each key event it queues (`core/radio/key_order.c`). It queues and numbers an event in one step for the other
 tasks, and the counts are one 32-bit word, so a press from any task (the PTT key, host PTT, VOX) sees either both or
 neither. PTT is the last event of its scan of the keys, after the knob and the other keys. A PTT press carries the
-number of the last event, and the UI reports a number as done after the requests it caused (`RREQ_KEYS_DONE`). The radio
-core holds a press until its number is done. With no key waiting there is no delay. Released while held: nothing is
+number of the last event. The UI reports a number as done (`RREQ_KEYS_DONE`) after the requests it caused, the frame
+that shows their result and the report of the channel drawn (2.2d). The radio core holds a press until its number is done. With no key waiting there is no delay. Released while held: nothing is
 transmitted. After 500 ms (`RADIO_KEY_WAIT_MS`), or when the queue lost a key or a knob step has not reached it yet, the
 press is refused with `KEYS`. The rule covers every key on every screen, so Up and then a quick PTT also talks on the new
 channel. An emergency does not wait.
@@ -503,43 +503,46 @@ stores the records before `codeplug_serial()` moves. So `talk_here` compares wha
 channel without a kind). Other fields are not in it: a new talkgroup, code, tone, bandwidth or power is the same channel,
 and the press uses the new setting (2). The codeplug format doesn't change.
 
+The VFO has no record, so its id is a hash of its two frequencies and its mode (`codeplug_vfo_id`). In a satellite
+session it is the satellite, because Doppler moves the frequencies. `radio_talk_id()` gives the id for either side.
+
 | Who | What |
 |---|---|
-| The radio core | `view.ch_id`: the id of the record loaded (0 on a VFO) |
-| The UI, after each frame it sent to the display | `radio_req_shown(place, number, id)` for each place whose channel changed. Place 0 is the main screen (also a zone scan), 1 and up the dual watch panes or the Quick Watch slots |
-| `talk_here` (`shown_loaded`) | Refuses the press when the place that names the channel holds this number with another id |
+| The UI, after a frame that names the talk channel is on the display | `radio_req_shown(number, id)`, when it changed: the one channel PTT is for, as drawn |
+| `talk_here` (`talk_shown`) | Compares the number and the id of what is loaded with that report, after everything that can load a channel and right before the transmitter keys. If they differ, or nothing has been drawn yet, the press is refused |
 
-| Case | First press | Next press |
-|---|---|---|
-| The number holds another channel, whether the radio read it before the press or at it | Refused, nothing keyed. The channel is loaded, so the screen draws it | After the redraw: keys the channel now shown |
-| The record changed, the serial has not moved, and the channel is still loaded as drawn | Keys the channel drawn | After the serial moved: as above |
-| The channel was deleted and the reload went to another one | Refused | After the redraw: keys the channel now shown |
-| The user moved to another channel and presses before it is drawn | Keys the channel the user chose | |
-| The radio went back to a channel by itself (below), and it is the channel it left | Keys it | |
-| The radio went back to a channel by itself, and its number or place holds another one | Refused | After the redraw: keys the channel now shown |
-| The radio went to a channel by itself that the user didn't start from (a scan stopped where it is, roaming to another site, an entry of the heard list) | Refused until it is drawn | Keys it |
+This is the only check. No load, return or stop records anything for it, so it does not matter how the channel was
+loaded: by a scan, the end of a watch, a detour's return, roaming or a computer. Don't add a flag or a saved id for one
+path; a path that forgets it transmits on a channel nobody saw.
 
-The radio often keeps a channel's number or position and loads it later by itself. One rule covers each of these: the id
-is kept with the number (`shown_id`, 0 when the screen has not shown the channel), and the load compares it
-(`shown_return`). Only the user's own channel change is taken without a comparison.
-
-| Where the radio keeps a channel | Loaded again when |
+| The screen | The channel reported |
 |---|---|
-| Zone scan, start channel | PTT, a WIRES-X request, the tone burst or Back while it searches |
-| Zone scan, held channel during a look at the priority channel | The look ends, or PTT is pressed during it: PTT is for the held channel |
-| Quick Watch, start channel; dual watch, selected channel | The watch ends |
-| The channel under the VFO | The VFO is left |
-| A computer's detour ([debuglink.md](debuglink.md)) | The radio returns |
-| DMR roaming, the site a search or a survey left | The visit ends, or PTT is pressed. A survey keeps that site on the screen, and its id |
-| The heard list (number only) | A call of the list is chosen: always drawn first |
+| Home, on a channel or the VFO; a scan held on a call | The one loaded |
+| Dual watch | The selected pane's, wherever the receiver is |
+| Quick Watch | The marked slot's. Id 0, which no channel has, when its stored record is not the one drawn |
+| Satellite session, on Home or the satellite screen | The satellite |
+| A scan that searches, a look at the priority channel, a roaming search | None: the last report stays |
+| A menu or another screen over these | None: the last report stays |
 
-VOX, the host and the tone burst are checked the same way. A refused press stays refused while it is held. VOX waits for
-a pause in the voice, so speech that began on the old channel doesn't key the new one. A press that takes over a
-transmission still ending, and a DMR Emergency hot mic, go out on the channel loaded, as in 2.
+| Case | First press | Next press, after the redraw |
+|---|---|---|
+| The number holds another channel, whether the radio read it before the press or at it | Refused, nothing keyed. The channel is loaded, so the screen draws it | Keys the channel now shown |
+| The record changed, the serial has not moved, and the channel is still loaded as drawn | Keys the channel drawn | After the serial moved: as above |
+| The channel was deleted, or the held channel of a scan or the selected one of a watch was, and the radio went to another one | Refused | Keys the channel now shown |
+| The user changed the channel and presses before it is drawn | Waits for the frame (key order, 2.2b), then keys it. Refused in a build without the key order, or when the frame takes too long | Keys it |
+| PTT while a scan searches, a watch or a detour ended, or roaming over: the radio is back on the channel last drawn | Keys it | |
+| The same, but the screen has drawn another channel since: a scan that held on a call and searches again, a VFO left | Refused. The start channel is loaded | Keys it |
+| A scan stopped where it is, roamed to another site, an entry of the heard list chosen | Refused until it is drawn | Keys it |
+| A computer changed the channel or the VFO | Refused until it is drawn | Keys it |
+| The channel loaded changed while a menu is open | Refused until the user is back on Home and it is drawn | Keys it |
+| Before the first frame after power on | Refused | Keys the channel shown |
+
+VOX, the host, the tone burst and WIRES-X requests are checked the same way. A refused press stays refused while it is
+held. VOX waits for a pause in the voice, so speech that began on the old channel doesn't key the new one. A press that
+takes over a transmission still ending, and a DMR Emergency hot mic, go out on the channel loaded, as in 2.
 
 A dual watch pane keeps the settings the radio last had on its channel, and so does the radio core. Both drop them when
-the id differs, so a pane never shows one channel's name with another's frequency. A Quick Watch slot whose stored record
-is not the channel loaded under the same number is reported with id 0, so PTT is refused until the two agree.
+the id differs, so a pane never shows one channel's name with another's frequency.
 
 ### 2.3 Receive tone search (CONFIG_TONE_SEARCH)
 
