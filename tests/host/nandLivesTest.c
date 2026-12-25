@@ -1020,9 +1020,54 @@ static void silent_block(void)
 	CHECK(save(0, 4444) && start(-1) && holds(0, 4444) && holds(1, 3333));
 }
 
+// The power fails in the second seal of a start step. The next start reads both seals, so it is settled and what the
+// start block replaces can be erased. That erase is cut too, the free blocks have worn out, and now the second seal
+// doesn't read. The start block holds the only copy of the save, so it must not give way
+static void lone_seal(void)
+{
+	region(8, 16, 40);
+	blank();
+	CHECK(start(-1) && save(0, 1111) && save(0, 2222));
+	uint32_t source = map[0] / pages, record = map[0];
+	seals_left = 1;
+	script = cut_at_seal;
+	start(-1);
+	script = NULL;
+	CHECK(off && cut_block != source);
+	page_t *seal = NULL;
+	for (uint32_t p = 0; p < blocks * pages; p++) {
+		if (nand[p].weak == CUT_PROGRAM) {
+			seal = &nand[p];
+		}
+	}
+	CHECK(seal != NULL);
+	if (seal == NULL) {
+		return;
+	}
+	seal->weak = SURE;
+	seal->error = false;
+	memcpy(seal->now, seal->will, RAW);
+	CHECK(start(-1) && holds(0, 2222) && map[0] / pages == cut_block && live[source] == 0);
+	memset(seal->now, 0xFF, RAW);
+	for (uint32_t p = record; p < record + 2; p++) {
+		memset(nand[p].now, 0xFF, RAW);		// as an erase that was cut may leave it: the save before still shows
+	}
+	for (uint32_t b = 0; b < blocks; b++) {
+		bad[b] = b != source && b != cut_block;
+	}
+	uint32_t v = 0;
+	CHECK(start(-1) && value(0, &v));
+	printf("  a start block with one seal left and no free block: reads %u\n", (unsigned)v);
+	CHECK(v == 2222 && save(1, 3333) == nand_sectors_settled(&ns));
+	CHECK(start(-1) && value(0, &v) && v == 2222);
+	memset(bad, 0, sizeof(bad));			// with a free block, saves work again
+	CHECK(start(-1) && holds(0, 2222) && save(0, 4444) && start(-1) && holds(0, 4444));
+}
+
 static void error_tests(void)
 {
 	saves_in_start_block();
+	lone_seal();
 	weak_save(false, false);
 	weak_save(true, false);
 	weak_save(false, true);

@@ -119,10 +119,11 @@ region with a start block. In all other cases the copies fit:
 
 When cuts in a row of starts have used up the free blocks, a start block that a later one replaced is given up first.
 Otherwise the newest block is, but only if the region holds the same content for each of its records without it. For a
-start block cut between its seals it is enough that the region holds the sectors, because its own mark says where they
-came from. A start block that was saved to since is compared like any other. Both
-rest on what a cut page reads at this start, so a sector can be lost here (section 7, known limits). If no block can
-be found the region is still readable and saves are refused until the next start.
+start block cut before its seals it is enough that the region holds the sectors, because its own mark says where they
+came from. A start block with a seal, or one that was saved to since, is compared like any other: an earlier start may
+have read both seals, and what the block replaces may have been erased after that. Both choices rest on what a cut page
+reads at this start, so a sector can be lost here (section 7, known limits). If no block can be found the region is
+still readable and saves are refused until the next start.
 
 A start makes up to 4 attempts. At most one block gives way in a start. It can be the one the same start has just
 failed to finish: the blocks it was to replace are all still there.
@@ -265,12 +266,17 @@ Known limits:
 - **Almost no free block, and many cuts.** When cuts in a row leave no free block, one has to be given up on the word of
   a seal, and that seal can itself be the page a cut stopped. If it fails later, copied records are lost, also after
   `settled` was true. A region of 32 blocks of 64 pages, full (608 sectors), gets there with 11 bad blocks, which leaves
-  2 good blocks beyond the data. In the tests, 2 of 1,000 lives of about 22 cuts each lost sectors there (4 sectors),
+  2 good blocks beyond the data. In the tests, 4 of 1,000 lives of about 22 cuts each lost sectors there (57 sectors),
   and none of 4,000 lives of 1 to 3 cuts. With 10 bad blocks or fewer no life lost any. With 12, saves are refused and
   everything stays readable. Regions of 6 to 10 blocks of 8 or 16 pages, as in the tests, reach the limit sooner, also
   with 4 good blocks beyond the data: 4 of 112,000 lives of about 26 cuts lost a sector, and
-  23 more after a save had opened the last free block.
+  25 more after a save had opened the last free block.
   Refusing instead would leave such a region without saves for good, far more often (147 of the 4,000 lives).
+- **Chip errors use up free blocks too.** Two errors within a save or two, such as a block that wears out and a copy that
+  reads back wrong, can take both free blocks before garbage collection has made up for them. Everything stays
+  readable, but without a free block the start step can't run, and saves are refused at every start. In the tests, 1 to
+  1.5% of the lives of a full region of 32 blocks of 64 pages with 4 bad blocks ended so when 3 more blocks wore out.
+  Such a region also reaches the limit above sooner: 3 of 7,500 lives lost a sector.
 - **The last free block can be needed.** After several blocks go bad at once in a full region, the last free one can hold
   the only finished copy of a sector whose newest record is a cut one. It is not erased then: everything reads, and
   saves are refused at every start.

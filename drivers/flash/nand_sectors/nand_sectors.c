@@ -1092,8 +1092,9 @@ static void mount_map(nand_sectors_t *ns)
 
 // No block is free: one gives way. The first choice is a start block that a later one replaced. Otherwise it is the
 // newest block, if the region holds its records without it: the copies garbage collection was making when the power
-// failed (what it copied isn't erased yet), or a start block cut between its seals (what it replaces isn't erased yet).
-// Both rest on what a cut page reads now, so a sector can be lost here: the known limit (nand-sectors.md 7). Without it
+// failed (what it copied isn't erased yet), or a start block cut before its seals (what it replaces isn't erased yet).
+// With a seal showing, the content is compared as for any block: the second seal can be there too, read at one start
+// and not at this one, and what the block replaces can be erased since. All this rests on what a cut page reads now, so a sector can be lost here: the known limit (nand-sectors.md 7). Without it
 // such a region would refuse saves for good
 static bool give_way(nand_sectors_t *ns)
 {
@@ -1109,7 +1110,7 @@ static bool give_way(nand_sectors_t *ns)
 		return false;
 	}
 	tail(ns, b, &seals);
-	bool start = seals < SEALS && start_mark(ns, b, &m);	// not one that was saved to since
+	bool start = seals == 0 && start_mark(ns, b, &m);	// not one that was sealed, or saved to since
 	ns->flags[b] |= F_SKIP | F_LIST;
 	mount_map(ns);
 	for (uint32_t page = b * ppb(ns); page < (b + 1u) * ppb(ns); page++) {
