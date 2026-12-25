@@ -2517,6 +2517,28 @@ TESTS   += settingsFwPosTest
 settingsFwPosTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=0 -DRFOUNDRY_GIT_ID=0x12abcdefu -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -o $@ settingsFwTest.c $(STORE)
 
+# The decision record (docs/spec/decision-record.md) on a simulated NOR and on the sector layer over a simulated NAND:
+# a fault at every flash call. decisionRecordRuns.py runs decisionModelTest, every order of cuts over the same code, and
+# both again with one rule broken at a time
+DRSRC   := $(CORE)/storage/decision_record.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c
+DRHDR   := $(CORE)/storage/decision_record.h $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h
+TESTS   += decisionRecordTest decisionModelTest
+decisionRecordTest decisionModelTest: %: %.c $(DRSRC) $(DRHDR)
+	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -Wshadow -o $@ $< $(DRSRC)
+
+run: run-decision-record
+run-decision-record: decisionRecordTest decisionModelTest
+	./decisionRecordTest
+	$(PYTHON) decisionRecordRuns.py
+# Not in run: every plan to its full depth, about 10 minutes
+decision-record-full:
+	$(PYTHON) decisionRecordRuns.py --full
+# Not in run: a cut NAND page that reads differently at each start, which the NAND layer does not hide today. Takes
+# several minutes (decision-record.md 6)
+decision-record-nand-weak: decisionRecordTest
+	./decisionRecordTest weak
+.PHONY: run-decision-record decision-record-full decision-record-nand-weak
+
 run: run-settings
 run-settings: settingsTest settingsPaLevelTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
 	./settingsTest
