@@ -1339,6 +1339,7 @@ For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
 | 0x710000 (0x175 bytes) | a decoded calibration copy left by an earlier firmware (header 00 40 00 47 FF FF FF FF) | read only if no factory page is found |
 | 0x71E000 – 0x71EFFF | the stub's data flash write test (`stubtool.py --write-test`) | erased and written by that test only |
 | 0x71F000 – 0x71FFFF | power tuning records (11.5) | written by the debug link's PATUNE only |
+| 0xFFE000 – 0xFFEFFF | the flash rewrite test ([flash-rewrite-test.md](flash-rewrite-test.md)), bench builds only | written only if blank or the test's own; blank again after `flash-rewrite clean` |
 | 0xEFF000 – 0xEFFFFF | theme pack ([theme-packs.md](theme-packs.md)), `CONFIG_THEME_PACKS` | the last sector of the voice megabyte, above the 768 KB a voice pack may use; the voice area ends at 0xEFEFFF |
 
 The vendor CPS protocol on UART0 (115200) is a raw 24-bit window on this flash: `52 addr3 len2` reads, `57 addr3 00 10

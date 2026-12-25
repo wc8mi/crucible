@@ -2524,6 +2524,26 @@ ifneq ($(TSHARK),)
 endif
 .PHONY: run-net
 
+# The bench test of the data flash (docs/spec/flash-rewrite-test.md) and its debug link command, on the simulated flash
+# with every write and erase watched; built again with small counts for a power cut at every single unit
+TESTS   += flashRewriteTest flashRewriteCutTest
+FREWT   := flashRewriteTest.c $(CORE)/debuglink/debuglink_flash_rewrite.c $(CORE)/debuglink/dl_fmt.c \
+           $(CORE)/storage/storage.c sim/sim_flash.c
+FREWT_H := $(CORE)/storage/flash_rewrite_test.c $(wildcard $(CORE)/storage/*.h) sim/sim_flash.h $(ROOT)/hal/board.h \
+           $(ROOT)/hal/hal_flash.h $(CORE)/debuglink/debuglink.h $(CORE)/debuglink/debuglink_proto.h
+FREWT_F := -I$(ROOT)/hal -I. -Wshadow -DCONFIG_FLASH_REWRITE_TEST=1
+flashRewriteTest: $(FREWT) $(FREWT_H)
+	$(CC) $(CFLAGS) $(FREWT_F) -o $@ $(FREWT)
+flashRewriteCutTest: $(FREWT) $(FREWT_H)
+	$(CC) $(CFLAGS) $(FREWT_F) -DFLASH_REWRITE_CUTS -DFLASH_REWRITE_ROUNDS=1u -DFLASH_REWRITE_TIMES=2u \
+		-DFLASH_REWRITE_READS=2u -o $@ $(FREWT)
+
+run: run-flash-rewrite
+run-flash-rewrite: flashRewriteTest flashRewriteCutTest
+	./flashRewriteTest
+	./flashRewriteCutTest
+.PHONY: run-flash-rewrite
+
 # The sector journal and the settings store on a simulated NOR flash, with power cuts at every point of a write
 STORE   := $(CORE)/storage/storage.c $(CORE)/settings/settings.c sim/sim_flash.c
 TESTS   += settingsTest settingsPowerBytesTest

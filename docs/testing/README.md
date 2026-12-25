@@ -178,7 +178,8 @@ The bench board comes from `--bench-api HOST[:PORT]` or `RFOUNDRY_BENCH_API` (`d
 `docs/testing/dmr-bench.md`: the DMR test cases that need a person at the radio (reading the display), sent as bench
 board jobs with `tools/bench/bench_line.py`. `docs/testing/mmdvm-audit.md`: the MMDVM protocol audit of the hotspot. `docs/testing/dm32-bringup.md`: the
 DM-32UV port's first test on a radio, in order, with what to change when a step fails; `docs/testing/md380-bringup.md`
-is the same for the MD-380.
+is the same for the MD-380. [flash-rewrite-test.md](flash-rewrite-test.md): the bench test of the data flash chip, for the
+radio's owner.
 
 The split duplex repeater has no hardware-free gap: `make -C tests/host` runs `splitDuplexTest` (the CACH and short
 LC against the standard's tables, the outbound buffer, the epoch, both roles through the MMDVM core),

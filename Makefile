@@ -392,6 +392,7 @@ else ifneq ($(RELEASE),)
 RFOUNDRY_RELEASE := $(shell python3 tools/release_version.py check '$(RELEASE)' && echo '$(RELEASE)')
 $(if $(RFOUNDRY_RELEASE),,$(error RELEASE=$(RELEASE) is not a release name: vYY.M, vYY.M.N, either with bN (docs/dev/release.md)))
 endif
+$(foreach f,$(BENCH_ONLY),$(if $(and $(call feature_on,$(f)),$(strip $(RFOUNDRY_RELEASE))),$(error CONFIG_$(f)=y is a bench build and never a release ($(RFOUNDRY_RELEASE)))))
 # Where the build came from (tools/build_source.py; docs/spec/support-info.md 1): official (our CI: the images the web
 # site installs), service, pr, local, fork or unknown, and the repository it names. About and the debug link show them.
 # BUILD_SOURCE= and BUILD_SOURCE_REPO= set them (the build service passes BUILD_SOURCE=service)
@@ -461,7 +462,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
 
 # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
 .SUFFIXES:
-.PHONY: all codec clean size stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
+.PHONY: all codec clean size stack-check test print-config print-cc print-unsupported print-not-written print-off print-required print-maximal-skip print-maximal-vars
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
@@ -470,11 +471,12 @@ codec: $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin)
 	@python3 tools/codec_auto.py --board $(BOARD) --image $(if $(BOOT_STAGE),$(TARGET)_install.bin,$(TARGET).bin) \
 		$(if $(BOOT_STAGE),-o $(TARGET)_codec.bin)
 
-# The switches this radio could have that the build left off (neither BOARD_UNSUPPORTED nor BOARD_NOT_WRITTEN): the
-# VERSION off= (either listener), so an installer updating the radio knows its exact build (features= names only some). A
-# change of either rebuilds build_info.o (the preset can change while the flags stay: a switch set to its default)
+# The switches this radio could have that the build left off (in none of BOARD_UNSUPPORTED, BOARD_NOT_WRITTEN and
+# BENCH_ONLY): the VERSION off= (either listener), so an installer updating the radio knows its exact build (features=
+# names only some). A release's manifest has the same list: tools/release.py reads it here (print-off). A change of
+# either rebuilds build_info.o (the preset can change while the flags stay: a switch set to its default)
 RFOUNDRY_EMPTY :=
-RFOUNDRY_OFF := $(subst $(RFOUNDRY_EMPTY) ,$(strip ,),$(sort $(foreach f,$(filter-out $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN),$(FEATURES)),\
+RFOUNDRY_OFF := $(subst $(RFOUNDRY_EMPTY) ,$(strip ,),$(sort $(foreach f,$(filter-out $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN) $(BENCH_ONLY),$(FEATURES)),\
 	$(if $(call feature_on,$(f)),,$(f)))))
 # The build's preset, VERSION preset=: the release variant (VARIANT, full without one), or custom when a
 # switch is set on the command line. The build service sets every switch, and passes RFOUNDRY_PRESET=<variant> when
@@ -495,7 +497,7 @@ VERSION_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -lE 'RFOUNDRY_(GIT|RELEA
 # Their text-key scans (TR_USED) take the same extra defines: a mark under #ifdef RFOUNDRY_RELEASE counts
 VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
-ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars \
+ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-off print-required print-maximal-skip print-maximal-vars \
 	print-vars,$(MAKECMDGOALS)),)
 # The flags as each object gets them (LTO_EXCLUDE's -fno-lto, the hot sources' level), and every object and call graph
 # in the tree goes, not only this build's: a .ci left by a source this configuration doesn't build, or by a build
@@ -634,6 +636,9 @@ print-unsupported:
 	@echo '$(strip $(BOARD_UNSUPPORTED))'
 print-not-written:
 	@echo '$(strip $(BOARD_NOT_WRITTEN))'
+# The switches left off, a comma list (VERSION off= and tools/release.py's manifest)
+print-off:
+	@echo '$(RFOUNDRY_OFF)'
 # Switches the board can't build without (boards/<board>/config.mk BOARD_REQUIRED): ci builds no "no-" configuration
 # for them
 print-required:

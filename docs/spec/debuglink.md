@@ -125,6 +125,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
 | `0x29` | PATUNE | operation u8 + arguments (3.31); `CONFIG_PA_TUNE` or `CONFIG_PA_LEVEL_GUIDE` builds, else unknown command | the tuning's description, a band's values, or none (3.31) |
 | `0x2A` | LINK_HOLD | on u8, optional watch seconds u16 (3.32) | none |
+| `0x2B` | FLASH_REWRITE | operation u8 + arguments (3.33); `CONFIG_FLASH_REWRITE_TEST` builds, else unknown command | the test's state, the test sector's bytes, or none (3.33) |
 
 ### 3.1 VERSION
 
@@ -1350,6 +1351,34 @@ that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). T
 the last request's command, so a slow one (a flash write) never trips the watch. Requests over the air (7) don't
 count: the hold and the watch follow the cable only. On = 0, or a hold without a watch, stops it. A build
 without `CONFIG_CRASH_LOG` answers unavailable to a watch.
+
+### 3.33 FLASH_REWRITE
+
+`CONFIG_FLASH_REWRITE_TEST` builds, else unknown command. Drives the data flash rewrite test
+([flash-rewrite-test.md](flash-rewrite-test.md)). No operation carries a flash address: there is one test sector.
+
+| Op | Name | Arguments | Reply |
+|---|---|---|---|
+| 0 | STATUS | none | key=value text |
+| 1 | READ | offset in the sector u16, length u16 (1 to 256) | the bytes; refused (7) while a job runs or without a usable sector |
+| 2 | START | host time u32, seconds | none |
+| 3 | CHECK | none | none |
+| 4 | CLEAN | none | none |
+| 5 | DISCARD | none | none |
+
+START to DISCARD answer at once: ok when the job was taken, busy (3) while one runs. The outcome is in STATUS.
+
+| Key (`rewrite.`) | Value |
+|---|---|
+| `chip` | the JEDEC ID, 6 hex digits, `000000` not known |
+| `running` | `none`, `start`, `check`, `clean`, `discard` |
+| `sector`, `holds`, `not_ff`, `first`, `written_at` | only while nothing runs: the address, what the sector holds (`unreadable`, `blank`, `cut_run`, `waiting`, `passed`, `failed`, `other`), its bytes that are not FF, the first eight of them as `offset:value` with a bar between, and START's host time (0 without a finished run) |
+| `saved` | 1: every page was read since the sector last changed |
+| `restarted` | 1: the pattern was not written since the radio started |
+| `refused` | why the last job did not begin: `no`, `sector`, `no_id`, `not_saved`, `content`, `not_restarted`, `other_chip` |
+| `result` | the last job's: `none`, `waiting`, `pass`, `cleaned`, `differs`, `neighbor`, `error` |
+| `round`, `rounds`, `writes`, `reads`, `erases` | the last job's counts (reads of the whole sector) |
+| `diff_at`, `diff_want`, `diff_got`, `diff_step` | with `differs` only: the offset, the two values (hex) and the step |
 
 ## 4. Safety
 

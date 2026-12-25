@@ -45,6 +45,9 @@
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
 #endif
+#if CONFIG_FLASH_REWRITE_TEST
+#include "storage/flash_rewrite_test.h"
+#endif
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -166,6 +169,9 @@ static void startup_task(void *arg)
 		hal_delay_ms(HOUSEKEEPING_MS);
 		settings_poll(hal_millis());	// saves here, so no other task waits for the flash
 		storage_job_poll();		// and the codeplug writes the UI asks for (save to channel, factory reset)
+#if CONFIG_FLASH_REWRITE_TEST
+		flash_rewrite_poll();		// a slice of the bench test, if one runs
+#endif
 		accept_sync();
 		if (!board.power->switch_on() || radio_power_off_wanted()) {
 			power_off(true);	// the knob, or the radio core after a long critical battery (battery_off_s)
