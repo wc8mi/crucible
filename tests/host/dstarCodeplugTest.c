@@ -259,12 +259,52 @@ static void test_record_save(void)
 	CHECK(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw) <= 0);
 }
 
+// One read fails, each in turn: yes is the new record, no is the old one or, when the read after the write failed, the
+// new one. The flag bit this firmware doesn't know is there in both
+static void test_record_save_unread(void)
+{
+	for (int blank = 0; blank < 2; blank++) {
+		for (uint32_t n = 0; n < 400u; n++) {
+			uint8_t raw[DSTAR_REC_BYTES + 8], want[DSTAR_REC_BYTES], was[DSTAR_REC_BYTES];
+			dstar_radio_t r;
+
+			fresh();
+			memset(&r, 0, sizeof r);
+			strcpy(r.my, "KF8S");
+			dstar_radio_encode(&r, raw);
+			raw[DSTAR_REC_FLAGS] = blank ? 0u : 0x80u;
+			set_rec(CODEPLUG_KIND_DSTAR, raw, DSTAR_REC_BYTES);
+			strcpy(r.my, blank ? "" : "W1AW");
+			sim_flash_fail_reads(n, 1);
+			bool ok = dstar_radio_save(&r);
+			uint32_t failed = sim_flash_unread();
+			sim_flash_fail_reads(0, 0);
+			if (!ok) {	// what a failed storage write left half done is finished at the next start
+				CHECK(storage_init());
+				codeplug_init();
+			}
+			memcpy(was, raw, sizeof was);
+			dstar_radio_encode(&r, want);
+			want[DSTAR_REC_FLAGS] = raw[DSTAR_REC_FLAGS];
+			int len = codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw);
+			bool now = blank ? len == CODEPLUG_ABSENT :
+					   len == (int)DSTAR_REC_BYTES && memcmp(raw, want, sizeof want) == 0;
+			CHECK(now || (!ok && len == (int)DSTAR_REC_BYTES && memcmp(raw, was, sizeof was) == 0));
+			CHECK(ok || failed != 0);
+			CHECK(dstar_radio_save(&r));	// reads work again
+			if (failed == 0)
+				break;
+		}
+	}
+}
+
 int main(void)
 {
 	test_block();
 	test_load_and_save();
 	test_record();
 	test_record_save();
+	test_record_save_unread();
 	printf("# dstarCodeplugTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;
 }
