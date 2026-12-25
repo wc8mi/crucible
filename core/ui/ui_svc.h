@@ -225,7 +225,10 @@ bool ui_svc_ysf_voice(uint8_t voice, uint16_t chan);
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
-int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max);
+// The stored list, its length; UNREAD: a change is refused with ui_svc_ysf_wx_fav_refused (the failed save's message),
+// for the whole list is written
+CP_CHECK cp_got_t ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max);
+void ui_svc_ysf_wx_fav_refused(void);
 bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len);
 uint8_t ui_svc_ysf_wx_fav_serial(void);
 void ui_svc_ysf_wx_poll(void);

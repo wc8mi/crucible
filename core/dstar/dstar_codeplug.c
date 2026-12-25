@@ -199,11 +199,13 @@ void dstar_radio_encode(const dstar_radio_t *r, uint8_t out[DSTAR_REC_BYTES])
 	out[DSTAR_REC_FLAGS] = (uint8_t)((r->dprs ? DSTAR_REC_DPRS : 0u) | (r->dprs_tx ? DSTAR_REC_DPRS_TX : 0u));
 }
 
-void dstar_radio_load(dstar_radio_t *out)
+cp_got_t dstar_radio_load(dstar_radio_t *out)
 {
 	uint8_t b[DSTAR_REC_BYTES + 8];
 
-	dstar_radio_decode(b, unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, b, sizeof b)), out);
+	cp_got_t g = codeplug_mode_settings(CODEPLUG_KIND_DSTAR, b, sizeof b);
+	dstar_radio_decode(b, unread_as_no_length(g), out);
+	return g;
 }
 
 // The flags byte's other bits are kept as stored: a later firmware or the editor may set them
@@ -254,7 +256,7 @@ void dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
 {
 	dstar_radio_t r;
 
-	dstar_radio_load(&r);
+	(void)unread_as_absent(dstar_radio_load(&r));
 	if (r.my[0] == '\0') {
 		// The YSF record (read whatever CONFIG_YSF says): ten characters, which MY's eight may not hold
 		uint8_t y[16];

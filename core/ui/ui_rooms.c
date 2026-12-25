@@ -86,6 +86,7 @@ static uint8_t favs[WX_FAV_BYTES] RFOUNDRY_COLD_RAM;
 static uint8_t fav_count;
 static uint8_t fav_serial;
 static bool fav_loaded;
+static bool fav_unread;		// the list couldn't be read: shown empty, never written back
 static bool fav_dirty;
 
 static wx_recent_t recents[WX_RECENT_MAX];
@@ -252,7 +253,9 @@ __attribute__((noinline)) static void fav_load(void)
 	fav_serial = ser;
 	fav_dirty = false;
 	fav_count = 0;
-	int len = ui_svc_ysf_wx_fav_load(favs, sizeof favs);
+	cp_got_t got = ui_svc_ysf_wx_fav_load(favs, sizeof favs);
+	fav_unread = cp_is_unread(got);
+	int len = unread_as_no_length(got);
 	if (len <= 0)
 		return;
 	if (len > (int)sizeof favs)
@@ -325,7 +328,12 @@ static void name_learn(uint32_t id, const char *name)
 
 static bool fav_toggle(uint32_t id, const char *name)
 {
+	fav_loaded = fav_loaded && !fav_unread;	// look again
 	fav_load();
+	if (fav_unread) {
+		ui_svc_ysf_wx_fav_refused();
+		return false;
+	}
 	if (id == 0 || id > WX_ID_MAX) {
 		ui_toast(TR(WX_TOAST_NO_ROOM, "No room to save"));
 		return false;

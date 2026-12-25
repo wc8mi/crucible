@@ -4764,7 +4764,7 @@ static void data_init(radio_sm_t *sm)
 	// codeplug, a power cut before the copy was saved) differs from data_saved, so the first tick saves the copy
 	// (docs/spec/codeplug-settings.md 5.2: the radio's own copy follows the key)
 	data_saved = set;
-	unread_as_none(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set));
+	(void)unread_as_none(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set));
 	data_tx.list = NULL;
 	dmrDataServiceInit(&env);
 	dmrDataServiceSetSettings(&set);

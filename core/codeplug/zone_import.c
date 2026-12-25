@@ -158,7 +158,7 @@ static zone_import_status_t map_contacts(zone_import_result_t *res)
 	map_scan_t m = { .free_count = 0 };
 	zsContact_t c;
 
-	if (!unread_as_absent(codeplug_contacts_each(map_one, &m))) {
+	if (!cp_good(codeplug_contacts_each(map_one, &m))) {
 		return ZI_FLASH;	// a contact block unread: a match missed would add the contact twice
 	}
 	uint16_t *free_slots = m.free_slots;
@@ -512,7 +512,7 @@ static zone_import_status_t write_channels(zone_import_result_t *res)
 		if (new_zone.count >= codeplug_zone_capacity()) {
 			return ZI_ZONE_FULL;
 		}
-		uint16_t n = unread_as_none(codeplug_free_channel());
+		uint16_t n = unread_as_none(codeplug_free_channel());	// unread: refused as with no free number
 
 		if (n == 0) {
 			return ZI_NO_CHANNELS;
@@ -753,7 +753,7 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	}
 	// No zones stored yet: the new zone is the first (All channels, never stored, lists every channel anyway)
 	memset(&old_zone, 0, sizeof(old_zone));
-	if (target >= 0 && !unread_as_absent(codeplug_zone(target, &old_zone))) {
+	if (target >= 0 && !cp_good(codeplug_zone(target, &old_zone))) {
 		return ZI_FLASH;
 	}
 	zone_import_status_t st = map_contacts(res);

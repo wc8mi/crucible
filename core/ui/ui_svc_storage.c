@@ -147,6 +147,8 @@ static void privacy_store(uint8_t type, uint32_t key)
 }
 #endif
 
+#define UNREAD_RETRY_MS	1000u	// between two tries to read a record that couldn't be read
+
 #if CONFIG_KEY_ASSIGN
 static int32_t key_get(uint8_t id);
 static bool key_set(uint8_t id, int32_t value);
@@ -2169,7 +2171,7 @@ bool ui_svc_save_channel(void)
 #if UI_AIR_CONV
 // The channel editor's P25, NXDN or YSF channel with its block: a plain one in that mode becomes a stored one as in
 // air_save_now; one of the kind is written with the block over its tag's, the rest of the tag kept. A copy (from: the
-// source, another number) takes the source's tag first, so it keeps the same; where that fails its tag is new. False
+// source, another number) takes the source's tag first, so it keeps the same; a source without one: its tag is new. False
 // in *ok's place when ch is neither: the caller writes it as usual
 static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, const ui_air_conv_t *conv, bool *ok)
 {
@@ -2189,8 +2191,16 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #endif
 	if (!p25 && !nxdn && !ysf && !m17)
 		return false;
-	if (!plain && from != 0 && from != number && cp_done(codeplug_set_channel(number, ch)))
-		(void)codeplug_tag_copy(from, number, ch);
+	bool copied = false;
+	if (!plain && from != 0 && from != number) {
+		bool free = cp_absent(codeplug_channel(number, &job_ch));
+		cp_put_t copy = codeplug_set_channel_copy(number, ch, from);
+		copied = cp_done(copy) && free;
+		if (!cp_done(copy) && cp_code(copy) != CP_NOT_THERE) {	// a source without its tag: the copy's is new
+			*ok = false;
+			return true;
+		}
+	}
 #if CONFIG_P25
 	if (p25)
 		*ok = plain ? p25_save_now(number, ch, &conv->p25) : cp_done(p25_conv_save(number, ch, &conv->p25));
@@ -2207,6 +2217,8 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 	if (m17)
 		*ok = plain ? m17_save_now(number, ch, &conv->m17) : cp_done(m17_chan_save(number, ch, &conv->m17));
 #endif
+	if (copied && !*ok)
+		(void)cp_done(codeplug_delete_channel(number));	// failed too: a copy of the source stays, whole
 	return true;
 }
 #endif
@@ -2233,13 +2245,14 @@ static void write_channel_job(void *ctx)
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
-		ok = cp_done(codeplug_set_channel(job.channel, &job.now)) &&
-		     (job.now.kind == CODEPLUG_KIND_NONE ||
+	{
+		bool copy = job.now.kind != CODEPLUG_KIND_NONE && from != 0 && from != job.channel;
 #if CONFIG_DMR_AES
-		      (job.now.kind == CODEPLUG_KIND_DMR_AES && job.now.aes_ref) ||
+		copy = copy && !(job.now.kind == CODEPLUG_KIND_DMR_AES && job.now.aes_ref);
 #endif
-		      from == 0 || from == job.channel ||
-		      codeplug_tag_copy(from, job.channel, &job.now));
+		ok = cp_done(copy ? codeplug_set_channel_copy(job.channel, &job.now, from) :
+				    codeplug_set_channel(job.channel, &job.now));
+	}
 	if (!ok) {
 		save_failed(cp_write_text());
 		return;
@@ -2580,7 +2593,7 @@ void ui_svc_name_get(uint8_t which, char out[17])
 	else if (which == UI_NAME_DSTAR_CALL || which == UI_NAME_DSTAR_SUFFIX) {
 		dstar_radio_t r;
 
-		dstar_radio_load(&r);	// as stored; MY "" when the YSF record gives it
+		(void)unread_as_absent(dstar_radio_load(&r));	// as stored; MY "" when the YSF record gives it
 		strcpy(out, which == UI_NAME_DSTAR_CALL ? r.my : r.suffix);	// 8 or 4 characters
 	}
 #endif
@@ -2607,7 +2620,7 @@ static void name_job(void *ctx)
 		for (uint8_t i = 0; i < YSF_CP_CALL_LEN && job.name[i]; i++)
 			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		ysf_radio_encode(&r, rec);
-		ok = r.callsign[0] ? cp_done(codeplug_kv_set(key, rec, sizeof rec)) : (cp_done(codeplug_kv_remove(key)), true);
+		ok = r.callsign[0] ? cp_done(codeplug_kv_set(key, rec, sizeof rec)) : cp_done(codeplug_kv_remove(key));
 #endif
 #if CONFIG_M17
 	} else if (job.channel == UI_NAME_M17_CALL) {
@@ -2620,24 +2633,24 @@ static void name_job(void *ctx)
 		for (uint8_t i = 0; i < M17_CP_CALL_LEN && job.name[i]; i++)
 			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		m17_radio_encode(&r, rec);
-		ok = r.callsign[0] ? cp_done(codeplug_kv_set(key, rec, sizeof rec)) : (cp_done(codeplug_kv_remove(key)), true);
+		ok = r.callsign[0] ? cp_done(codeplug_kv_set(key, rec, sizeof rec)) : cp_done(codeplug_kv_remove(key));
 #endif
 #if CONFIG_DSTAR
 	} else if (job.channel == UI_NAME_DSTAR_CALL || job.channel == UI_NAME_DSTAR_SUFFIX) {
 		dstar_radio_t r;
 
-		dstar_radio_load(&r);	// the rest of the record kept: the message and D-PRS
+		bool known = !cp_is_unread(dstar_radio_load(&r));	// the rest of the record kept: the message and D-PRS
 		char *f = job.channel == UI_NAME_DSTAR_CALL ? r.my : r.suffix;
 		size_t max = job.channel == UI_NAME_DSTAR_CALL ? DSTAR_CALL_CHARS : DSTAR_SUFFIX_CHARS;
 		size_t i = 0;
 		for (; i < max && job.name[i]; i++)
 			f[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		f[i] = '\0';
-		ok = cp_done(dstar_radio_save(&r));
+		ok = known && cp_done(dstar_radio_save(&r));
 #endif
 	} else {
-		unread_as_absent(codeplug_boot_text(l1, l2));
-		ok = cp_done(codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
+		// Both lines are written: the other one as it is stored
+		ok = !cp_is_unread(codeplug_boot_text(l1, l2)) && cp_done(codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
 					    job.channel == UI_NAME_BOOT2 ? job.name : l2));
 	}
 	if (!ok)
@@ -2654,7 +2667,7 @@ bool ui_svc_dstar_dprs(void)
 {
 	dstar_radio_t r;
 
-	dstar_radio_load(&r);
+	(void)unread_as_absent(dstar_radio_load(&r));
 	return r.dprs;
 }
 
@@ -2664,12 +2677,12 @@ static void dstar_dprs_job(void *ctx)
 	(void)ctx;
 	dstar_radio_t r;
 
-	dstar_radio_load(&r);
+	bool known = !cp_is_unread(dstar_radio_load(&r));
 	if (job.id & 2u)
 		r.dprs_tx = (job.id & 1u) != 0u;
 	else
 		r.dprs = (job.id & 1u) != 0u;
-	if (!cp_done(dstar_radio_save(&r)))
+	if (!known || !cp_done(dstar_radio_save(&r)))
 		save_failed(cp_write_text());
 }
 
@@ -2686,7 +2699,7 @@ bool ui_svc_dstar_dprs_tx(void)
 {
 	dstar_radio_t r;
 
-	dstar_radio_load(&r);
+	(void)unread_as_absent(dstar_radio_load(&r));
 	return r.dprs_tx;
 }
 
@@ -2727,7 +2740,7 @@ static void nxdn_unit_job(void *ctx)
 		nxdn_unit_id_encode((uint16_t)job.id, rec);
 		ok = cp_done(codeplug_kv_set(key, rec, sizeof rec));
 	} else {
-		cp_done(codeplug_kv_remove(key));	// the DMR ID's again
+		ok = cp_done(codeplug_kv_remove(key));	// the DMR ID's again
 	}
 	if (!ok)
 		save_failed(cp_write_text());
@@ -2759,7 +2772,7 @@ static void p25_unit_job(void *ctx)
 		p25_unit_id_encode(job.id, rec);
 		ok = cp_done(codeplug_kv_set(key, rec, sizeof rec));
 	} else {
-		cp_done(codeplug_kv_remove(key));	// the DMR ID's again
+		ok = cp_done(codeplug_kv_remove(key));	// the DMR ID's again
 	}
 	if (!ok)
 		save_failed(cp_write_text());
@@ -2784,6 +2797,8 @@ static uint16_t key_slots[KEYASSIGN_SLOTS];
 static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
 static uint32_t key_serial;
 static bool key_dirty;
+static bool key_unread;		// the stored slots couldn't be read: the last ones known stay, and none is changed
+static uint32_t key_retry_ms;
 
 // Swap the tap actions of the board's hand-mic Up/Down keys when Reverse up/down on hand mic is on (not keypad * / #)
 static void mic_updown_reverse(keymap_entry_t *map, uint8_t n)
@@ -2822,7 +2837,12 @@ static void key_apply(void)
 static void key_load(void)
 {
 	key_serial = codeplug_serial();
-	(void)unread_as_absent(codeplug_quick_keys(key_slots));	// none stored: all 0, no marker, the board's key map
+	uint16_t stored[KEYASSIGN_SLOTS];
+	key_unread = cp_is_unread(codeplug_quick_keys(stored));
+	if (!key_unread) {
+		memcpy(key_slots, stored, sizeof(key_slots));	// none stored: all 0, no marker, the board's key map
+	}
+	key_retry_ms = hal_millis();
 	key_loaded = true;
 	key_apply();
 }
@@ -2856,8 +2876,9 @@ void ui_svc_keys_poll(void)
 		}
 		return;
 	}
-	if (!job_busy() && codeplug_serial() != key_serial) {
-		key_load();	// a CPS or TFTP write, or our own job, landed
+	if (!job_busy() && (codeplug_serial() != key_serial ||
+			    (key_unread && hal_millis() - key_retry_ms >= UNREAD_RETRY_MS))) {
+		key_load();	// a CPS or TFTP write, or our own job, landed; or a failed read again
 	}
 }
 
@@ -2951,11 +2972,18 @@ static bool key_set(uint8_t id, int32_t value)
 	uint16_t trial[KEYASSIGN_SLOTS];
 	uint8_t n;
 
+	if (key_unread) {
+		key_load();
+	}
 	if (!ui_svc_key_offered(id, value)) {
 		return false;
 	}
 	if (!key_loaded) {
 		key_load();
+	}
+	if (key_unread) {
+		save_failed(cp_write_text());	// all the slots are written: the others would be lost
+		return false;
 	}
 	memcpy(trial, key_slots, sizeof(trial));
 	keyassign_set(trial, (uint8_t)role, ui_key_setting_hold(id), (uint8_t)value);
@@ -2978,6 +3006,8 @@ static bool key_set(uint8_t id, int32_t value)
 static uint8_t home_fn[UI_HOME_FN_SLOTS];
 static uint8_t home_fn_serial;		// codeplug_kv_serial() at the last load
 static bool home_fn_loaded, home_fn_dirty;
+static bool home_fn_unread;		// the record couldn't be read: the last one known stays, and no key is changed
+static uint32_t home_fn_retry_ms;
 
 // The 9 key's layout is settled (SETTINGS_HOME_KEY9_DISPLAY): home_key9_move never runs again
 static void home_key9_settle(void)
@@ -3015,21 +3045,29 @@ static void home_key9_move(const uint8_t *rec, int len)
 
 __attribute__((noinline)) static void home_fn_load(void)
 {
-	if (home_fn_loaded && (home_fn_dirty || home_fn_serial == codeplug_kv_serial() || job_busy())) {
+	bool again = home_fn_unread && hal_millis() - home_fn_retry_ms >= UNREAD_RETRY_MS;
+	if (home_fn_loaded && (home_fn_dirty || (home_fn_serial == codeplug_kv_serial() && !again) || job_busy())) {
 		return;
 	}
+	bool first = !home_fn_loaded;
 	uint8_t rec[UI_HOME_FN_SLOTS];
 	home_fn_serial = codeplug_kv_serial();
 	home_fn_loaded = true;
 	home_fn_dirty = false;
-	int len = unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec));
+	cp_got_t got = codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec);
+	home_fn_unread = cp_is_unread(got);
+	home_fn_retry_ms = hal_millis();
+	if (home_fn_unread && !first) {
+		return;
+	}
+	int len = unread_as_no_length(got);	// at the start: the defaults until it is read
 	bool settled = (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEY9_DISPLAY) != 0;
 	bool key9_display = len < 0 && settled;
 	for (int i = 0; i < UI_HOME_FN_SLOTS; i++) {	// a record of presses only has no holds
 		uint8_t fn = i < len && rec[i] < UI_HOME_FN_COUNT ? rec[i] : ui_home_fn_default_for(i, key9_display);
 		home_fn[i] = ui_home_fn_built(fn) ? fn : UI_HOME_FN_NONE;
 	}
-	if (!settled) {
+	if (!settled && !home_fn_unread) {
 		home_key9_move(rec, len);
 	}
 }
@@ -3071,7 +3109,12 @@ static bool home_fn_set(uint8_t id, int32_t value)
 	if (!ui_home_fn_built(value)) {
 		return false;
 	}
+	home_fn_loaded = home_fn_loaded && !home_fn_unread;
 	home_fn_load();
+	if (home_fn_unread) {
+		save_failed(cp_write_text());	// all the keys are written: the others would be lost
+		return false;
+	}
 	home_fn[ui_home_fn_slot(id)] = (uint8_t)value;
 	home_fn_dirty = true;
 	return true;
@@ -3106,15 +3149,20 @@ static void wx_fav_job(void *ctx)
 	wx_fav_pending = false;
 }
 
-__attribute__((noinline)) int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
+__attribute__((noinline)) cp_got_t ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
 {
 	if (wx_fav_dirty || wx_fav_pending) {
 		uint16_t n = wx_fav_len < max ? wx_fav_len : max;
 		if (n != 0)
 			memcpy(buf, wx_fav_buf, n);
-		return (int)wx_fav_len;
+		return cp_got((int32_t)wx_fav_len);
 	}
-	return unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, buf, max));
+	return codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, buf, max);
+}
+
+void ui_svc_ysf_wx_fav_refused(void)
+{
+	save_failed(cp_write_text());
 }
 
 bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)

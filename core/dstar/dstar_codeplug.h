@@ -53,7 +53,7 @@ CP_CHECK cp_put_t dstar_chan_save(uint16_t number, const channel_t *ch, const ds
 // The record: len bytes of it. A record of 20 bytes or fewer is the source fork's, the message alone
 void dstar_radio_decode(const uint8_t *b, int len, dstar_radio_t *out);
 void dstar_radio_encode(const dstar_radio_t *r, uint8_t out[DSTAR_REC_BYTES]);
-void dstar_radio_load(dstar_radio_t *out);
+CP_CHECK cp_got_t dstar_radio_load(dstar_radio_t *out);
 // Write the record (a storage job): the flags byte's other bits kept; all blank with no flag set removes it. False: the
 // write failed
 CP_CHECK cp_put_t dstar_radio_save(const dstar_radio_t *r);

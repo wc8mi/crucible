@@ -202,7 +202,7 @@ static void __attribute__((noinline)) take_codeplug(const settings_t *st, const 
 static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz)
 {
 	codeplug_aprs_t cp;
-	if (!unread_as_absent(codeplug_aprs(1, &cp))) {
+	if (!cp_good(codeplug_aprs(1, &cp))) {
 		return false;
 	}
 	if (path_from_codeplug(&cp) != path) {

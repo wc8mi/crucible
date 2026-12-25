@@ -122,7 +122,7 @@ bool satellite_channels_sync(void)
 		channel.dmr_id = 0u;
 		channel.alias_tx = 0u;
 		uint16_t number = unread_as_none(codeplug_free_channel());
-		if (number == 0u || zone_edit_add_new((uint16_t)index, zone.count, number, &channel) != ZONE_EDIT_OK)
+		if (number == 0u || zone_edit_add_new((uint16_t)index, zone.count, number, &channel, 0) != ZONE_EDIT_OK)
 			return false;
 		if (!unread_as_absent(codeplug_zone((uint16_t)index, &zone)))
 			return false;

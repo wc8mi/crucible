@@ -114,7 +114,7 @@ void radio_dstar_reload(void)
 {
 	dstar_radio_t r;
 
-	dstar_radio_load(&r);
+	(void)unread_as_absent(dstar_radio_load(&r));
 	dprs = r.dprs;
 #if CONFIG_DSTAR_TX
 	dprs_tx = r.dprs_tx;
