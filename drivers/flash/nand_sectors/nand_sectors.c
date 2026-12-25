@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // NOR-like 4 KB sectors over NAND (nand_sectors.h, docs/spec/nand-sectors.md).
 //
-// A record is the content of one sector at one moment: two pages (half 0, half 1), or one page that says the sector is
-// erased. Every page carries META_LEN bytes in its spare area at META_COL:
+// A record is the content of one sector at one moment: two pages (half 0, half 1), or for an erased sector a page that
+// names it and a page that says it is erased. Every page carries META_LEN bytes in its spare area at META_COL:
 //   0  u32 sequence number (one per record, both halves the same; it only grows)
 //   4  u16 logical sector     6  u8 half (0, 1)     7  u8 kind (KIND_DATA, KIND_ERASED)
 //   8  u32 CRC-32 of the page's 2048 data bytes
@@ -12,6 +13,11 @@
 // last. So blocks ordered by their first sequence number, pages in page order, are records oldest first, and a
 // sector's current record is the last complete one seen. Nothing is ever overwritten in place: a rewrite programs a
 // new record and only then moves the map, and a block is erased only once nothing current is left in it.
+//
+// The page a power cut stopped may read whole at one start and torn at the next, until its block is erased. So the last
+// record of a session is not trusted: a record is finished only when something written after it shows that. The mount
+// writes the unfinished ones again into a fresh block, between a START mark and two SEAL marks, before it erases
+// anything that could hold the content they replaced (the start step, below).
 #include <string.h>
 #include "nand_sectors.h"
 
@@ -24,8 +30,14 @@
 #define KIND_DATA	0x5Du
 #define KIND_ERASED	0xE5u
 
-// map entries: the record's first page in the region, ERASED_BIT for an erase record, NONE for a sector never written
-// (or whose erase record isn't needed any more)
+// Marks: one page each, tagged as the erase record of a sector no region has, so a release without them skips them
+#define MARK_START	0xFFFEu		// page 0 of a block the start step fills. Its data CRC field holds the sequence
+					// number of the oldest start block this one replaces, or its own if none
+#define MARK_SEAL	0xFFFDu		// two of them after the copies: the start step is complete
+#define SEALS		2u
+
+// map entries: the record's first page in the region, or the page that says the sector is erased with ERASED_BIT. NONE
+// for a sector never written
 #define NONE		0xFFFFu
 #define ERASED_BIT	0x8000u
 #define PAGE_MASK	0x7FFFu
@@ -35,8 +47,10 @@
 #define F_RETIRE	0x02u	// a program in it failed: emptied first, then retired
 #define F_CLEAN		0x04u	// erased this session and nothing written since
 #define F_OURS		0x08u	// the mount found records of ours in it
-#define F_DONE		0x10u	// the mount has scanned it
+#define F_SKIP		0x10u	// mount: a start step that was cut before its seals, its records don't count
 #define F_FOREIGN	0x20u	// holds data the layer didn't write: never touched
+#define F_HOLD		0x40u	// mount: may hold the only finished copy of a sector, not erased before the seals
+#define F_LIST		0x80u	// mount: its last record (or a whole start block) may be unfinished
 
 #define CHUNK		NAND_SECTORS_CHUNK
 #define ATTEMPTS	3u
@@ -187,9 +201,10 @@ static uint32_t entry_page(uint16_t e)
 	return e & PAGE_MASK;
 }
 
+// Pages the record takes when it is moved. A one-page erase record of an earlier release gets its second page then
 static uint8_t entry_pages(uint16_t e)
 {
-	return e == NONE ? 0 : is_data(e) ? 2 : 1;
+	return e == NONE ? 0 : 2;
 }
 
 // --- Blocks ---
@@ -201,7 +216,7 @@ static bool usable(const nand_sectors_t *ns, uint16_t b)
 
 static bool is_free(const nand_sectors_t *ns, uint16_t b)
 {
-	return usable(ns, b) && ns->live[b] == 0 && b != ns->open;
+	return usable(ns, b) && ns->live[b] == 0 && b != ns->open && (ns->flags[b] & F_HOLD) == 0;
 }
 
 static uint16_t free_blocks(const nand_sectors_t *ns)
@@ -385,7 +400,6 @@ static nand_result_t put_page(nand_sectors_t *ns, uint32_t page, uint32_t src, c
 }
 
 static bool room(nand_sectors_t *ns, uint16_t pages, bool collect);
-static bool put_erased(nand_sectors_t *ns, uint16_t s, bool may_collect);
 
 // A program in the open block went wrong. The block takes no more pages: the page may have been left looking blank,
 // and the mount stops reading a block at its first blank page. If the chip said the program failed, the block is
@@ -404,41 +418,60 @@ static void failed(nand_sectors_t *ns, nand_result_t r)
 	}
 }
 
-// Copy a current record (first page src, pages 1 or 2) to the open block under a new sequence number, the data moved
-// inside the chip
-static bool move_record(nand_sectors_t *ns, uint16_t s, uint32_t src, uint8_t pages)
+// The two pages of an erase record for sector s. The first one names the sector: if the power fails in the second, the
+// next start still knows which sector is in question
+static void erase_record(meta_t m[2], uint16_t s)
 {
-	meta_t m[2];
-	for (uint8_t i = 0; i < pages; i++) {
-		if (read_meta(ns, src + i, &m[i]) != META_VALID) {
-			ns->stats.errors++;
+	m[0] = (meta_t){ .sector = s, .kind = KIND_DATA, .dcrc = ~nand_sectors_crc_ff(~0u, P) };
+	m[1] = m[0];
+	m[1].kind = KIND_ERASED;
+}
+
+// Program the two pages of a record of sector s in the open block, their data copied inside the chip from src, and make
+// it the current one
+static bool put_pair(nand_sectors_t *ns, uint16_t s, uint32_t src, meta_t m[2])
+{
+	uint32_t dst = ns->open * ppb(ns) + ns->next;
+	uint32_t seq = ns->seq++;
+	for (uint8_t i = 0; i < 2; i++) {
+		m[i].seq = seq;
+		nand_result_t r = put_page(ns, dst + i, src == NAND_SECTORS_NO_PAGE ? src : src + i, NULL, &m[i]);
+		if (r != NAND_OK) {
+			failed(ns, r);
 			return false;
 		}
 	}
-	for (unsigned attempt = 0; attempt < ATTEMPTS; attempt++) {
-		if (!room(ns, pages, false)) {
+	ns->next = (uint16_t)(ns->next + 2u);
+	commit(ns, s, (uint16_t)(m[1].kind == KIND_ERASED ? (dst + 1u) | ERASED_BIT : dst));
+	return true;
+}
+
+// Write the current record of sector s again in the open block under a new sequence number
+static bool move_record(nand_sectors_t *ns, uint16_t s, unsigned attempts)
+{
+	uint16_t e = ns->map[s];
+	uint32_t src = is_data(e) ? entry_page(e) : NAND_SECTORS_NO_PAGE;
+	meta_t m[2];
+	if (!is_data(e)) {
+		erase_record(m, s);
+	} else if (read_meta(ns, src, &m[0]) != META_VALID || read_meta(ns, src + 1u, &m[1]) != META_VALID) {
+		ns->stats.errors++;
+		return false;
+	}
+	while (attempts-- > 0) {
+		if (!room(ns, 2, false)) {
 			return false;
 		}
-		uint32_t dst = ns->open * ppb(ns) + ns->next;
-		uint32_t seq = ns->seq++;
-		nand_result_t r = NAND_OK;
-		for (uint8_t i = 0; i < pages && r == NAND_OK; i++) {
-			m[i].seq = seq;
-			r = put_page(ns, dst + i, src + i, NULL, &m[i]);
-		}
-		if (r == NAND_OK) {
-			ns->next = (uint16_t)(ns->next + pages);
-			commit(ns, s, (uint16_t)(dst | (pages == 1 ? ERASED_BIT : 0)));
+		if (put_pair(ns, s, src, m)) {
 			ns->stats.gc_copies++;
 			return true;
 		}
-		failed(ns, r);
 	}
 	return false;
 }
 
-// Move every current record out of block v, then erase it
-static bool evacuate(nand_sectors_t *ns, uint16_t v)
+// Move every current record out of block v
+static bool empty(nand_sectors_t *ns, uint16_t v, unsigned attempts)
 {
 	uint32_t first = v * ppb(ns);
 	for (uint32_t p = 0; p < ppb(ns) && ns->live[v] > 0; p++) {
@@ -455,11 +488,17 @@ static bool evacuate(nand_sectors_t *ns, uint16_t v)
 		if (e == NONE || entry_page(e) != first + p) {
 			continue;		// superseded
 		}
-		if (!move_record(ns, m.sector, first + p, entry_pages(e))) {
+		if (!move_record(ns, m.sector, attempts)) {
 			return false;
 		}
 	}
-	if (ns->live[v] != 0) {
+	return ns->live[v] == 0;
+}
+
+// Empty block v, then erase it
+static bool evacuate(nand_sectors_t *ns, uint16_t v)
+{
+	if (!empty(ns, v, ATTEMPTS)) {
 		return false;
 	}
 	release(ns, v);
@@ -519,36 +558,106 @@ static void level(nand_sectors_t *ns)
 // pages free pages in the open block: a new block when it hasn't, after garbage collection if allowed
 static bool room(nand_sectors_t *ns, uint16_t pages, bool may_collect)
 {
-	if (ns->open != NONE && ns->next + pages <= ppb(ns)) {
+	if (ns->unsettled) {
+		return false;			// the mount could not finish an earlier write: nothing may be erased
+	}
+	// A save leaves a block free: the start step after a power cut needs one
+	unsigned spare = may_collect ? 1u : 0u;
+	bool fits = ns->open != NONE && ns->next + pages <= ppb(ns);
+	if (fits && free_blocks(ns) >= spare) {
 		return true;
 	}
-	close_block(ns);
+	if (!fits) {
+		close_block(ns);
+	}
 	if (may_collect) {
 		collect(ns);
 		level(ns);
 		if (ns->open != NONE && ns->next + pages <= ppb(ns)) {
-			return true;		// the block the collection's copies went to has room left
+			return free_blocks(ns) >= spare;	// room left after the collection's copies
 		}
 		close_block(ns);
 	}
-	return open_block(ns);
+	return free_blocks(ns) > spare && open_block(ns);
 }
 
 // --- Mount ---
 
-static void mount_scan(nand_sectors_t *ns)
+// The block next to b in age among those with records of ours, by first sequence number: the next newer one, or the
+// next older one. b NONE starts at the oldest or the newest. NONE at the end
+static uint16_t next_block(const nand_sectors_t *ns, uint16_t b, bool newer)
 {
-	const nand_dev_t *d = ns->dev;
-	uint32_t max_seq = 0;
-	bool any = false;
-
-	for (uint16_t s = 0; s < ns->sectors; s++) {
-		ns->map[s] = NONE;
+	uint16_t best = NONE;
+	for (uint16_t i = 0; i < ns->dev->blocks; i++) {
+		if (!(ns->flags[i] & F_OURS) || i == b) {
+			continue;
+		}
+		// Two blocks can show the same number (a cut page can hide it from the mount that gave it out again)
+		bool after = b == NONE || (ns->order[i] == ns->order[b] ? i > b : ns->order[i] > ns->order[b]) == newer;
+		if (after && (best == NONE ||
+			      (ns->order[i] == ns->order[best] ? i < best : ns->order[i] < ns->order[best]) == newer)) {
+			best = i;
+		}
 	}
-	// Each block's first sequence number (bad blocks were found before)
-	for (uint16_t b = 0; b < d->blocks; b++) {
-		ns->live[b] = 0;
-		ns->flags[b] &= (uint8_t)~(F_OURS | F_DONE);
+	return best;
+}
+
+// Is entry e of the map a later record than the one that starts at page?
+static bool later(const nand_sectors_t *ns, uint16_t e, uint32_t page)
+{
+	if (e == NONE) {
+		return false;
+	}
+	uint32_t eb = entry_page(e) / ppb(ns), pb = page / ppb(ns);
+	return eb == pb ? entry_page(e) > page + 1u : ns->order[eb] > ns->order[pb];
+}
+
+static bool start_mark(nand_sectors_t *ns, uint16_t b, meta_t *m)
+{
+	return read_meta(ns, b * ppb(ns), m) == META_VALID && m->kind == KIND_ERASED && m->sector == MARK_START;
+}
+
+// The part of a block that may be unfinished: its last record, whose first page is returned (NONE: no record). A
+// start block nothing was saved to since is taken whole, from page 1: *seals is then how many seals it shows
+// (otherwise NONE)
+static uint16_t tail(nand_sectors_t *ns, uint16_t b, uint16_t *seals)
+{
+	meta_t m;
+	bool start = start_mark(ns, b, &m), saved = false;
+	uint16_t at = NONE, n = 0;
+	uint32_t seq = 0;
+	busy(ns);
+	for (uint16_t p = 0; p < ppb(ns); p++) {
+		meta_state_t st = read_meta(ns, b * ppb(ns) + p, &m);
+		ns->stats.mount_reads++;
+		if (st == META_BLANK) {
+			break;
+		}
+		if (st != META_VALID || m.half != 0) {
+			continue;
+		}
+		if (m.sector == MARK_SEAL) {
+			n++;
+		} else if (m.sector < ns->sectors) {
+			saved = saved || n > 0;
+			if (at == NONE || m.seq != seq) {
+				at = p;
+				seq = m.seq;
+			}
+		}
+	}
+	start = start && !saved;
+	*seals = start ? n : NONE;
+	return start ? 1u : at;
+}
+
+// Each block's first sequence number (bad blocks were found before), and the start blocks whose records don't count.
+// True if the region has a start block
+static bool mount_order(nand_sectors_t *ns)
+{
+	bool any = false;
+	for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+		ns->flags[b] &= (uint8_t)~(F_OURS | F_SKIP | F_HOLD | F_LIST);
 		ns->order[b] = 0xFFFFFFFFu;
 		if (ns->flags[b] & F_BAD) {
 			continue;
@@ -568,18 +677,84 @@ static void mount_scan(nand_sectors_t *ns)
 			}
 		}
 	}
-	// The blocks oldest first, each page in order: a complete record replaces what the map had for its sector
-	for (;;) {
-		uint16_t b = NONE;
-		for (uint16_t i = 0; i < d->blocks; i++) {
-			if ((ns->flags[i] & (F_OURS | F_DONE)) == F_OURS && (b == NONE || ns->order[i] < ns->order[b])) {
-				b = i;
+	for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+		meta_t m;
+		uint16_t seals;
+		if (!(ns->flags[b] & F_OURS) || !start_mark(ns, b, &m)) {
+			continue;
+		}
+		any = true;
+		uint32_t from = m.dcrc;
+		tail(ns, b, &seals);
+		if (seals == 0) {
+			ns->flags[b] |= F_SKIP;
+		}
+		// Between the oldest start block it replaces and itself there are only start blocks. One that shows no
+		// START mark there was being erased when the power failed. Once this one shows a seal, it holds everything
+		// the others do
+		for (uint16_t i = 0; i < ns->dev->blocks; i++) {
+			if ((ns->flags[i] & F_OURS) && ns->order[i] >= from && ns->order[i] < ns->order[b] &&
+			    (seals != 0 || !start_mark(ns, i, &m))) {
+				ns->flags[i] |= F_SKIP;
 			}
 		}
-		if (b == NONE) {
-			break;
+	}
+	return any;
+}
+
+// Mark (F_LIST) the blocks whose tail may be unfinished: the start blocks at the end of the stream and the block before
+// them. all: every block, for a region without a start block, which an earlier release may have written (it left an
+// unfinished record at the end of any block). True if there are any. *from is the oldest of the start blocks' numbers
+static bool mount_list(nand_sectors_t *ns, bool all, uint32_t *from)
+{
+	bool any = false;
+	for (uint16_t b = next_block(ns, NONE, false); b != NONE; b = next_block(ns, b, false)) {
+		meta_t m;
+		uint16_t seals;
+		if (ns->flags[b] & F_SKIP) {
+			if (start_mark(ns, b, &m)) {
+				tail(ns, b, &seals);
+				*from = ns->order[b];
+				ns->flags[b] |= seals != 0 && !(ns->flags[b] & F_LIST) ? F_HOLD : 0;
+				any = true;
+			}
+			continue;
 		}
-		ns->flags[b] |= F_DONE;
+		uint16_t at = tail(ns, b, &seals);
+		if (seals != NONE) {
+			if (!any && seals >= SEALS) {
+				return false;		// nothing written since the last start step
+			}
+			*from = ns->order[b];
+			ns->flags[b] |= F_LIST | F_HOLD;
+			any = true;
+		} else {
+			if (at != NONE) {
+				// Its last record may be finished, and the write cut after it not show: held as well
+				ns->flags[b] |= all ? F_LIST : F_LIST | F_HOLD;
+				any = true;
+			}
+			if (!all) {
+				break;
+			}
+		}
+	}
+	return any;
+}
+
+// The map from the pages' tags. finished: without what mount_list marked
+static void mount_scan(nand_sectors_t *ns, bool finished)
+{
+	uint32_t max_seq = 0;
+	bool any = false;
+
+	for (uint16_t s = 0; s < ns->sectors; s++) {
+		ns->map[s] = NONE;
+	}
+	memset(ns->live, 0, ns->dev->blocks);
+	// The blocks oldest first, each page in order: a complete record replaces what the map had for its sector
+	for (uint16_t b = next_block(ns, NONE, true); b != NONE; b = next_block(ns, b, true)) {
+		uint16_t seals, end = finished && (ns->flags[b] & F_LIST) ? tail(ns, b, &seals) : NONE;
 		busy(ns);
 		ns->rotor = b;		// the newest block: allocation goes on after it
 		uint32_t first = b * ppb(ns);
@@ -597,12 +772,13 @@ static void mount_scan(nand_sectors_t *ns)
 				max_seq = m.seq;
 				any = true;
 			}
-			if (excluded(ns, first + p) || m.sector >= ns->sectors || m.half != 0) {
+			if (excluded(ns, first + p) || m.sector >= ns->sectors || m.half != 0 || p >= end ||
+			    (ns->flags[b] & F_SKIP)) {
 				continue;
 			}
 			if (m.kind == KIND_ERASED) {
-				// Needed only while an older record of the sector is somewhere in the region
-				ns->map[m.sector] = ns->map[m.sector] == NONE ? NONE : (uint16_t)((first + p) | ERASED_BIT);
+				// Kept even if no older record shows: one may be in a block whose erase was cut
+				ns->map[m.sector] = (uint16_t)((first + p) | ERASED_BIT);
 				continue;
 			}
 			if (p + 1 >= ppb(ns) || excluded(ns, first + p + 1)) {
@@ -614,9 +790,6 @@ static void mount_scan(nand_sectors_t *ns)
 			    m1.kind == KIND_DATA) {
 				ns->map[m.sector] = (uint16_t)(first + p);
 				p++;
-				if ((int32_t)(m1.seq - max_seq) > 0) {
-					max_seq = m1.seq;
-				}
 			}
 		}
 	}
@@ -627,6 +800,14 @@ static void mount_scan(nand_sectors_t *ns)
 			ns->live[entry_page(e) / ppb(ns)] = (uint8_t)(ns->live[entry_page(e) / ppb(ns)] + entry_pages(e));
 		}
 	}
+}
+
+// Does a data page read back as it was written?
+static bool page_whole(nand_sectors_t *ns, uint32_t page)
+{
+	uint32_t crc;
+	meta_t m;
+	return read_meta(ns, page, &m) == META_VALID && page_crc(ns, page, &crc) && crc == m.dcrc;
 }
 
 // Every current data record read whole: a page whose data doesn't match its CRC was torn by a power cut while it
@@ -641,13 +822,11 @@ static bool mount_verify(nand_sectors_t *ns)
 		}
 		busy(ns);
 		for (uint32_t h = 0; h < 2; h++) {
-			uint32_t page = entry_page(e) + h, crc;
-			meta_t m;
-			if (read_meta(ns, page, &m) != META_VALID || !page_crc(ns, page, &crc) || crc != m.dcrc) {
+			if (!page_whole(ns, entry_page(e) + h)) {
 				if (ns->excluded_count >= NAND_SECTORS_EXCLUDE) {
 					return false;	// more than a power cut leaves: take the map as it is
 				}
-				ns->excluded[ns->excluded_count++] = (uint16_t)page;
+				ns->excluded[ns->excluded_count++] = (uint16_t)(entry_page(e) + h);
 				ns->stats.torn++;
 				return true;
 			}
@@ -656,34 +835,197 @@ static bool mount_verify(nand_sectors_t *ns)
 	return false;
 }
 
+// One mark in the open block
+static bool put_mark(nand_sectors_t *ns, uint16_t mark, uint32_t value)
+{
+	meta_t m = { .seq = ns->seq++, .sector = mark, .kind = KIND_ERASED, .dcrc = value };
+	nand_result_t r = put_page(ns, ns->open * ppb(ns) + ns->next, NAND_SECTORS_NO_PAGE, NULL, &m);
+	if (r != NAND_OK) {
+		failed(ns, r);
+		return false;
+	}
+	ns->next++;
+	return true;
+}
+
+// Write every sector named in what mount_list marked again, as the map has it: the new content if it reads whole now,
+// else the old. False if the open block failed
+static bool copy_listed(nand_sectors_t *ns)
+{
+	for (uint16_t b = next_block(ns, NONE, false); b != NONE; b = next_block(ns, b, false)) {
+		uint16_t seals;
+		if ((ns->flags[b] & (F_LIST | F_SKIP)) != F_LIST) {
+			continue;
+		}
+		for (uint32_t p = tail(ns, b, &seals); p < ppb(ns); p++) {
+			meta_t m;
+			uint32_t page = b * ppb(ns) + p;
+			meta_state_t st = read_meta(ns, page, &m);
+			if (st == META_BLANK) {
+				break;
+			}
+			if (st != META_VALID || m.half != 0 || m.sector >= ns->sectors) {
+				continue;
+			}
+			uint16_t e = ns->map[m.sector];
+			if (later(ns, e, page) ||
+			    (is_data(e) && !(page_whole(ns, entry_page(e)) && page_whole(ns, entry_page(e) + 1u)))) {
+				continue;		// copied or replaced already, or worn: it stays where it is
+			}
+			if (ns->next + 2u + SEALS > ppb(ns)) {
+				return true;
+			}
+			if (!move_record(ns, m.sector, 1) && ns->open == NONE) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// Garbage collection as part of the start step: while too few blocks are free, the block with the fewest current pages
+// moves in too, as far as the open block has room. False if the open block failed
+static bool make_free(nand_sectors_t *ns)
+{
+	for (;;) {
+		uint16_t v = NONE, spare = 0;
+		for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+			if (b == ns->open || !usable(ns, b)) {
+				continue;
+			}
+			if (ns->live[b] == 0) {
+				spare++;	// held or not: it is free after the seals
+			} else if (v == NONE || ns->live[b] < ns->live[v]) {
+				v = b;
+			}
+		}
+		if (spare > NAND_SECTORS_RESERVE || v == NONE || ns->next + ns->live[v] + SEALS > ppb(ns) ||
+		    !empty(ns, v, 1)) {
+			return ns->open != NONE;
+		}
+	}
+}
+
+// The start step: the records that may be unfinished, written again in a block of their own. Until its first seal
+// shows, the next mount ignores that block and does the step again from the same records. False if no block took it
+static bool start_step(nand_sectors_t *ns, uint32_t from)
+{
+	for (unsigned attempt = 0; attempt < ATTEMPTS && open_block(ns); attempt++) {
+		uint16_t b = ns->open;
+		if (!put_mark(ns, MARK_START, from != 0 ? from : ns->seq)) {
+			continue;
+		}
+		if (copy_listed(ns) && make_free(ns) && put_mark(ns, MARK_SEAL, 0) && put_mark(ns, MARK_SEAL, 0)) {
+			for (b = 0; b < ns->dev->blocks; b++) {
+				ns->flags[b] &= (uint8_t)~(F_HOLD | F_LIST);
+			}
+			return true;
+		}
+		// The map may point into this block now: the next attempt copies from it
+		ns->flags[b] |= F_OURS | F_LIST;
+		from = from != 0 ? from : ns->order[b];
+	}
+	return false;
+}
+
+// The map as it reads now, a torn record giving way to the one before it
+static void mount_map(nand_sectors_t *ns)
+{
+	ns->excluded_count = 0;
+	ns->stats.torn = 0;
+	do {
+		mount_scan(ns, false);
+	} while (mount_verify(ns));
+}
+
+// No block is free: one gives way. The first choice is a start block that a later one replaced. Otherwise it is the
+// newest block, if the region holds its records without it: the copies garbage collection was making when the power
+// failed (what it copied isn't erased yet), or a start block cut between its seals (what it replaces isn't erased yet)
+static bool give_way(nand_sectors_t *ns)
+{
+	uint16_t b;
+	meta_t m, old;
+	for (b = next_block(ns, NONE, true); b != NONE; b = next_block(ns, b, true)) {
+		if ((ns->flags[b] & F_SKIP) && b != ns->rotor && start_mark(ns, b, &m)) {
+			ns->flags[b] |= F_LIST;		// with F_SKIP: not held either
+			return true;
+		}
+	}
+	b = ns->rotor;
+	bool start = start_mark(ns, b, &m);
+	ns->flags[b] |= F_SKIP | F_LIST;
+	mount_map(ns);
+	for (uint32_t page = b * ppb(ns); page < (b + 1u) * ppb(ns); page++) {
+		meta_state_t st = read_meta(ns, page, &m);
+		if (st == META_BLANK) {
+			break;
+		}
+		if (st != META_VALID || m.sector >= ns->sectors) {
+			continue;
+		}
+		uint16_t e = ns->map[m.sector];
+		if (start ? m.kind == KIND_DATA && e == NONE : m.kind == KIND_ERASED ? is_data(e) :
+		    is_data(e) && (read_meta(ns, entry_page(e) + m.half, &old) != META_VALID || old.dcrc != m.dcrc)) {
+			ns->flags[b] &= (uint8_t)~(F_SKIP | F_LIST);
+			return false;
+		}
+	}
+	return true;
+}
+
+// Blocks with the last finished record of a sector keep it until the start step is sealed
+static void hold(nand_sectors_t *ns)
+{
+	mount_scan(ns, true);
+	for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+		ns->flags[b] |= ns->live[b] > 0 ? F_HOLD : 0;
+	}
+}
+
+// Rebuild the map and finish what the last session may have left unfinished
+static void mount_settle(nand_sectors_t *ns)
+{
+	bool all = !mount_order(ns);
+	for (unsigned attempt = 0; attempt < 3; attempt++) {
+		uint32_t from = 0;
+		if (mount_list(ns, false, &from)) {
+			hold(ns);
+			if (all) {
+				// The record before the last may be the end of a block too, and finished or not
+				mount_list(ns, true, &from);
+				hold(ns);
+			}
+			mount_map(ns);
+			if ((!all || free_blocks(ns) >= 2) && start_step(ns, from)) {
+				return;
+			}
+		} else {
+			mount_map(ns);
+			return;
+		}
+		// No block is free: the end of the stream only then, and after that one block gives way
+		all = false;
+		mount_order(ns);
+		if (attempt == 1 && !give_way(ns)) {
+			break;
+		}
+	}
+	mount_map(ns);
+	ns->unsettled = true;
+}
+
 // A torn record stays its sector's newest until something newer is written: the content the mount fell back to is
 // written again (or an erase record if there was none), so the next boots don't trip over the torn one
 static void mount_fixup(nand_sectors_t *ns)
 {
 	for (unsigned i = 0; i < ns->excluded_count; i++) {
 		meta_t m;
-		if (read_meta(ns, ns->excluded[i], &m) != META_VALID || m.sector >= ns->sectors) {
-			continue;
-		}
-		bool done = false;	// both pages of one record torn: one fix-up
-		for (unsigned k = 0; k < i && !done; k++) {
-			meta_t mk;
-			done = read_meta(ns, ns->excluded[k], &mk) == META_VALID && mk.sector == m.sector;
-		}
-		if (done) {
-			continue;
-		}
-		// Room first, with garbage collection like any write: the mount left the newest block closed, and the
-		// region may have no block free otherwise. The record may move in the collection, so the map is read after
-		uint16_t e = ns->map[m.sector];
-		if (!room(ns, is_data(e) ? 2 : 1, true)) {
-			continue;
-		}
-		e = ns->map[m.sector];
-		if (is_data(e)) {
-			move_record(ns, m.sector, entry_page(e), 2);
-		} else {
-			put_erased(ns, m.sector, false);
+		// Room first, with garbage collection like any write: the region may have no block free otherwise. The
+		// record may move in the collection
+		if (read_meta(ns, ns->excluded[i], &m) == META_VALID && m.sector < ns->sectors &&
+		    !later(ns, ns->map[m.sector], ns->excluded[i]) && room(ns, 2, true) &&
+		    !later(ns, ns->map[m.sector], ns->excluded[i])) {
+			move_record(ns, m.sector, ATTEMPTS);
 		}
 	}
 }
@@ -692,9 +1034,10 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 {
 	const nand_dev_t *d = ns->dev;
 	ns->mounted = false;
+	ns->unsettled = false;
 	memset(&ns->stats, 0, sizeof(ns->stats));
 	ns->stats.status = NAND_SECTORS_BAD_SETUP;
-	if (d == NULL || d->pages_per_block < 2 || d->pages_per_block > 255 || d->blocks == 0 ||
+	if (d == NULL || d->pages_per_block < 8 || d->pages_per_block > 127 || d->blocks == 0 ||
 	    (uint32_t)d->blocks * d->pages_per_block > PAGE_MASK || d->spare_size < META_SPARE + META_LEN ||
 	    ns->sectors == 0 || ns->map == NULL || ns->live == NULL || ns->flags == NULL || ns->order == NULL) {
 		return false;
@@ -721,19 +1064,10 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 		ns->stats.status = NAND_SECTORS_FOREIGN;
 		return false;
 	}
-	do {
-		mount_scan(ns);
-	} while (mount_verify(ns));
-	// Blocks that hold records of ours but nothing current: erased now, so the next boot doesn't read them again.
-	// Blocks with nothing of ours in them are erased when they are next used
-	for (uint16_t b = 0; b < d->blocks; b++) {
-		if ((ns->flags[b] & F_OURS) && ns->live[b] == 0 && usable(ns, b)) {
-			release(ns, b);
-		}
-	}
+	mount_settle(ns);
 	mount_fixup(ns);
-	// Writes start in a fresh block: the last page of the newest one may have been cut part way, looking blank, and
-	// a page must not be programmed twice
+	// Writes go on after the start step's seals, or in a fresh block: the last page of the newest one may have been cut
+	// part way, looking blank, and a page must not be programmed twice
 	ns->mounted = true;
 	ns->stats.status = NAND_SECTORS_MOUNTED;
 	return true;
@@ -905,26 +1239,16 @@ bool nand_sectors_erase(nand_sectors_t *ns, uint32_t addr)
 		return true;			// erased already
 	}
 	busy(ns);
-	return put_erased(ns, s, true);
-}
-
-// An erase record for sector s (one page)
-static bool put_erased(nand_sectors_t *ns, uint16_t s, bool may_collect)
-{
+	meta_t m[2];
+	erase_record(m, s);
 	for (unsigned attempt = 0; attempt < ATTEMPTS; attempt++) {
-		if (!room(ns, 1, may_collect)) {
+		if (!room(ns, 2, true)) {
 			return false;
 		}
-		uint32_t dst = ns->open * ppb(ns) + ns->next;
-		meta_t m = { .seq = ns->seq++, .sector = s, .half = 0, .kind = KIND_ERASED, .dcrc = ~nand_sectors_crc_ff(~0u, P) };
-		nand_result_t r = put_page(ns, dst, NAND_SECTORS_NO_PAGE, NULL, &m);
-		if (r == NAND_OK) {
-			ns->next++;
-			commit(ns, s, (uint16_t)(dst | ERASED_BIT));
+		if (put_pair(ns, s, NAND_SECTORS_NO_PAGE, m)) {
 			ns->stats.writes++;
 			return true;
 		}
-		failed(ns, r);
 	}
 	return false;
 }

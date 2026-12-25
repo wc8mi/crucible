@@ -1232,6 +1232,18 @@ static void test_cps(void)
 				image_sector(img, cs, 300u + i);
 				CHECK(cps_write_sector(cs * STORAGE_SECTOR, img));
 			}
+			// One sector: on until the open block is full and few blocks are free, so its commit is sure to run
+			// garbage collection wherever the mount left the stream
+			for (uint32_t i = 0; t == 1 && i < 200u; i++) {
+				nand_sectors_stats_t st;
+				nand_sectors_get_stats(&ns, &st);
+				if (ns.next >= MAX_PPB && st.blocks_free <= NAND_SECTORS_RESERVE + 1u) {
+					break;
+				}
+				uint32_t cs = 0x20u + (i * 41u + t) % 0x100u;
+				image_sector(img, cs, 700u + i);
+				CHECK(cps_write_sector(cs * STORAGE_SECTOR, img));
+			}
 			for (uint32_t s = 0; s < BIG_SECTORS; s++) {
 				CHECK(nand_sectors_read(&ns, s * STORAGE_SECTOR, dev_before[s], STORAGE_SECTOR));
 			}

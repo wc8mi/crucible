@@ -2624,6 +2624,41 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
                 $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c
 
+# Power cuts in the sector layer on a NAND whose cut pages read differently at each start: this tree's layer, and the one
+# released before it could take that, from git, for the tests of flash that changes hands between the two. The host tests
+# do the quick run. make -j6 nand-power is the long one (about 10 minutes of CPU time), and NAND_POWER_ARGS="1 released"
+# shows what the released layer loses. The parts are the operations (cut0 to cut5, in three regions each) and sets
+NAND_RELEASED   := f0346ba1a3ddc69e26768c919d74211f2ffc3df6
+NAND_POWER_CUTS := $(foreach n,0 1 2 3 4 5,cut$(n)a cut$(n)b cut$(n)c)
+NAND_POWER_PART := $(NAND_POWER_CUTS) chain2 chain8a chain8b chain8c radio life bad versions quiet
+NAND_POWER_ARGS ?= 1
+# The firmware's section attributes aren't in these files, and glibc needs __attribute__ when it optimizes
+NAND_POWER_CC   := $(CC) $(filter-out '-D__attribute__%,$(CFLAGS)) $(if $(filter 1,$(COVERAGE)),,-O2) -Wshadow -I.
+NAND_POWER_DIR  := out/nand-power
+TESTS   += nandPowerTest
+
+$(NAND_POWER_DIR)/released/flash/nand_sectors/nand_sectors.%:
+	@mkdir -p $(@D)
+	@git show $(NAND_RELEASED):drivers/flash/nand_sectors/$(@F) > $@.tmp || { rm -f $@.tmp; \
+		echo "nandPowerTest needs commit $(NAND_RELEASED) for the released layer: git fetch --unshallow" >&2; exit 1; }
+	@mv $@.tmp $@
+
+nandPowerTest: nandPowerTest.c nandLayer.c nandLayer.h $(wildcard $(ROOT)/drivers/flash/nand_sectors/*.[ch]) \
+               $(foreach e,c h,$(NAND_POWER_DIR)/released/flash/nand_sectors/nand_sectors.$(e))
+	$(NAND_POWER_CC) -DLAYER_ID=layer_tree -DLAYER_SOURCE='"flash/nand_sectors/nand_sectors.c"' \
+		-c -o $(NAND_POWER_DIR)/tree.o nandLayer.c
+	$(NAND_POWER_CC:-I$(ROOT)/drivers=-I$(NAND_POWER_DIR)/released) -DLAYER_ID=layer_released \
+		-DLAYER_SOURCE='"flash/nand_sectors/nand_sectors.c"' -c -o $(NAND_POWER_DIR)/released.o nandLayer.c
+	$(NAND_POWER_CC) -o $@ nandPowerTest.c $(NAND_POWER_DIR)/tree.o $(NAND_POWER_DIR)/released.o
+
+run: run-nand-power
+run-nand-power: nandPowerTest
+	./nandPowerTest all 0
+nand-power: $(NAND_POWER_PART:%=nand-power-%)
+$(NAND_POWER_PART:%=nand-power-%): nand-power-%: nandPowerTest
+	./nandPowerTest $* $(NAND_POWER_ARGS)
+.PHONY: run-nand-power nand-power $(NAND_POWER_PART:%=nand-power-%)
+
 # Codeplug editing: the open-firmware record encoder, the built-in set made a stored codeplug, zones / contacts / lists,
 # the round trip read -> write -> read, power cuts during an edit
 CPEDIT  := $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/storage/storage.c sim/sim_flash.c

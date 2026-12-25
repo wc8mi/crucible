@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // NOR-like 4 KB sectors over a region of NAND blocks (docs/spec/nand-sectors.md), for the core's storage
 // (hal_flash.h): read anywhere, program erased bytes at any length and alignment as often as the core likes, erase a
 // sector. Each logical sector lives in two NAND pages, rewritten elsewhere on every change (copy on write), found
@@ -35,7 +36,7 @@ typedef struct {
 // to the chip and keeps every operation inside the region
 typedef struct {
 	void *ctx;
-	uint16_t pages_per_block;	// at most 255
+	uint16_t pages_per_block;	// 8 to 127
 	uint16_t blocks;
 	uint16_t spare_size;		// spare bytes per page readable and programmable with the chip's ECC on (>= 24)
 	// len bytes of a page from a column; false when the page's ECC fails or the bus does
@@ -92,9 +93,10 @@ typedef struct {
 	uint16_t *map;			// per sector: where its current record is
 	uint8_t *live;			// per block: pages holding current records
 	uint8_t *flags;			// per block
-	uint32_t *order;		// per block: the first sequence number in it (used by the mount)
+	uint32_t *order;		// per block: the first sequence number in it
 	// The layer's state
 	bool mounted;
+	bool unsettled;			// the mount found no block to finish an earlier write in: saves are refused
 	uint16_t open;			// the block being filled, 0xFFFF for none
 	uint16_t next;			// its next free page
 	uint16_t rotor;			// the block allocated last (wear goes round the region)
@@ -109,8 +111,8 @@ typedef struct {
 } nand_sectors_t;
 
 // Scan the region and rebuild the map: every block's spare areas, then the data of each sector's current record
-// (a record torn by a power cut is set aside and the one before it used). Erases blocks that hold only superseded
-// records. False if the geometry is unusable, or if any block holds data the layer didn't write (its first or last
+// (a record torn by a power cut is set aside and the one before it used). What the last session's writes may have left
+// unfinished is written again before any block is erased; after a session without writes nothing is. False if the geometry is unusable, or if any block holds data the layer didn't write (its first or last
 // page programmed, readable and without the layer's spare area): then nothing at all is programmed or erased, and
 // the stats say which block
 bool nand_sectors_mount(nand_sectors_t *ns);
@@ -125,8 +127,8 @@ bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t le
 // the range touches is rewritten as a whole: a power cut leaves it old or new, never a mix, and no other sector moves
 bool nand_sectors_write(nand_sectors_t *ns, uint32_t addr, const void *buf, uint32_t len);
 // Replace the whole sector at addr (aligned) with 4 KB of any content, in one record: a power cut leaves the old or the
-// new sector, never a mix, and no erase record is needed first. Two page programs (a write plus an erase would be
-// three, and not atomic). Writing what is there is a no-op
+// new sector, never a mix, and no erase record is needed first. Two page programs (an erase plus a write would be
+// four, and not atomic). Writing what is there is a no-op
 bool nand_sectors_replace(nand_sectors_t *ns, uint32_t addr, const void *buf);
 // Erase the 4 KB sector at addr (aligned): it reads 0xFF afterwards
 bool nand_sectors_erase(nand_sectors_t *ns, uint32_t addr);
