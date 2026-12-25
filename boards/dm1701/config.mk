@@ -3,6 +3,11 @@
 # Copyright (c) 2026 David Behnke
 # Enable the staged DMR TX chain on this board.
 BOARD_DMR_TX_AUDIO_STAGE := y
+# The bitmap fonts are packed in flash and unpacked into RAM at the start: about 5 KB less flash, 9.9 KB more RAM. The
+# Hotspot image has flash to spare and keeps them plain
+ifneq ($(VARIANT),hotspot)
+BOARD_FONT_PACKED := y
+endif
 # DM-1701 feature defaults (config/features.mk lists them all). 720 KB for code and read-only data: flash sectors 3-9,
 # 0x0800C000 to 0x080BFFFF; the codec runs in place in sectors 10 and 11, which the app never links into
 # (boards/dm1701/memory.ld, docs/spec/codec-dm1701.md). docs/feature-matrix.md has the image's size

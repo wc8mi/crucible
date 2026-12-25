@@ -202,6 +202,9 @@ color_t gfx_blend(color_t from, color_t toward, unsigned num, unsigned den)
 
 bool gfx_init(const hal_display_t *disp)
 {
+#if FONT_PACKED
+	fonts_unpack();		// first: no text is drawn or measured before this
+#endif
 	display = disp;
 	pw = width = disp->width;
 	ph = height = disp->height;
