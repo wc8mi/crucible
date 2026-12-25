@@ -259,6 +259,10 @@ codeplug_source_t codeplug_written(void);
 bool codeplug_openfw_decode(const uint8_t *rec, channel_t *out);
 void codeplug_openfw_encode(const channel_t *ch, uint8_t *rec);
 
+// What makes a channel record the one a user sees, in 32 bits, never 0: its name, frequencies and mode. A number can be
+// given to another channel, this tells the two apart (radio-features.md 2.2d). codeplug_talk.c
+uint32_t codeplug_channel_id(const channel_t *ch);
+
 #if CONFIG_DMR
 #define CODEPLUG_CONTACTS_MAX	1024
 #define CODEPLUG_LISTS_MAX	76	// RX group lists (listen lists)
@@ -294,9 +298,6 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out);
 // The contact a channel talks to by default: its TX contact, else the first talkgroup of its RX group list; 0 when
 // it has neither (then talkgroup 9). codeplug_talk.c, docs/spec/dmr-voice.md 2
 uint16_t codeplug_channel_talk_contact(const channel_t *ch);
-// What makes a channel record the one a user sees, in 32 bits, never 0: its name, frequencies and mode. A number can be
-// given to another channel, this tells the two apart (radio-features.md 2.2d). codeplug_talk.c
-uint32_t codeplug_channel_id(const channel_t *ch);
 
 bool codeplug_set_dmr_id(uint32_t id);		// 1..CODEPLUG_DMR_ID_MAX, 0 = none
 bool codeplug_set_contact(uint16_t index, const contact_t *c);
