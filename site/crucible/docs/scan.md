@@ -70,7 +70,7 @@ If the radio cannot do the action, it shows a message:
 | Message | Cause |
 |---|---|
 | **All call: no reply** | The caller has the ID for all radios. |
-| **No target to reply to** | You cannot call this caller, or the channel uses trunking. |
+| **No target to reply to** | You cannot call this caller. |
 | **Code differs** | The radio cannot find the correct code to send. |
 | **Code not heard** | The radio did not receive the color code or the timeslot. |
 | **Channel changed** | The channel is not the same as before. Examine Home, then push **PTT** again. |
