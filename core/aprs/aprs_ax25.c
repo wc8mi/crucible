@@ -176,7 +176,7 @@ static void __attribute__((noinline)) take_codeplug(const settings_t *st, const 
 	if (empty_seen) {
 		s->aprs_cp_freq = SETTINGS_APRS_FREQ_EMPTY;
 	}
-	settings_end(aprs_s.now);
+	settings_end_own(aprs_s.now);
 	LOCK();
 	if (new_freq && !keep_freq) {
 		aprs_s.cfg.region = region;

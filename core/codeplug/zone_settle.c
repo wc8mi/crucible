@@ -82,7 +82,7 @@ void zone_edit_settle(void)
 {
 	settings_t *s = settings_begin();
 	bool changed = settle(s);
-	settings_end(0);
+	settings_end_own(0);
 	if (changed) {
 		settings_flush();
 	}

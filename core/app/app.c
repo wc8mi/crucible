@@ -125,11 +125,13 @@ static void startup_task(void *arg)
 	}
 	codeplug_accept((cp->cp_flags & SETTINGS_CP_ACCEPTED) != 0);
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
-	settings_end(hal_millis());
+	settings_end_own(hal_millis());
 	codeplug_init();
 	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
 	// second pass would read levels chosen since as former ones. A pass that failed keeps the old count for a rerun
-	codeplug_migrate_t mig = codeplug_power_migrate(settings_power_levels_loaded());
+	// Not while the stored settings couldn't be read: the count may be an old one, and the pass done already
+	codeplug_migrate_t mig = settings_unread() ? CODEPLUG_MIGRATE_FAILED :
+				 codeplug_power_migrate(settings_power_levels_loaded());
 	if (mig == CODEPLUG_MIGRATE_FAILED) {
 		settings_power_levels_keep_loaded();
 	} else if (mig == CODEPLUG_MIGRATE_DONE && !settings_flush()) {

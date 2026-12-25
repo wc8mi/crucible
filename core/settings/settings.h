@@ -798,6 +798,7 @@ typedef enum {
 	SETTINGS_LOADED,	// the newest record, same size
 	SETTINGS_UPGRADED,	// the newest record, written by a firmware with fewer or more fields or pages
 	SETTINGS_FOREIGN,	// the settings area holds another firmware's data: defaults, nothing saved until claimed
+	SETTINGS_UNREAD,	// not all settings could be read, after three tries: an older set or the defaults
 } settings_load_t;
 
 typedef struct {
@@ -827,6 +828,11 @@ static inline void settings_ysf_position_set(settings_t *s, bool on)
 
 // Load the newest valid record (after storage_init). Call once, before anything reads the settings
 settings_load_t settings_init(void);
+// Whether that load was SETTINGS_UNREAD: the area can't be read, or a slot of it that may hold the newest set (or a part
+// of the set taken). The radio then saves nothing by itself, and doesn't transmit until the operator has confirmed the
+// message about it (radio_core_settings_hold). With an older set in force, a change by the operator is saved and gives
+// the unread one up. Without any, changes stay in RAM until the next start, but for a factory reset
+bool settings_unread(void);
 // The power level count the loaded record was saved under (0: a record from before the count was stored); the board's
 // count when no record was loaded
 uint8_t settings_power_levels_loaded(void);
@@ -870,6 +876,9 @@ bool settings_aes_recover(settings_t *s, bool keep_reservation);
 // Change: begin returns the live copy (under a short lock), end releases it and notes the time if anything changed
 settings_t *settings_begin(void);
 void settings_end(uint32_t now_ms);
+// The same for a change the radio makes itself (its position, what it takes from the codeplug): not saved while the
+// stored settings couldn't be read, until the operator changes something
+void settings_end_own(uint32_t now_ms);
 // CPS import sequence. Increment within the VFO A settings edit. The radio reads it with the settings lock held.
 void settings_vfo_imported(void);
 uint32_t settings_vfo_import_serial(void);
@@ -878,7 +887,10 @@ uint32_t settings_vfo_import_serial(void);
 void settings_poll(uint32_t now_ms);
 // Save now if anything changed; true when nothing is left unsaved. False while held (settings_hold): nothing is saved,
 // so a caller that needs the change stored (a factory reset, a zone add or delete) doesn't go on
+// True too when only changes of the radio's own are left that wait after SETTINGS_UNREAD (settings_end_own)
 bool settings_flush(void);
+// The same for a factory reset, which writes a set also when none could be read
+bool settings_flush_reset(void);
 
 #if CONFIG_PA_LEVEL_GUIDE
 uint16_t settings_pa_drive(uint32_t hz, uint8_t level);

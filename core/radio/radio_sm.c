@@ -5375,7 +5375,7 @@ static void t3_keep_stun(radio_sm_t *sm, uint32_t now_ms)
 	} else if (st->t3_stun == sm->t3_stun_kept) {
 		st->t3_stun = 0;	// revived: only this system's stun goes
 	}
-	settings_end(now_ms);
+	settings_end_own(now_ms);
 	sm->t3_stun_kept = want;
 }
 
@@ -5388,7 +5388,7 @@ static void t3_keep_kill(radio_sm_t *sm, uint32_t now_ms)
 	}
 	settings_t *st = settings_begin();
 	st->t3_kill |= SETTINGS_T3_KILLED;
-	settings_end(now_ms);
+	settings_end_own(now_ms);
 	sm->dmr_killed = true;
 	sm->view.dmr.killed = true;
 	if (sm->dmr_running) {
@@ -8500,7 +8500,7 @@ static void roam_request(radio_sm_t *sm, uint8_t cmd, uint32_t now_ms)
 			uint8_t sb = (uint8_t)(1u << (saved % 8u));
 			s->roam_zones[saved / 8u] = (uint8_t)(on ? s->roam_zones[saved / 8u] | sb : s->roam_zones[saved / 8u] & ~sb);
 		}
-		settings_end(now_ms);
+		settings_end_own(now_ms);
 		roam_rebuild(sm, now_ms, true);
 		break;
 	}

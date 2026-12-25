@@ -11,6 +11,9 @@
 // number. The set in force is the newest valid page 0 record and, for each other page, the newest valid record of that
 // page older than it (the one its save wrote just before). A save goes to the next free slot after the newest record;
 // when its sector is full, the next sector of the ring is erased and used (it only holds older records).
+// A slot that can't be read may hold the newest record. The load then says so (SETTINGS_UNREAD), the radio saves nothing
+// by itself (gate) and the next save's numbers jump past any the ring can hold, so what it writes stays the newest when
+// the slot reads again.
 #include <stddef.h>
 #include <string.h>
 #include "config.h"
@@ -25,6 +28,9 @@
 #define PAYLOAD_MAX	STORAGE_SLOT_PAYLOAD_MAX
 #define MAGIC		STORAGE_SLOT_MAGIC
 #define RETRIES		4		// slots tried when a write doesn't read back
+#define READS		3		// reads of a slot before it counts as unread
+// Past every number the ring can hold (32 sectors of 16 slots), and far below the 2^31 where the comparison turns over
+#define SEQ_JUMP	65536u
 // The longest record RadioFoundry (upstream) writes: settings_t up to aes_mi_res. Every Crucible release wrote more
 // (420 bytes and up), which tells a Crucible record with mic_input at 399 from upstream's aprs_cp_freq there (ADR 004).
 // If upstream grows past this, a record cross-flashed from it reads byte 399 as a clamped Mic input and the APRS
@@ -89,6 +95,12 @@ static bool have_flash;
 static bool dirty;
 static uint32_t changed_ms;
 static settings_stats_t stats;
+// After a load that couldn't read everything: which changes may be saved
+static enum {
+	GATE_OPEN,			// all: the load was sure, or the operator changed something since
+	GATE_OPERATOR,			// an older set is in force: the radio's own changes wait for one of the operator's
+	GATE_RESET,			// no set could be read: only a factory reset writes one, the rest stays in RAM
+} gate;
 static bool inited;			// live holds the defaults or a loaded record
 static uint16_t sectors;		// ring length
 #if CONFIG_RADIO_DETOUR
@@ -218,13 +230,15 @@ static uint32_t slot_addr(uint16_t sector, uint16_t slot)
 	return storage_map()->settings_addr + (uint32_t)sector * STORAGE_SECTOR + (uint32_t)slot * SLOT_SIZE;
 }
 
-typedef enum { SLOT_FREE, SLOT_VALID, SLOT_BAD } slot_state_t;
+typedef enum { SLOT_FREE, SLOT_VALID, SLOT_BAD, SLOT_UNREAD } slot_state_t;
 
 // Read a slot; for a valid one, its sequence number and payload (r holds the whole slot)
 static slot_state_t read_slot(uint16_t sector, uint16_t slot, uint8_t *r)
 {
-	if (!board.flash->read(slot_addr(sector, slot), r, SLOT_SIZE)) {
-		return SLOT_BAD;
+	for (unsigned n = 0; !board.flash->read(slot_addr(sector, slot), r, SLOT_SIZE);) {
+		if (++n == READS) {
+			return SLOT_UNREAD;
+		}
 	}
 	switch (storage_slot_check(r)) {
 	case STORAGE_SLOT_FREE:
@@ -240,6 +254,8 @@ static bool have_newest;		// stats.sector / stats.slot point at the newest valid
 // Sectors no save may erase, a bit each: those holding a page of the set in force (valid_mask), and those this save
 // wrote a page to so far (save_mask)
 static uint32_t valid_mask, save_mask;
+// Those with a slot that couldn't be read at the load, until a set is saved after it: erased only when no other is left
+static uint32_t unread_mask;
 #define SECTORS_MAX	32u
 static uint32_t next_seq;		// the next record's sequence number: past every record in the ring
 // The slot buffer, used only under the storage lock (kept off the small housekeeping and start-up task stacks). One is
@@ -481,6 +497,31 @@ static bool fw_update_defaults(void)
 #endif
 }
 
+// Whether an unread slot of the sector may hold a record newer than the newest page 0 read (q0 in sector s0, slot l0; s0
+// past the ring: none was read). Not when it lies before a free slot's place in line (records take the first free slot,
+// so none follows one), nor in a sector that holds a record older than q0 (a sector is erased before it is used again)
+static bool may_hide(uint16_t sec, uint16_t s0, uint16_t l0, uint32_t q0)
+{
+	bool hides = false;
+
+	for (uint16_t sl = sec == s0 ? (uint16_t)(l0 + 1u) : 0; sl < SLOTS; sl++) {
+		slot_state_t st = read_slot(sec, sl, slot_buf);
+		if (st == SLOT_FREE) {
+			break;
+		}
+		if (st == SLOT_UNREAD) {
+			hides = true;
+		} else if (st == SLOT_VALID && s0 < sectors) {
+			int32_t d = (int32_t)(get32(&slot_buf[4]) - q0);
+			if (d < 0) {
+				return false;
+			}
+			hides = hides || (d > 0 && rec_page(slot_buf) == 0);	// it reads now
+		}
+	}
+	return hides;
+}
+
 settings_load_t settings_init(void)
 {
 	const hal_flash_map_t *m = storage_map();
@@ -491,11 +532,16 @@ settings_load_t settings_init(void)
 	inited = true;
 	have_newest = false;
 	valid_mask = 0;
+	unread_mask = 0;
+	gate = GATE_OPEN;
 	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
 	if (!have_flash) {
 		fw_update_defaults();
 		saved = live;
-		stats.load = storage_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN : SETTINGS_RAM;
+		// A chip that didn't answer at start has a map and no size: the settings are on it, unread
+		stats.load = storage_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN :
+			     storage_region() == STORAGE_REGION_UNREADABLE || (m != NULL && board.flash->size == 0) ?
+			     SETTINGS_UNREAD : SETTINGS_RAM;
 		return (settings_load_t)stats.load;
 	}
 	sectors = (uint16_t)(m->settings_size / STORAGE_SECTOR);
@@ -510,7 +556,10 @@ settings_load_t settings_init(void)
 	for (uint16_t sec = 0; sec < sectors; sec++) {
 		for (uint16_t sl = 0; sl < SLOTS; sl++) {
 			slot_state_t st = read_slot(sec, sl, r);
-			if (st == SLOT_BAD) {
+			if (st == SLOT_UNREAD) {
+				unread_mask |= 1u << sec;
+			}
+			if (st == SLOT_BAD || st == SLOT_UNREAD) {
 				stats.skipped++;
 				continue;
 			}
@@ -535,10 +584,19 @@ settings_load_t settings_init(void)
 	stats.load = SETTINGS_DEFAULTS;
 	stats.seq = seq0;
 	next_seq = seq_any + 1u;
+	bool lost = false;		// something newer, or a part of the set, may be in a slot that couldn't be read
+	for (uint16_t sec = 0; sec < sectors; sec++) {
+		if ((unread_mask & (1u << sec)) != 0) {
+			lost = may_hide(sec, have0 ? sec0 : sectors, sl0, seq0) || lost;
+		}
+	}
+	slot_state_t st0 = SLOT_BAD;
 	if (have0) {
 		valid_mask = 1u << sec0;
+		st0 = read_slot(sec0, sl0, r);
+		lost = lost || st0 == SLOT_UNREAD;
 	}
-	if (have0 && read_slot(sec0, sl0, r) == SLOT_VALID && rec_layout(r) == SETTINGS_LAYOUT) {
+	if (st0 == SLOT_VALID && rec_layout(r) == SETTINGS_LAYOUT) {
 		uint16_t n = (uint16_t)(r[10] | (r[11] << 8));
 		memcpy(&live, &r[HDR], n < page_len(0) ? n : page_len(0));
 		bool whole = n == page_len(0);
@@ -552,12 +610,15 @@ settings_load_t settings_init(void)
 			// wrote a page 2, even when the torn page immediately precedes the committed ones in the ring.
 			if ((k == VFO_MEMORY_PAGE && !same_save_stamp) || (k == PA_PROFILE_PAGE && !has_profiles))
 				break;
-			bool found = false;
+			bool found = false, part = false;	// part: this save's own page, as it wrote it
+			bool unread = unread_mask != 0;
 			uint32_t qk = 0;
 			uint16_t sk = 0, lk = 0;
 			for (uint16_t sec = 0; sec < sectors; sec++) {
 				for (uint16_t sl = 0; sl < SLOTS; sl++) {
-					if (read_slot(sec, sl, r) != SLOT_VALID || rec_page(r) != k ||
+					slot_state_t st = read_slot(sec, sl, r);
+					unread = unread || st == SLOT_UNREAD;
+					if (st != SLOT_VALID || rec_page(r) != k ||
 					    rec_layout(r) != SETTINGS_LAYOUT) {
 						continue;
 					}
@@ -570,10 +631,13 @@ settings_load_t settings_init(void)
 					}
 				}
 			}
-			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
+			slot_state_t stk = found ? read_slot(sk, lk, r) : SLOT_BAD;
+			if (stk == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				if (k >= VFO_MEMORY_PAGE && (qk != seq0 - k || nk != page_len(k))) {
+				part = qk == seq0 - k;
+				if (k >= VFO_MEMORY_PAGE && (!part || nk != page_len(k))) {
 					whole = false;
+					lost = lost || (unread && !part);
 					continue;
 				}
 				memcpy(page_data(&live, k), &r[HDR], nk < page_len(k) ? nk : page_len(k));
@@ -582,15 +646,16 @@ settings_load_t settings_init(void)
 					same_save_stamp = qk == seq0 - 1u && nk == page_len(k) &&
 							  live.vfo_memory_stamp == vfo_memory_stamp(seq0);
 				}
-				whole = whole && nk == page_len(k) && qk == seq0 - k;
+				whole = whole && nk == page_len(k) && part;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
 			} else {
 				whole = false;
 			}
+			lost = lost || stk == SLOT_UNREAD || (unread && !part);
 		}
 		live.vfo_memory_stamp = 0;	// encoding only, never an in-memory setting
 		live.unused_dmr_id = 0;
-		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
+		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;	// or SETTINGS_UNREAD, below
 		aes_migration_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		agc_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
 		nxdn_block_check(&live, SETTINGS_PAGE_BYTES + page1_bytes);
@@ -603,15 +668,27 @@ settings_load_t settings_init(void)
 			}
 		}
 	}
+	if (lost) {
+		gate = stats.load == SETTINGS_DEFAULTS ? GATE_RESET : GATE_OPERATOR;
+		stats.load = SETTINGS_UNREAD;
+		next_seq += SEQ_JUMP;
+	} else {
+		unread_mask = 0;	// older than the set in force
+	}
 	uint8_t levels = live.power_levels;	// as loaded (settings_power_levels_loaded reads it from saved)
 	power_levels_check(&live);	// the defaults hold the board's count: nothing to do
 	storage_unlock();
 	saved = live;
 	// The board's count goes into the next save: until then each start would read the record as of the old count
 	saved.power_levels = levels;
-	bool fw = fw_update_defaults();	// saved once, so the store holds what the radio runs
+	bool fw = fw_update_defaults();	// saved once (when the gate is open), so the store holds what the radio runs
 	dirty = fw || levels != live.power_levels;
 	return (settings_load_t)stats.load;
+}
+
+bool settings_unread(void)
+{
+	return stats.load == SETTINGS_UNREAD;
 }
 
 bool settings_fw_build_check(settings_t *s, uint32_t build)
@@ -690,7 +767,7 @@ bool settings_u32_is_saved(size_t offset, uint32_t value)
 	}
 	storage_quick_lock();
 	ensure();
-	bool match = have_flash &&
+	bool match = have_flash && gate == GATE_OPEN &&
 		memcmp((const uint8_t *)&live + offset, &value, sizeof(value)) == 0 &&
 		memcmp((const uint8_t *)&saved + offset, &value, sizeof(value)) == 0;
 	storage_quick_unlock();
@@ -730,13 +807,26 @@ settings_t *settings_begin(void)
 void settings_vfo_imported(void) { vfo_import_serial++; }
 uint32_t settings_vfo_import_serial(void) { return vfo_import_serial; }
 
-void settings_end(uint32_t now_ms)
+static void end(uint32_t now_ms, bool own)
 {
 	if (memcmp(&live, &before, sizeof(live)) != 0) {
 		changed_ms = now_ms;	// the save waits until changes rest
+		if (gate == GATE_OPERATOR && !own) {
+			gate = GATE_OPEN;	// the operator goes on with this set: the unread one is given up
+		}
 	}
 	dirty = memcmp(&live, &saved, sizeof(live)) != 0;	// false when changed back to what is stored
 	storage_quick_unlock();
+}
+
+void settings_end(uint32_t now_ms)
+{
+	end(now_ms, false);
+}
+
+void settings_end_own(uint32_t now_ms)
+{
+	end(now_ms, true);
 }
 
 // Where the next record goes: the first free slot after the newest one in its sector, else slot 0 of the next sector
@@ -757,13 +847,17 @@ static bool next_slot(uint16_t *sector, uint16_t *slot, bool *erase)
 	}
 	*slot = 0;
 	*erase = true;
-	for (uint16_t i = 0; i < sectors; i++) {
-		*sector = have_newest ? (uint16_t)((sec + 1u + i) % sectors) : i;
-		if (((valid_mask | save_mask) & (1u << *sector)) == 0) {
-			return true;
+	for (uint32_t keep = valid_mask | save_mask | unread_mask;; keep = valid_mask | save_mask) {
+		for (uint16_t i = 0; i < sectors; i++) {
+			*sector = have_newest ? (uint16_t)((sec + 1u + i) % sectors) : i;
+			if ((keep & (1u << *sector)) == 0) {
+				return true;
+			}
+		}
+		if (keep == (valid_mask | save_mask)) {
+			return false;
 		}
 	}
-	return false;
 }
 
 // One record (page `page`, n bytes of payload) to the next free slot, retried past slots that don't read back
@@ -834,6 +928,7 @@ static bool save(settings_t *s)
 		ok = put_record((uint16_t)k, page_data(s, k), page_len(k));
 	if (ok) {
 		valid_mask = save_mask;
+		unread_mask = 0;	// what they hold is older now, whatever it is
 		stats.seq = next_seq - 1u;
 	}
 	s->vfo_memory_stamp = 0;
@@ -859,7 +954,7 @@ static bool save_pending(void)
 	if (!need) {
 		return true;
 	}
-	if (!have_flash) {
+	if (!have_flash || gate == GATE_RESET) {
 		return false;
 	}
 	if (!save(&copy)) {
@@ -895,6 +990,8 @@ static void attach(uint32_t now_ms)
 	}
 	have_newest = false;
 	valid_mask = 0;
+	unread_mask = 0;
+	gate = GATE_OPEN;
 	next_seq = 1;
 	stats.seq = 0;
 	stats.sector = 0;
@@ -920,7 +1017,7 @@ void settings_poll(uint32_t now_ms)
 			attach(now_ms);
 		}
 	}
-	if (dirty && have_flash && !held && (now_ms - changed_ms) >= SETTINGS_SAVE_DELAY_MS) {
+	if (dirty && have_flash && gate == GATE_OPEN && !held && (now_ms - changed_ms) >= SETTINGS_SAVE_DELAY_MS) {
 		save_now();
 	}
 }
@@ -930,7 +1027,21 @@ bool settings_flush(void)
 	if (held) {
 		return false;	// nothing is saved: what is stored is the state before the hold, the one the radio returns to
 	}
+	if (gate == GATE_OPERATOR) {
+		return true;	// only changes of the radio's own are left, which wait for one of the operator's
+	}
 	return save_now() && !dirty;
+}
+
+bool settings_flush_reset(void)
+{
+	storage_quick_lock();
+	if (!held && gate != GATE_OPEN) {
+		gate = GATE_OPEN;
+		dirty = true;		// also when the defaults were in force: the area gets a set that can be read
+	}
+	storage_quick_unlock();
+	return settings_flush();
 }
 
 #if CONFIG_RADIO_DETOUR
@@ -940,9 +1051,10 @@ bool settings_hold(void)
 	ensure();
 	// Unsaved changes would be dropped with the hold's: the caller waits for the save. Without a flash nothing is
 	// ever saved: the hold's start is the state a release goes back to
-	bool ok = !dirty || !have_flash;
+	bool saves = have_flash && gate == GATE_OPEN;
+	bool ok = !dirty || !saves;
 	if (ok) {
-		if (!have_flash) {
+		if (!saves) {
 			saved = live;
 			dirty = false;
 		}
@@ -1004,7 +1116,7 @@ void settings_pa_profile(uint32_t hz, settings_pa_profile_t *profile)
 bool settings_pa_slots(settings_pa_profile_t slots[SETTINGS_PA_PROFILES])
 {
 	storage_quick_lock();
-	bool available = have_flash && !held;
+	bool available = have_flash && gate != GATE_RESET && !held;
 	if (available)
 		memcpy(slots, saved.pa_profile, sizeof(saved.pa_profile));
 	storage_quick_unlock();
@@ -1015,7 +1127,7 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		     uint32_t expected_hz, const uint16_t *expected, uint32_t now_ms)
 {
 	storage_lock();
-	if (profile->hz == 0u || held || !have_flash) {
+	if (profile->hz == 0u || held || !have_flash || gate == GATE_RESET) {
 		storage_unlock();
 		return false;
 	}

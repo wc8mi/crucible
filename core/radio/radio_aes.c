@@ -117,7 +117,7 @@ void radio_aes_poll(const channel_t *ch, uint32_t own_id, uint32_t now_ms)
 	if (aes_seq.end != 0 && stored != aes_seq.end) {
 		settings_t *st = settings_begin();
 		st->aes_mi_res = aes_seq.end;
-		settings_end(now_ms);
+		settings_end_own(now_ms);
 		return;
 	}
 	if (ch->kind != CODEPLUG_KIND_DMR_AES)
@@ -135,7 +135,7 @@ void radio_aes_poll(const channel_t *ch, uint32_t own_id, uint32_t now_ms)
 	if (r != 0) {
 		settings_t *st = settings_begin();
 		st->aes_mi_res = r;
-		settings_end(now_ms);
+		settings_end_own(now_ms);
 	}
 }
 #endif
