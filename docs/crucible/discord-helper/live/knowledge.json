@@ -711,7 +711,7 @@
 		"boards/gd88/board.toml": "8433b7d61aeebe2a0cbc82ced86fb67f7f5551e593187c43ffc0d459860d836f",
 		"boards/gd88b/board.toml": "e55228ffb38d28f2531df8f0d79399b44463945a8264464b5cc8346d64722552",
 		"boards/md380/board.toml": "9ec6d0b922d47696ee0b293a327060a85a7ff4c7619467bbff26c877102292de",
-		"boards/md9600/board.toml": "587306b0dfd8c658222f1514f8791aca5a70b7e9d27d36109594013ece03e15a",
+		"boards/md9600/board.toml": "bb7cdb04e039bfb19d0a1c67c72a4384e5b5bdd3321a523ddac01bfb3d984dac",
 		"boards/mduv380/board.toml": "ac7e7e866e4af774ed82dc6dcad089d00538e446ca22876fe2588b292b8fccee",
 		"boards/rt10/board.toml": "ab21b2251db5118de6d51e9f7749c8cfd24a0dc6f1fe5fd4634b38a9ec53885a",
 		"crucible.toml": "885821d04138327160f42dc566b02b156feb94d59afc4051222756c8a03eb729",
