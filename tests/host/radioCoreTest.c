@@ -1206,6 +1206,14 @@ static void req(uint8_t type, int32_t arg)
 	radio_sm_request(&sm, &r, now);
 }
 
+#if CONFIG_LAST_HEARD
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2, .keys = key_order_now() };
+	radio_sm_request(&sm, &r, now);
+}
+#endif
+
 static void poll_for(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
@@ -1301,6 +1309,87 @@ static void pa_ptt(int edge, radio_ptt_source_t ptt_source)
 	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = ptt_source };
 	radio_sm_request(&sm, &r, now);
 }
+
+#if CONFIG_LAST_HEARD
+// A calibration and the Last heard list: a highlight, the second after one, or a press waiting for keys never changes
+// what the calibration's PTT does, and while it transmits or stores nothing of the list runs
+static void test_pa_last_heard(uint32_t uhf)
+{
+	enum { HIGHLIGHT, GONE, WAITS, KINDS };
+	for (int how = 0; how < KINDS; how++) {
+		start();
+		last_heard_t e = { .mode = RADIO_MODE_FM, .number = 1, .rx_hz = uhf };
+		bool moved;
+		(void)last_heard_note(sm.lh, &e, false, now, &sm.lh_next, &moved);
+		const uint32_t serial = sm.lh[0].serial;
+		radio_req_t row = { .type = RREQ_LH_ROW, .arg = 1, .arg2 = serial };
+		radio_sm_request(&sm, &row, now);
+		CHECK(sm.view.lh_row == serial);
+		if (how == GONE) {
+			row.arg2 = LAST_HEARD_GONE;
+			radio_sm_request(&sm, &row, now);
+			CHECK(sm.view.lh_row == 0 && sm.lh_gone_ms != 0);
+		} else if (how == WAITS) {
+			row.arg2 = 0;
+			radio_sm_request(&sm, &row, now);
+			const radio_req_t early = { .type = RREQ_PTT, .arg = 1, .keys.queued = 1 };
+			radio_sm_request(&sm, &early, now);
+			CHECK(sm.key_waits && !hw.keyed);
+		}
+		const uint8_t seq = sm.view.ptt_refused_seq;
+		pa_try(uhf, 650, 1, false);
+		CHECK(sm.view.pa_trial == RADIO_PA_ARMED && !sm.key_waits && sm.view.lh_row == 0);
+		radio_sm_tick(&sm, ++now);
+		// Highlighted again while armed: not taken, and answered
+		row.arg = 2;
+		row.arg2 = serial;
+		radio_sm_request(&sm, &row, now);
+		CHECK(sm.view.lh_ack == 2 && sm.view.lh_row == 0 && !hw.keyed);
+		// Keys the UI has not handled don't hold the calibration's key
+		const radio_req_t down = { .type = RREQ_PTT, .arg = 1, .keys.queued = 1 };
+		radio_sm_request(&sm, &down, now);
+		CHECK(sm.view.pa_trial == RADIO_PA_KEYED && hw.keyed && fake_trial_drive == 650);
+		const uint16_t rev = sm.view.lh_rev;
+		row.arg = 3;
+		radio_sm_request(&sm, &row, now);
+		now += 100u;
+		radio_sm_poll(&sm, now);
+		radio_sm_tick(&sm, now);
+		CHECK(hw.keyed && sm.view.lh_row == 0 && sm.view.lh_ack == 3 && sm.view.lh_rev == rev);
+		const radio_req_t up = { .type = RREQ_PTT, .arg = 0, .keys.queued = 1 };
+		radio_sm_request(&sm, &up, now);
+		radio_sm_tick(&sm, ++now);
+		CHECK(sm.view.pa_trial == RADIO_PA_MEASURED && !hw.keyed && sm.view.ptt_refused_seq == seq);
+		const radio_req_t taken = { .type = RREQ_KEYS_DONE, .keys.queued = 1 };
+		radio_sm_request(&sm, &taken, now);
+		CHECK(!hw.keyed);
+
+		// The values are stored: a highlight set before the hold is over, and its check of the channel doesn't run
+		now += 2000u;
+		radio_sm_tick(&sm, now);
+		row.arg = 4;
+		radio_sm_request(&sm, &row, now);
+		CHECK(sm.view.lh_row == serial);
+		const radio_req_t hold = { .type = RREQ_PA_STORE_HOLD, .arg = 23, .arg2 = uhf };
+		radio_sm_request(&sm, &hold, now);
+		CHECK(sm.view.pa_store_held && sm.view.lh_row == 0);
+		req(RREQ_PTT, 1);
+		sm.lh_live = sm.lh[0].serial;	// a call whose end is not in the list yet: written after the hold
+		const uint32_t written = sm.heard_seq;
+		now += RADIO_LH_ROW_MS + 1000u;
+		radio_sm_poll(&sm, now);
+		radio_sm_tick(&sm, now);
+		CHECK(!hw.keyed && sm.view.ptt_refused_seq == seq && sm.view.lh_rev == rev && sm.heard_seq == written);
+		req(RREQ_PTT, 0);
+		req(RREQ_PA_STORE_HOLD, -23);
+		radio_sm_tick(&sm, ++now);
+		CHECK(sm.heard_seq != written && sm.lh_live == 0);
+		req(RREQ_PTT, 1);
+		CHECK(hw.keyed && sm.view.ptt_refused_seq == seq);
+		req(RREQ_PTT, 0);
+	}
+}
+#endif
 
 static void test_pa_level_trials(void)
 {
@@ -1466,6 +1555,10 @@ static void test_pa_level_trials(void)
 	CHECK(!sm.view.pa_store_held);
 	req(RREQ_PTT, 0);
 
+#if CONFIG_LAST_HEARD
+	test_pa_last_heard(uhf);
+	start();
+#endif
 	sm.view.tot_s = 1;
 	pa_ptt(1, RADIO_PTT_CAL_KEY);
 	CHECK(!hw.keyed);
@@ -7314,6 +7407,22 @@ static void test_dmr_emergency(void)
 	run(1000);
 	CHECK(sm.view.state == RS_IDLE && sim.air[sim.air_count - 1].kind == DMR_BURST_TERMINATOR_LC);
 
+#if CONFIG_LAST_HEARD
+	// An entry highlighted in Last heard refuses PTT, never an emergency: it ends the highlight
+	dmr_emergency_cancel();
+	run(20);
+	last_heard_t row = { .mode = RADIO_MODE_DMR, .number = 1, .rx_hz = 146520000, .id = 9991234, .dst = 9 };
+	bool row_new;
+	(void)last_heard_note(sm.lh, &row, false, now, &sm.lh_next, &row_new);
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	CHECK(sm.view.lh_row != 0 && sm.view.lh_why != RADIO_PTTR_NONE);
+	CHECK(dmr_emergency_start());
+	run(50);
+	CHECK(sm.em_keyed && sm.view.state == RS_TX && sm.view.lh_row == 0);
+	run(3500);
+	CHECK(sm.view.state == RS_IDLE && !sm.em_keyed);
+#endif
+
 	// Still in emergency: the user's own call carries the option
 	first = sim.air_count;
 	tx_once();
@@ -7866,14 +7975,28 @@ bool radio_dtmf_ready(void) { return sm.view.dtmf_ready; }
 radio_state_t radio_get_state(void) { return (radio_state_t)sm.view.state; }
 input_inject_t input_inject_ptt(bool down, uint32_t max_ms) { (void)down; (void)max_ms; return INPUT_INJ_OK; }
 void radio_req_scan(uint8_t cmd) { req(RREQ_SCAN, cmd); }
+#if CONFIG_LAST_HEARD
+bool radio_get_last_heard(unsigned i, last_heard_t *out)
+{
+	if (i >= LAST_HEARD_MAX)
+		return false;
+	*out = sm.lh[i];
+	return out->serial != 0;
+}
+#endif
 bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)
 {
+#if CONFIG_LAST_HEARD
+	(void)out;
+	return i > RADIO_SCAN_HEARD_MAX;
+#else
 	if (i >= RADIO_SCAN_HEARD_MAX)
 		return false;
 	*out = sm.heard[i];
 	return out->number != 0;
+#endif
 }
-void radio_req_scan_heard(uint16_t number)
+void radio_req_scan_heard(uint32_t number)
 {
 	radio_req_t r = { .type = RREQ_SCAN, .arg = RSCAN_LAST_HEARD, .arg2 = number };
 	radio_sm_request(&sm, &r, now);
@@ -9160,12 +9283,22 @@ static void test_ui_glue(void)
 	CHECK(ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_SCAN);
 	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_NOTHING) &&
 	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
-	const int32_t past = CONFIG_QUICK_WATCH ? UI_HOLD_UPDOWN_QUICK_WATCH + 1 : UI_HOLD_UPDOWN_QUICK_WATCH;
+	const int32_t past = !CONFIG_QUICK_WATCH ? UI_HOLD_UPDOWN_QUICK_WATCH :
+			     (CONFIG_LAST_HEARD ? UI_HOLD_UPDOWN_LAST_HEARD : UI_HOLD_UPDOWN_QUICK_WATCH) + 1;
 	CHECK(!ui_svc_setting_set(UI_SET_HOLD_UPDOWN, past) && !ui_svc_setting_set(UI_SET_HOLD_UPDOWN, -1));
 	settings_read(&sv);
 	CHECK(settings_hold_updown_of(sv.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING && (sv.trim_flags & SETTINGS_TRIM_VHF) &&
 	      sv.ref_trim_vhf_ppb == -3000);
 	CHECK(ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -2000) && ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_NOTHING);
+#if CONFIG_LAST_HEARD
+	// Last heard: read back, and gone with the next choice
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_LAST_HEARD) &&
+	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_LAST_HEARD);
+	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_FAST) &&
+	      ui_svc_setting_get(UI_SET_HOLD_UPDOWN) == UI_HOLD_UPDOWN_FAST);
+#else
+	CHECK(!ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_LAST_HEARD));
+#endif
 	CHECK(ui_svc_setting_set(UI_SET_HOLD_UPDOWN, UI_HOLD_UPDOWN_SCAN) && ui_svc_setting_set(UI_SET_REF_TRIM_VHF, -3000));
 	// Speaker (Crucible, radio-features.md 4.6): the radio's own until chosen, a set kept in trim_flags beside the
 	// other bits, an empty or unknown set refused; applying it hands the board the set
@@ -12263,6 +12396,10 @@ static void test_p25_rx(void)
 	CHECK(sm.view.state == RS_RX && (v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED));
 	CHECK(!(v->flags & (RADIO_P25_ENC | RADIO_P25_UNIT | RADIO_P25_LATE)));
 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_P25 && sm.lh[0].id == 1001 && sm.lh[0].dst == 77 &&
+	      sm.lh[0].code == P25_NAC_DEFAULT && sm.lh[0].flags == (LAST_HEARD_PLAYED | LAST_HEARD_LIVE));
+#endif
 	CHECK(strcmp(sm.view.air_dst_name, "P25 Ops") == 0);	// the called group by its contact's name, as DMR's
 	added_contact.id = 0;
 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
@@ -12295,6 +12432,11 @@ static void test_p25_rx(void)
 	far_tx = true;
 	run(600);
 	CHECK(sm.view.state == RS_RX && v->nac == 0x123 && v->src == 1002);
+#if CONFIG_LAST_HEARD
+	// The call of the other NAC above, not taken, isn't listed; this one is, over the first, which has ended
+	CHECK(last_heard_count(sm.lh) == 2 && sm.lh[0].id == 1002 && sm.lh[0].code == 0x123 && sm.lh[1].id == 1001 &&
+	      (sm.lh[1].flags & LAST_HEARD_LIVE) == 0);
+#endif
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(sm.view.state == RS_IDLE);
@@ -15251,6 +15393,10 @@ static void test_nxdn_rx(void)
 	CHECK(strcmp(sm.view.air_dst_name, "NX Ops") == 0);
 	added_contact.id = 0;
 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_NXDN && sm.lh[0].id == 2001 && sm.lh[0].dst == 20 &&
+	      sm.lh[0].code == 1 && sm.lh[0].flags == (LAST_HEARD_PLAYED | LAST_HEARD_LIVE));
+#endif
 	CHECK(dec_in_order >= 30);
 	nxdn_engine_tx_stop(&nfar);
 	// The call's counters are read when its release ends it: the framer stays locked a few frames after, and the
@@ -15292,6 +15438,11 @@ static void test_nxdn_rx(void)
 	nfar_tx = true;
 	run(600);
 	CHECK((v->flags & RADIO_NXDN_PLAYED) && v->src == 2002 && v->dst == 30);
+#if CONFIG_LAST_HEARD
+	// The call to group 20 moved nothing: its caller and group were listed, now without the played mark
+	CHECK(last_heard_count(sm.lh) == 2 && sm.lh[0].id == 2002 && sm.lh[0].dst == 30 && sm.lh[1].id == 2001 &&
+	      sm.lh[1].flags == 0);
+#endif
 	nxdn_engine_tx_stop(&nfar);
 	run(500);
 	nfar_stop();
@@ -16639,6 +16790,24 @@ static void test_ysf_wx(void)
 		run(10);
 	CHECK(sm.view.state != RS_TX && !hw.keyed);
 	CHECK(yfar.rx.stats.data_frames >= data0 + 4);		// header, FN 0, FN 1, terminator
+#if CONFIG_LAST_HEARD
+	// An answer from the node is data, not a call: nothing in Last heard
+	run(300);
+	ysf_wx_status();
+	run(300);
+	CHECK(last_heard_count(sm.lh) == 0);
+	// A rooms command transmits too: refused with an entry highlighted, and not left for the next PTT
+	last_heard_t row = { .mode = RADIO_MODE_YSF, .number = 3, .rx_hz = 446100000, .call = "N0RPT" };
+	bool row_new;
+	(void)last_heard_note(sm.lh, &row, false, now, &sm.lh_next, &row_new);
+	req2(RREQ_LH_ROW, 0, sm.lh[0].serial);
+	uint8_t refused = sm.view.ptt_refused_seq;
+	int keyed1 = hw.tx_calls;
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	run(100);
+	CHECK(hw.tx_calls == keyed1 && sm.view.state != RS_TX && sm.view.ptt_refused_seq == (uint8_t)(refused + 1));
+	req2(RREQ_LH_ROW, 0, 0);
+#endif
 	// heard as a data transmission: a call without voice, from our callsign
 	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && !strcmp(yfar.rx.call.src, "N0CALL"));
 
@@ -17926,6 +18095,11 @@ static void test_modem_voice_ysf(void)
 	run(1000);
 	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_YSF_PLAYED) && hw.led[LED_GREEN] && hw.audio);
 	CHECK(mv_begins == 1 && mv_ends == 0 && mv_frames >= 30);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_YSF && sm.lh[0].code == 12 &&
+	      sm.lh[0].call[0] != '\0' && strcmp(sm.lh[0].call, v->src) == 0 &&
+	      sm.lh[0].flags == (LAST_HEARD_LIVE | LAST_HEARD_PLAYED));
+#endif
 	ysf_engine_tx_stop(&yfar);
 	for (int i = 0; i < 100 && (sm.view.state != RS_IDLE || (v->flags & RADIO_YSF_RX)); i++)
 		run(5);
@@ -18341,6 +18515,11 @@ static void test_m17(void)
 	}
 	CHECK(played && pcm && aud.started);
 	CHECK(strcmp(sm.view.m17.src, "N1ABC") == 0 && strcmp(sm.view.m17.dst, "@ALL") == 0 && sm.view.m17.can == 5);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 1 && sm.lh[0].mode == RADIO_MODE_M17 && strcmp(sm.lh[0].call, "N1ABC") == 0 &&
+	      strcmp(sm.lh[0].to, "@ALL") == 0 && sm.lh[0].code == 5 &&
+	      (sm.lh[0].flags & ~LAST_HEARD_LIVE) == LAST_HEARD_PLAYED);
+#endif
 	run(400);
 	radio_m17_stats(&s1);
 	CHECK(s1.air.rx_calls == s0.air.rx_calls + 1 && s1.lsf_ok > s0.lsf_ok && s1.frames >= s0.frames + 38);
@@ -18371,6 +18550,10 @@ static void test_m17(void)
 	CHECK(s1.air.rx_calls == s0.air.rx_calls + 1 && s1.c2_frames == s0.c2_frames && sm.view.m17.deny == M17_DENY_CAN);
 	m17_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "m17.rx.deny=can\n") && strstr(buf, "m17.rx.can=7\n"));
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 2 && strcmp(sm.lh[0].call, "N2DEF") == 0 && sm.lh[0].code == 7 &&
+	      sm.lh[0].flags == 0);	// heard, not played
+#endif
 #if CONFIG_DMR
 	// Digital monitor (ADR 009 3.3): the monitor key latches every CAN at its release, the settings unchanged; the
 	// key again ends it
@@ -18397,6 +18580,13 @@ static void test_m17(void)
 	m17_far_call("N2DEF", "ALL", 5, 1u << 3, 20);
 	radio_m17_stats(&s1);
 	CHECK(s1.c2_frames == s0.c2_frames && sm.view.m17.deny == M17_DENY_ENC);
+#if CONFIG_LAST_HEARD
+	CHECK(last_heard_count(sm.lh) == 2 && strcmp(sm.lh[0].call, "N2DEF") == 0 && sm.lh[0].flags == LAST_HEARD_ENC);
+	// Voice at 1600 bit/s, which this radio doesn't decode, is not listed
+	uint32_t at = sm.lh[0].serial;
+	m17_far_call("N7DAT", "ALL", 5, 0x2u, 20);
+	CHECK(sm.view.m17.deny == M17_DENY_1600 && last_heard_count(sm.lh) == 2 && sm.lh[0].serial == at);
+#endif
 
 	// PTT: our callsign, the channel's CAN, to everyone (no destination), heard by a far M17 receiver; the voice is
 	// the encoder's, two Codec 2 frames a stream frame, and the transmitter goes off after EoT
@@ -18476,6 +18666,11 @@ static void test_m17(void)
 	m17_far_call("N3GHI", "M17-M17", 3, 0, 20);
 	radio_m17_stats(&s1);
 	CHECK(s1.c2_frames >= s0.c2_frames + 36 && sm.view.m17.deny == M17_DENY_NONE);
+#if CONFIG_LAST_HEARD
+	// On the VFO, to the destination it calls itself (a reflector): a group call
+	CHECK(strcmp(sm.lh[0].call, "N3GHI") == 0 && strcmp(sm.lh[0].to, "M17-M17") == 0 && sm.lh[0].number == 0 &&
+	      (sm.lh[0].flags & (LAST_HEARD_VFO | LAST_HEARD_PRIVATE)) == LAST_HEARD_VFO);
+#endif
 	m17_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "m17.set.can=3\n") && strstr(buf, "m17.set.dst=M17-M17\n") && strstr(buf, "m17.rx.dst=M17-M17\n"));
 	req(RREQ_VFO, 0);

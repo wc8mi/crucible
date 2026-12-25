@@ -159,7 +159,8 @@ The view counts the stops probed (`scan_probes`) and those with sync (`scan_sync
 (`scan_phase=hold`), then follows `scan_resume`; after the signal ends it waits `scan_delay_ms` (`resume`) and picks
 up again if the signal comes back. MONITOR held pauses the scan (`paused`).
 
-A zone scan keeps the channels it held on: at most `RADIO_SCAN_HEARD_MAX` (5), one
+With `CONFIG_LAST_HEARD` the scan draws the radio-wide list of 2.2b instead of this store, and `RSCAN_LAST_HEARD` takes the
+entry's serial number in `arg2`. Without it, a zone scan keeps the channels it held on: at most `RADIO_SCAN_HEARD_MAX` (5), one
 entry per channel record, the newest first (`radio/scan_heard.h`). The view carries their channel numbers
 (`radio_view_t.scan_heard`), and `radio_get_scan_heard()` copies one entry under a seqlock on the store, so the
 entries are not duplicated in BSS for every reader. An entry has the channel number and zone position, and the
@@ -349,7 +350,7 @@ the [feature matrix](../feature-matrix.md). Inspired by Yaesu FTM-200 PMG (Regul
 | Resting | Last view restored at power-on when Quick Watch had a filled slot (`SETTINGS_QW_ON`); else Channel. Empty pins fall back to Channel. Quick Watch live is a resting view: Hold Up/Down, Home key functions, long OK and the knob work there as on Channel Home |
 | Start | Entering Quick Watch starts its scan (stops dual watch); leaving stops the scan and restores the prior channel/VFO. Empty: Add channel row only, no scan. Backing out of a menu returns to Quick Watch live while the session is on |
 | Slot index | `quickwatch.at` is the slot of the tuned channel. It follows that channel when slots are swapped, set, cleared or loaded, or the codeplug is read again; the reply and skip slots move with a swap. The marker stays at its position |
-| PTT / Hold | PTT keeps `SCAN_QUICK`, tunes the marked slot, transmits, and does not restore the origin. The marker and the slots don't change while PTT is held or on air (2.2c); Up/Down works during a received call. After TX the mini-scan runs. A WIRES-X room command goes to the marked slot the same way. The slot is checked at the press against the slots and the codeplug as they are then (2, PTT names its channel). PTT and a room command do not key when no slot is filled, when the marked slot can't be tuned, while the picker or Last heard page is open, or when the marked slot is Missing (A6). Auto: marker follows the last real call (three-second guard after a hand move) except while a slot menu, picker or Last heard menu is open. Hold: marker stays until Release hold. Up/Down in the caller view steps from the tuned slot |
+| PTT / Hold | PTT keeps `SCAN_QUICK`, tunes the marked slot, transmits, and does not restore the origin. The marker and the slots don't change while PTT is held or on air (2.2c); Up/Down works during a received call. After TX the mini-scan runs. A WIRES-X room command goes to the marked slot the same way. The slot is checked at the press against the slots and the codeplug as they are then (2, PTT names its channel). PTT and a room command do not key when no slot is filled, when the marked slot can't be tuned, while the picker or Last heard page is open (with `CONFIG_LAST_HEARD` the page does not block PTT; a highlighted entry does, 2.2b), or when the marked slot is Missing (A6). Auto: marker follows the last real call (three-second guard after a hand move) except while a slot menu, picker or Last heard menu is open. Hold: marker stays until Release hold. Up/Down in the caller view steps from the tuned slot |
 | One pass | `radio_req_scan(RSCAN_QUICK_ONCE)` walks the filled slots once then stops |
 | Mini-scan after TX | After the user's TX: listen on the talk slot first; else one pass of the others; hold up to 5 s after idle (`QUICKWATCH_REPLY_HOLD_MS`), then resume Auto |
 | Skip | `RSCAN_NUISANCE` leaves the current slot out until Quick Watch stops |
@@ -358,9 +359,100 @@ the [feature matrix](../feature-matrix.md). Inspired by Yaesu FTM-200 PMG (Regul
 | Caller view | A held call stays on Quick Watch live with a five-position strip. The heard slot is wide; the PTT slot is underlined when it differs. Colour panels 150 px wide or wider show the caller large, a cycling detail line (about 2 s; only fields the mode provides; skip empty; one field does not cycle; a new call restarts at the first field), the slot name, and a live bar. No callsign: name or ID takes the large slot. AGC before-to-after shows whenever the mode has AGC and both readings exist, independent of Settings receive audio levels. FM shows stored channel CTCSS or DCS. 128×64 keeps the one-line activity block |
 | Power-off | While `SCAN_QUICK` runs, `persist()` stores the origin channel and VFOs, never the tuned slot. Boot restores that origin, then the UI starts Quick Watch when `SETTINGS_QW_ON` |
 | Signal bars | Style A twelve steps; 128×64 one line per filled slot; 160×128 class and larger (127 rows or more): two lines with three or fewer filled. Empty rows omitted. When a slot is free, Add channel follows the filled slots, including on 128×64 |
-| Last heard | Shared `scan_heard` store. Tall (≥200 px): list under the slots. 128×64: a second page below the last row. The marker owns Up/Down; Down past the last filled row (or Add) enters Last heard; Back or Up from its top returns. OK on a slot opens the slot menu. OK on a Last heard entry: Talk here stays in Quick Watch and tunes that channel, including a channel that is in no slot. Pin to slot N when a slot is free. 160×128 class (127 to 199 rows): one Heard line for the newest call when the rows leave room for it. 160×120: bars and the PTT line; the Heard line is left out. |
+| Last heard | Shared `scan_heard` store. Tall (≥200 px): list under the slots. 128×64: a second page below the last row. The marker owns Up/Down; Down past the last filled row (or Add) enters Last heard; Back or Up from its top returns. With `CONFIG_LAST_HEARD`, every display size opens the shared page (2.2b) there, only Back returns, and the menu of a highlighted entry (the context key, or a long OK without one) has Talk here and Pin. OK on a slot opens the slot menu. OK on a Last heard entry: Talk here stays in Quick Watch and tunes that channel, including a channel that is in no slot. Pin to slot N when a slot is free. 160×128 class (127 to 199 rows): one Heard line for the newest call when the rows leave room for it. 160×120: bars and the PTT line; the Heard line is left out. |
 | Satellite | Choosing Satellite from the pick list leaves Quick Watch and stops the scan. Leaving Satellite returns to the view the operator came from; Quick Watch starts the scan again when a slot is filled |
 | Persist | `CODEPLUG_KEY_QUICKWATCH` (5 × 8-byte slots at fixed offsets; old dense records read as slots 1..N). Zone editor pin row and the Pin key save it. Signal memory is runtime only |
+
+### 2.2b Last heard (CONFIG_LAST_HEARD)
+
+One list for the whole radio of the last 20 calls it decoded, newest first, whatever channel, zone, mode or scan they
+came on. The design and its later stages are in [last-heard-plan.md](../crucible/last-heard-plan.md) and
+[ADR 015](../crucible/adr/015-views-and-quick-watch-slots.md), Amendment 2. Which boards have it is in the
+[feature matrix](../feature-matrix.md). Off, Home's stations, the scan list and Quick Watch keep `scan_heard` and the
+behavior in 2 and 2.2a.
+
+The store is `core/radio/last_heard.c`, written by the radio task alone. Other tasks copy one entry at a time with
+`radio_get_last_heard()` (a seqlock); `radio_view_t.lh_rev` counts the changes. It is in RAM, 60 bytes an entry at most,
+and empty after power-off. No channel, zone, mode or scan change clears it, and nothing filters it.
+
+| Recorded | When | One entry per |
+|---|---|---|
+| DMR | The caller and the destination are decoded, played or not | Caller, destination, group or private, timeslot |
+| P25, NXDN | The same | Caller, destination, group or private |
+| YSF | The callsign is decoded | Callsign, DG-ID |
+| M17 | The caller and the destination are decoded | Callsign, destination |
+| FM channel | The channel's tone matches, or the squelch is open for 1 s with no tone set. With the squelch held open (monitor), only a matching tone counts | Channel |
+| FM VFO | The same | VFO A or B, and the frequency |
+
+A repeated call refreshes its entry (channel, code, time) and moves it to the top with the same serial number. The
+21st entry drops the oldest. The color code, NAC, RAN and CAN are not part of the key. An encrypted call carries `ENC`.
+A DMR call joined late can give its caller before the receiver has found the timeslot and the color code. The entry
+leaves them out until they are decoded and never takes them from the channel. If the timeslot then shows that an older
+entry is the same call, the two become one entry with the older serial number, and a highlight on either stays on it.
+Not recorded: AM and broadcast reception, YSF data and WIRES-X status, M17 streams the radio refuses, DMR data, APRS,
+the radio's own ID come back through a repeater, satellite sessions, and hotspot or repeater operation.
+
+| Where the list shows | What is drawn |
+|---|---|
+| The page (`last-heard`) | All 20, scrolled. Opened from the main menu, the **Last heard** key function (`KEYFN_LAST_HEARD` 45, `ACT_LAST_HEARD` 69; no default key), Hold Up/Down set to Last heard (`UI_HOLD_UPDOWN_LAST_HEARD`; not the default), OK on the scan's list, or Down past the last row of Quick Watch |
+| Home | The newest entries that fit, on every channel but AM and broadcast ones. No highlight. A 128×64 display keeps its one line |
+| Scan, Last caller display | The same list. Up and Down highlight; OK on a highlighted entry stops the scan on its channel when that channel is in the zone scanned (an error beep if it is not, and the scan goes on); OK with no highlight opens the page |
+| Quick Watch | The entries that fit under the slots on a tall display, one Heard line at 160×128. No highlight |
+
+A row has two lines where four lines of text fit, else one: the place in the zone (or `VFO`), the caller and the age,
+then the mode, the group and the mode's codes. FM shows the channel's name in place of a caller. A database name is read by the
+UI's caller job, one at a time; the row shows the ID until it arrives.
+
+**The highlight.** Opening, viewing or closing the list changes nothing: PTT works as on the view it was opened from.
+The first Up, Down or knob step highlights the newest entry (`radio_req_last_heard_row`, the entry's serial). The
+highlight stays on its entry when a new call reorders the list, and keeps the channel and target shown when it was
+highlighted. It never changes the channel. It ends when the list is left, 30 s (`RADIO_LH_ROW_MS`) after the last key,
+transmission, or call from that caller or to that group, when its entry is dropped, or when a call takes the scan's
+screen. After a highlight that ended by itself, PTT is refused for 1 s (`RADIO_LH_GONE_MS`).
+
+The radio core owns the highlight, because PTT acts on the core's. Each request carries a number, and the core returns
+the number of the last one it handled (`lh_ack`) with the highlight it has (`lh_row`), whether it took the request or
+not. Once its last request is answered, the UI shows `lh_row`, so what is highlighted on the screen is what PTT acts on.
+While PTT is held or the radio transmits, and until the end of the transmission's tail, a move is refused with the
+messages of 2.2c and the highlight stays; Back still ends it. Under dual watch, "this channel" is the selected channel of the pair, not the one the receiver is on at
+that moment.
+
+A PA level calibration has the PTT key to itself. Starting one, or storing its values, ends the highlight and drops a
+press that waits for keys. The rules below don't apply to its presses, and no highlight can be set until it is over. While
+it transmits or stores, the list is not updated.
+
+**PTT with an entry highlighted is always refused**, whatever the entry. (Stage 2 adds OK to go to the entry's channel
+and PTT to its talkgroup.) The reason is in the bottom line before PTT is pressed, and in the message after:
+
+| `RADIO_PTTR_*` | Text | The entry |
+|---|---|---|
+| `CHANGED` | Channel changed | Its channel is gone, or has another frequency or mode |
+| `PRIVATE` | Private call | A private call |
+| `ALL_CALL` | All call: no reply | DMR 16777215, P25 and NXDN 65535 |
+| `NO_TARGET` | No target to reply to | No group to answer |
+| `TUNE` | Other channel | Heard on another channel than the one PTT talks on |
+| `HERE` | Press Back first | Heard on this channel |
+| `TIMEOUT` | Row timed out | The highlight has just ended by itself |
+| `KEYS` | Press PTT again | See below |
+
+The check comes before APRS, roaming, scan, dual watch or Quick Watch is stopped and before anything is tuned, so a refused
+press changes nothing. It covers the PTT key, host PTT, the 1750 Hz keys and WIRES-X requests. VOX stays silent on a
+highlighted entry. An emergency is never refused; it ends the highlight.
+
+**Key order.** PTT goes straight to the radio task, and the keys before it wait for the UI task. The input task
+numbers each key event it queues (`core/radio/key_order.c`). It queues and numbers an event in one step for the other
+tasks, and the counts are one 32-bit word, so a press from any task (the PTT key, host PTT, VOX) sees either both or
+neither. PTT is the last event of its scan of the keys, after the knob and the other keys. A PTT press carries the
+number of the last event, and the UI reports a number as done after the requests it caused (`RREQ_KEYS_DONE`). The radio
+core holds a press until its number is done. With no key waiting there is no delay. Released while held: nothing is
+transmitted. After 500 ms (`RADIO_KEY_WAIT_MS`), or when the queue lost a key or a knob step has not reached it yet, the
+press is refused with `KEYS`. The rule covers every key on every screen, so Up and then a quick PTT also talks on the new
+channel. An emergency does not wait.
+
+While a press waits, only the requests of the earlier keys move the channel. Scan, roaming, the return from a one-shot
+channel and a codeplug reload wait with it. A DMR reply window that opens or closes during the wait, on a channel that
+stays the same, would change who the press answers, so the press is refused with `KEYS`. The debug link's `scan` view section shows the highlight, the refusals, the longest
+wait and the newest entries ([debuglink.md](debuglink.md)).
 
 ### 2.2c Channel and talk target while PTT is held or on air
 
@@ -374,7 +466,7 @@ satellite requests, which `radio_task.c` handles, use the same check.
 
 | `radio_view_t.locked` | When |
 |---|---|
-| `RADIO_LOCK_PTT` | The radio's PTT or the host's is down, also when the press was refused or has timed out. It ends with the release |
+| `RADIO_LOCK_PTT` | The radio's PTT or the host's is down, also when the press was refused (a highlighted entry or `KEYS` of 2.2b too) or has timed out. A press that still waits for the keys before it (2.2b) doesn't lock yet, so those keys' requests are taken. It ends with the release |
 | `RADIO_LOCK_TX` | The radio transmits and no PTT is down: a tail, VOX, a tone burst, a data burst, an APRS beacon on air. It ends with the transmission |
 | `RADIO_LOCK_NONE` | Otherwise. A refused VOX, tone burst or emergency press holds no key and doesn't lock |
 

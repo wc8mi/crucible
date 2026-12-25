@@ -70,6 +70,13 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "caller_database_dual_p25", "p25 dlvfo:438800000 dlmode:p25 p25names:on callerdb:on quick 7 tune:a p25rx:9991234,7" },
 #endif
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
+#if CONFIG_LAST_HEARD
+#define LH_CALLS	"callerdb:on call:9995678,91,g wait:60000 call:9990042,0,p wait:60000 dlpos:4 fmrx fmrxend wait:60000 dlpos:3 call:9991234,91,g wait:60000 call:9991236,3100,g wait:11000 "
+	{ "last_heard", LH_CALLS "lhkey" },
+	{ "last_heard_row", LH_CALLS "lhkey down down" },
+	{ "last_heard_refused", LH_CALLS "lhkey down down down ptt" },
+	{ "last_heard_empty", "lhkey" },
+#endif
 	{ "home_heard", "callerdb:on call:9995678,91,g wait:60000 call:9990042,0,p wait:60000 call:9991234,91,g wait:11000" },
 	{ "home_reply", "call:9991234,91,g" },
 	// ADR 010: a talkgroup chosen for now (D2, the arrow inverted); a call PTT does not answer (D3, its talkgroup
@@ -424,6 +431,9 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_rx_private", "rx:9998765,0,p" },
 	{ "w_reply", "call:9999999,16776415,g" },
 	{ "w_lastheard", "call:9999999,16776415,g wait:11000" },
+#if CONFIG_LAST_HEARD
+	{ "w_last_heard", "lhfill lhkey down down" },
+#endif
 	{ "w_lastheard_unknown", "call:9991999,16776414,g wait:11000" },
 	{ "w_status_marks", "msg:9999999," LONG_MSG " msg:9998765,OK wait:9000 quick 5 6 back " MK_SCAN " power:3 "
 		"battery:5 long:quick" },

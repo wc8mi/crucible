@@ -17,6 +17,7 @@
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"
+#include "ui_last_heard.h"
 #include "aprs/aprs_fmt.h"
 #include "position/maidenhead.h"
 #include "font.h"
@@ -199,11 +200,14 @@ enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_C
 #if CONFIG_QUICK_WATCH
        HUB_VIEW,	// last so Settings and APRS heard digit paths stay put
 #endif
+#if CONFIG_LAST_HEARD
+       HUB_LAST_HEARD,	// ... and after View for the same reason
+#endif
        };
 // APRS's stations heard, two keys from Home: a screen used in the field is at most three levels deep, and its own
 // under Tools > APRS is four
 #define HUB_HAS_HEARD	(CONFIG_MENU_GRID && CONFIG_APRS && CONFIG_APRS_RX)
-#define HUB_BASE_ROWS	(7 + CONFIG_QUICK_WATCH)	// without Last caller / APRS heard
+#define HUB_BASE_ROWS	(7 + CONFIG_QUICK_WATCH + CONFIG_LAST_HEARD)	// without Last caller / APRS heard
 
 static bool hub_has_last(void)
 {
@@ -218,8 +222,8 @@ static uint16_t hub_count(void)
 static uint8_t hub_entry(uint16_t i)
 {
 	uint8_t e = (uint8_t)(hub_has_last() ? i : i + 1u);
-#if CONFIG_QUICK_WATCH
-	// APRS heard is optional: skip its enum hole so View still follows Settings
+#if CONFIG_QUICK_WATCH || CONFIG_LAST_HEARD
+	// APRS heard is optional: skip its enum hole so the rows after it still follow Settings
 	if (!HUB_HAS_HEARD && e >= HUB_HEARD)
 		e++;
 #endif
@@ -236,11 +240,19 @@ static void hub_item(uint16_t i, ui_item_t *it)
 #if CONFIG_QUICK_WATCH
 		TRN(VIEW_TITLE, "View"),
 #endif
+#if CONFIG_LAST_HEARD
+		TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
+#endif
 		};
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	// Last caller is not on the keypad of a radio with digits; as a tile it has the place of the 9
 	item_num(it, e == HUB_LAST_CALLER && CONFIG_MENU_GRID ? 9u : e);
+#if CONFIG_LAST_HEARD
+	if (e == HUB_LAST_HEARD)
+		ITEM_ICON(it, MENU_ICON_LAST_CALLER);
+	else
+#endif
 	ITEM_ICON(it, e == HUB_HEARD ? MENU_ICON_APRS : MENU_ICON_LAST_CALLER + e);	// the others in the same order
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
@@ -266,6 +278,9 @@ static void hub_select(uint16_t i, bool hold)
 				       SCR_TOOLS, SCR_SETTINGS, SCR_APRS_HEARD,
 #if CONFIG_QUICK_WATCH
 				       SCR_VIEW,
+#endif
+#if CONFIG_LAST_HEARD
+				       SCR_LAST_HEARD,
 #endif
 				       };
 	(void)hold;
@@ -8694,6 +8709,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 	KEYFN_PIN_QUICK_WATCH,
 	KEYFN_VIEW,
 #endif
+#if CONFIG_LAST_HEARD
+	KEYFN_LAST_HEARD,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_MONITOR_HOLD, "Monitor (hold)"),
@@ -8746,6 +8764,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 	TRN(KEYFN_VALUE_PIN_QUICK_WATCH, "Pin to Quick Watch"),
 	TRN(KEYFN_VALUE_VIEW, "View"),
 #endif
+#if CONFIG_LAST_HEARD
+	TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -8789,6 +8810,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 	KEYFN_QUICK_WATCH,
 	KEYFN_PIN_QUICK_WATCH,
 	KEYFN_VIEW,
+#endif
+#if CONFIG_LAST_HEARD
+	KEYFN_LAST_HEARD,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -8840,6 +8864,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 	TRN(KEYFN_VALUE_PIN_QUICK_WATCH, "Pin to Quick Watch"),
 	TRN(KEYFN_VALUE_VIEW, "View"),
 #endif
+#if CONFIG_LAST_HEARD
+	TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
+#endif
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -8851,11 +8878,17 @@ static const int16_t v_hold_updown[] = { UI_HOLD_UPDOWN_SCAN, UI_HOLD_UPDOWN_FAS
 #if CONFIG_QUICK_WATCH
 					 UI_HOLD_UPDOWN_QUICK_WATCH,
 #endif
+#if CONFIG_LAST_HEARD
+					 UI_HOLD_UPDOWN_LAST_HEARD,
+#endif
 };
 static const tr_id_t n_hold_updown[] = { TRN(WORD_SCAN, "Scan"), TRN(SET_VALUE_HOLD_FAST_STEP, "Fast step"),
 	TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 #if CONFIG_QUICK_WATCH
 	TRN(KEYFN_VALUE_QUICK_WATCH, "Quick Watch"),
+#endif
+#if CONFIG_LAST_HEARD
+	TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
 #endif
 };
 #endif
@@ -11897,12 +11930,20 @@ static void scan_item(uint16_t i, ui_item_t *it)
 	item_num(it, (uint16_t)(i + 1u));
 	if (i == 2)
 		it->flags |= UI_ITEM_DIM;
-#if CONFIG_SCAN
+#if CONFIG_LAST_HEARD
+	if (i == 3 && ui_lh_count() == 0)
+		it->flags |= UI_ITEM_DIM;
+#elif CONFIG_SCAN
 	if (i == 3 && ui_view()->scan_heard[0] == 0)
 		it->flags |= UI_ITEM_DIM;
 #endif
 }
 
+#if CONFIG_LAST_HEARD
+#define SCAN_HEARD_ANY()	(ui_lh_count() != 0)
+#else
+#define SCAN_HEARD_ANY()	(ui_view()->scan_heard[0] != 0)
+#endif
 static void scan_select(uint16_t i, bool hold)
 {
 	(void)hold;
@@ -11918,7 +11959,7 @@ static void scan_select(uint16_t i, bool hold)
 	} else if (i == 2) {
 		ui_toast(TR(SCAN_TOAST_LISTS_USE_QDMR, "Edit scan lists in qdmr"));
 #if CONFIG_SCAN
-	} else if (ui_view()->scan == SCAN_ZONE && ui_view()->scan_heard[0] != 0) {
+	} else if (ui_view()->scan == SCAN_ZONE && SCAN_HEARD_ANY()) {
 		ui_svc_scan_last_heard(0);
 		ui_go_home();
 	} else {
@@ -12229,10 +12270,13 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_QUICKWATCH_MENU] = &ui_quickwatch_menu_screen,
 	[SCR_QUICKWATCH_ZONE] = &ui_quickwatch_zone_screen,
 	[SCR_QUICKWATCH_CH] = &ui_quickwatch_ch_screen,
-#if GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
+#if CONFIG_LAST_HEARD || GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
 	[SCR_QUICKWATCH_LH] = &ui_quickwatch_lh_screen,
 #endif
 	[SCR_VIEW] = &ui_view_screen,
+#endif
+#if CONFIG_LAST_HEARD
+	[SCR_LAST_HEARD] = &ui_last_heard_screen,
 #endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Logical input: polls board.input, applies the board key map, produces actions with gestures
 #ifndef CORE_INPUT_H
 #define CORE_INPUT_H
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "hal_input.h"
 
 #define INPUT_LONG_MS		600
@@ -16,6 +18,10 @@ void input_start(void);
 bool input_next(input_event_t *ev, uint32_t wait_ms);
 // An event is waiting (the UI leaves a redraw for after it)
 bool input_pending(void);
+#if CONFIG_LAST_HEARD
+// Key events taken from the queue since power on, PTT's own not among them (core/radio/key_order.h)
+uint16_t input_keys_taken(void);
+#endif
 // Milliseconds since the last key or encoder activity (backlight time-out)
 uint32_t input_idle_ms(void);
 // Monotonic count of new key presses, encoder detents, and host wake events (backlight early-sleep wake detection)

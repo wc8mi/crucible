@@ -389,6 +389,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_REF_TRIM_VHF:
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
 	case UI_SET_HOLD_UPDOWN:
+#if CONFIG_LAST_HEARD
+		if (SETTINGS_FIELD(scan_last_caller) & SETTINGS_HOLD_LAST_HEARD)
+			return UI_HOLD_UPDOWN_LAST_HEARD;
+#endif
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 #if CONFIG_KEY_ASSIGN
 	case UI_SET_MIC_UPDOWN_REV:
@@ -1035,7 +1039,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			if (value >= UI_THEME_PACK_BASE && value < UI_THEME_PACK_BASE + theme_pack_count())
 				pack = (unsigned)(value - UI_THEME_PACK_BASE) + 1u;
 #endif
-			st->scan_last_caller = (uint8_t)((st->scan_last_caller & SETTINGS_SCAN_LAST_CALLER) |
+			st->scan_last_caller = (uint8_t)((st->scan_last_caller &
+							  (SETTINGS_SCAN_LAST_CALLER | SETTINGS_HOLD_LAST_HEARD)) |
 							 (pack << SETTINGS_THEME_PACK_SHIFT));
 			// a pack entry stores Dark beside it: what the radio shows while the pack is missing
 			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | (pack != 0u ? UI_THEME_DARK : clamp16(value, 0, 3)));
@@ -1117,9 +1122,18 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_QUICK_WATCH
 		max = (int32_t)SETTINGS_HOLD_UPDOWN_QUICK_WATCH;
 #endif
+#if CONFIG_LAST_HEARD
+		bool last_heard = value == UI_HOLD_UPDOWN_LAST_HEARD;
+		if (last_heard)
+			value = UI_HOLD_UPDOWN_NOTHING;	// what trim_flags say meanwhile
+#endif
 		if (value < 0 || value > max)
 			return false;
 		st = settings_begin();
+#if CONFIG_LAST_HEARD
+		st->scan_last_caller = (uint8_t)(last_heard ? st->scan_last_caller | SETTINGS_HOLD_LAST_HEARD :
+							      st->scan_last_caller & ~SETTINGS_HOLD_LAST_HEARD);
+#endif
 		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
 					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
 		settings_end(hal_millis());

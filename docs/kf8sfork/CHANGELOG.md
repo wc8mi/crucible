@@ -11,6 +11,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Last heard: one list for the whole radio (Stage 1).** The last 20 calls the radio decoded, whatever channel, zone
+  or mode they came on, one entry for each caller and talkgroup. The list has its own page (at the end of the main
+  menu, on a key set to **Last heard**, or on **Hold Up/Down**), and Home, the scan and Quick Watch show its newest
+  entries. Changing the channel or zone never clears it. PTT on a highlighted call does not transmit and shows why; a
+  later stage adds talking to that call. PTT pressed right after another key now waits up to half a second for that key's
+  action. The DM-1701 and MD-UV380 images leave out the Crash log screen, and the DM-1701 image leaves out the debug
+  link's task stacks view, so that the list fits. Not on the AnyTone radios. Host-tested; untested on a radio
+  ([radio-features.md](../spec/radio-features.md) 2.2b).
 - **PTT during a scan, Quick Watch or dual watch.** PTT transmits on the channel the screen names for it, or the radio
   beeps and does not transmit. Before, a press right after a codeplug change or a slot change could go out on another
   channel. The same check now runs when PTT is pressed again during the roger beep, the ID or the tail, over VOX or a

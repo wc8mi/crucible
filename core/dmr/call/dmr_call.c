@@ -91,7 +91,6 @@ static struct {
 	uint8_t rx;
 	uint8_t call_lc[DMR_LC_BYTES];
 	int8_t call_ts;
-	bool rx_cc_known;	// view.rx_cc came from a burst that carries a color code (not burst A)
 	bool have_index;
 	bool last_index_from_voice;
 	bool last_voice_batched;	// the last two bursts share a delivery timestamp
@@ -766,8 +765,8 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	}
 	s.pi_pending = false;
 	// The call's color code and slot as far as this burst tells them; rx_burst fills in the rest from the next ones
-	s.rx_cc_known = cc_known(b);
-	s.view.rx_cc = s.rx_cc_known ? b->cc : s.cfg.cc;
+	s.view.rx_cc_known = cc_known(b);
+	s.view.rx_cc = s.view.rx_cc_known ? b->cc : s.cfg.cc;
 	s.view.rx_ts = ts_known(b) ? (uint8_t)b->ts : 0;
 
 	s.rx = rx_accept(&l, now) ? RXC_PLAY : RXC_OTHER;
@@ -1441,8 +1440,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	}
 	// The call's color code and slot when the burst that started it (a late entry at A, simplex) didn't give them
 	if (s.rx != RXC_NONE && b->kind == DMR_BURST_VOICE) {
-		if (!s.rx_cc_known && cc_known(b)) {
-			s.rx_cc_known = true;
+		if (!s.view.rx_cc_known && cc_known(b)) {
+			s.view.rx_cc_known = true;
 			s.view.rx_cc = b->cc;
 			s.dirty = true;
 		}
@@ -2534,7 +2533,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	// still on the channel's slot and code is reported again. Only a known slot (rx_ts): a direct mode label can be a
 	// guess, and nothing drops such a call after the change, so ending it would only cut it and join it again
 	bool slot_left = !s.cfg.listen.both_ts && s.view.rx_ts != 0 && s.view.rx_ts != s.cfg.ts && !sfr_user();
-	bool cc_left = !s.cfg.listen.any_cc && s.rx_cc_known && s.view.rx_cc != s.cfg.cc &&
+	bool cc_left = !s.cfg.listen.any_cc && s.view.rx_cc_known && s.view.rx_cc != s.cfg.cc &&
 		       !(sfr_user() && s.cfg.cc2 >= 0 && s.view.rx_cc == s.cfg.cc2);
 	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && (slot_left || cc_left);
 	if (narrowed)

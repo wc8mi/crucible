@@ -183,7 +183,7 @@ msgctxt "TALK_TOAST_DEFAULT_NOW"
 msgid "Default now: "
 msgstr "Par défaut: "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_app.c core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
 msgid "No calls heard yet"
 msgstr "Aucun appel reçu"
@@ -1888,6 +1888,66 @@ msgctxt "GRID_LABEL_SFR"
 msgid "Repeater"
 msgstr "Relais"
 
+#: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_PRIVATE"
+msgid "Private"
+msgstr "Privé"
+
+#: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "Tous"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
+msgid "Other channel"
+msgstr "Autre canal"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_BACK_FIRST"
+msgid "Press Back first"
+msgstr "Retour d'abord"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_PRIVATE"
+msgid "Private call"
+msgstr "Appel privé"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_ALL_CALL"
+msgid "All call: no reply"
+msgstr "À tous : pas de réponse"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_NO_TARGET"
+msgid "No target to reply to"
+msgstr "Aucune destination"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_CHANGED"
+msgid "Channel changed"
+msgstr "Canal changé"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_TIMEOUT"
+msgid "Row timed out"
+msgstr "Sélection expirée"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_KEYS"
+msgid "Press PTT again"
+msgstr "Appuyez encore PTT"
+
+#: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "Dernière réception"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_HINT_PICK"
+msgid "Up/Down pick  Back"
+msgstr "Haut/Bas choix  Ret"
+
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
 msgid "More"
@@ -2262,11 +2322,6 @@ msgstr "OK choix  #+  Ret"
 msgctxt "CALL_VALUE_TO_YOU"
 msgid "To you"
 msgstr "Pour vous"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_PRIVATE"
-msgid "Private"
-msgstr "Privé"
 
 #: core/ui/ui_menus.c
 msgctxt "RECENT_HINT"
@@ -2862,11 +2917,6 @@ msgstr "{2 (contact : 1)|2 (ct : 1)}"
 msgctxt "VALUE_RAN_ONLY"
 msgid "RAN only"
 msgstr "RAN seul"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "Tous"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
@@ -6373,11 +6423,6 @@ msgctxt "QUICKWATCH_HEARD_PREFIX"
 msgid "Heard"
 msgstr "Entendu"
 
-#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
-msgctxt "SCAN_LABEL_LAST_HEARD"
-msgid "Last heard"
-msgstr "Dernière réception"
-
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LH"
 msgid "OK menu  Up slots"
@@ -7787,6 +7832,11 @@ msgstr "Direct"
 msgctxt "SCAN_HINT_OK_GO"
 msgid "OK Go  Back stop"
 msgstr "OK Aller  Ret stop"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN"
+msgid "OK List  Back stop"
+msgstr "OK Liste  Ret stop"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"

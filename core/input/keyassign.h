@@ -71,6 +71,7 @@ typedef enum {
 	KEYFN_QUICK_WATCH,	// Quick Watch ↔ Channel view (CONFIG_QUICK_WATCH)
 	KEYFN_PIN_QUICK_WATCH,	// Pin this channel to Quick Watch (CONFIG_QUICK_WATCH); unpin is the slot menu
 	KEYFN_VIEW,		// View pick list (CONFIG_QUICK_WATCH)
+	KEYFN_LAST_HEARD,	// the Last heard list (CONFIG_LAST_HEARD)
 	KEYFN_COUNT
 } keyfn_t;
 

@@ -1610,7 +1610,7 @@ static void test_settings_scan_display(void)
 	record.scan_last_caller = (uint8_t)(1u | (11u << SETTINGS_THEME_PACK_SHIFT) | 0x0Eu);
 	boot_audio_record(&record, CURRENT_SETTINGS_BYTES);
 	settings_read(&loaded);
-	CHECK(loaded.scan_last_caller == 1);
+	CHECK(loaded.scan_last_caller == (1u | (CONFIG_LAST_HEARD ? SETTINGS_HOLD_LAST_HEARD : 0u)));
 
 	record.scan_last_caller = 1;
 	boot_audio_record(&record, offsetof(settings_t, scan_last_caller));
@@ -2204,6 +2204,16 @@ static void test_settings_hold_updown(void)
 	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
 	settings_read(&s);
 	CHECK(s.trim_flags == SETTINGS_TRIM_VHF);
+
+	// Last heard: a bit of its own (scan_last_caller), kept by a build with the list and read 0 by one without, where the
+	// choice under it stands
+	own.trim_flags = SETTINGS_TRIM_VHF | (SETTINGS_HOLD_UPDOWN_NOTHING << SETTINGS_HOLD_UPDOWN_SHIFT);
+	own.scan_last_caller |= SETTINGS_HOLD_LAST_HEARD;
+	boot_audio_record(&own, CURRENT_SETTINGS_BYTES);
+	settings_read(&s);
+	CHECK(!!(s.scan_last_caller & SETTINGS_HOLD_LAST_HEARD) == !!CONFIG_LAST_HEARD);
+	CHECK((s.scan_last_caller | SETTINGS_HOLD_LAST_HEARD) == own.scan_last_caller);
+	CHECK(settings_hold_updown_of(s.trim_flags) == SETTINGS_HOLD_UPDOWN_NOTHING);
 	CHECK(sim_flash_violations() == 0);
 }
 
