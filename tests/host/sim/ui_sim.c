@@ -2548,7 +2548,7 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 
 bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 {
-	if (key != CODEPLUG_KEY_QUICKWATCH || value == NULL || len == 0 || len > SIM_QW_KV_MAX)
+	if (sim_codeplug_unread || key != CODEPLUG_KEY_QUICKWATCH || value == NULL || len == 0 || len > SIM_QW_KV_MAX)
 		return false;
 	memcpy(sim_qw_kv, value, len);
 	sim_qw_kv_len = len;
@@ -2557,7 +2557,7 @@ bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
 
 bool codeplug_kv_remove(uint16_t key)
 {
-	if (key != CODEPLUG_KEY_QUICKWATCH)
+	if (sim_codeplug_unread || key != CODEPLUG_KEY_QUICKWATCH)
 		return false;
 	sim_qw_kv_len = 0;
 	return true;

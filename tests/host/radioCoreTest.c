@@ -10445,6 +10445,28 @@ static void test_ui_unread(void)
 	CHECK(n_ev == 0 && !strcmp(cp_boot[0], "New") && !strcmp(cp_boot[1], "Two"));
 	cp_boot[0][0] = cp_boot[1][0] = '\0';
 
+#if CONFIG_NXDN
+	// The mode's own unit ID taken away: not done while the record can't be read
+	sim_codeplug_unread = true;
+	CHECK(ui_svc_set_nxdn_unit_id(0));
+	storage_job_poll();
+	CHECK(refused());
+	sim_codeplug_unread = false;
+	CHECK(ui_svc_set_nxdn_unit_id(0));
+	storage_job_poll();
+	CHECK(n_ev == 0);
+#endif
+#if CONFIG_P25
+	sim_codeplug_unread = true;
+	CHECK(ui_svc_set_p25_unit_id(0));
+	storage_job_poll();
+	CHECK(refused());
+	sim_codeplug_unread = false;
+	CHECK(ui_svc_set_p25_unit_id(0));
+	storage_job_poll();
+	CHECK(n_ev == 0);
+#endif
+
 	// Side keys: the other keys' slots would be written back empty
 	uint16_t slots[CODEPLUG_QUICK_KEYS];
 	cp_quick[0] = KEYASSIGN_MARKER;

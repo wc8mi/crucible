@@ -63,10 +63,11 @@ static void qw_persist_local(void)
 	uint16_t n = quickwatch_pack(&qw, rec, sizeof rec);
 	if (n == 0)
 		return;
-	if (qw.count == 0)
-		(void)codeplug_kv_remove(CODEPLUG_KEY_QUICKWATCH);
-	else
-		(void)codeplug_kv_set(CODEPLUG_KEY_QUICKWATCH, rec, n);
+	uint32_t faults = codeplug_read_faults();
+	bool ok = qw.count == 0 ? codeplug_kv_remove(CODEPLUG_KEY_QUICKWATCH) :
+				  codeplug_kv_set(CODEPLUG_KEY_QUICKWATCH, rec, n);
+	if (!ok && codeplug_read_faults() != faults)
+		ui_svc_save_refused();
 }
 
 void ui_quickwatch_boot(void)

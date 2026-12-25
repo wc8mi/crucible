@@ -1475,6 +1475,8 @@ static const flow_t flows[] = {
 	  "screen=quickwatch-zone tx=0", 1, false },
 	{ "U Quick Watch: a list not read isn't replaced", "keyfn:0,43 qwunread", "qwpin wait:100",
 	  "toast=Couldn't_save:_try_again", 1, false },
+	{ "U Quick Watch: a pin not saved says so", "keyfn:0,43 unread:1", "qwpin wait:100",
+	  "toast=Couldn't_save:_try_again", 1, false },
 	{ "U Quick Watch: works again", "keyfn:0,43 qwunread qwpin", "qwpin", "toast=Pinned", 1, false },
 	{ "11 Quick Watch Hold here from the slot menu", "keyfn:0,43 qwpin qwkey ok", "ok",
 	  "screen=quickwatch-live shows=HOLD scanning=1", 1, false },

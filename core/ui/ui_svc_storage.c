@@ -2605,7 +2605,7 @@ void ui_svc_name_get(uint8_t which, char out[17])
 		out[0] = '\0';
 }
 
-#if CONFIG_YSF || CONFIG_M17
+#if CONFIG_YSF || CONFIG_M17 || CONFIG_NXDN || CONFIG_P25
 // A mode's record gone, or it was never there: not when it can't be read
 static bool kv_clear(uint16_t key)
 {
@@ -2750,13 +2750,13 @@ static void nxdn_unit_job(void *ctx)
 	(void)ctx;
 	uint8_t rec[NXDN_CP_RADIO_LEN];
 	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN);
-	bool ok = true;
+	bool ok;
 
 	if (job.id != 0u) {
 		nxdn_unit_id_encode((uint16_t)job.id, rec);
 		ok = codeplug_kv_set(key, rec, sizeof rec);
 	} else {
-		codeplug_kv_remove(key);	// the DMR ID's again
+		ok = kv_clear(key);	// the DMR ID's again
 	}
 	if (!ok)
 		save_failed(cp_write_text());
@@ -2782,13 +2782,13 @@ static void p25_unit_job(void *ctx)
 	(void)ctx;
 	uint8_t rec[P25_CP_RADIO_LEN];
 	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_P25);
-	bool ok = true;
+	bool ok;
 
 	if (job.id != 0u) {
 		p25_unit_id_encode(job.id, rec);
 		ok = codeplug_kv_set(key, rec, sizeof rec);
 	} else {
-		codeplug_kv_remove(key);	// the DMR ID's again
+		ok = kv_clear(key);	// the DMR ID's again
 	}
 	if (!ok)
 		save_failed(cp_write_text());
