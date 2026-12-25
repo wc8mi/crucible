@@ -383,11 +383,11 @@ def serial_with(monkeypatch, wired, answers):
 
 
 @pytest.mark.parametrize("observe", [True, False])
-def test_a_ping_that_raises_oserror_closes_the_port_and_keeps_the_error(wired, monkeypatch, observe):
+def test_a_ping_that_raises_oserror_closes_the_port_and_is_no_radio(wired, monkeypatch, observe):
     serial_with(monkeypatch, wired, {D.PING: ["oserror"]})
     cfg = Config()
     fixture = H.observer_link if observe else H.radio
-    with pytest.raises(OSError, match="port gone"):
+    with pytest.raises(Skipped, match="bench.*port gone"):
         next(plain(fixture)(cfg))
     s = wired[0]
     assert s.closed, "the port is left open"
