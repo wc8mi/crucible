@@ -19,6 +19,8 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_SAFE_AREA=1 -DGFX_MAX_ROWS=320u
 BOARD_PA_TUNE := y
 # A wired hand mic hears the radio's own tones on the PTT line (hardware-dm32.md 6.2)
 BOARD_PTT_SOUND := y
+# The start tone and the talk permit play before keying (CAP_BEEP_NOT_ON_AIR, CAP_BEEP_NOT_IN_FM_TX)
+BOARD_TONE_HOLD := y
 # Opt-in DM-32 bench image. Only one-shot FM trials can exceed factory High.
 ifeq ($(DM32_PA_BENCH),y)
 MCU_DEFS += -DDM32_PA_BENCH=1

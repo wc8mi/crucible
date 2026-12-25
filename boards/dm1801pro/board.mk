@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # Baofeng DM-1801 Pro: HR_C7000 SoC (C-SKY CK803S + DMR modem) + FD6818 + 128x64 monochrome ST7567-class LCD on a
 # bit-banged serial bus (docs/spec/hardware-dm1801pro.md). The PC link is UART0 on the programming cable
 PLATFORM   := hrc7000
@@ -14,3 +15,5 @@ BOARD_DIRS := boards/dm1801pro drivers/rf/rfbus drivers/rf/fd6818 drivers/rf/sub
 # The 128x64 panel is 1 bit per pixel (display_dm1801pro.c): 1 KB of frame buffer and 64 rows, not the 40 KB / 160 row
 # default
 MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
+# The start tone and the talk permit play before keying (CAP_BEEP_NOT_ON_AIR, CAP_BEEP_NOT_IN_FM_TX)
+BOARD_TONE_HOLD := y

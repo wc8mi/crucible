@@ -15,6 +15,9 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   radio played the start tone or talk permit tone and then didn't transmit. Now hold PTT through the tone and the radio
   transmits after it. If you let go during the tone, nothing is sent; press PTT again to talk. From RadioFoundry #1937
   by Trunkmaan, with the release check added here. Host-tested; untested on a radio.
+- **PTT let go during a start tone or talk permit tone sends nothing, on every radio that plays the tone before it
+  transmits.** The radio no longer transmits before a long custom tone ends, on a channel selected during the tone, or
+  sends another repeater wake-up after you let go. Host-tested; untested on a radio.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

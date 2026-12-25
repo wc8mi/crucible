@@ -54,8 +54,11 @@ enum {
 	CAP_NO_BATTERY	= 1u << 7,
 	// Beeps can't sound while the radio transmits DMR (they share the modulator's audio path and are held off it). The
 	// talk permit then plays before the first burst: DMR voice keys after a short hold in which the radio still
-	// receives and the tone sounds (dmr_call_config_t.permit_hold_ms)
+	// receives and the tone sounds (dmr_call_config_t.permit_hold_ms). Needs BOARD_TONE_HOLD := y in board.mk too
+	// (hal_traits.h; the core tests board_tone_hold())
+#if RFOUNDRY_TONE_HOLD
 	CAP_BEEP_NOT_ON_AIR = 1u << 8,
+#endif
 	// The FM receiver's tone detector can test one CTCSS tone or DCS code at a time without a retune
 	// (hal_radio_t.rx_tone_test): Tools > Tone search is offered (CONFIG_TONE_SEARCH)
 	CAP_TONE_SEARCH	= 1u << 9,
@@ -74,9 +77,19 @@ enum {
 	CAP_LED_SCAN_FLASH = 1u << 13,
 	// Beeps can't sound while the radio transmits FM (the speaker is off, or its audio path is held off the modulator).
 	// An FM start tone set to sound on the speaker then plays before keying: the transmitter keys once it has played
-	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX
+	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX. Needs BOARD_TONE_HOLD
+	// too
+#if RFOUNDRY_TONE_HOLD
 	CAP_BEEP_NOT_IN_FM_TX = 1u << 14,
+#endif
 };
+
+// The board has cap, CAP_BEEP_NOT_ON_AIR or CAP_BEEP_NOT_IN_FM_TX. A macro: without the trait neither name exists
+#if RFOUNDRY_TONE_HOLD
+#define board_tone_hold(cap)	((board.caps & (cap)) != 0)
+#else
+#define board_tone_hold(cap)	false
+#endif
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)
 enum {

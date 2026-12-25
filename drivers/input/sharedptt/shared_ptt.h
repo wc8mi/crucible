@@ -44,8 +44,8 @@
 // says the radio's own sound plays (shared_ptt_line_t.sound), and SHARED_PTT_SOUND_TAIL_MS after, a press already
 // reported stays, for at most SHARED_PTT_SOUND_MAX_MS since the key was last read. The gate can't tell then whether the
 // key is still held: it says so (shared_ptt_unsure), and the radio doesn't key until the line reads low and quiet
-// again. A key let go in that time is found when the sound ends and sends nothing. A line that doesn't hear the sound
-// (the radio's own PTT key, another accessory) still releases during it. The sound never starts a press, and received
+// again. A key let go in that time is found when the sound ends, counted (shared_ptt_t.releases) and sends nothing. A
+// line that doesn't hear the sound (the radio's own PTT key, another accessory) still releases during it. The sound never starts a press, and received
 // audio isn't the radio's own sound: it can last for minutes.
 #ifndef SHARED_PTT_H
 #define SHARED_PTT_H
@@ -72,8 +72,6 @@
 #define SHARED_PTT_SOUND_CHARS		4u
 // On a line that hasn't heard the sound, the key is up once the pin has read high this long with no character
 #define SHARED_PTT_SOUND_UP_MS		30u
-// A release found after the sound hid the key stays unsure this long: the key scan's debounce and the way to the core
-#define SHARED_PTT_REPORT_MS		50u
 // Low this long without being able to count as a press: the line is stuck. Longer than a key held across a power-on
 #define SHARED_PTT_STUCK_MS	2000u
 
@@ -88,7 +86,6 @@ typedef struct {
 	bool sound;		// the speaker plays the radio's own sound (a beep, a sidetone), not received audio
 } shared_ptt_line_t;
 
-enum { SHARED_PTT_SURE, SHARED_PTT_HIDDEN, SHARED_PTT_RELEASED };	// shared_ptt_t.unsure
 enum { SHARED_PTT_UP, SHARED_PTT_LOW, SHARED_PTT_PRESSED, SHARED_PTT_NOISE };
 
 typedef struct {
@@ -112,17 +109,17 @@ typedef struct {
 	bool sound_seen;	// sound_ms counts
 	bool quiet_high;	// high_ms is running
 	uint8_t sound_chars;	// characters the sound has put on the line during this press, up to 255
-	volatile uint8_t unsure;	// SHARED_PTT_SURE, _HIDDEN, _RELEASED: another task reads it (shared_ptt_unsure)
+	volatile bool unsure;	// the press reported can't be confirmed: another task reads it (shared_ptt_unsure)
+	volatile uint8_t releases;	// presses ended, wrapping: another task reads it (hal_input_t.ptt_releases)
 	uint32_t sound_ms;	// the last scan with the radio's own sound
 	uint32_t proven_ms;	// PRESSED: the last scan that read the pin low with nothing on the line
 	uint32_t high_ms;	// PRESSED, during the sound: when the pin was first read high with no character since
-	uint32_t release_ms;	// SHARED_PTT_RELEASED: when the release was found
 } shared_ptt_t;
 
 // pin_low: the PTT pin as read now
 bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line, uint32_t now_ms);
-// The last scan reported a press it couldn't confirm because of the radio's own sound, or has just found such a press
-// released: don't key on it now (hal_input_t.ptt_unsure). Any task
+// The last scan reported a press it couldn't confirm because of the radio's own sound: don't key on it now
+// (hal_input_t.ptt_unsure). Any task. A press that ends is counted in shared_ptt_t.releases before this goes false
 bool shared_ptt_unsure(const shared_ptt_t *s);
 // The line has stayed low for SHARED_PTT_STUCK_MS without being able to count as a press, as of the last scan
 bool shared_ptt_stuck(const shared_ptt_t *s, uint32_t now_ms);

@@ -8,6 +8,7 @@
 #include <string.h>
 #include "dmr/call/dmr_call.h"
 #include "config.h"
+#include "hal_traits.h"
 #include "dmr/fec/dmrCach.h"
 #include "dmr/fec/dmrFec.h"
 #include "fec/rx_seen.h"
@@ -197,6 +198,7 @@ static struct {
 	bool rx_echo;		// the call heard (RXC_OTHER) is our own over echoed by the repeater (own_echo)
 	uint32_t permit_ms;	// the talk permit hold's start (TX_PERMIT)
 	bool permit_done;	// this PTT press had its hold
+	bool permit_heard;	// a talk permit sounded in this press, though permit_done may be clear for another
 	uint32_t tx_slot_ms;	// last TX slot started, before the modem FIFO drains any further
 	uint32_t tx_end_ms;	// the last voice call of ours ended (DMR_CALL_OWN_ECHO_MS)
 	bool tx_end_seen;
@@ -1858,6 +1860,18 @@ static void wake_listen(bool listen)
 	}
 }
 
+// A press whose talk permit has sounded sends nothing while the permit plays or hides whether PTT is still held, neither
+// voice nor another wake-up: the user may have let go. One that has had none is a short press, which wakes the repeater
+static bool permit_waits(uint32_t now)
+{
+	uint32_t held = now - s.permit_ms;
+
+	if (!RFOUNDRY_TONE_HOLD || !s.permit_heard || s.data_active)
+		return false;
+	return held < s.cfg.permit_hold_ms || (s.cfg.permit_unsure != NULL && s.cfg.permit_unsure()) ||
+	       (held < DMR_CALL_PERMIT_MAX_MS && s.cfg.permit_busy != NULL && s.cfg.permit_busy());
+}
+
 static void tx_wakeup(uint32_t now)
 {
 	uint8_t tries = s.cfg.wakeup_attempts ? s.cfg.wakeup_attempts : DMR_CALL_WAKEUP_ATTEMPTS;
@@ -1974,15 +1988,17 @@ static void tx_access(uint32_t now)
 			tx_deny(DMR_TX_ERR_BUSY);
 		return;
 	}
+	if (permit_waits(now))
+		return;
 	if (s.cfg.rmo && !access_repeater_up(now)) {
 		s.slot_waiting = false;
 		tx_wakeup(now);
 	} else if (slot_unverified(now)) {
 		return;
-	} else if (s.cfg.permit_hold_ms != 0 && !s.permit_done) {
+	} else if (RFOUNDRY_TONE_HOLD && s.cfg.permit_hold_ms != 0 && !s.permit_done) {
 		s.tx = TX_PERMIT;	// admitted: the talk permit sounds now, while we still receive
 		s.permit_ms = now;
-		s.permit_done = true;
+		s.permit_done = s.permit_heard = true;
 		s.view.permit_seq++;
 		s.dirty = true;
 	} else {
@@ -2097,7 +2113,7 @@ static void tx_ptt_pressed(uint32_t now)
 	s.wake_tries = 0;
 	s.rewoken = false;
 	s.drop_wait = false;
-	s.permit_done = false;
+	s.permit_done = s.permit_heard = false;
 	s.slot_waiting = false;
 	s.tx = TX_ACCESS;
 	s.dirty = true;
@@ -2190,27 +2206,31 @@ static void tx_poll(uint32_t now)
 			wake_listen(false);
 			s.tx = TX_ACCESS;
 			tx_access(now);
-		} else if (!before(now, s.deadline))
-			tx_wakeup(now);
+		} else if (!before(now, s.deadline)) {
+			if (RFOUNDRY_TONE_HOLD && s.permit_heard && !s.ptt && !s.data_active) {
+				s.tx = TX_NONE;	// let go after its permit, not a short press: no more wake-ups
+				s.wake_listening = false;
+				s.dirty = true;
+			} else if (!permit_waits(now)) {
+				tx_wakeup(now);
+			}
+		}
 		break;
-	case TX_PERMIT: {
-		uint32_t held = now - s.permit_ms;
-
-		if (voice_channel_busy(now) || (s.cfg.rmo && !repeater_up(now))) {
+	case TX_PERMIT:
+		if (!RFOUNDRY_TONE_HOLD)
+			break;
+		if (voice_channel_busy(now) || (!permit_waits(now) && s.cfg.rmo && !repeater_up(now))) {
 			// A call began in the hold: access again, as if it had been there at PTT (through a repeater the key-up
 			// is impolite, so it would go over the call). A new permit plays once the channel is free. The hold can
-			// outlast DMR_CALL_REPEATER_HOLD_MS: a repeater that dropped in it is woken again, not keyed blind
+			// outlast DMR_CALL_REPEATER_HOLD_MS: a repeater that dropped in it is woken again after it, not keyed blind
 			s.tx = TX_ACCESS;
 			s.permit_done = false;
 			s.dirty = true;
 			tx_access(now);
-		} else if (s.cfg.permit_unsure != NULL && s.cfg.permit_unsure())
-			break;	// the tone hides whether PTT is still held: don't key on it, the maximum or not
-		else if (held >= DMR_CALL_PERMIT_MAX_MS ||
-		    (held >= s.cfg.permit_hold_ms && !(s.cfg.permit_busy != NULL && s.cfg.permit_busy())))
+		} else if (!permit_waits(now)) {
 			tx_start_voice(now);
+		}
 		break;
-	}
 	case TX_ON: {
 		// PTT release and the time-out end the call at a superframe boundary, which only a modem that sends bursts
 		// reaches: one without slot timing would hold us here, keyed, for good. Through a repeater, before the first

@@ -286,7 +286,10 @@ static bool ptt_stuck;
 static bool p_ptt_stuck(void) { return ptt_stuck; }
 static bool ptt_unsure_flag;
 static bool p_ptt_unsure(void) { return ptt_unsure_flag; }
-static const hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck, .ptt_unsure = p_ptt_unsure };
+static uint8_t ptt_release_n;
+static uint8_t p_ptt_releases(void) { return ptt_release_n; }
+static const hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck, .ptt_unsure = p_ptt_unsure,
+	.ptt_releases = p_ptt_releases };
 
 // ---- fake PCM audio and vocoder (core/dmr/ambe runs on them) ----
 static struct {
@@ -1204,7 +1207,7 @@ static radio_sm_t sm;
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
+	radio_req_t r = { .type = type, .ptt_stamp = radio_sm_ptt_stamp(), .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -1300,7 +1303,7 @@ static void pa_try(uint32_t hz, uint16_t drive, uint8_t token, bool timed)
 
 static void pa_ptt(int edge, radio_ptt_source_t ptt_source)
 {
-	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = ptt_source };
+	const radio_req_t r = { .type = RREQ_PTT, .ptt_stamp = radio_sm_ptt_stamp(), .arg = edge, .arg2 = ptt_source };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -18779,12 +18782,12 @@ static void air_tones_one(const air_tones_mode_t *m)
 	// The mic heard it (radio-features.md 4): on air, every block encoded from the one after its first to
 	// BEEP_ECHO_BLOCKS after its last goes out as silence (the permit's blocks, plus a lead-in block), and
 	// nothing after. A voice path whose encoder starts during the beep (NXDN's) encodes fewer of them, never fewer than
-	// the tail. Before keying, keying waits for the beep, not for its tail: the rest of the tail mutes the first
-	// blocks, at most BEEP_ECHO_BLOCKS
+	// the tail. Before keying, keying waits for the beep and a short settling time, not for its tail: the rest of the
+	// tail mutes the first blocks, at most BEEP_ECHO_BLOCKS. NXDN's encoder starts after the tail: none left to mute
 	uint32_t muted = m->muted();
 	printf("#   permit: %u mic blocks muted\n", (unsigned)muted);
 	if (early) {
-		CHECK(muted >= 1 && muted <= BEEP_ECHO_BLOCKS);
+		CHECK((muted >= 1 || sm.view.ch.mode == RADIO_MODE_NXDN) && muted <= BEEP_ECHO_BLOCKS);
 	} else {
 		const beep_seg_t *segs;
 		uint32_t ms = 0;
@@ -18858,6 +18861,29 @@ static void air_tones_hold(void)
 	ptt_unsure_flag = false;
 	run(600);
 	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && sm.view.state == RS_IDLE);
+	// ... or the release is found and its edge never comes; another channel selected meanwhile isn't keyed either
+	uint16_t on = sm.view.channel_number;
+	uint16_t pos = sm.view.zone_pos;
+	ptt_unsure_flag = true;
+	req(RREQ_PTT, 1);
+	run(300);
+	ptt_release_n++;
+	ptt_unsure_flag = false;
+	req(RREQ_ZONE_POS, 0);
+	run(1500);
+	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && !sm.ptt);
+	req(RREQ_ZONE_POS, pos);
+	run(200);
+	req(RREQ_PTT, 1);
+	run(10);
+	req(RREQ_ZONE_POS, 0);
+	run(1500);
+	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && !sm.ptt && sm.view.channel_number != on);	// held all along
+	CHECK(beep_last() == BEEP_ERROR);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, pos);
+	run(200);
+	CHECK(sm.view.channel_number == on && sm.view.state == RS_IDLE);
 	// With the permit off it keys at once
 	air_tones_set(false, true);
 	b0 = beeps_asked();

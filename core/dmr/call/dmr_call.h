@@ -54,7 +54,8 @@
 #define DMR_CALL_LBT_DMO_MS		120	// machine traffic: quiet needed before sending (gotcha 3.6)
 #define DMR_CALL_LBT_RMO_MS		180
 #define DMR_CALL_RMO_HANG_MS		3000	// machine traffic waits this long after a call through a repeater
-#define DMR_CALL_PERMIT_MAX_MS		400	// the talk permit hold keys after this long whatever permit_busy says
+#define DMR_CALL_PERMIT_MAX_MS		1200	// the talk permit hold keys after this long whatever permit_busy says: longer than
+						// the longest tone, only for a speaker path that never drains
 // SFR user: which copies of a call are heard (dmr_call_config_t.sfr_rx)
 typedef enum {
 	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
@@ -162,7 +163,8 @@ typedef struct {
 	uint16_t permit_hold_ms;
 	bool (*permit_busy)(void);	// NULL = the minimum alone
 	// PTT may be up already though none has said so (hal_input_t.ptt_unsure): the hold goes on while it is true, past
-	// DMR_CALL_PERMIT_MAX_MS too. NULL = never
+	// DMR_CALL_PERMIT_MAX_MS too. NULL = never. Once a press has had its permit, neither voice nor another wake-up goes
+	// out while permit_busy() (up to the maximum) or this is true
 	bool (*permit_unsure)(void);
 	// Bursts queued ahead of the air, 0 = DMR_CALL_TX_MAX_INFLIGHT. Each one is 60 ms more between the end being
 	// decided and it going out. A modem that makes the voice itself needs no audio buffered here, so it takes fewer

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # Radioddity GD-88, SoC A: HR_C7000 SoC (C-SKY CK803S + DMR modem) + two RF chips (receiver / transmitter and the
 # superhet LO; the parts vary by unit, found at start-up) + a 320x240 ILI9341-class panel on the i8080 LCD controller. The PC link is
 # UART1; SoC B, the second receiver, is on UART3 (boards/gd88b). Code both SoCs share is in boards/gd88/common
@@ -35,3 +36,5 @@ BOARD_INC  := boards/gd88/common
 # The bezel hides the 320x240 panel's right edge (not the small glass's: display_gd88.c). 5 px still cut the status
 # bar's % sign in half on the radio
 DISPLAY_INSET_RIGHT := 10
+# The talk permit plays before keying (CAP_BEEP_NOT_ON_AIR)
+BOARD_TONE_HOLD := y

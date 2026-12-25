@@ -2990,26 +2990,97 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
+static volatile uint8_t ptt_release_count;
+
+void radio_sm_ptt_released(void)
+{
+	ptt_release_count = (uint8_t)(ptt_release_count + 1u);
+}
+
+uint8_t radio_sm_ptt_stamp(void)
+{
+	uint8_t n = ptt_release_count;
+	if (RFOUNDRY_PTT_SOUND && board.input != NULL && board.input->ptt_releases != NULL)
+		n = (uint8_t)(n + board.input->ptt_releases());
+	return n;
+}
+
+// The press now held was let go, whether or not its release request has arrived
+static bool ptt_gone(const radio_sm_t *sm)
+{
+	return sm->ptt_tracked && sm->ptt_stamp != radio_sm_ptt_stamp();
+}
+
 #if CONFIG_DMR || CONFIG_AIR || CONFIG_SIG_TONES
 // The talk permit before keying (CAP_BEEP_NOT_ON_AIR), in DMR and the air modes, and the FM start tone
 // (CAP_BEEP_NOT_IN_FM_TX): the hold's minimum covers the beep's start (beep_busy is true from beep_play on); the hold
 // lasts while the beep plays or its audio is still in the board's buffers, so none of it is left to reach the modulator
 #define PERMIT_HOLD_MIN_MS	40u
+// ... and its maximum, only so that a speaker path that never drains can't block PTT: longer than the longest chain
+// (SIG_MAX_MS)
+#define PERMIT_HOLD_MAX_MS	1200u
+#if CONFIG_DMR
+_Static_assert(PERMIT_HOLD_MAX_MS == DMR_CALL_PERMIT_MAX_MS, "one maximum for every mode");
+#endif
+// The hold goes on this long after the tone: a key let go in its last moments is found by the key scan (two in a row,
+// 10 ms apart) and reaches the core
+#define PERMIT_SETTLE_MS	30u
+static const radio_sm_t *ptt_sm;	// permit_busy and ptt_unsure are callbacks of the DMR stack, with no argument
 static bool permit_busy(void)
 {
 #if CONFIG_BEEP
+	static uint32_t busy_ms;
+	static bool busy;
 	const hal_audio_t *a = board.audio;
-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+	uint32_t now = ptt_sm->led_now;
+	if (beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending())) {
+		busy = true;
+		busy_ms = now;
+	} else if (now - busy_ms >= PERMIT_SETTLE_MS) {
+		busy = false;
+	}
+	return busy;
 #else
 	return false;
 #endif
 }
-// PTT is reported held, but the radio's own tone hides whether it still is (hal_input_t.ptt_unsure). Keying waits, the
-// hold's maximum or not: a key let go during the tone must not transmit
+
+// PTT may be up: the radio's own tone hides whether the key is still held (hal_input_t.ptt_unsure), or it was let go.
+// Keying waits, the hold's maximum or not. The board's flag is read first: it goes false after the release is counted
 static bool ptt_unsure(void)
 {
-	return RFOUNDRY_PTT_SOUND && board.input != NULL && board.input->ptt_unsure != NULL && board.input->ptt_unsure();
+	bool hidden = RFOUNDRY_PTT_SOUND && board.input != NULL && board.input->ptt_unsure != NULL &&
+		board.input->ptt_unsure();
+	return hidden || ptt_gone(ptt_sm);
 }
+
+#if CONFIG_AIR || CONFIG_SIG_TONES
+// A press held back since since_ms for its tone, in FM and the air modes: not to be keyed yet. The DMR stack applies the
+// same three tests (dmr_call.c permit_waits)
+static bool press_waits(uint32_t since_ms, uint32_t now_ms)
+{
+	uint32_t held = now_ms - since_ms;
+	return held < PERMIT_HOLD_MIN_MS || ptt_unsure() || (held < PERMIT_HOLD_MAX_MS && permit_busy());
+}
+
+// The channel a held back press is for. A satellite pass moves its transmit frequency by itself
+static uint32_t ptt_channel(const radio_sm_t *sm, uint32_t *hz)
+{
+	const radio_view_t *v = &sm->view;
+	*hz = v->ch.tx_hz;
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session)
+		*hz = 0;
+#endif
+	return v->channel_number | (uint32_t)v->ch.mode << 16 | (uint32_t)v->vfo << 24 | (uint32_t)(v->vfo_index & 1u) << 25;
+}
+
+static void press_hold(radio_sm_t *sm)
+{
+	sm->ptt_held = true;
+	sm->ptt_ch = ptt_channel(sm, &sm->ptt_hz);
+}
+#endif
 #if CONFIG_DMR || CONFIG_AIR
 // Whether the talk permit sounds on the speaker, in DMR and the air modes: the radio's own tone when the setting is
 // the default (and the talk permit is on), else the start of transmission tone's sequence when it is set to sound there
@@ -3170,7 +3241,7 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 // Whether the talk permit sounds before keying on this channel: the board can't play it on air, and it is on
 static bool permit_before_key(const radio_sm_t *sm)
 {
-	return CONFIG_BEEP && (board.caps & CAP_BEEP_NOT_ON_AIR) != 0 && permit_local(sm) && !sm->view.ch.no_beep;
+	return CONFIG_BEEP && board_tone_hold(CAP_BEEP_NOT_ON_AIR) && permit_local(sm) && !sm->view.ch.no_beep;
 }
 
 // A scan that carries digital monitor from stop to stop (any but dual watch)
@@ -3318,7 +3389,7 @@ static void dmr_configure(radio_sm_t *sm)
 	if (permit_before_key(sm)) {
 		cfg.permit_hold_ms = PERMIT_HOLD_MIN_MS;
 		cfg.permit_busy = permit_busy;
-		cfg.permit_unsure = RFOUNDRY_PTT_SOUND ? ptt_unsure : NULL;
+		cfg.permit_unsure = ptt_unsure;
 	}
 	if (board_modem_voice())
 		cfg.tx_ahead = MODEM_VOICE_TX_AHEAD;
@@ -3965,7 +4036,7 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 	// Talk permit when the voice goes on air (unless turned off in the settings), call end when a call we played
 	// ends (neither on no-beep channels). A board whose beeps can't sound on air plays a short permit before keying
 	// instead, in the stack's hold (permit_seq)
-	bool early = (board.caps & CAP_BEEP_NOT_ON_AIR) != 0;
+	bool early = board_tone_hold(CAP_BEEP_NOT_ON_AIR);
 	uint8_t permit = early ? BEEP_TX_PERMIT_SHORT : BEEP_TX_PERMIT;
 	if (cv->wake_admits != sm->dmr_wake_admits) {
 		sm->dmr_wake_admits = cv->wake_admits;
@@ -9366,11 +9437,6 @@ static void fm_lead_start(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_SIG_TONES
-// The longest the keying waits for the FM start tone to play out: the longest chain (900 ms) and some margin
-#define FM_PREKEY_MAX_MS	1200u
-// ... and the shortest: the tone's first block is only queued by then (as PERMIT_HOLD_MIN_MS)
-#define FM_PREKEY_MIN_MS	40u
-
 // Whether the FM start tone's speaker copy plays before the transmitter keys. A board with CAP_BEEP_NOT_IN_FM_TX can't
 // play the speaker while it transmits FM: its modem mixes the speaker PCM into the modulator, so the codec doesn't play
 // it then, or its speaker amplifier is off. So the copy plays in a short receive-only hold, as the DMR talk permit does
@@ -9378,7 +9444,7 @@ static void fm_lead_start(radio_sm_t *sm, uint32_t now_ms)
 // on-air copy (lead_side), nor with the host's audio, which has no start tone
 static bool fm_start_before_key(const radio_sm_t *sm)
 {
-	if ((board.caps & CAP_BEEP_NOT_IN_FM_TX) == 0 || sm->host_audio || !sig_local_on(sm, SIG_EV_BEGIN)) {
+	if (!board_tone_hold(CAP_BEEP_NOT_IN_FM_TX) || sm->host_audio || !sig_local_on(sm, SIG_EV_BEGIN)) {
 		return false;
 	}
 #if CONFIG_FM_TX_TONES
@@ -9392,8 +9458,7 @@ static bool fm_start_before_key(const radio_sm_t *sm)
 // The hold's end: the tone has played out, and the keying goes on in ptt_down's second pass, which checks the channel again
 static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	uint32_t held = now_ms - sm->fm_pre_ms;
-	if (held < FM_PREKEY_MIN_MS || ptt_unsure() || (held < FM_PREKEY_MAX_MS && permit_busy())) {
+	if (press_waits(sm->fm_pre_ms, now_ms)) {
 		return;
 	}
 	sm->fm_pre_ms = 0;
@@ -9735,7 +9800,6 @@ static bool air_played_now(const radio_sm_t *sm)
 // The talk permit and call end tones of the air modes (docs/spec/radio-features.md 4): on the speaker, never on air,
 // under the same switches as DMR's (Settings > Sound), the channel's no_beep and the digital signaling tones (sig_out:
 // the radio's own beep by default, else the event's chain on the speaker; docs/crucible/signaling-tones-digital.md)
-#define AIR_PERMIT_MAX_MS	400u	// the hold before keying keys after this long, whatever permit_busy says
 
 static bool air_permit_on(const radio_sm_t *sm)
 {
@@ -9746,11 +9810,12 @@ static bool air_permit_on(const radio_sm_t *sm)
 // it has played (as DMR's permit_hold_ms). False: key now
 static bool air_hold(radio_sm_t *sm, uint32_t now_ms)
 {
-	if ((board.caps & CAP_BEEP_NOT_ON_AIR) == 0 || !air_permit_on(sm)) {
+	if (!board_tone_hold(CAP_BEEP_NOT_ON_AIR) || !air_permit_on(sm)) {
 		return false;
 	}
 	permit_play(sm, BEEP_TX_PERMIT_SHORT);
 	sm->air_hold_ms = now_ms != 0 ? now_ms : 1;
+	press_hold(sm);
 	return true;
 }
 
@@ -10003,7 +10068,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	bool primed = o->tx_prepare();
 	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 	// Not a WIRES-X command (no PTT), nor where the permit played before keying
-	sm->air_permit_due = sm->ptt && (board.caps & CAP_BEEP_NOT_ON_AIR) == 0;
+	sm->air_permit_due = sm->ptt && !board_tone_hold(CAP_BEEP_NOT_ON_AIR);
 	if (!primed) {
 		o->tx_abort();
 		deny(sm, TXDENY_REFUSED);
@@ -10208,13 +10273,11 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		p25t_tick(sm, now_ms);
 	}
 #endif
-	if (sm->air_hold_ms != 0 && !sm->air_tx) {
-		uint32_t held = now_ms - sm->air_hold_ms;
-		if (((held >= PERMIT_HOLD_MIN_MS && !permit_busy()) || held >= AIR_PERMIT_MAX_MS) && !ptt_unsure()) {
-			sm->air_hold_ms = 0;	// the permit has played: key (PTT let go meanwhile ended the hold)
-			air_key(sm, now_ms, sm->view.ch.tx_hz);
-			changed(sm);
-		}
+	if (RFOUNDRY_TONE_HOLD && sm->air_hold_ms != 0 && !sm->air_tx && !press_waits(sm->air_hold_ms, now_ms)) {
+		sm->ptt_held = false;
+		sm->air_hold_ms = 0;	// the permit has played: key (PTT let go meanwhile ended the hold)
+		air_key(sm, now_ms, sm->view.ch.tx_hz);
+		changed(sm);
 	}
 	if (sm->air_tx || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED) {
 		return;
@@ -10332,6 +10395,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	}
 #endif
 	sm->ptt = true;
+	sm->ptt_held = false;
 	sm->tot_warned = false;
 	sm->view.tot_warning = false;
 	if (sm->hotspot) {
@@ -10426,6 +10490,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 	sm->fm_pre_go = 0;
 	if (pre == 0 && fm_start_before_key(sm)) {
 		sm->fm_pre_ms = now_ms != 0 ? now_ms : 1;	// fm_prekey_poll keys once it has played
+		press_hold(sm);
 		sig_local(sm, SIG_EV_BEGIN);
 		changed(sm);
 		return;
@@ -10522,10 +10587,10 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 	sm->satellite_arm_active = false;
 	sm->satellite_arm_end_ms = 0u;
 #endif
-	sm->ptt = false;
+	sm->ptt = sm->ptt_tracked = sm->ptt_held = false;
 	activity(sm, now_ms);
 #if CONFIG_SIG_TONES
-	if (sm->fm_pre_ms != 0) {
+	if (RFOUNDRY_TONE_HOLD && sm->fm_pre_ms != 0) {
 		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
 		changed(sm);
 		return;
@@ -12310,6 +12375,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 
 	memset(sm, 0, sizeof(*sm));
 	sm->led_now = now_ms;
+#if CONFIG_DMR || CONFIG_AIR || CONFIG_SIG_TONES
+	ptt_sm = sm;
+#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	sm->pa_disconnect_epoch = pa_disconnect_count;
 #endif
@@ -12743,6 +12811,35 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 	}
 }
 
+// The one rule for every press and every mode, before anything a poll or tick can key: a press whose release was counted
+// ends here even if the release request was lost, and one held back for a tone is only for the channel it was made on
+static void ptt_follow(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->ptt) {
+		sm->ptt_tracked = sm->ptt_held = false;
+		return;
+	}
+	if (ptt_gone(sm)) {
+		ptt_up(sm, now_ms);
+		return;
+	}
+#if CONFIG_AIR || CONFIG_SIG_TONES
+	bool waiting = false;	// a retune ends an air mode's hold (air_stop): the press ends with it
+#if CONFIG_AIR
+	waiting = sm->air_hold_ms != 0;
+#endif
+#if CONFIG_SIG_TONES
+	waiting = waiting || sm->fm_pre_ms != 0;
+#endif
+	uint32_t hz;
+	if (RFOUNDRY_TONE_HOLD && sm->ptt_held &&
+	    (!waiting || ptt_channel(sm, &hz) != sm->ptt_ch || hz != sm->ptt_hz)) {
+		ptt_release(sm, false, now_ms);
+		beep(sm, BEEP_ERROR);
+	}
+#endif
+}
+
 static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
@@ -12750,6 +12847,11 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		return;	// Keep the operator-requested arm burst at its full duration
 	}
 #endif
+	if (req->arg != 0) {
+		ptt_follow(sm, now_ms);		// a press whose release was lost ends first: this one is new
+		sm->ptt_stamp = req->ptt_stamp;
+		sm->ptt_tracked = true;
+	}
 #if CONFIG_FM_TX_TONES
 	if (sm->burst_keyed) {
 		sm->burst_keyed = req->arg == 0;	// PTT pressed during a burst takes the transmission over
@@ -12787,9 +12889,12 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	bool was_tx = sm->view.state == RS_TX && !sm->view.tx_auto;	// the radio's own transmission is not the user's key-up
 #endif
 	ptt_down(sm, now_ms, !sm->host_audio);
+	sm->ptt_tracked = sm->ptt;	// refused: the radio's own next transmission is not this press
 #if CONFIG_PA_LEVEL_GUIDE
-	if (sm->view.pa_trial == RADIO_PA_KEYED)
+	if (sm->view.pa_trial == RADIO_PA_KEYED) {
+		sm->ptt_tracked = false;	// pa_trial_guard ends it
 		return;
+	}
 #endif
 #if CONFIG_FM_TX_TONES
 	if (!was_tx) {
@@ -15367,6 +15472,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+	ptt_follow(sm, now_ms);
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
 	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
@@ -15596,7 +15702,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_SIG_TONES
-	if (sm->fm_pre_ms != 0) {
+	if (RFOUNDRY_TONE_HOLD && sm->fm_pre_ms != 0) {
 		fm_prekey_poll(sm, now_ms);
 		if (sm->fm_pre_ms != 0) {
 			outputs(sm);
@@ -15908,6 +16014,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->view.pa_store_held || sm->view.pa_trial == RADIO_PA_KEYED)
 		return;
 #endif
+	ptt_follow(sm, now_ms);
 #if CONFIG_POSITION && (CONFIG_GPS || CONFIG_POSITION_HOST)
 	position_tick(now_ms);
 #endif

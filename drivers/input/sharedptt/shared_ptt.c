@@ -95,9 +95,9 @@ static bool sound_holds(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 	}
 	if (pin_low && !noisy) {
 		s->proven_ms = now_ms;
-		s->unsure = SHARED_PTT_SURE;
+		s->unsure = false;
 	} else {
-		s->unsure = SHARED_PTT_HIDDEN;
+		s->unsure = true;
 	}
 	if (pin_low || noisy) {
 		s->quiet_high = false;
@@ -135,12 +135,10 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 		s->sound_chars = 0;
 		s->quiet_high = false;
 	}
-	if (s->unsure == SHARED_PTT_HIDDEN) {
-		s->release_ms = now_ms;
-		s->unsure = pressed ? SHARED_PTT_SURE : SHARED_PTT_RELEASED;
-	} else if (s->unsure == SHARED_PTT_RELEASED && (uint32_t)(now_ms - s->release_ms) >= SHARED_PTT_REPORT_MS) {
-		s->unsure = SHARED_PTT_SURE;
+	if (was && !pressed) {
+		s->releases = (uint8_t)(s->releases + 1u);
 	}
+	s->unsure = false;	// after the count: a reader that finds the press sure again finds its release too
 	return pressed;
 }
 
@@ -151,5 +149,5 @@ bool shared_ptt_stuck(const shared_ptt_t *s, uint32_t now_ms)
 
 bool shared_ptt_unsure(const shared_ptt_t *s)
 {
-	return s->unsure != SHARED_PTT_SURE;
+	return s->unsure;
 }

@@ -865,7 +865,8 @@ void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
-void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
+static void post_ptt(int32_t edge, radio_ptt_source_t source);
+void radio_req_ptt(bool down) { post_ptt(down, RADIO_PTT_DIRECT); }
 #if CONFIG_PA_LEVEL_GUIDE
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
@@ -929,7 +930,11 @@ uint16_t radio_pa_trial_status(void)
 
 static void post_ptt(int32_t edge, radio_ptt_source_t source)
 {
-	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
+	// Before the queue, which can drop the request when it is full. The calibration key only repeats an edge that comes
+	// as a remote one too, when nothing else holds the key
+	if (edge == 0 && source != RADIO_PTT_CAL_KEY)
+		radio_sm_ptt_released();
+	const radio_req_t r = { .type = RREQ_PTT, .ptt_stamp = radio_sm_ptt_stamp(), .arg = edge, .arg2 = source };
 	if (requests != NULL)
 		(void)send(&r, pdMS_TO_TICKS(50));
 }
