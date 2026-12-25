@@ -41,6 +41,10 @@ void sim_flash_fault(sim_fault_t kind, uint32_t n);
 // the first SIM_WEAK
 typedef enum { SIM_READ_OLD, SIM_READ_NEW, SIM_READ_MIXED, SIM_DRAWS } sim_draw_t;
 void sim_flash_draw(sim_draw_t draw, uint32_t seed);
+// After n more reads, times of them fail (UINT32_MAX: all from there on); writes and erases work. times 0 clears it.
+// sim_flash_unread() says how many have failed since
+void sim_flash_fail_reads(uint32_t n, uint32_t times);
+uint32_t sim_flash_unread(void);
 // Forget the weak cells, for a test that restores the flash itself
 void sim_flash_sure(void);
 // Whether the armed fault has happened

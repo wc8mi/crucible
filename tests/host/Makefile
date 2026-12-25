@@ -2816,6 +2816,18 @@ TESTS   += zoneImportNxdnTest
 zoneImportNxdnTest: zoneImportTest.c $(ZIMPORT) $(CORE)/codeplug/codeplug_records.c $(CORE)/codeplug/zone_import.h $(CORE)/dmr/zoneShare.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_NXDN=1 -o $@ zoneImportTest.c $(ZIMPORT) $(CORE)/codeplug/codeplug_records.c
 
+# A codeplug the radio cannot read in part: single cases, each one failed read or one bad place, over the real storage layer
+TESTS   += codeplugUnreadCasesTest
+CPUNREAD := $(ZIMPORT) $(CORE)/codeplug/codeplug_records.c
+
+codeplugUnreadCasesTest: codeplugUnreadCasesTest.c $(CPUNREAD) $(CORE)/p25/p25_codeplug.c $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -o $@ codeplugUnreadCasesTest.c $(CPUNREAD) $(CORE)/p25/p25_codeplug.c
+
+run: run-cpunread
+run-cpunread: codeplugUnreadCasesTest
+	./codeplugUnreadCasesTest
+.PHONY: run-cpunread
+
 run: run-zimport
 run-zimport: zoneImportTest zoneImportModesTest zoneImportNxdnTest
 	./zoneImportTest

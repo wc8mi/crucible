@@ -19,6 +19,7 @@ static bool faulted;
 static uint32_t units, violations, reads;
 static uint32_t bad_addr, bad_len;
 static uint32_t unread_addr, unread_len;
+static uint32_t reads_ok, reads_fail, unread;	// good reads left, then failing ones, and those that failed
 static uint8_t *weak, *weak_old, *weak_new;	// per byte: the bits an interrupted call left weak, and what they were on
 						// their way from and to. NULL until the first SIM_WEAK
 static uint32_t weak_from, weak_to;	// no weak bit is outside, so a power on needn't look at the whole flash
@@ -69,6 +70,25 @@ void sim_flash_fault(sim_fault_t kind, uint32_t n)
 
 bool sim_flash_faulted(void) { return faulted; }
 
+void sim_flash_fail_reads(uint32_t n, uint32_t times)
+{
+	reads_ok = n;
+	reads_fail = times;
+	unread = 0;
+}
+
+uint32_t sim_flash_unread(void) { return unread; }
+
+static bool read_fails(void)
+{
+	if (reads_fail == 0 || (reads_ok != 0 && reads_ok-- != 0)) {
+		return false;
+	}
+	reads_fail -= reads_fail != UINT32_MAX;
+	unread++;
+	return true;
+}
+
 static bool sim_read(uint32_t addr, void *buf, uint32_t len)
 {
 	reads++;
@@ -78,7 +98,7 @@ static bool sim_read(uint32_t addr, void *buf, uint32_t len)
 	if (unread_len != 0 && addr < unread_addr + unread_len && addr + len > unread_addr) {
 		return false;
 	}
-	if (fault_now(true)) {
+	if (fault_now(true) || read_fails()) {
 		return false;
 	}
 	memcpy(buf, &sim_flash_data[addr], len);
@@ -245,6 +265,7 @@ void sim_flash_create(uint32_t size, const hal_flash_map_t *map)
 	torn_erase = NULL;
 	bad_len = 0;
 	unread_len = 0;
+	sim_flash_fail_reads(0, 0);
 	sim_flash_fault(SIM_NO_FAULT, 0);
 }
 
