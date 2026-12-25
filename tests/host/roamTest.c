@@ -812,6 +812,15 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 	return true;
 }
 bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
+// Not used by what these tests do (codeplug_got.c links it)
+uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
+{
+	(void)id;
+	(void)group;
+	(void)out;
+	return 0;
+}
+
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	for (int i = 0; i < 2; i++) {

@@ -132,12 +132,26 @@ static bool kind_as(uint8_t stored, uint8_t read)
 	return stored == read || read == CODEPLUG_KIND_OTHER;
 }
 
+bool codeplug_tag_put(uint16_t number, const char *name, const codeplug_tag_t *t, const uint8_t *params, uint16_t len)
+{
+	for (uint8_t i = 0; i < 2u; i++) {
+		uint32_t faults = codeplug_read_faults();
+		if (codeplug_tag_rewrite(number, name, t, params, len)) {
+			return true;
+		}
+		if (codeplug_read_faults() == faults) {
+			return codeplug_tag_write(number, name, t, params, len);
+		}
+	}
+	return false;	// the tag there can't be read: a new one would drop its fallback and flags
+}
+
 bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch)
 {
 	uint8_t v[CODEPLUG_TAG_HEAD_MAX + TAG_PARAMS_MAX];
 	char name[CODEPLUG_NAME_LEN + 1];
 	codeplug_tag_t t;
-	if (ch->kind == CODEPLUG_KIND_NONE || !number_ok(from) || !number_ok(to) || from == to ||
+	if (ch->kind == CODEPLUG_KIND_NONE || !number_ok(from) || !number_ok(to) || from == to || !codeplug_refresh() ||
 	    !codeplug_channel_name(from, name)) {
 		return false;
 	}
@@ -148,13 +162,20 @@ bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch)
 	// A source whose record is a channel of its own: the copy was written as a stand-in (no tag followed it), so it
 	// takes that record's mode, receive-only bit and bandwidth before the tag says so. Where that fails the copy's
 	// tag says what its record is, a stand-in
-	if ((t.flags & CODEPLUG_TAG_BASE_OWN) != 0 && !codeplug_base_copy(from, to)) {
+	// (tried twice, for a read that failed once in the write; not one that fails on its own reads, which say nothing
+	// about the record)
+	uint32_t faults = codeplug_read_faults();
+	if ((t.flags & CODEPLUG_TAG_BASE_OWN) != 0 && !codeplug_base_copy(from, to) && !codeplug_base_copy(from, to)) {
+		if (codeplug_read_faults() != faults) {
+			return false;
+		}
 		t.flags &= (uint8_t)~CODEPLUG_TAG_BASE_OWN;
 	}
 	v[1] = ch->system;
 	wr16(&v[2], codeplug_name_check(ch->name));
 	v[4] = (uint8_t)((t.flags & ~CODEPLUG_TAG_TX) | (ch->rx_only ? 0u : CODEPLUG_TAG_TX));
-	return codeplug_kv_set(tag_key(to), v, (uint16_t)len);
+	// Twice at most, as after every record written: a read that failed once mustn't leave the copy without its tag
+	return codeplug_kv_set(tag_key(to), v, (uint16_t)len) || codeplug_kv_set(tag_key(to), v, (uint16_t)len);
 }
 
 bool codeplug_tag_remove(uint16_t number)
@@ -162,7 +183,12 @@ bool codeplug_tag_remove(uint16_t number)
 	// Nothing stored, nothing to write: a codeplug without tags (or an area a later firmware wrote, never ours to
 	// rewrite) still deletes its channels
 	uint8_t b;
-	return !number_ok(number) || codeplug_kv_get(tag_key(number), &b, 1) < 0 || codeplug_kv_remove(tag_key(number));
+	bool gone = !number_ok(number);
+	// Twice at most: the channel is written or gone by now, and a read that failed once mustn't leave its tag behind
+	for (uint8_t i = 0; i < 2u && !gone; i++) {
+		gone = codeplug_kv_get(tag_key(number), &b, 1) == CODEPLUG_ABSENT || codeplug_kv_remove(tag_key(number));
+	}
+	return gone;
 }
 
 // Another editor's layout (docs/spec/channel-modes.md 2.5). The Open25 web editor writes tags in this area with
@@ -195,7 +221,8 @@ static bool other_value(const codeplug_tag_t *t, const uint8_t *v, int n, int go
 // Whether the area holds any tag, and that editor's signs, found once per change of codeplug_kv_serial(): a codeplug
 // without tags pays no lookup per channel read. Under storage_lock
 static uint8_t seen_serial;
-static uint8_t any_state;	// 0 not looked, 1 none, 2 some
+static uint8_t any_state;	// 0 not looked, 1 none, 2 some, TAGS_UNREAD
+#define TAGS_UNREAD	3u	// the walk failed: channels read as untagged, and a writer looks again
 static uint16_t other_tags;	// tags of that editor's kinds (5 as other_value says, 6, 8, 9)
 static bool other_keyring;	// its keyring header, found at the last index
 
@@ -207,6 +234,9 @@ void codeplug_tag_keyring(bool found)
 static bool any_tag(void)
 {
 	uint8_t s = codeplug_kv_serial();
+	if (any_state == TAGS_UNREAD && s == seen_serial) {
+		codeplug_read_failed();		// what the caller reads now may lack a tag
+	}
 	if (any_state == 0 || s != seen_serial) {
 		codeplug_kv_cursor_t c;
 		codeplug_tag_t t;
@@ -223,9 +253,29 @@ static bool any_tag(void)
 				other_tags++;
 			}
 		}
+		if (n == CODEPLUG_UNREAD) {
+			any_state = TAGS_UNREAD;
+		}
 		seen_serial = s;
 	}
 	return any_state == 2u;
+}
+
+int codeplug_tag_look(uint16_t number)
+{
+	uint8_t b;
+	int n = CODEPLUG_ABSENT;
+	storage_lock();
+	if (any_state == TAGS_UNREAD) {
+		any_state = 0;
+	}
+	if (any_tag()) {
+		n = number_ok(number) ? codeplug_kv_get(tag_key(number), &b, 1) : CODEPLUG_ABSENT;
+	} else if (any_state == TAGS_UNREAD) {
+		n = CODEPLUG_UNREAD;
+	}
+	storage_unlock();
+	return n;
 }
 
 bool codeplug_tag_other_layout(uint16_t *tags)
@@ -245,6 +295,9 @@ void codeplug_tag_apply(uint16_t number, channel_t *ch)
 	uint8_t v[OTHER_PEEK];
 	codeplug_tag_t t;
 	if (!any_tag() || !number_ok(number)) {
+		if (any_state == TAGS_UNREAD) {
+			codeplug_read_failed();		// it may have one: who writes must not take it for a plain channel
+		}
 		return;
 	}
 	int n = codeplug_kv_get(tag_key(number), v, sizeof v);
@@ -269,7 +322,13 @@ uint8_t codeplug_tag_before_write(uint16_t number, const channel_t *ch, bool in_
 				  codeplug_tag_t *t, bool *safe_shape)
 {
 	uint8_t action = CODEPLUG_TAG_W_NONE;
-	if (any_tag() && codeplug_tag_read(number, t)) {
+	uint32_t faults = codeplug_read_faults();
+	bool tagged = codeplug_tag_look(number) >= 0 && codeplug_tag_read(number, t);
+	*safe_shape = false;
+	if (codeplug_read_faults() != faults) {
+		return CODEPLUG_TAG_W_UNREAD;
+	}
+	if (tagged) {
 		if (!in_use) {
 			action = CODEPLUG_TAG_W_REMOVE;		// a free number's tag is no channel's: a new channel starts clean
 		} else if (ch->kind != CODEPLUG_KIND_NONE && kind_as(t->kind, ch->kind) &&
@@ -288,7 +347,7 @@ uint8_t codeplug_tag_before_write(uint16_t number, const channel_t *ch, bool in_
 	return action;
 }
 
-bool codeplug_tag_after_write(uint16_t number, const channel_t *ch, uint8_t action, const codeplug_tag_t *t)
+static bool after_write(uint16_t number, const channel_t *ch, uint8_t action, const codeplug_tag_t *t)
 {
 #if CONFIG_DMR_AES
 	if (ch->kind == CODEPLUG_KIND_DMR_AES && ch->aes_ref >= 1 && ch->aes_ref <= 256) {
@@ -313,4 +372,10 @@ bool codeplug_tag_after_write(uint16_t number, const channel_t *ch, uint8_t acti
 	v[4] = (uint8_t)((t->flags & ~CODEPLUG_TAG_TX) | (ch->rx_only ? 0u : CODEPLUG_TAG_TX));
 	codeplug_kv_op_t op = { tag_key(number), (uint16_t)(CODEPLUG_TAG_HDR | CODEPLUG_KV_HEAD), v };
 	return codeplug_kv_write(&op, 1);
+}
+
+bool codeplug_tag_after_write(uint16_t number, const channel_t *ch, uint8_t action, const codeplug_tag_t *t)
+{
+	// Twice at most: the record is written, and a read that failed once mustn't leave its tag as it was
+	return after_write(number, ch, action, t) || after_write(number, ch, action, t);
 }

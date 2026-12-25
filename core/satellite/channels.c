@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
 #include <string.h>
-#include "codeplug/codeplug.h"
+#include "codeplug/codeplug_got.h"
 #include "codeplug/zone_edit.h"
 #include "radio/radio.h"
 #include "satellite/channels.h"
@@ -41,20 +41,25 @@ static int satellite_zone(void)
 {
 	zone_t zone;
 	for (uint16_t i = 0; i < codeplug_zone_count(); i++) {
-		if (codeplug_zone(i, &zone) && strcmp(zone.name, SATELLITE_ZONE_NAME) == 0)
+		int got = codeplug_zone_got(i, &zone);
+		if (got == CODEPLUG_UNREAD)
+			return got;	// it may be this one: a second one must not be made
+		if (got >= 0 && strcmp(zone.name, SATELLITE_ZONE_NAME) == 0)
 			return i;
 	}
-	return -1;
+	return CODEPLUG_ABSENT;
 }
 
-static bool has_channel(const zone_t *zone, const char *name)
+// 0, CODEPLUG_ABSENT or CODEPLUG_UNREAD
+static int has_channel(const zone_t *zone, const char *name)
 {
 	channel_t channel;
 	for (uint16_t i = 0; i < zone->count; i++) {
-		if (codeplug_channel(zone->channels[i], &channel) && strcmp(channel.name, name) == 0)
-			return true;
+		int got = codeplug_channel_got(zone->channels[i], &channel);
+		if (got == CODEPLUG_UNREAD || (got >= 0 && strcmp(channel.name, name) == 0))
+			return got;
 	}
-	return false;
+	return CODEPLUG_ABSENT;
 }
 
 typedef struct {
@@ -77,7 +82,11 @@ bool satellite_channels_sync(void)
 	uint8_t count = satellite_store_count();
 	if (count == 0u)
 		return true;
+	if (!codeplug_refresh() || !codeplug_zones_known())
+		return false;
 	int index = satellite_zone();
+	if (index == CODEPLUG_UNREAD)
+		return false;
 	if (index < 0) {
 		uint16_t created;
 		if (zone_edit_new(SATELLITE_ZONE_NAME, &created) != ZONE_EDIT_OK)
@@ -85,21 +94,24 @@ bool satellite_channels_sync(void)
 		index = created;
 	}
 	zone_t zone;
-	if (!codeplug_zone((uint16_t)index, &zone))
+	if (codeplug_zone_got((uint16_t)index, &zone) < 0)
 		return false;
 	for (uint8_t i = 0; i < count; i++) {
 		satellite_record_summary_t record;
 		char name[CODEPLUG_NAME_LEN + 1];
 		if (!satellite_store_summary_get(i, &record) || channel_name(&record, name) == 0u)
 			return false;
-		if (has_channel(&zone, name))
+		int has = has_channel(&zone, name);
+		if (has == CODEPLUG_UNREAD)
+			return false;
+		if (has >= 0)
 			continue;
 		channel_lookup_t lookup = { .name = name };
 		if (!codeplug_channel_names_each(find_channel, &lookup, true))
 			return false;
 		if (lookup.number != 0u) {
 			if (zone_edit_insert((uint16_t)index, zone.count, lookup.number) != ZONE_EDIT_OK ||
-			    !codeplug_zone((uint16_t)index, &zone))
+			    codeplug_zone_got((uint16_t)index, &zone) < 0)
 				return false;
 			continue;
 		}
@@ -124,7 +136,7 @@ bool satellite_channels_sync(void)
 		uint16_t number = codeplug_free_channel();
 		if (number == 0u || zone_edit_add_new((uint16_t)index, zone.count, number, &channel) != ZONE_EDIT_OK)
 			return false;
-		if (!codeplug_zone((uint16_t)index, &zone))
+		if (codeplug_zone_got((uint16_t)index, &zone) < 0)
 			return false;
 	}
 	return true;

@@ -160,8 +160,7 @@ bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 	p25_conv_encode(conv, blk);
 	// A tag of the kind that followed the record keeps its fallback, its other flags and what it stores after this
 	// block (an editor's or a later firmware's); else a new one
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, sizeof blk) ||
-						     codeplug_tag_write(number, c.name, &t, blk, sizeof blk));
+	return codeplug_set_channel(number, &c) && codeplug_tag_put(number, c.name, &t, blk, sizeof blk);
 }
 
 #if CONFIG_P25_TRUNK

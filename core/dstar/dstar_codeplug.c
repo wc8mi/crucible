@@ -121,8 +121,7 @@ bool dstar_chan_save(uint16_t number, const channel_t *ch, const dstar_route_t *
 	c.mode = RADIO_MODE_DMR;
 	c.bw = RADIO_BW_12K5;
 	c.rx_only = true;
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, packed, len) ||
-						     codeplug_tag_write(number, c.name, &t, packed, len));
+	return codeplug_set_channel(number, &c) && codeplug_tag_put(number, c.name, &t, packed, len);
 }
 
 // ── The radio-wide record ──

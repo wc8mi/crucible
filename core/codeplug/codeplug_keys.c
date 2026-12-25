@@ -133,7 +133,7 @@ bool codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *
 	}
 	for (uint8_t i = 0; i < count; i++) {
 		uint8_t v[1];
-		if (codeplug_kv_get(ops[i].key, v, sizeof(v)) >= 0) {
+		if (codeplug_kv_get(ops[i].key, v, sizeof(v)) != CODEPLUG_ABSENT) {	// there, or not known to be gone
 			return false;
 		}
 	}
@@ -150,7 +150,7 @@ bool codeplug_keys_store_record(uint16_t key, const void *was, const void *now, 
 		return true;
 	}
 	uint8_t v[1];
-	return codeplug_kv_get(key, v, sizeof(v)) < 0;
+	return codeplug_kv_get(key, v, sizeof(v)) == CODEPLUG_ABSENT;
 }
 
 bool codeplug_keys_write_record(uint16_t key, const void *was, const void *now, uint16_t len)

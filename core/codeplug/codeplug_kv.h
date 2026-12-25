@@ -63,10 +63,11 @@ typedef enum {
 	CODEPLUG_KV_VALID,
 	CODEPLUG_KV_BAD,	// something there that isn't a valid area (version 0 too): read as empty, a write starts a new one
 	CODEPLUG_KV_NEWER,	// our magic with a later version: read as empty and never written
+	CODEPLUG_KV_UNREAD,	// a flash read failed: what the area holds isn't known (never from codeplug_kv_info or _check)
 } codeplug_kv_state_t;
 
-// The value's length (at most max bytes are copied to buf), or -1 when the key is absent or the area isn't valid. Each
-// call checks the whole area: to read several keys, walk them with codeplug_kv_next
+// The value's length (at most max bytes are copied to buf), CODEPLUG_ABSENT when the key is absent or the area isn't
+// valid, or CODEPLUG_UNREAD when a flash read failed: a writer that needs the value then changes nothing. Each call checks the whole area: to read several keys, walk them with codeplug_kv_next
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max);
 // A value that is a DMR ID: false when absent, empty, not a scalar or above CODEPLUG_DMR_ID_MAX (as if absent)
 bool codeplug_kv_get_id(uint16_t key, uint32_t *id);
@@ -142,8 +143,9 @@ typedef struct {
 } codeplug_kv_cursor_t;
 #define CODEPLUG_KV_NONE	0xFFFFu
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi);
-// The next entry in range: its key in *key, its value's length (at most max bytes copied to buf); -1 at the end, when
-// the area isn't valid or changed since the walk began. max 0 (buf may be NULL) walks the keys only
+// The next entry in range: its key in *key, its value's length (at most max bytes copied to buf); CODEPLUG_ABSENT at the
+// end, when the area isn't valid or changed since the walk began; CODEPLUG_UNREAD when a flash read failed, which ends
+// the walk before its end. max 0 (buf may be NULL) walks the keys only
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max);
 
 // One change of a batch (codeplug_kv_write): set key to len bytes at value, or with len CODEPLUG_KV_REMOVE remove it.
@@ -172,7 +174,8 @@ codeplug_kv_state_t codeplug_kv_check(const uint8_t *sector);
 bool codeplug_kv_commit(uint32_t addr, const uint8_t *sector);
 // Whether a raw write of sector (STORAGE_SECTOR bytes) at flash address addr must leave the radio's sector as it is
 // (docs/spec/codeplug-settings.md 6): addr is the area's sector and the radio's area is CODEPLUG_KV_NEWER, or
-// CODEPLUG_KV_VALID while sector isn't, so a file without the area never erases the radio's keys
+// CODEPLUG_KV_VALID while sector isn't, so a file without the area never erases the radio's keys. An area whose reads
+// keep failing is not kept: a full write repairs a codeplug with an unreadable spot
 bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector);
 // Moves on whenever the keys may read differently: a write through codeplug_kv_write, and every change of
 // codeplug_serial() (a raw write of the sector by a CPS or TFTP commit, another firmware's codeplug found, accepted or

@@ -18,6 +18,7 @@ static uint16_t zone_mark(void)
 
 void zone_settle_begin(bool deleted, uint16_t index)
 {
+	zone_edit_settle();	// a note power on had to keep: the zones read now (zone_edit.c checked)
 	settings_t *s = settings_begin();
 	s->zone_jrn_kind = deleted ? SETTINGS_ZONE_JRN_DELETE : SETTINGS_ZONE_JRN_ADD;
 	s->zone_jrn_index = index;
@@ -41,10 +42,11 @@ static zone_map_t map_one(bool deleted, uint16_t at, uint16_t index, uint16_t *o
 }
 
 // Finish a note in s (inside settings_begin / _end): when the codeplug shows the change, move the saved indexes with
-// the rules of a reload (ui.md 2.2); either way the note is cleared. True: s changed
+// the rules of a reload (ui.md 2.2); either way the note is cleared. While the zones can't be read it stays: taken for
+// "no zones", it would move the saved indexes for a change that wasn't made. True: s changed
 static bool settle(settings_t *s)
 {
-	if (s->zone_jrn_kind == SETTINGS_ZONE_JRN_NONE) {
+	if (s->zone_jrn_kind == SETTINGS_ZONE_JRN_NONE || !codeplug_zones_known()) {
 		return false;
 	}
 	bool deleted = s->zone_jrn_kind == SETTINGS_ZONE_JRN_DELETE;
@@ -80,6 +82,7 @@ static bool settle(settings_t *s)
 
 void zone_edit_settle(void)
 {
+	(void)codeplug_refresh();
 	settings_t *s = settings_begin();
 	bool changed = settle(s);
 	settings_end(0);

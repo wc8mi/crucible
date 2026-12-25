@@ -141,8 +141,7 @@ bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *yc)
 	c.mode = RADIO_MODE_DMR;
 	c.rx_only = true;
 	ysf_chan_encode(yc, blk);
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, sizeof blk) ||
-						     codeplug_tag_write(number, c.name, &t, blk, sizeof blk));
+	return codeplug_set_channel(number, &c) && codeplug_tag_put(number, c.name, &t, blk, sizeof blk);
 }
 
 #endif	// CONFIG_YSF

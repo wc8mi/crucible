@@ -65,6 +65,9 @@ bool codeplug_tag_write(uint16_t number, const char *name, const codeplug_tag_t 
 // with them), the fallback and what the stored block holds after len stay as stored. False when no such tag is there
 // (the caller writes a new one) or the area can't be written
 bool codeplug_tag_rewrite(uint16_t number, const char *name, const codeplug_tag_t *t, const uint8_t *params, uint16_t len);
+// codeplug_tag_rewrite, or codeplug_tag_write where no such tag is there: a mode's channel written with its block.
+// False too when the tag there can't be read
+bool codeplug_tag_put(uint16_t number, const char *name, const codeplug_tag_t *t, const uint8_t *params, uint16_t len);
 // A copy of a channel of a kind written at to (codeplug_set_channel: no tag follows it there, 2.4) takes from's tag:
 // the check of ch's name, ch's system and transmit allowed, the rest byte for byte. Under a tag whose base record is
 // a channel of its own (CODEPLUG_TAG_BASE_OWN) the copy's record takes the source's mode, receive-only bit and
@@ -73,6 +76,10 @@ bool codeplug_tag_rewrite(uint16_t number, const char *name, const codeplug_tag_
 bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch);
 // Remove channel number's tag; true when none is left
 bool codeplug_tag_remove(uint16_t number);
+
+// Whether a tag is stored at number, for a caller that writes: 0 or more yes, CODEPLUG_ABSENT, or CODEPLUG_UNREAD.
+// Looks again when the last look for tags failed
+int codeplug_tag_look(uint16_t number);
 
 // Another editor's tag layout (2.5): whether this codeplug shows its signs, and how many tags gave them
 bool codeplug_tag_other_layout(uint16_t *tags);
@@ -89,6 +96,7 @@ enum {
 	CODEPLUG_TAG_W_FOLLOW,	// it follows the channel: name check, system, transmit allowed
 	CODEPLUG_TAG_W_KEEP,	// a stale tag, kept as found
 	CODEPLUG_TAG_W_REMOVE,	// it goes
+	CODEPLUG_TAG_W_UNREAD,	// what is there can't be read: the channel mustn't be written
 };
 // Before a write of ch at number (in_use: a channel is stored there, its name old_name as stored, 16 octets): the
 // action, the stored tag in *t, and in *safe_shape whether the record must be written DMR, receive only (the base

@@ -6,6 +6,7 @@
 // write per flash sector; a second run, or one after a power cut part way, changes nothing the first pass wrote.
 // Built with POWER_BYTES: a board with its own byte table (board_t.power_bytes) is never migrated
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "codeplug/codeplug.h"
 #include "storage/storage.h"
@@ -123,8 +124,51 @@ int main(void)
 	return failures ? 1 : 0;
 }
 #else
+// Reads fail at the start and in the pass, one, three in a row or all from there on: DONE only when every channel was
+// moved (the caller saves the new count then, and what was left out would be read as another level for good). Else the
+// next start, with reads working, does the rest
+static void test_failed_reads(void)
+{
+	static const uint32_t times[] = { 1, 3, UINT32_MAX };
+	unsigned done = 0, not_done = 0;
+	load_old();
+	uint8_t *start = malloc(FLASH_SIZE);
+	CHECK(start != NULL);
+	if (start == NULL) {
+		return;
+	}
+	memcpy(start, sim_flash_data, FLASH_SIZE);
+	for (unsigned t = 0; t < sizeof(times) / sizeof(times[0]); t++) {
+		for (uint32_t at = 0;; at++) {
+			memcpy(sim_flash_data, start, FLASH_SIZE);
+			CHECK(storage_init());
+			sim_flash_fail_reads(at, times[t]);
+			(void)codeplug_reload();
+			codeplug_migrate_t r = codeplug_power_migrate(5);
+			uint32_t failed = sim_flash_unread();
+			sim_flash_fail_reads(0, 0);
+			CHECK(storage_init() && codeplug_reload() == CODEPLUG_OPENFW);	// the next start
+			if (r == CODEPLUG_MIGRATE_DONE) {
+				done++;
+			} else {
+				CHECK(r == CODEPLUG_MIGRATE_FAILED && failed != 0);
+				not_done++;
+				CHECK(codeplug_power_migrate(5) == CODEPLUG_MIGRATE_DONE);
+			}
+			check_migrated();
+			if (failed == 0) {
+				break;
+			}
+		}
+	}
+	CHECK(done > 3 && not_done > 0);
+	printf("# failed reads: %u passes done, %u left to the next start\n", done, not_done);
+	free(start);
+}
+
 int main(void)
 {
+	test_failed_reads();
 	load_old();
 	CHECK(level(6) == 3);	// unmigrated, 5 W reads as 10 W
 	CHECK(codeplug_power_migrate(7) == CODEPLUG_MIGRATE_NONE);	// the board's count: nothing

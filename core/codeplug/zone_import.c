@@ -6,6 +6,7 @@
 #if CONFIG_ZONE_SHARE	// the whole file
 #include <string.h>
 #include "codeplug/zone_import.h"
+#include "codeplug/codeplug_got.h"
 #include "codeplug/zone_edit.h"
 #include "board.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE: a share leaves channels of a kind out without the modes part
@@ -24,6 +25,9 @@ static uint16_t contact_index[ZS_CONTACTS_MAX];		// the record's contacts here (
 static uint16_t added_ct[ZS_CONTACTS_MAX];			// contacts this import added
 static uint8_t added_ct_count;
 static zsRecord_t rec;
+// The import's failed reads: every decision here (is the system here, who else has this channel, which name is free) is
+// taken from what the plain readers find, so once one failed nothing more is decided (docs/spec/codeplug-settings.md 7)
+static uint32_t faults;
 #if CONFIG_ZONE_SHARE_MODES
 // The modes part (zone-share.md 4.2): systems and entries this import added (keys, for the undo), the record's systems
 // here, and a value read from the settings area
@@ -86,19 +90,44 @@ static bool name_eq(const char *a, const char *b)
 	return strncmp(a, b, CODEPLUG_NAME_LEN) == 0;
 }
 
+static bool unread(void)
+{
+	return codeplug_read_faults() != faults;
+}
+
 // --- Undo ---
+
+// Each step twice at most: a read that failed once leaves nothing of the import behind
+static void drop_channel(uint16_t n)
+{
+	if (!codeplug_delete_channel(n)) {
+		(void)codeplug_delete_channel(n);
+	}
+}
+
+#if CONFIG_ZONE_SHARE_MODES
+static void drop_key(uint16_t key)
+{
+	if (!codeplug_kv_remove(key)) {
+		(void)codeplug_kv_remove(key);
+	}
+}
+#endif
 
 static void undo(void)
 {
 	while (added_ch_count > 0) {
-		codeplug_delete_channel(added_ch[--added_ch_count]);
+		drop_channel(added_ch[--added_ch_count]);
 	}
 	while (added_ct_count > 0) {
-		codeplug_delete_contact(added_ct[--added_ct_count]);
+		uint16_t n = added_ct[--added_ct_count];
+		if (!codeplug_delete_contact(n)) {
+			(void)codeplug_delete_contact(n);
+		}
 	}
 #if CONFIG_ZONE_SHARE_MODES
 	while (added_key_count > 0) {
-		codeplug_kv_remove(added_key[--added_key_count]);
+		drop_key(added_key[--added_key_count]);
 	}
 #endif
 }
@@ -158,7 +187,7 @@ static zone_import_status_t map_contacts(zone_import_result_t *res)
 	map_scan_t m = { .free_count = 0 };
 	zsContact_t c;
 
-	if (!codeplug_contacts_each(map_one, &m)) {
+	if (!codeplug_contacts_each(map_one, &m) || unread()) {
 		return ZI_FLASH;	// a contact block unread: a match missed would add the contact twice
 	}
 	uint16_t *free_slots = m.free_slots;
@@ -335,7 +364,7 @@ static uint8_t add_system(const zsSystem_t *s)
 	mark_used(CODEPLUG_KEY_SYSTEM);
 	int n = take_free((int)CODEPLUG_SYSTEMS_RUN);	// a number past them would never run
 
-	if (n < 0) {
+	if (n < 0 || unread()) {	// unread: the number may be another system's
 		return CODEPLUG_SYSTEM_NONE;
 	}
 	memset(kv_buf, 0, CODEPLUG_SYS_HDR);
@@ -357,7 +386,7 @@ static uint8_t add_system(const zsSystem_t *s)
 		zsEntry_t e;
 		int at = take_free(0xFF);
 
-		ok = at >= 0 && zsEntryAt(&rec, s, k, &e);
+		ok = at >= 0 && !unread() && zsEntryAt(&rec, s, k, &e);
 		if (ok) {
 			kv_buf[0] = (uint8_t)n;
 			kv_buf[1] = e.cls;
@@ -371,7 +400,7 @@ static uint8_t add_system(const zsSystem_t *s)
 	}
 	if (!ok) {
 		while (added_key_count > first) {
-			codeplug_kv_remove(added_key[--added_key_count]);
+			drop_key(added_key[--added_key_count]);
 		}
 		return CODEPLUG_SYSTEM_NONE;
 	}
@@ -405,6 +434,9 @@ static void place_systems(zone_import_result_t *res)
 			continue;
 		}
 		sys_here[i] = find_system(&s, kv_buf, sizeof(kv_buf));
+		if (unread()) {
+			return;		// one not found may be there: the import ends (write_channels)
+		}
 		if (sys_here[i] == CODEPLUG_SYSTEM_NONE && s.level == ZS_LEVEL_WHOLE && system_used(i)) {
 			sys_here[i] = add_system(&s);
 			res->systems_added += sys_here[i] != CODEPLUG_SYSTEM_NONE;
@@ -500,6 +532,9 @@ static zone_import_status_t write_channels(zone_import_result_t *res)
 		place_systems(res);
 	}
 #endif
+	if (unread()) {
+		return ZI_FLASH;
+	}
 	for (int i = 0; i < rec.channels; i++) {
 		if (!zsChannelAt(&rec, i, &z)) {
 			return ZI_BAD_RECORD;
@@ -515,7 +550,7 @@ static zone_import_status_t write_channels(zone_import_result_t *res)
 		uint16_t n = codeplug_free_channel();
 
 		if (n == 0) {
-			return ZI_NO_CHANNELS;
+			return unread() ? ZI_FLASH : ZI_NO_CHANNELS;
 		}
 		if (!codeplug_set_channel(n, &ch)) {
 			return ZI_FLASH;
@@ -571,22 +606,24 @@ static void unique_name(const char *want, int skip, char out[CODEPLUG_NAME_LEN +
 	}
 }
 
-// Channel n is in a zone other than skip
-static bool in_other_zone(uint16_t n, int skip)
+// Which channels of old_zone, the zone at index skip, another zone holds too: an update leaves those stored. Found
+// before anything is written, while a zone that can't be read can still stop the import. Uses new_zone
+static bool shared[CODEPLUG_ZONE_MAX];
+
+static void mark_shared(int skip)
 {
 	uint16_t count = codeplug_zone_count();
 
+	memset(shared, 0, sizeof(shared));
 	for (uint16_t i = 0; i < count; i++) {
 		if ((int)i == skip || !codeplug_zone(i, &new_zone)) {
 			continue;
 		}
-		for (uint16_t k = 0; k < new_zone.count; k++) {
-			if (new_zone.channels[k] == n) {
-				return true;
-			}
+		for (uint16_t k = 0; k < old_zone.count; k++) {
+			shared[k] = shared[k] || zone_list_find(&new_zone, old_zone.channels[k]) >= 0;
 		}
 	}
-	return false;
+	memset(&new_zone, 0, sizeof(new_zone));
 }
 
 // --- Updates: which of the earlier copy's channels are the import's, untouched ---
@@ -716,6 +753,7 @@ static void remember(settings_zs_import_t imports[SETTINGS_ZS_IMPORTS], uint32_t
 static void begin(zone_import_result_t *res)
 {
 	memset(res, 0, sizeof(*res));
+	faults = codeplug_read_faults();
 	added_ch_count = 0;
 	added_ct_count = 0;
 #if CONFIG_ZONE_SHARE_MODES
@@ -730,6 +768,9 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	begin(res);
 	if (!zsParse(record, length, &rec) || (rec.flags & ZS_FLAG_CHANNEL)) {
 		return ZI_BAD_RECORD;
+	}
+	if (!codeplug_refresh() || codeplug_zones_got() < 0) {
+		return ZI_FLASH;
 	}
 	uint32_t key = zone_import_key(sender, rec.zoneId);
 	int target = -1;
@@ -748,6 +789,9 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	}
 	bool stored = codeplug_zones_stored();
 
+	if (unread()) {
+		return ZI_FLASH;	// the earlier copy's zone may be there: another one would be added beside it
+	}
 	if (target < 0 && stored && codeplug_zone_count() >= CODEPLUG_ZONES_MAX) {
 		return ZI_NO_ZONE;
 	}
@@ -755,6 +799,12 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	memset(&old_zone, 0, sizeof(old_zone));
 	if (target >= 0 && !codeplug_zone(target, &old_zone)) {
 		return ZI_FLASH;
+	}
+	if (target >= 0) {
+		mark_shared(target);
+		if (unread()) {
+			return ZI_FLASH;
+		}
 	}
 	zone_import_status_t st = map_contacts(res);
 
@@ -776,6 +826,10 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 		keep_users();
 	} else {
 		unique_name(rec.name, -1, new_zone.name);
+	}
+	if (unread()) {
+		undo();		// a hash, a name or the untouched channels may be wrong
+		return ZI_FLASH;
 	}
 	strcpy(res->name, new_zone.name);
 	uint16_t index = (uint16_t)target;
@@ -799,11 +853,11 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	}
 	res->zone = index;
 	res->updated = target >= 0;
-	// The replaced channels that no zone holds now go (in_other_zone reuses new_zone: it is written)
+	// The replaced channels that no zone holds now go
 	if (target >= 0) {
 		for (uint16_t k = 0; k < old_zone.count; k++) {
-			if (replaced[k] && !in_other_zone(old_zone.channels[k], -1)) {
-				codeplug_delete_channel(old_zone.channels[k]);
+			if (replaced[k] && !shared[k] && zone_list_find(&new_zone, old_zone.channels[k]) < 0) {
+				drop_channel(old_zone.channels[k]);
 			}
 		}
 	}
@@ -821,8 +875,10 @@ zone_import_status_t zone_import_channel(const uint8_t *record, int length, uint
 	// channel by itself
 	bool stored = zone != CODEPLUG_ZONE_ALL;
 
-	if (!codeplug_zone(zone, &old_zone)) {
-		return ZI_NO_ZONE;
+	int got = codeplug_refresh() ? codeplug_zone_got(zone, &old_zone) : CODEPLUG_UNREAD;
+
+	if (got < 0) {
+		return got == CODEPLUG_ABSENT ? ZI_NO_ZONE : ZI_FLASH;
 	}
 	if (stored && old_zone.count >= codeplug_zone_capacity()) {
 		return ZI_ZONE_FULL;
@@ -1075,6 +1131,7 @@ static int export_list(const char *name, uint8_t flags, const uint16_t *list, ui
 	channel_t ch;
 	zsChannel_t z;
 	zsContact_t c;
+	uint32_t at_start = codeplug_read_faults();	// a record short of what couldn't be read is not sent
 
 #if CONFIG_ZONE_SHARE_MODES
 	ex_nsys = 0;
@@ -1181,7 +1238,9 @@ static int export_list(const char *name, uint8_t flags, const uint16_t *list, ui
 		write_modes(&w, ch_num, channels, tags);
 	}
 #endif
-	return zsWriterEnd(&w);
+	int len = zsWriterEnd(&w);
+
+	return codeplug_read_faults() == at_start ? len : 0;
 }
 
 int zone_export_zone(uint16_t zone, uint8_t *out, int size, uint8_t *included)
@@ -1192,7 +1251,7 @@ int zone_export_zone(uint16_t zone, uint8_t *out, int size, uint8_t *included)
 	// Its own copy: an export (the UI task) may run while an import job holds old_zone and new_zone
 	static zone_t ex_zone;
 
-	if (!codeplug_zone(zone, &ex_zone)) {
+	if (codeplug_zone_got(zone, &ex_zone) < 0) {
 		return 0;
 	}
 	return export_list(ex_zone.name, 0, ex_zone.channels, ex_zone.count, out, size, included);
@@ -1202,7 +1261,7 @@ int zone_export_channel(uint16_t number, uint8_t *out, int size)
 {
 	channel_t ch;
 
-	if (!codeplug_channel(number, &ch)) {
+	if (codeplug_channel_got(number, &ch) < 0) {
 		return 0;
 	}
 	return export_list(ch.name, ZS_FLAG_CHANNEL, &number, 1, out, size, NULL);

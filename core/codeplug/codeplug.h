@@ -114,6 +114,23 @@ codeplug_source_t codeplug_source(void);
 // radio then shows no codeplug (the built-in set, source CODEPLUG_BUILTIN) and writes nothing there: every edit fails
 // until codeplug_start_new or codeplug_accept (the UI asks which first)
 bool codeplug_foreign(void);
+// It looks so, but reads that failed at the index may hide enough good records: shown as the built-in set too, but not
+// offered for "Start new", and every edit is refused until the flash reads
+bool codeplug_doubtful(void);
+
+// --- Reads that fail (docs/spec/codeplug-settings.md 7) ---
+// What a read answers in one int: 0 or more is the value (or just "read"), and the two that must never be mixed up
+#define CODEPLUG_ABSENT	(-1)	// not there: an empty slot, no such key
+#define CODEPLUG_UNREAD	(-2)	// a flash read failed: not known. A writer that depends on it changes nothing
+// Counts every codeplug flash read that failed, so any reader here that answers false or a default for "not there" can
+// be told apart by a caller that writes: unread when the count moved during the call (codeplug_got.h does that)
+uint32_t codeplug_read_faults(void);
+// Whether the zone list is what the flash holds: false while a read that failed at the index may hide zones
+bool codeplug_zones_known(void);
+void codeplug_read_failed(void);	// for the parts of the codeplug that read the flash themselves (codeplug_kv.c)
+// Before an edit: read the index again if a read failed at the last one. False when it then shows something else: the
+// edit was made from what the radio showed before, so it is refused, as after a reload
+bool codeplug_refresh(void);
 // The evidence counts behind it: the good and bad open-firmware records found
 void codeplug_evidence(uint16_t *good, uint16_t *bad);
 // "Start new": clear what the radio reads of the other firmware's codeplug (general settings up to the hang times,

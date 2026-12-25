@@ -5,12 +5,31 @@
 #include <stdio.h>
 #include <string.h>
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_tag.h"
 #include "codeplug/zone_edit.h"
 #include "radio/radio.h"
 #include "satellite/channels.h"
 #include "satellite/frequency.h"
 #include "satellite/store.h"
 #include "storage/storage.h"
+#include "sim/codeplug_reads_sim.h"
+
+int codeplug_tag_look(uint16_t number)
+{
+	(void)number;
+	return CODEPLUG_ABSENT;
+}
+
+bool codeplug_zones_stored(void) { return true; }
+bool codeplug_contact(uint16_t index, contact_t *out) { (void)index; (void)out; return false; }
+bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
+uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
+{
+	(void)id;
+	(void)group;
+	(void)out;
+	return 0u;
+}
 
 static satellite_record_t records[SATELLITE_STORE_MAX_RECORDS];
 static uint8_t record_count;
@@ -308,6 +327,26 @@ static void test_sync_reuses_existing_channel(void)
 	CHECK(channel_writes == 0u);
 }
 
+// While the codeplug can't be read nothing is made: a zone or a channel may be there. The same sync works once it can
+static void test_sync_waits_for_a_codeplug_that_reads(void)
+{
+	reset();
+	add_record(25544u, "ISS");
+	sim_codeplug_unread = true;
+	CHECK(!satellite_channels_sync());
+	CHECK(zone_count == 0u && channel_writes == 0u);
+	sim_codeplug_unread = false;
+	CHECK(satellite_channels_sync());
+	CHECK(zone_count == 1u && channel_writes == 1u);
+	add_record(20580u, "HUBBLE");
+	sim_codeplug_unread = true;
+	CHECK(!satellite_channels_sync());
+	CHECK(zone_count == 1u && zones[0].count == 1u && channel_writes == 1u);
+	sim_codeplug_unread = false;
+	CHECK(satellite_channels_sync());
+	CHECK(zone_count == 1u && zones[0].count == 2u && channel_writes == 2u);
+}
+
 int main(void)
 {
 	test_sync_creates_zone_and_safe_editable_channels();
@@ -316,6 +355,7 @@ int main(void)
 	test_sync_new_channel_gets_default_power();
 	test_sync_listen_only_channel_is_rx_only();
 	test_sync_job_reports_completion_and_failure();
+	test_sync_waits_for_a_codeplug_that_reads();
 	printf("satelliteChannelsTest: %u checks, %u failures\n", checks, failures);
 	return failures != 0u;
 }

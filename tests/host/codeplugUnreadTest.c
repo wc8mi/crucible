@@ -78,7 +78,7 @@ const board_t board = { .name = "test", .bands = bands, .band_count = 2, .power_
 
 // The flash the edits work on ends here; what is past it is never written
 #define USED		0x120000u
-static uint8_t before[USED], after[USED];
+static uint8_t before[USED];
 static settings_zs_import_t imports[SETTINGS_ZS_IMPORTS], imports0[SETTINGS_ZS_IMPORTS];
 static uint8_t rec_zone[ZS_RECORD_MAX], rec_zone2[ZS_RECORD_MAX], rec_ch[ZS_RECORD_MAX];
 static int len_zone, len_zone2, len_ch;
@@ -143,7 +143,7 @@ static void start(void)
 {
 	CHECK(storage_init());
 	settings_init();
-	codeplug_init();
+	codeplug_reload();
 }
 
 // Channels 1-12 and 200 (another bitmap bank), 7 and 12 with a tag, four zones, a priority channel, contacts, a list,
@@ -245,11 +245,13 @@ static bool e_create(void)
 
 	return zone_edit_create(&z, &at) == ZONE_EDIT_OK;
 }
+// The number a new channel takes, as the form looks for one each time it opens
+static uint16_t a_free_one(void) { return codeplug_channel_used(30) ? 31 : 30; }
 static bool e_add_new(void)
 {
 	channel_t c = make("Added", 446500000);
 
-	return zone_op(ZONE_OP_ADD_NEW, 0, 1, 30, 0, NULL, 0, &c);
+	return zone_op(ZONE_OP_ADD_NEW, 0, 1, a_free_one(), 0, NULL, 0, &c);
 }
 // A copy of a channel with a tag, as the channel form writes it
 static channel_t like(uint16_t from, const char *name)
@@ -265,7 +267,7 @@ static bool e_add_like(void)
 {
 	channel_t c = like(12, "Added P25");
 
-	return zone_op(ZONE_OP_ADD_NEW, 0, 1, 30, 0, NULL, 12, &c);
+	return zone_op(ZONE_OP_ADD_NEW, 0, 1, a_free_one(), 0, NULL, 12, &c);
 }
 static bool e_ch_plain(void)
 {
@@ -426,95 +428,152 @@ static uint32_t mix(uint32_t h, const void *p, unsigned n)
 	return h;
 }
 
+// Each thing the codeplug has, by itself: what an edit leaves behind is told from what it lost
 typedef struct {
-	uint32_t channels, zones, rest, keys;
+	uint32_t channel[CODEPLUG_CHANNELS_MAX + 1u];	// 0 none
+	uint16_t zones, keys;
+	struct {
+		char name[CODEPLUG_NAME_LEN + 1];
+		uint32_t is;
+	} zone[CODEPLUG_ZONES_MAX];
+	struct {
+		uint16_t key;
+		uint32_t is;
+	} key[128];
+	uint32_t rest;
 } says_t;
 
-static uint32_t channels_say(void)
+static void channels_say(says_t *s)
 {
-	uint32_t h = 2166136261u;
-
 	for (uint16_t i = 1; i <= CODEPLUG_CHANNELS_MAX; i++) {
 		channel_t c;
 
 		memset(&c, 0, sizeof(c));
 		if (codeplug_channel_used(i) && codeplug_channel(i, &c)) {
-			h = mix(h, &i, sizeof(i));
-			h = mix(h, c.name, CODEPLUG_NAME_LEN);
+			uint32_t h = mix(2166136261u, c.name, CODEPLUG_NAME_LEN);
+
 			h = mix(h, &c.rx_hz, sizeof(c.rx_hz));
 			h = mix(h, &c.tx_hz, sizeof(c.tx_hz));
 			uint8_t b[] = { c.mode, c.bw, c.power, c.rx_only, c.kind, c.system, c.timeslot, c.color_code };
 
 			h = mix(h, b, sizeof(b));
 			h = mix(h, &c.contact, sizeof(c.contact));
+			s->channel[i] = h | 1u;
 		}
 	}
-	return h;
 }
 
-static uint32_t zones_say(void)
+static void zones_say(says_t *s)
 {
-	uint32_t h = mix(2166136261u, &(uint16_t){ codeplug_zone_count() }, 2);
 	zone_t z;
 
-	for (uint16_t i = 0; i < codeplug_zone_count(); i++) {
+	s->zones = codeplug_zone_count();
+	for (uint16_t i = 0; i < s->zones && i < CODEPLUG_ZONES_MAX; i++) {
 		memset(&z, 0, sizeof(z));
 		if (codeplug_zone(i, &z)) {
-			h = mix(h, z.name, CODEPLUG_NAME_LEN);
-			h = mix(h, z.channels, z.count * 2u);
-			h = mix(h, &z.priority, sizeof(z.priority));
+			strcpy(s->zone[i].name, z.name);
+			s->zone[i].is = mix(mix(2166136261u, z.channels, z.count * 2u), &z.priority, sizeof(z.priority));
 		}
 	}
-	return h;
 }
 
-static says_t says(void)
+static const says_t *says(says_t *s)
 {
-	says_t s;
 	contact_t c;
 	listen_list_t l;
 	uint16_t q[CODEPLUG_QUICK_KEYS] = { 0 };
 	char a[CODEPLUG_NAME_LEN + 1] = "", b[CODEPLUG_NAME_LEN + 1] = "";
 
-	s.channels = channels_say();
-	s.zones = zones_say();
-	s.rest = 2166136261u;
+	memset(s, 0, sizeof(*s));
+	channels_say(s);
+	zones_say(s);
+	s->rest = 2166136261u;
 	for (uint16_t i = 1; i <= 8; i++) {
 		if (codeplug_contact(i, &c)) {
-			s.rest = mix(s.rest, &i, 2);
-			s.rest = mix(s.rest, c.name, CODEPLUG_NAME_LEN);
-			s.rest = mix(s.rest, &c.id, sizeof(c.id));
+			s->rest = mix(s->rest, &i, 2);
+			s->rest = mix(s->rest, c.name, CODEPLUG_NAME_LEN);
+			s->rest = mix(s->rest, &c.id, sizeof(c.id));
 		}
 		memset(&l, 0, sizeof(l));
 		if (codeplug_listen_list(i, &l)) {
-			s.rest = mix(s.rest, l.name, CODEPLUG_NAME_LEN);
-			s.rest = mix(s.rest, l.contacts, l.count * 2u);
+			s->rest = mix(s->rest, l.name, CODEPLUG_NAME_LEN);
+			s->rest = mix(s->rest, l.contacts, l.count * 2u);
 		}
 	}
 	(void)codeplug_quick_keys(q);
-	s.rest = mix(s.rest, q, sizeof(q));
+	s->rest = mix(s->rest, q, sizeof(q));
 	codeplug_boot_text(a, b);
-	s.rest = mix(mix(s.rest, a, (unsigned)strlen(a)), b, (unsigned)strlen(b));
+	s->rest = mix(mix(s->rest, a, (unsigned)strlen(a)), b, (unsigned)strlen(b));
 	codeplug_radio_name(a);
-	s.rest = mix(s.rest, a, (unsigned)strlen(a));
-	s.rest = mix(s.rest, &(uint32_t){ codeplug_dmr_id() }, 4);
+	s->rest = mix(s->rest, a, (unsigned)strlen(a));
+	s->rest = mix(s->rest, &(uint32_t){ codeplug_dmr_id() }, 4);
 
 	codeplug_kv_cursor_t cur;
 	uint16_t key;
 	uint8_t v[64];
 	int n;
 
-	s.keys = 0;		// the order of the keys is no matter
 	codeplug_kv_begin(&cur, 1, 0xFFFE);
 	while ((n = codeplug_kv_next(&cur, &key, v, sizeof(v))) >= 0) {
-		s.keys ^= mix(mix(2166136261u, &key, 2), v, (unsigned)n);
+		// The zones say their priority themselves; the key of a slot with no zone is nobody's
+		if ((key < CODEPLUG_KEY_ZONE_PRIO || key >= CODEPLUG_KEY_ZONE_PRIO + CODEPLUG_ZONES_MAX) && s->keys < 128u) {
+			s->key[s->keys].key = key;
+			s->key[s->keys++].is = mix(2166136261u, v, (unsigned)n);
+		}
 	}
 	return s;
 }
 
-static bool alike(says_t a, says_t b)
+static uint32_t zone_is(const says_t *s, const char *name)
 {
-	return a.channels == b.channels && a.zones == b.zones && a.rest == b.rest && a.keys == b.keys;
+	for (uint16_t i = 0; i < s->zones; i++) {
+		if (strcmp(s->zone[i].name, name) == 0) {
+			return s->zone[i].is;
+		}
+	}
+	return 0;
+}
+
+static uint32_t key_is(const says_t *s, uint16_t key)
+{
+	for (uint16_t i = 0; i < s->keys; i++) {
+		if (s->key[i].key == key) {
+			return s->key[i].is;
+		}
+	}
+	return 0;
+}
+
+static bool alike(const says_t *a, const says_t *b)
+{
+	bool same = memcmp(a->channel, b->channel, sizeof(a->channel)) == 0 && a->zones == b->zones &&
+		    memcmp(a->zone, b->zone, sizeof(a->zone)) == 0 && a->rest == b->rest && a->keys == b->keys;
+
+	for (uint16_t i = 0; same && i < a->keys; i++) {	// the order of the keys is no matter
+		same = key_is(b, a->key[i].key) == a->key[i].is;
+	}
+	return same;
+}
+
+// Everything of s0 that the edit (which makes s1 of it) has no business with is still there, as it was
+static bool all_there(const says_t *now, const says_t *s0, const says_t *s1)
+{
+	for (uint16_t i = 1; i <= CODEPLUG_CHANNELS_MAX; i++) {
+		if (s0->channel[i] != 0 && s0->channel[i] == s1->channel[i] && now->channel[i] != s0->channel[i]) {
+			return false;
+		}
+	}
+	for (uint16_t i = 0; i < s0->zones; i++) {
+		if (zone_is(s1, s0->zone[i].name) == s0->zone[i].is && zone_is(now, s0->zone[i].name) != s0->zone[i].is) {
+			return false;
+		}
+	}
+	for (uint16_t i = 0; i < s0->keys; i++) {
+		if (key_is(s1, s0->key[i].key) == s0->key[i].is && key_is(now, s0->key[i].key) != s0->key[i].is) {
+			return false;
+		}
+	}
+	return s0->rest != s1->rest || now->rest == s0->rest;
 }
 
 // Only the codeplug: the settings, the journal and what they keep are not the edit's answer
@@ -525,6 +584,13 @@ static bool codeplug_as(const uint8_t *img)
 }
 
 // --- The sweeps ---
+
+// A start of the radio, for the caches too: the test puts other bytes in the flash behind the firmware's back
+static void restart(void)
+{
+	codeplug_reload();
+}
+
 
 typedef enum { ONE_SHOT, FROM_THERE_ON, WAYS } way_t;
 static const char *const when_name[] = { "in the edit", "at start" };
@@ -552,45 +618,43 @@ static struct {
 	int wrong_yes, wrong_no, no_retry;
 } bad[EDITS];
 
-// The edit answered yes or no under a fault that is now gone
-static void judge(unsigned e, bool yes, says_t s0, says_t s1, way_t way, uint32_t k, bool at_start)
+static says_t s0, s1, now;
+
+// The edit answered yes or no under a fault that is now gone. part: every read has failed since a point in the edit, so
+// no write worked from there on either, not the ones that take its first steps back. What it added may be left, and
+// what it was changing may be half done; nothing else has changed
+static void judge(unsigned e, bool yes, way_t way, uint32_t k, bool at_start, bool part)
 {
 	const char *what = NULL;
+	bool knows = !yes || part || at_start || alike(says(&now), &s1);	// before the next start already
 
-	if (at_start) {
-		codeplug_init();	// what this start did not find, an edit that needs none of it doesn't tell
+	restart();		// what this start did not find, an edit that needs none of it doesn't tell
+	says(&now);
+	if (part && all_there(&now, &s0, &s1)) {
+		return;
 	}
-	if (yes) {
-		if (!codeplug_as(after) && !alike(says(), s1)) {
-			bad[e].wrong_yes++;
-			what = "answered yes, and the codeplug is wrong";
-		} else if (!alike(says(), s1)) {
-			bad[e].wrong_yes++;
-			what = "answered yes, and what the radio knows is wrong";
-		}
-	} else {
-		codeplug_init();
-		if (!codeplug_as(before) && !alike(says(), s0)) {
-			bad[e].wrong_no++;
-			what = "answered no, and the codeplug changed";
-		}
+	if (yes && !(knows && alike(&now, &s1))) {
+		bad[e].wrong_yes++;
+		what = "answered yes, and the codeplug is wrong";
+	} else if (!yes && !alike(&now, &s0)) {
+		bad[e].wrong_no++;
+		what = "answered no, and the codeplug changed";
 	}
 	if (what != NULL && bad[e].wrong_yes + bad[e].wrong_no == 1) {
 		printf("     %s, %s %u %s: %s\n", edits[e].name, way_name[way], (unsigned)k, when_name[at_start], what);
 	}
 }
 
-static void again(unsigned e, says_t s1, int tries, way_t way, uint32_t k, bool at_start)
+static void again(unsigned e, int tries, way_t way, uint32_t k, bool at_start, bool part)
 {
 	bool yes = false;
 
 	for (int i = 0; i < tries && !yes; i++) {
 		yes = edits[e].run();
 	}
-	if (at_start) {
-		codeplug_init();
-	}
-	if (!yes || !alike(says(), s1)) {
+	restart();
+	says(&now);
+	if (!yes || !(alike(&now, &s1) || (part && all_there(&now, &s0, &s1)))) {
 		if (bad[e].no_retry++ == 0) {
 			printf("     %s, %s %u %s: once reads work again, the edit %s\n", edits[e].name, way_name[way],
 			       (unsigned)k, when_name[at_start], yes ? "leaves the codeplug wrong" : "is still refused");
@@ -606,7 +670,7 @@ static void sweep(bool at_start)
 	for (unsigned e = 0; e < EDITS; e++) {
 		put_back();
 		start();
-		says_t s0 = says();
+		says(&s0);
 
 		bool done = edits[e].run();
 
@@ -614,10 +678,9 @@ static void sweep(bool at_start)
 			printf("     %s fails without a fault\n", edits[e].name);
 		}
 		CHECK(done);
-		memcpy(after, sim_flash_data, USED);
-		says_t s1 = says();
+		says(&s1);
 
-		CHECK(!alike(s0, s1));		// the edit does something the test can see
+		CHECK(!alike(&s0, &s1));		// the edit does something the test can see
 		for (way_t way = 0; way < WAYS; way++) {
 			for (uint32_t k = 0; ; k++) {
 				put_back();
@@ -625,9 +688,9 @@ static void sweep(bool at_start)
 				settings_init();
 				if (at_start) {
 					arm(way, k);
-					codeplug_init();
+					restart();
 				} else {
-					codeplug_init();
+					restart();
 					arm(way, k);
 				}
 				bool yes = false;
@@ -647,6 +710,7 @@ static void sweep(bool at_start)
 				}
 				runs++;
 				uint8_t *left = NULL;
+				bool part = way == FROM_THERE_ON && !at_start;
 
 				if (!yes && !codeplug_as(before)) {
 					left = malloc(USED);
@@ -655,14 +719,14 @@ static void sweep(bool at_start)
 				if (!yes) {
 					// The same start, without a power cycle: refused once more at most where what the radio showed
 					// was not the codeplug, so a zone's index can mean another zone
-					again(e, s1, at_start ? 2 : 1, way, k, at_start);
+					again(e, at_start ? 2 : 1, way, k, at_start, part && left != NULL);
 				}
 				if (left != NULL) {
 					memcpy(sim_flash_data, left, USED);
 					free(left);
 				}
 				if (yes || left != NULL) {
-					judge(e, yes, s0, s1, way, k, at_start);
+					judge(e, yes, way, k, at_start, part);
 				}
 			}
 		}
@@ -689,7 +753,7 @@ static void test_zone_overwritten(void)
 		CHECK(storage_init());
 		settings_init();
 		arm(ONE_SHOT, k);
-		codeplug_init();
+		restart();
 		if (sim_flash_unread() == 0) {
 			break;
 		}
@@ -697,7 +761,7 @@ static void test_zone_overwritten(void)
 		zone_t z = zone_of("Mine too", (const uint16_t[]){ 9 }, 1);
 
 		(void)codeplug_set_zone(codeplug_zone_count(), &z);
-		codeplug_init();
+		restart();
 		for (uint16_t i = 0; i < 4; i++) {
 			char name[CODEPLUG_NAME_LEN + 1];
 
@@ -737,7 +801,7 @@ static void test_start_new(void)
 		CHECK(storage_init());
 		settings_init();
 		arm(FROM_THERE_ON, k);
-		codeplug_init();
+		restart();
 		offered = offered || codeplug_foreign();
 		heal();
 		if (codeplug_foreign()) {
@@ -768,9 +832,11 @@ static void test_full_write(void)
 {
 	static uint8_t image[STORAGE_SECTOR];
 	uint32_t area = find_area();
+	uint32_t end = before[area + 5] + (before[area + 6] | ((uint32_t)before[area + 7] << 8));	// of what it holds
 
+	CHECK(end > 21);
 	for (int with = 0; with < 2; with++) {
-		for (uint32_t at = 0; at < 64; at += 21) {
+		for (uint32_t at = 0; at < end; at += 21) {
 			put_back();
 			start();
 			bad_spot = area + at;
@@ -795,7 +861,7 @@ static void test_full_write(void)
 		heal();
 		CHECK(codeplug_as(before));
 		put_back();
-		codeplug_init();
+		restart();
 	}
 }
 

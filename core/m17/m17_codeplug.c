@@ -186,8 +186,7 @@ bool m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *mc)
 	c.mode = RADIO_MODE_DMR;
 	c.rx_only = true;
 	m17_chan_encode(mc, blk);
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, sizeof blk) ||
-						     codeplug_tag_write(number, c.name, &t, blk, sizeof blk));
+	return codeplug_set_channel(number, &c) && codeplug_tag_put(number, c.name, &t, blk, sizeof blk);
 }
 
 #endif	// CONFIG_M17
