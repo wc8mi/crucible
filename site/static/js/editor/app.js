@@ -1129,22 +1129,37 @@ async function fail(stage, e) {
 }
 
 // A radio fresh from its original firmware may still hold that firmware's data where RadioFoundry keeps its settings: it then
-// refuses every write (settings-store.md 5). Offer to prepare it, then claim a foreign ID database range; true when the
-// radio can take the write
+// refuses every write (settings-store.md 5). Offer to prepare it, then to claim a foreign ID database range; true when the
+// write can go on. Both claims erase at once, so neither is sent before the user agrees
 async function ensureStorage(c) {
 	if (c.storage?.region === "ours" && (!c.storage.rangeForeign || c.rangeTried)) return true;
 	c.storage = await c.transport.storage();
 	diag.note("storage region", c.storage);
 	if (c.storage?.region === "foreign" && !await claimRegion(c)) return false;
-	if (c.storage?.region === "ours" && c.storage.rangeForeign && !c.rangeTried) {
-		// the ID database's range holds foreign data: claimed without asking, as the flasher does after an update; until
-		// then the radio offers the database less room. One try a connection, so a range that won't mount isn't erased
-		// again before every write
-		c.rangeTried = true;
-		const done = await c.transport.claimStorage().catch(() => false);
-		diag.note("storage range claim", { done });
-		c.storage = { ...c.storage, rangeForeign: !done };
+	if (c.storage?.region === "ours" && c.storage.rangeForeign && !c.rangeTried) return claimRange(c);
+	return true;
+}
+
+// The ID database's range holds foreign data; until it is claimed the radio offers the database less room. False when the
+// user declines, so the next write asks again
+async function claimRange(c) {
+	const go = await new Promise((resolve) => {
+		let ok = false;
+		dialog(t("editor.iddb_range.title"), [h("p", {}, t("editor.iddb_range.text", { radio: c.radio.name })), h("p", {}, t("editor.iddb_range.text2"))],
+			t("editor.iddb_range.erase"), (close) => { ok = true; close(); }, () => resolve(ok));
+	});
+	if (!go) {
+		say(t("editor.iddb_range.kept"), "warn");
+		return false;
 	}
+	// one claim a connection, so a range that won't mount isn't erased again before every write
+	c.rangeTried = true;
+	const done = await withProgress(t("editor.iddb_range.preparing", { radio: c.radio.name }), async (bar) => {
+		bar.set(0, 1);
+		return c.transport.claimStorage().catch(() => false);
+	});
+	diag.note("storage range claim", { done });
+	c.storage = { ...c.storage, rangeForeign: !done };
 	return true;
 }
 

@@ -1097,3 +1097,107 @@ test("a DMR-only write to firmware not verified for NXDN never removes the radio
 		}
 	}
 });
+
+// --- Write to Radio and a foreign ID database range (settings-store.md 5) ---
+
+// The editor with its own ensureStorage, not the stub. e.asked: the question waiting, with its two answers
+function claimingEditor(r) {
+	const e = editor();
+	e.asked = null;
+	e.titles = [];
+	const plain = e.ctx.dialog;
+	e.ctx.h = (...a) => a;
+	e.ctx.dialog = (title, body, ok, go, onClose = () => {}) => {
+		if (!/^editor\.(storage|iddb_range)\./.test(title)) return plain(title, body, ok, go, onClose);
+		e.titles.push(title);
+		e.asked = { title, yes: () => { e.asked = null; go(() => onClose()); }, no: () => { e.asked = null; onClose(); } };
+	};
+	runInNewContext(source("async function ensureStorage(", "async function withProgress("), e.ctx);
+	e.open(codeplug("ALPHA", 9990001, 1));
+	e.plug(r);
+	// Write to Radio pressed: resolves once a question waits or the flow ends
+	e.press = async () => {
+		e.said = e.dialog = e.form = null;
+		let done = false;
+		const flow = e.ctx.planWrite().then(() => { done = true; });
+		for (let i = 0; i < 500 && !done && !e.asked; i++) await new Promise((next) => setTimeout(next, 5));
+		assert.ok(done || e.asked, "Write to Radio neither asked nor finished");
+		return { flow };
+	};
+	return e;
+}
+const untouched = (r, before, tag) => {
+	assert.equal(r.claims ?? 0, 0, `${tag}: nothing claimed`);
+	assert.equal(r.rangeForeign, true, `${tag}: the range's data kept`);
+	assert.equal(r.writes.length, 0, `${tag}: nothing written`);
+	assert.ok(equal(r.spi, before), `${tag}: the memory as it was`);
+};
+
+test("a foreign ID range: Write to Radio asks before it claims; Cancel leaves the radio as it was", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r), before = r.spi.slice();
+	const { flow } = await e.press();
+	untouched(r, before, "while asked");
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	assert.equal(e.form, null, "asked before the Write dialog");
+	e.asked.no();
+	await flow;
+	untouched(r, before, "cancel");
+	assert.equal(e.form, null, "the write stopped");
+	assert.equal(e.said, "editor.iddb_range.kept");
+});
+
+test("a foreign ID range: after Cancel the next Write to Radio asks again; confirmed, it claims once and writes", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r);
+	let { flow } = await e.press();
+	e.asked?.no();
+	await flow;
+	({ flow } = await e.press());
+	assert.equal(e.asked?.title, "editor.iddb_range.title", "asked again");
+	assert.equal(r.claims ?? 0, 0);
+	e.asked.yes();
+	await flow;
+	assert.equal(r.claims, 1);
+	assert.equal(r.rangeForeign, false);
+	assert.ok(e.form, "the Write dialog follows");
+	await e.write(ALL);
+	assert.equal(e.said, "editor.write_done");
+	assert.deepEqual(who(r.spi), ALPHA);
+	// the next write: no question, no second claim
+	e.model().channels[0].name = "Two";
+	({ flow } = await e.press());
+	await flow;
+	assert.equal(e.asked, null);
+	await e.write();
+	assert.equal(who(r.spi).other.split(" ")[0], "Two");
+	assert.equal(r.claims, 1);
+	assert.equal(e.titles.length, 2);
+});
+
+test("an ID range of the radio's own, or a build that reports none: no question and no claim", async () => {
+	for (const rangeForeign of [false, null]) {
+		const r = B({ rangeForeign }), e = claimingEditor(r);
+		const { flow } = await e.press();
+		await flow;
+		assert.equal(e.titles.length, 0, String(rangeForeign));
+		await e.write(ALL);
+		assert.equal(e.said, "editor.write_done");
+		assert.equal(r.claims ?? 0, 0);
+		assert.deepEqual(who(r.spi), ALPHA);
+	}
+});
+
+test("a foreign settings area and ID range: each asked before its claim; Cancel at the range keeps the range", async () => {
+	const r = B({ foreign: true, rangeForeign: true }), e = claimingEditor(r);
+	const { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.storage.title");
+	assert.equal(r.claims ?? 0, 0);
+	e.asked.yes();
+	for (let i = 0; i < 500 && !e.asked; i++) await new Promise((next) => setTimeout(next, 5));
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	assert.equal(r.claims, 1, "the settings area only");
+	e.asked.no();
+	await flow;
+	assert.equal(r.claims, 1);
+	assert.equal(r.rangeForeign, true);
+	assert.equal(r.writes.length, 0);
+});

@@ -113,6 +113,14 @@ server. Use Google Chrome, Microsoft Edge or Opera on a computer.
 4. Click **Write to Radio**.
 5. Select the data to write, then click **Write to Radio** again.
 
+On the {{boards/db25d}}, the page can ask **Erase Old Data Before Writing?** after step 4. The memory for the DMR ID
+database then holds data from other firmware, for example voice audio that the manufacturer's firmware saved.
+
+- Click **Erase and Continue** to delete that data permanently.
+- Click **Cancel** to keep the data. The page then writes nothing to the radio.
+
+An install or update of Crucible can also delete that data, and it does not ask you first.
+
 | Data | Contents |
 |---|---|
 | **Channels, zones, contacts and other data** | Also the group lists, DTMF contacts, APRS and systems |
