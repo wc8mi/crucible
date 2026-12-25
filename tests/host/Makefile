@@ -2626,11 +2626,11 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
 
 # Power cuts in the sector layer on a NAND whose cut pages read differently at each start: this tree's layer, and the one
 # released before it could take that, from git, for the tests of flash that changes hands between the two. The host tests
-# do the quick run. make -j6 nand-power is the long one (about 10 minutes of CPU time), and NAND_POWER_ARGS="1 released"
+# do the quick run. make -j6 nand-power is the long one (about 25 minutes of CPU time), and NAND_POWER_ARGS="1 released"
 # shows what the released layer loses. The parts are the operations (cut0 to cut5, in three regions each) and sets
 NAND_RELEASED   := f0346ba1a3ddc69e26768c919d74211f2ffc3df6
 NAND_POWER_CUTS := $(foreach n,0 1 2 3 4 5,cut$(n)a cut$(n)b cut$(n)c)
-NAND_POWER_PART := $(NAND_POWER_CUTS) chain2 chain8a chain8b chain8c radio life bad versions quiet
+NAND_POWER_PART := $(NAND_POWER_CUTS) chain2 chain8a chain8b chain8c aim1 aim2 aim3 aim4 radio life bad versions quiet
 NAND_POWER_ARGS ?= 1
 # The firmware's section attributes aren't in these files, and glibc needs __attribute__ when it optimizes
 NAND_POWER_CC   := $(CC) $(filter-out '-D__attribute__%,$(CFLAGS)) $(if $(filter 1,$(COVERAGE)),,-O2) -Wshadow -I.

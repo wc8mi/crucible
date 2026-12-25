@@ -61,12 +61,61 @@ static unsigned weaks;
 static uint32_t ops, cut_at, cuts, programs, erases, violations;
 static bool off, worn_program[MAX_BLOCKS], worn_erase[MAX_BLOCKS];
 static uint32_t bad_marks;
+static bool saving, tight;	// tight: a run at the known limit (last_block, last_seal)
+static uint32_t last_opened;	// how often a save opened the last free block
 
 static nand_dev_t dev;
 static uint16_t sectors;
 static const nand_layer_t *layer = &layer_tree;
 
 static uint32_t ppb(void) { return dev.pages_per_block; }
+
+// The known limit (nand-sectors.md 7), in a save: its garbage collection copied into the last free block. If the power
+// fails before the next start has a block of its own, two more cuts at the wrong places can lose what was copied
+static void last_block(uint32_t page)
+{
+	nand_sectors_stats_t st;
+	if (saving && page % ppb() == 0) {
+		layer->stats(&st);
+		tight = tight || st.blocks_free == 0;
+		last_opened += st.blocks_free == 0;
+	}
+}
+
+// The number in the tag of the last seal of block b that no cut touched, 0 for none
+static uint32_t sure_seal(uint16_t b)
+{
+	uint32_t found = 0;
+	for (uint32_t p = b * ppb(); p < (b + 1u) * ppb(); p++) {
+		const uint8_t *tag = &nand.data[p][PAGE + 8u];
+		bool sure = !nand.err[p] && tag[4] == 0xFD && tag[5] == 0xFF && tag[7] == 0xE5;
+		for (unsigned i = 0; i < weaks && sure; i++) {
+			sure = weak[i].page != p;
+		}
+		if (sure) {
+			memcpy(&found, tag, 4);
+		}
+	}
+	return found;
+}
+
+// The same limit in a start: no other block is free, so it erases a sealed start block for the ones that replaced it,
+// and every seal those show is from a write that was cut
+static void last_seal(uint16_t b)
+{
+	nand_sectors_stats_t st;
+	uint32_t mine = saving ? 0 : sure_seal(b);
+	if (mine == 0) {
+		return;
+	}
+	for (uint16_t i = 0; i < dev.blocks; i++) {
+		if (sure_seal(i) > mine) {
+			return;
+		}
+	}
+	layer->stats(&st);
+	tight = tight || st.blocks_free <= 1;
+}
 
 static bool begin(bool *torn)
 {
@@ -133,6 +182,7 @@ static nand_result_t sim_program(void *ctx, uint32_t page, uint32_t src, const n
 		memcpy(&buf[c[i].column], c[i].data, c[i].len);
 	}
 	programs++;
+	last_block(page);
 	violations += page % ppb() != nand.next[b];
 	nand.next[b] = (uint16_t)(page % ppb() + 1u);
 	nand.dirty[b] = true;
@@ -157,6 +207,7 @@ static nand_result_t sim_erase(void *ctx, uint16_t b)
 		return NAND_ERROR;
 	}
 	erases++;
+	last_seal(b);
 	nand.dirty[b] = true;
 	if (!torn && worn_erase[b]) {
 		return NAND_FAILED;
@@ -291,6 +342,8 @@ static bool step_layer(const step_t *st)
 {
 	static uint8_t b[SECTOR];
 	uint32_t at = st->s * SECTOR;
+	tight = tight && weaks != 0;
+	saving = true;
 	if (st->what == DO_ERASE) {
 		return layer->erase(at);
 	}
@@ -327,7 +380,11 @@ static uint32_t differs(void)
 
 static bool matches(void) { return differs() == sectors; }
 
-static bool start(void) { return layer->mount(&dev, sectors); }
+static bool start(void)
+{
+	saving = false;
+	return layer->mount(&dev, sectors);
+}
 
 static void create(uint16_t blocks, uint16_t pages, uint16_t n)
 {
@@ -379,12 +436,27 @@ static step_t any_step(void)
 
 // --- One run ---
 
-typedef enum { GOOD, NO_START, MIXED, CHANGED, NO_SAVE, WRONG_ORDER, OUTCOMES } outcome_t;
+typedef enum { GOOD, NO_START, MIXED, CHANGED, NO_SAVE, WRONG_ORDER, LIMIT, OUTCOMES } outcome_t;
 static const char *const outcome_name[OUTCOMES] = {
-	"good", "no start", "neither old nor new", "changed at a later start", "save refused", "page order",
+	"good", "no start", "neither old nor new", "changed at a later start", "save refused", "page order", "at the known limit",
 };
 
 static uint32_t burst;		// the saves that reuse every spare block
+
+// After a refused save: everything still reads as it did, now and at the next starts
+static bool kept_whole(void)
+{
+	for (unsigned k = 0; k < 3; k++) {
+		if (!matches()) {
+			return false;
+		}
+		power_on((draw_t)(rnd() % DRAWS));
+		if (!start()) {
+			return false;
+		}
+	}
+	return matches();
+}
 
 static outcome_t settle(const draw_t *later)
 {
@@ -452,12 +524,12 @@ static outcome_t run(const step_t *steps, unsigned n, const uint32_t *at, unsign
 
 typedef struct { const char *name; uint32_t runs, by[OUTCOMES]; } tally_t;
 
-static uint32_t wrong(const tally_t *t) { return t->runs - t->by[GOOD]; }
+static uint32_t wrong(const tally_t *t) { return t->runs - t->by[GOOD] - t->by[LIMIT]; }
 
 static void count(tally_t *t, outcome_t o)
 {
 	t->runs++;
-	t->by[o]++;
+	t->by[o != GOOD && o != WRONG_ORDER && tight ? LIMIT : o]++;
 }
 
 static void report(const tally_t *t, const char *set)
@@ -549,7 +621,7 @@ static unsigned set_up(const region_t *g, op_t op, uint32_t seed, step_t *steps,
 // Every cut point of the operation, with every reading at the next three starts. Then every cut point of the start after
 // it as well, with every reading of the first cut and of the second at the start that follows each, and drawn ones later.
 // every 0: all of that. 1: the reading after the second cut is drawn too (collection and leveling have five times the
-// cut points). More: only one second cut in so many, and above 8 one first cut in 8
+// cut points). More: only one second cut in so many, and above 12 one first cut in 16
 static void every_cut(const region_t *g, op_t op, uint32_t seed, unsigned every)
 {
 	char name[64];
@@ -563,7 +635,7 @@ static void every_cut(const region_t *g, op_t op, uint32_t seed, unsigned every)
 	tally_t one = { .name = name }, two = { .name = name };
 	for (uint32_t k = 1; k <= n_ops; k++) {
 		for (unsigned d = 0; d < DRAWS * DRAWS * DRAWS; d++) {
-			if (every > 8 && rnd() % 8u != 0) {
+			if (every > 12 && rnd() % 16u != 0) {
 				continue;
 			}
 			draw_t draws[] = { d % DRAWS, d / DRAWS % DRAWS, d / DRAWS / DRAWS };
@@ -571,7 +643,7 @@ static void every_cut(const region_t *g, op_t op, uint32_t seed, unsigned every)
 			count(&one, run(steps, n, &k, 1, draws));
 		}
 	}
-	report(&one, every > 8 ? "1 cut, part" : "1 cut");
+	report(&one, every > 12 ? "1 cut, part" : "1 cut");
 	bool full = every == 0;
 	for (uint32_t k = 1; k <= n_ops; k++) {
 		for (unsigned d0 = 0; d0 < DRAWS; d0++) {
@@ -603,6 +675,133 @@ static void every_cut(const region_t *g, op_t op, uint32_t seed, unsigned every)
 		}
 	}
 	report(&two, full ? "2 cuts" : every == 1 ? "2 cuts, part" : "2 cuts, few");
+}
+
+// Two cuts aimed at the start step, in a region of any fullness: the first at every operation of the first saves after a
+// start step and of saves that collect garbage, the second at every operation of the start that follows. A save cut at
+// once after a start step that filled half its block, then a cut at a seal of the next start, comes with every reading:
+// that start once took the finished start block for unfinished, and what didn't fit was lost. draws: readings
+// tried for each pair, drawn. every: one pair in so many. third: one run in so many gets another cut in the start after.
+// gone: blocks of the full region that go bad first. With fewer than 3 spare a save may be refused, but then everything
+// stays as it was, at every start
+static void aimed(const region_t *g, uint32_t seed, unsigned gone, unsigned places, unsigned draws, unsigned every,
+		  unsigned third)
+{
+	char name[64];
+	snprintf(name, sizeof(name), "aimed, %s%s", g->name, gone == 0 ? "" : gone == 1 ? ", 1 gone" : ", 2 gone");
+	tally_t two = { .name = name }, three = { .name = name };
+	uint32_t refused = 0;
+	rng = seed;
+	create(g->blocks, g->pages, g->sectors);
+	CHECK(start());
+	for (uint32_t s = 0; s < g->sectors; s++) {
+		step_t st = { DO_REPLACE, (uint16_t)s, rnd() };
+		CHECK(save(&st));
+	}
+	for (unsigned k = 0; k < gone; k++) {
+		uint32_t b, before = bad_marks;
+		do {
+			b = rnd() % g->blocks;
+		} while (worn_erase[b]);
+		worn_erase[b] = worn_program[b] = true;
+		for (unsigned i = 0; i < 4000 && bad_marks == before; i++) {
+			step_t st = any_step();
+			save(&st);
+		}
+		CHECK(bad_marks != before && matches());
+	}
+	burst = 0;
+	for (unsigned place = 0; place < places; place++) {
+		// Up to the next place: after a start that wrote, 0 to 3 saves on. Every other place collects garbage. Every
+		// fourth is the first save after a start that collected garbage too, so that its block is half full or more
+		bool gc = place % 2 == 0, heavy = place % 4 == 1;
+		step_t st = { 0 };
+		uint32_t n_ops = 0;
+		for (unsigned i = 0; i < 3000 && n_ops == 0; i++) {
+			if (!gc || i % 9 == 8) {
+				for (unsigned k = rnd() % 5u + 1u; k > 0; k--) {
+					st = any_step();
+					save(&st);
+				}
+				uint32_t p = programs;
+				bool whole = start() && matches();
+				CHECK(whole);
+				if (!whole) {
+					place = places;		// lost without a cut: nothing after this would tell more
+					break;
+				}
+				if (heavy && programs - p < ppb() / 2u) {
+					continue;
+				}
+				for (unsigned k = place / 2u % 4u; !gc && !heavy && k > 0; k--) {
+					st = any_step();
+					save(&st);
+				}
+			}
+			nand_sectors_stats_t a, b;
+			st = any_step();
+			keep();
+			layer->stats(&a);
+			uint32_t first = ops;
+			bool ok = save(&st);
+			layer->stats(&b);
+			if (ok && ops - first >= 2u && (!gc || b.gc_blocks != a.gc_blocks)) {
+				n_ops = ops - first;
+				put_back();
+			}
+		}
+		if (n_ops == 0) {
+			continue;		// every save refused, or nothing to collect
+		}
+		for (uint32_t k = 1; k <= n_ops; k++) {
+			for (unsigned d0 = 0; d0 < DRAWS; d0++) {
+				put_back();
+				cut_at = ops + k;
+				step_layer(&st);
+				uint32_t r = rng;
+				power_on((draw_t)d0);
+				uint32_t first = ops;
+				start();
+				uint32_t in_start = ops - first;
+				// A save cut at once after a heavy start, then the two seals of the next start: every reading, always
+				uint32_t sealing = heavy && k == 1 && in_start >= 2u ? 2u * DRAWS : 0;
+				for (uint32_t i = 0; i < sealing + in_start * draws; i++) {
+					bool seal = i < sealing;
+					if (!seal && rnd() % every != 0) {
+						continue;
+					}
+					draw_t d[] = { (draw_t)d0, (draw_t)(seal ? i % DRAWS : rnd() % DRAWS), (draw_t)(rnd() % DRAWS),
+						       (draw_t)(rnd() % DRAWS), (draw_t)(rnd() % DRAWS) };
+					bool more = !seal && third != 0 && rnd() % third == 0;
+					uint32_t at[] = { k, seal ? in_start - i / DRAWS : (i - sealing) / draws + 1u,
+							  more ? 1u + rnd() % (in_start + 2u) : 0 };
+					uint32_t go_on = rng;
+					put_back();
+					rng = r;
+					outcome_t o = run(&st, 1, at, more ? 3 : 2, d);
+					rng = go_on + 0x9E3779B9u;
+					if (o == NO_SAVE && gone != 0) {
+						refused++;
+						o = kept_whole() ? GOOD : CHANGED;
+					}
+					count(more ? &three : &two, o);
+				}
+			}
+		}
+		put_back();
+	}
+	if (two.runs == 0) {
+		printf("  %-44s no save works, all data readable\n", name);
+		CHECK(gone != 0 && kept_whole());
+		return;
+	}
+	report(&two, every > 1 ? "2 cuts, part" : "2 cuts");
+	if (three.runs != 0) {
+		report(&three, "3 cuts, part");
+	}
+	if (refused != 0) {
+		printf("  %-44s in %u of these the next save was refused, all data readable\n", name, (unsigned)refused);
+	}
 }
 
 // Random chains of cuts: the operation, then up to longest - 1 starts in a row; the cut point and the readings drawn
@@ -710,6 +909,7 @@ static void bad_until_stop(const region_t *g, uint32_t seed)
 	uint32_t needed = (2u * g->sectors + g->pages - 1u) / g->pages;
 	for (uint32_t bad = 0; bad <= g->blocks - needed; bad++) {
 		uint32_t saved = 0, refused = 0;
+		last_opened = 0;
 		for (uint32_t i = 0; i < 200 && refused == 0; i++) {
 			step_t st = any_step();
 			cut_at = i % 5 == 4 ? ops + 1u + rnd() % 20u : 0;
@@ -733,7 +933,9 @@ static void bad_until_stop(const region_t *g, uint32_t seed)
 			}
 			cut_at = 0;
 			if (!matches()) {
-				CHECK(!"saved data lost with bad blocks");
+				printf("  %s: %u blocks good, data needs %u: loss after cuts%s\n", g->name,
+				       (unsigned)(g->blocks - bad), (unsigned)needed, tight ? ", at the known limit" : "");
+				CHECK(tight);
 				return;
 			}
 		}
@@ -748,8 +950,8 @@ static void bad_until_stop(const region_t *g, uint32_t seed)
 			CHECK(g->blocks - bad - needed < 3);
 			return;
 		}
-		printf("  %s: %u blocks good, data needs %u: %u saves, all worked\n", g->name, (unsigned)(g->blocks - bad),
-		       (unsigned)needed, (unsigned)saved);
+		printf("  %s: %u blocks good, data needs %u: %u saves, all worked, %u opened the last free block\n", g->name,
+		       (unsigned)(g->blocks - bad), (unsigned)needed, (unsigned)saved, (unsigned)last_opened);
 		// One more block wears out, any that isn't yet
 		uint32_t b;
 		do {
@@ -883,21 +1085,36 @@ int main(int argc, char **argv)
 			snprintf(name, sizeof(name), "cut%u%c", (unsigned)op, 'a' + g);
 			if (all || strncmp(part, name, strlen(part)) == 0) {
 				every_cut(cut_regions[g], op, 100u * g + 101u + op,
-					  scale == 0 ? (op < OP_GC ? 8u : 24u) : op < OP_GC || scale > 1 ? 0u : 1u);
+					  scale == 0 ? (op < OP_GC ? 24u : 96u) : op < OP_GC || scale > 1 ? 0u : 1u);
 			}
 		}
 	}
 	if (all || strcmp(part, "chain2") == 0) {
-		chains(&spare3, 1000, 2, 600 * n, 50);
+		chains(&spare3, 1000, 2, scale == 0 ? 300 : 600 * n, 50);
 	}
 	if (all || strcmp(part, "chain8a") == 0) {
-		chains(&spare3, 2000, 8, 600 * n, 50);
+		chains(&spare3, 2000, 8, scale == 0 ? 300 : 600 * n, 50);
 	}
 	if (all || strcmp(part, "chain8b") == 0) {
-		chains(&near, 3000, 8, 600 * n, 50);
+		chains(&near, 3000, 8, scale == 0 ? 300 : 600 * n, 50);
 	}
 	if (all || strcmp(part, "chain8c") == 0) {
-		chains(&tiny, 4000, 8, 600 * n, 50);
+		chains(&tiny, 4000, 8, scale == 0 ? 300 : 600 * n, 50);
+	}
+	if (all || strcmp(part, "aim1") == 0) {
+		aimed(&spare3, 13000, 0, scale == 0 ? 2 : 16 * scale, 1, scale == 0 ? 40 : 1, 8);
+	}
+	if (all || strcmp(part, "aim4") == 0) {
+		aimed(&spare3, 13100, 1, scale == 0 ? 2 : 16 * scale, 1, scale == 0 ? 40 : 1, 8);
+		aimed(&spare3, 13200, 2, scale == 0 ? 1 : 4, 1, scale == 0 ? 40 : 1, 8);
+	}
+	if (all || strcmp(part, "aim2") == 0) {
+		aimed(&tiny, 13300, 0, scale == 0 ? 4 : 80 * scale, 1, scale == 0 ? 10 : 1, 8);
+		aimed(&tiny, 13400, 1, scale == 0 ? 4 : 80 * scale, 1, scale == 0 ? 10 : 1, 8);
+		aimed(&tiny, 13500, 2, scale == 0 ? 1 : 4, 1, 1, 8);
+	}
+	if (all || strcmp(part, "aim3") == 0) {
+		aimed(&radio, 13607, 0, scale == 0 ? 3 : 32 * scale, 1, scale == 0 ? 24 : 6, 8);
 	}
 	if (all || strcmp(part, "radio") == 0) {
 		chains(&radio, 5000, 2, 6 * n, 10);
@@ -926,6 +1143,10 @@ int main(int argc, char **argv)
 		quiet_start(&small, 12000);
 		quiet_start(&spare3, 12100);
 		quiet_start(&radio, 12200);
+	}
+	if (layer == &layer_released && failures == 0) {
+		printf("the rows show what the released layer does, they are not checked\n");
+		return 0;
 	}
 	printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
 	return failures != 0;

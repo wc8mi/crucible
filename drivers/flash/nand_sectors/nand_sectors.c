@@ -677,16 +677,19 @@ static bool mount_order(nand_sectors_t *ns)
 			}
 		}
 	}
-	for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+	// The newest first: a start block that a later one replaced has no say in what its own mark replaces
+	for (uint16_t b = next_block(ns, NONE, false); b != NONE; b = next_block(ns, b, false)) {
 		meta_t m;
 		uint16_t seals;
-		if (!(ns->flags[b] & F_OURS) || !start_mark(ns, b, &m)) {
+		if (!start_mark(ns, b, &m)) {
 			continue;
 		}
 		any = true;
 		uint32_t from = m.dcrc;
 		tail(ns, b, &seals);
-		if (seals == 0) {
+		if (ns->flags[b] & F_SKIP) {
+			seals = 0;
+		} else if (seals == 0) {
 			ns->flags[b] |= F_SKIP;
 		}
 		// Between the oldest start block it replaces and itself there are only start blocks. One that shows no
@@ -703,8 +706,10 @@ static bool mount_order(nand_sectors_t *ns)
 }
 
 // Mark (F_LIST) the blocks whose tail may be unfinished: the start blocks at the end of the stream and the block before
-// them. all: every block, for a region without a start block, which an earlier release may have written (it left an
-// unfinished record at the end of any block). True if there are any. *from is the oldest of the start blocks' numbers
+// them. A start block with both seals ends that: the second was begun after the first had worked, so what it holds is
+// finished, and so is all before it. all: every block, for a region without a start block, which an earlier release may
+// have written (it left an unfinished record at the end of any block). True if there are any. *from is the oldest of the
+// start blocks' numbers
 static bool mount_list(nand_sectors_t *ns, bool all, uint32_t *from)
 {
 	bool any = false;
@@ -722,8 +727,11 @@ static bool mount_list(nand_sectors_t *ns, bool all, uint32_t *from)
 		}
 		uint16_t at = tail(ns, b, &seals);
 		if (seals != NONE) {
-			if (!any && seals >= SEALS) {
-				return false;		// nothing written since the last start step
+			if (seals >= SEALS) {
+				// Finished, and nothing was saved after it. Not replaced either: a start block after it can show
+				// the same number (next_block)
+				*from += *from == ns->order[b];
+				break;
 			}
 			*from = ns->order[b];
 			ns->flags[b] |= F_LIST | F_HOLD;
@@ -849,11 +857,13 @@ static bool put_mark(nand_sectors_t *ns, uint16_t mark, uint32_t value)
 }
 
 // Write every sector named in what mount_list marked again, as the map has it: the new content if it reads whole now,
-// else the old. False if the open block failed
-static bool copy_listed(nand_sectors_t *ns)
+// else the old. False if the open block failed or they don't fit in it. count: nothing is written, only whether they fit
+// in a new block
+static bool copy_listed(nand_sectors_t *ns, bool count)
 {
+	uint32_t next = 1;		// after the START mark
 	for (uint16_t b = next_block(ns, NONE, false); b != NONE; b = next_block(ns, b, false)) {
-		uint16_t seals;
+		uint16_t seals, other;
 		if ((ns->flags[b] & (F_LIST | F_SKIP)) != F_LIST) {
 			continue;
 		}
@@ -872,12 +882,21 @@ static bool copy_listed(nand_sectors_t *ns)
 			    (is_data(e) && !(page_whole(ns, entry_page(e)) && page_whole(ns, entry_page(e) + 1u)))) {
 				continue;		// copied or replaced already, or worn: it stays where it is
 			}
-			if (ns->next + 2u + SEALS > ppb(ns)) {
-				return true;
+			uint32_t eb = entry_page(e) / ppb(ns);
+			if (count && e != NONE && entry_page(e) != page && (ns->flags[eb] & (F_LIST | F_SKIP)) == F_LIST &&
+			    entry_page(e) % ppb(ns) >= tail(ns, (uint16_t)eb, &other)) {
+				continue;		// this one reads torn: the sector is counted where the map has it
 			}
-			if (!move_record(ns, m.sector, 1) && ns->open == NONE) {
+			next = count ? next + 2u : ns->next + 2u;
+			if (next + SEALS > ppb(ns)) {
 				return false;
 			}
+			if (!count && !move_record(ns, m.sector, 1) && ns->open == NONE) {
+				return false;
+			}
+		}
+		if (seals != NONE && seals != 0) {
+			break;		// its copies were all written before the seal: nothing older is unfinished
 		}
 	}
 	return true;
@@ -907,15 +926,19 @@ static bool make_free(nand_sectors_t *ns)
 }
 
 // The start step: the records that may be unfinished, written again in a block of their own. Until its first seal
-// shows, the next mount ignores that block and does the step again from the same records. False if no block took it
+// shows, the next mount ignores that block and does the step again from the same records. False if no block took it.
+// Its START mark says that it replaces whole blocks, so it is not begun unless all their records fit
 static bool start_step(nand_sectors_t *ns, uint32_t from)
 {
+	if (!copy_listed(ns, true)) {
+		return false;
+	}
 	for (unsigned attempt = 0; attempt < ATTEMPTS && open_block(ns); attempt++) {
 		uint16_t b = ns->open;
 		if (!put_mark(ns, MARK_START, from != 0 ? from : ns->seq)) {
 			continue;
 		}
-		if (copy_listed(ns) && make_free(ns) && put_mark(ns, MARK_SEAL, 0) && put_mark(ns, MARK_SEAL, 0)) {
+		if (copy_listed(ns, false) && make_free(ns) && put_mark(ns, MARK_SEAL, 0) && put_mark(ns, MARK_SEAL, 0)) {
 			for (b = 0; b < ns->dev->blocks; b++) {
 				ns->flags[b] &= (uint8_t)~(F_HOLD | F_LIST);
 			}
@@ -964,8 +987,11 @@ static bool give_way(nand_sectors_t *ns)
 			continue;
 		}
 		uint16_t e = ns->map[m.sector];
-		if (start ? m.kind == KIND_DATA && e == NONE : m.kind == KIND_ERASED ? is_data(e) :
-		    is_data(e) && (read_meta(ns, entry_page(e) + m.half, &old) != META_VALID || old.dcrc != m.dcrc)) {
+		// None at all is not the same content either: the block it came from may have been retired since
+		if (e == NONE || (!start && (m.kind == KIND_ERASED ? is_data(e) :
+					     !is_data(e) ? m.dcrc != ~nand_sectors_crc_ff(~0u, P) :
+					     read_meta(ns, entry_page(e) + m.half, &old) != META_VALID ||
+					     old.dcrc != m.dcrc))) {
 			ns->flags[b] &= (uint8_t)~(F_SKIP | F_LIST);
 			return false;
 		}
