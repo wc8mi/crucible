@@ -11275,6 +11275,50 @@ static void test_factory_reset(void)
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+	// The settings not saved: the native area stays too, never half a reset
+	sim_flash_free();
+	sim_flash_create(0x40000u, &reset_map);
+	CHECK(storage_init());
+	settings_init();
+	CHECK(sim_flash.write(reset_map.native_addr, magic, 4));
+	settings_begin()->squelch = 6;
+	settings_end(now);
+	CHECK(settings_flush());
+	n_ev = 0;
+	sim_flash_bad_range(reset_map.settings_addr, reset_map.settings_size);
+	CHECK(ui_svc_factory_reset());
+	storage_job_poll();
+	sim_flash_bad_range(0, 0);
+	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "settings") != NULL);
+	CHECK(memcmp(&sim_flash_data[reset_map.native_addr], magic, 4) == 0);
+	settings_init();
+	settings_read(&sv);
+	CHECK(sv.squelch == 6);
+	// The area can't be read at start: the same, and nothing is written
+	sim_flash_bad_read(0, sim_flash.size);
+	CHECK(!storage_init());
+	settings_init();
+	CHECK(storage_region() == STORAGE_REGION_UNREADABLE && settings_unread());
+	n_ev = 0;
+	uint32_t units = sim_flash_units();
+	CHECK(ui_svc_factory_reset());
+	storage_job_poll();
+	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "settings") != NULL);
+	CHECK(sim_flash_units() == units);
+	sim_flash_bad_read(0, 0);
+	// The area is the radio's own and no set of settings can be read: the reset writes a new one
+	CHECK(storage_init());
+	sim_flash_bad_read(reset_map.settings_addr, reset_map.settings_size);
+	settings_init();
+	CHECK(storage_ready() && settings_unread());
+	n_ev = 0;
+	sim_flash_bad_read(0, 0);
+	CHECK(ui_svc_factory_reset());
+	storage_job_poll();
+	CHECK(n_ev == 0);
+	settings_init();
+	settings_read(&sv);
+	CHECK(!settings_unread() && sv.squelch == SETTINGS_UNSET8);
 	sim_flash.map = NULL;
 	storage_init();			// back to no flash for anything after
 	settings_init();

@@ -773,6 +773,26 @@ msgctxt "EMERG_TOAST_ACKNOWLEDGED"
 msgid "Emergency acknowledged"
 msgstr "Urgence acquittée"
 
+#: core/ui/ui_app.c
+msgctxt "START_TITLE_SETTINGS"
+msgid "Settings not read"
+msgstr "Réglages non lus"
+
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "START_HINT_OK"
+msgid "OK turns transmit on"
+msgstr "OK active la TX"
+
+#: core/ui/ui_app.c
+msgctxt "START_BODY_SETTINGS"
+msgid "The radio is using default or older settings. Transmit is off until you press OK. Turning the radio off and on may bring your settings back."
+msgstr "La radio utilise des réglages par défaut ou plus anciens. L'émission est désactivée jusqu'à l'appui sur OK. Éteindre et rallumer la radio peut rétablir vos réglages."
+
+#: core/ui/ui_app.c
+msgctxt "START_BODY_SETTINGS_SHORT"
+msgid "Default or older settings in use. TX is off until OK. A restart may help."
+msgstr "Réglages par défaut ou anciens. TX coupée jusqu'à OK. Redémarrer peut aider."
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "HOTSPOT_TOAST_STOPPED"
 msgid "Hotspot stopped"
@@ -6094,9 +6114,9 @@ msgid "Yes, reset"
 msgstr "Oui, réinitialiser"
 
 #: core/ui/ui_menus.c
-msgctxt "RESET_TOAST_DONE"
-msgid "Factory settings restored"
-msgstr "Config usine rétablie"
+msgctxt "RESET_TOAST_WORKING"
+msgid "Restoring factory settings"
+msgstr "Retour config usine"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_RESET_NOT_IN_BUILD"
@@ -7067,6 +7087,11 @@ msgstr "Éteindre et rallumer"
 msgctxt "HW_FIX_SETTINGS_PATH"
 msgid "Settings>Advanced>Hardware"
 msgstr "Paramètres>Avancé>Matériel"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_START_HOLD"
+msgid "TX is off: see the start message"
+msgstr "TX coupée: voir le message"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_RX_ONLY"
@@ -8122,6 +8147,11 @@ msgstr "Enregistré, mais le contact impose le TS 1"
 msgctxt "STORE_ERR_STORAGE_FOREIGN"
 msgid "Storage not set up: use the Codeplug Editor"
 msgstr "Stockage non prêt: Codeplug Editor"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_STORAGE_UNREAD"
+msgid "Couldn't read the storage: restart the radio"
+msgstr "Stockage illisible: redémarrer"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"

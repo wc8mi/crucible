@@ -3041,6 +3041,30 @@ static const flow_t flows[] = {
 	  "screen=messages shows=Hello_APRS", 3, false },
 #endif
 	{ "A not in this build", "aprs:off", MK_APRS " 2", "toast=APRS:_not aprs_auto=0", 4, false },
+	// The message at start (docs/spec/settings-store.md 4.1): the settings could not be read, nothing goes out until OK
+	{ "H start message", "starthold", "", "screen=start-hold shows=Settings_not_read tx_hold=1", 0, false },
+	{ "H start message lights a dark display", "bl:5,20 wait:21000 expect:backlight=0", "starthold", "wake=1", 0, false },
+	{ "H start message: PTT sends nothing", "starthold", "ptt", "tx=0 screen=start-hold tx_hold=1", 1, false },
+	{ "H start message: the radio itself sends nothing", "starthold", "autotx", "tx=0 screen=start-hold", 0, false },
+	{ "H start message: Back stays", "starthold", "back long:back", "screen=start-hold tx_hold=1", 2, false },
+	{ "H start message: no other key gets through", "starthold", "down 2 quick ctx up",
+	  "screen=start-hold depth=0 tx_hold=1 tx=0", 5, false },
+	{ "H start message: no time ends it", "starthold", "wait:600000", "screen=start-hold tx_hold=1", 0, false },
+	{ "H start message: OK lets go", "starthold", "ok", "screen=home tx_hold=0", 1, false },
+	{ "H start message: PTT after OK", "starthold ok", "ptt", "tx=1 tx_hold=0", 1, false },
+	{ "H start message over an open menu", "ok starthold", "ok", "depth=1 tx_hold=0", 1, false },
+	{ "H start message: OK while locked asks to unlock", "starthold long:quick", "ok", "locked=1 tx_hold=1 screen=start-hold", 1, false },
+	{ "H start message: unlock, then OK", "starthold long:quick", "long:quick ok", "locked=0 tx_hold=0 screen=home", 2, false },
+	{ "H start message: before a crash report is asked about", "starthold crash:ask wait:2500", "ok wait:2500",
+	  "screen=crash tx_hold=0", 1, false },
+	{ "H start message: Auto sends its crash report after OK", "starthold crash:auto wait:2500 expect:crash_sends=0", "ok wait:2500",
+	  "crash_sends=1", 1, false },
+#if CONFIG_HOTSPOT
+	{ "H start message over the hotspot screen", "hotspot:on", "starthold", "screen=start-hold hotspot=1", 0, false },
+	{ "H start message: OK leaves the hotspot on", "starthold hotspot:on", "ok", "screen=hotspot hotspot=1 tx_hold=0", 1, false },
+	{ "H start message: long Back does not stop the hotspot", "starthold hotspot:on", "long:back",
+	  "screen=start-hold hotspot=1 tx_hold=1", 1, false },
+#endif
 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
 	{ "C crash log from Advanced", "crash:on", MK_ADVANCED " down down down " ADV_BELOW_DIAG "down ok", "screen=crash shows=Fault_3 shows=Crash_Log crash_seen=1",
 	  9 + ADV_BELOW_DIAG_N, false },
@@ -5492,6 +5516,32 @@ static void nxdn_call_checks(void)
 
 #if CONFIG_HOME_COLORS
 // Home's details each in their color, on a color display (u211)
+// The message at start is whole on every display and in every language built, the long text or the short one: its last
+// word is drawn (a text that doesn't fit is cut there), and OK with it
+static void start_message_fits(void)
+{
+	static const char *const langs[] = { "en", "es", "fr", "it" };
+	for (int g = 0; g < sim_geom_count; g++)
+		for (unsigned i = 0; i < sizeof langs / sizeof langs[0]; i++) {
+			char err[200], expect[2][64];
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			ui_apply_setting(UI_SET_LANGUAGE, (uint8_t)langs[i][0] << 8 | (uint8_t)langs[i][1]);
+			const char *body[2] = { TR(START_BODY_SETTINGS, "The radio is using default or older settings. "
+				"Transmit is off until you press OK. Turning the radio off and on may bring your settings back."),
+				TR(START_BODY_SETTINGS_SHORT, "Default or older settings in use. TX is off until OK. "
+				"A restart may help.") };
+			for (int k = 0; k < 2; k++)
+				snprintf(expect[k], sizeof expect[k], "expect:shows=%s", strrchr(body[k], ' ') + 1);
+			bool ran = sim_run("starthold", err, sizeof err);
+			bool whole = sim_run(expect[0], err, sizeof err) || sim_run(expect[1], err, sizeof err);
+			if (!ran || !whole || !sim_run("expect:shows=OK", err, sizeof err)) {
+				printf("FAIL start message cut [%s] %s\n", sim_geoms[g].name, langs[i]);
+				fails++;
+			}
+		}
+	ui_apply_setting(UI_SET_LANGUAGE, 0);
+}
+
 #if CONFIG_DUAL_WATCH
 // Dual watch (docs/ux/dual-watch.md 3): the name row of the pane a call is heard on is filled green, the pane
 // transmitting red, in each theme; night's RX is its darkest red, a mono display's row is inverse; the other pane's
@@ -7524,6 +7574,7 @@ int main(int argc, char **argv)
 #endif
 #if CONFIG_HOME_COLORS
 	home_color_checks();
+	start_message_fits();
 	color_miss_checks();
 #endif
 #if CONFIG_SIGNAL_METER && CONFIG_SIGNAL_SLOPE

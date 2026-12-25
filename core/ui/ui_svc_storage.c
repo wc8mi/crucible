@@ -1608,6 +1608,8 @@ static tr_id_t cp_write_text(void)
 {
 	if (storage_region() == STORAGE_REGION_FOREIGN)
 		return TRN(STORE_ERR_STORAGE_FOREIGN, "Storage not set up: use the Codeplug Editor");
+	if (storage_region() == STORAGE_REGION_UNREADABLE)	// decided at start: only the next one checks again
+		return TRN(STORE_ERR_STORAGE_UNREAD, "Couldn't read the storage: restart the radio");
 	return TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved");
 }
 
@@ -2479,13 +2481,13 @@ static void factory_reset_job(void *ctx)
 	board_rx_ext_set(false);
 	settings_end(hal_millis());
 	codeplug_accept(false);
-	bool saved = settings_flush();
-	// A detour's hold saves nothing (settings_flush false): no erase then, never half a reset
-	storage_native_t n = settings_held() ? STORAGE_NATIVE_FAILED : storage_native_erase();
-	if (!saved && storage_ready()) {
+	// Not saved (a write that failed, a detour's hold, an area or chip that couldn't be read): no erase and no restart,
+	// never half a reset. Without a place for the settings (no flash, another firmware's data) the restart is the reset
+	if (!settings_flush_reset() && (storage_ready() || settings_unread())) {
 		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
 		return;
 	}
+	storage_native_t n = storage_native_erase();
 	if (n == STORAGE_NATIVE_FAILED && storage_ready()) {
 		save_failed(TRN(STORE_ERR_RESET_ERASE, "Reset: native area couldn't be erased"));
 		return;

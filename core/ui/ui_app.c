@@ -2691,6 +2691,34 @@ bool ui_emergency_key(const input_event_t *ev)
 	return false;
 }
 
+// --- the message at start (radio_view_t.tx_hold; docs/spec/settings-store.md 4.1): nothing is transmitted until OK ---
+// Over every other screen, hotspot mode's too, and not on the stack: Back, Home or an event can't lose it. The key lock
+// and Emergency stay as they are. Only OK here (or a restart) ends it, never a time
+
+static bool start_hold_up(void) { return view->tx_hold != 0; }
+
+static __attribute__((noinline)) void start_hold_draw(void)
+{
+	ui_list_t l;
+	memset(&l, 0, sizeof l);
+	l.prefix = TR(START_TITLE_SETTINGS, "Settings not read");
+	l.hint = TR(START_HINT_OK, "OK turns transmit on");
+	l.body = TR(START_BODY_SETTINGS, "The radio is using default or older settings. Transmit is off until you press OK. "
+		"Turning the radio off and on may bring your settings back.");
+	if (!ui_list_body_fits(&ui_st, &l))
+		l.body = TR(START_BODY_SETTINGS_SHORT, "Default or older settings in use. TX is off until OK. A restart may "
+			"help.");
+	ui_draw_list(view, &ui_st, &l);
+}
+
+static void start_hold_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_DISPLAY_TOGGLE && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
+		display_sleep_req = true;
+	else if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS)
+		radio_req_tx_release(view->tx_hold);	// the reasons the message gave, not one that comes later
+}
+
 // --- hotspot mode (the host link drives the radio; a screen of its own replaces the others) ---
 #if CONFIG_HOTSPOT
 static hotspot_view_t hs_view;
@@ -3528,6 +3556,10 @@ __attribute__((noinline)) void ui_app_key(const input_event_t *ev)
 		held.gesture = GESTURE_PRESS;
 		ev = &held;
 	}
+	if (start_hold_up()) {
+		start_hold_key(ev);
+		return;
+	}
 #if CONFIG_HOTSPOT
 	if (in_hotspot()) {
 		if (ab)
@@ -4180,8 +4212,15 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_CLOCK
 	ui_clock_tick(now_ms);
 #endif
+	static uint8_t hold_seen;
+	if (v->tx_hold != hold_seen) {
+		hold_seen = v->tx_hold;
+		wake_req = wake_req || hold_seen != 0;
+		dirty = true;
+	}
 #if CONFIG_CRASH_SCREEN
-	ui_crash_tick(now_ms);
+	if (!start_hold_up())	// its report would be refused, and asked about under the message
+		ui_crash_tick(now_ms);
 #endif
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {
@@ -4458,6 +4497,10 @@ void ui_app_draw(void)
 
 static void draw_screen(void)
 {
+	if (start_hold_up()) {
+		start_hold_draw();
+		return;
+	}
 #if CONFIG_HOTSPOT
 	if (in_hotspot() && !(CONFIG_DIAG && hs_diag)) {
 		hotspot_get_view(&hs_view);
@@ -4637,6 +4680,8 @@ void ui_app_status(ui_app_status_t *s)
 	if (in_hotspot())
 		s->screen = "hotspot";
 #endif
+	if (start_hold_up())
+		s->screen = "start-hold";
 	s->depth = sp;
 	s->focus = stack[sp].scr == SCR_QUICK ? ui_st.quick_focus : stack[sp].focus;
 	s->count = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;

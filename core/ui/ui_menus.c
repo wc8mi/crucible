@@ -11567,7 +11567,7 @@ static void confirm_select(uint16_t i, bool hold)
 		ui_pop();
 	} else if (ui_svc_factory_reset()) {
 		ui_go_home();
-		ui_toast(TR(RESET_TOAST_DONE, "Factory settings restored"));
+		ui_toast(TR(RESET_TOAST_WORKING, "Restoring factory settings"));
 	} else {
 		ui_toast(TR(WHY_RESET_NOT_IN_BUILD, "Reset: not in this build"));
 	}

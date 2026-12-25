@@ -1832,6 +1832,7 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	sbuf_t b;
 	sb_init(&b, buf, len);
 	switch (why) {
+	case TXDENY_START_HOLD: sb_str(&b, TR(DENY_WHY_START_HOLD, "TX is off: see the start message")); break;
 	case TXDENY_RX_ONLY: sb_str(&b, TR(DENY_WHY_RX_ONLY, "This channel is RX only")); break;
 	case TXDENY_BAND: {
 		char bands[32];
@@ -1910,6 +1911,7 @@ static const char *deny_action(const radio_view_t *v)
 		TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
 	case TXDENY_TIMEOUT:
 	case TXDENY_CEASED: return TR(DENY_FIX_RELEASE_PTT, "Release PTT to talk again");
+	case TXDENY_START_HOLD: return TR(START_HINT_OK, "OK turns transmit on");
 	case TXDENY_NO_CODEC: return TR(DENY_FIX_ADD_CODEC, "Add codec with rfoundry");
 	case TXDENY_BUSY: return TR(DENY_FIX_WAIT_FOR_CALL_END, "Wait for the call to end");
 	case TXDENY_NO_REPEATER: return TR(DENY_FIX_CHECK_CC_AND_RANGE, "Check CC and range");

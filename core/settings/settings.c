@@ -1042,9 +1042,10 @@ bool settings_flush(void)
 bool settings_flush_reset(void)
 {
 	storage_quick_lock();
-	if (!held && gate != GATE_OPEN) {
+	if (!held && (gate != GATE_OPEN || settings_unread())) {
 		gate = GATE_OPEN;
-		dirty = true;		// also when the defaults were in force: the area gets a set that can be read
+		dirty = true;		// also when the defaults were in force: the area gets a set that can be read, or
+					// the reset hears that it can't
 	}
 	storage_quick_unlock();
 	return settings_flush();

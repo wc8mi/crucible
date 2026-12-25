@@ -96,6 +96,7 @@
 //   battery-load:<pct>  the board's own reading (board.power->battery_pct) is pct, as a transmitter's load pulls it
 //                       down; the radio core's (radio_view_t.battery_pct), taken away from a transmission, stays
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
+//   starthold           the settings could not be read at start: nothing is transmitted until the message's OK
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
 //                       aes_key, not_dmr or data_encrypted
@@ -2111,6 +2112,7 @@ void radio_req_channel_step(int8_t dir)
 		view.zone_pos = (uint16_t)((view.zone_pos + view.zone_size + dir) % view.zone_size);
 	load_channel();
 }
+void radio_req_tx_release(uint8_t reasons) { view.tx_hold &= (uint8_t)~reasons; changed(); }
 void radio_req_zone_pos(uint16_t pos) { retune(); view.vfo = false; view.zone_pos = pos; load_channel(); }
 void radio_req_zone(uint16_t index) { retune(); view.zone_index = index; view.zone_pos = 0; load_channel(); }
 static void sim_vfo(bool on);
@@ -2448,6 +2450,12 @@ static void ptt(bool down)
 			return;	// A6: Empty, picker, Last heard page, Missing
 #endif
 		to_selected();	// the radio core transmits on the selected channel
+		if (view.tx_hold != 0) {	// as its start_held: before the channel's own reasons
+			view.state = RS_TX_DENIED;
+			view.tx_deny = TXDENY_START_HOLD;
+			changed();
+			return;
+		}
 		if (view.ch.rx_only) {
 			view.state = RS_TX_DENIED;
 			view.tx_deny = TXDENY_RX_ONLY;
@@ -5050,6 +5058,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "zs_one") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_one);
 	else if (strcmp(key, "zs_zone") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_zone);
 	else if (strcmp(key, "zs_pos") == 0) snprintf(got, sizeof got, "%u", zs_sim.sent_pos);
+	else if (strcmp(key, "tx_hold") == 0) snprintf(got, sizeof got, "%u", view.tx_hold);
 	else if (strcmp(key, "crash_sends") == 0) snprintf(got, sizeof got, "%u", crash_sim.sends);
 	else if (strcmp(key, "crash_seen") == 0) snprintf(got, sizeof got, "%u", crash_sim.seen);
 	else if (strcmp(key, "crash_have") == 0) snprintf(got, sizeof got, "%u", crash_sim.have);
@@ -6401,6 +6410,12 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		changed();
+		return true;
+	}
+	if (strcmp(t, "starthold") == 0) {
+		view.tx_hold = RADIO_HOLD_SETTINGS;
+		changed();
+		advance(200);
 		return true;
 	}
 	if (strcmp(t, "foreign") == 0) {	// the codeplug is another firmware's: the first edit asks

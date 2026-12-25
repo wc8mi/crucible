@@ -773,6 +773,26 @@ msgctxt "EMERG_TOAST_ACKNOWLEDGED"
 msgid "Emergency acknowledged"
 msgstr "Emergenza confermata"
 
+#: core/ui/ui_app.c
+msgctxt "START_TITLE_SETTINGS"
+msgid "Settings not read"
+msgstr "Impostaz. non lette"
+
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "START_HINT_OK"
+msgid "OK turns transmit on"
+msgstr "OK attiva la TX"
+
+#: core/ui/ui_app.c
+msgctxt "START_BODY_SETTINGS"
+msgid "The radio is using default or older settings. Transmit is off until you press OK. Turning the radio off and on may bring your settings back."
+msgstr "La radio usa impostazioni predefinite o precedenti. La trasmissione è disattivata finché non premi OK. Spegnere e riaccendere la radio può recuperare le tue impostazioni."
+
+#: core/ui/ui_app.c
+msgctxt "START_BODY_SETTINGS_SHORT"
+msgid "Default or older settings in use. TX is off until OK. A restart may help."
+msgstr "Impostazioni predefinite o precedenti. TX disattivata fino a OK. Riavviare può aiutare."
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "HOTSPOT_TOAST_STOPPED"
 msgid "Hotspot stopped"
@@ -6094,9 +6114,9 @@ msgid "Yes, reset"
 msgstr "Sì, ripristina"
 
 #: core/ui/ui_menus.c
-msgctxt "RESET_TOAST_DONE"
-msgid "Factory settings restored"
-msgstr "Impostazioni ripristinate"
+msgctxt "RESET_TOAST_WORKING"
+msgid "Restoring factory settings"
+msgstr "Ripristino in corso"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_RESET_NOT_IN_BUILD"
@@ -7067,6 +7087,11 @@ msgstr "Spegni e riaccendi la radio"
 msgctxt "HW_FIX_SETTINGS_PATH"
 msgid "Settings>Advanced>Hardware"
 msgstr "Impostazioni>Avanzate>Hardware"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_START_HOLD"
+msgid "TX is off: see the start message"
+msgstr "TX disattivata: vedi il messaggio"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_RX_ONLY"
@@ -8122,6 +8147,11 @@ msgstr "Salvato, ma il contatto usa il timeslot 1"
 msgctxt "STORE_ERR_STORAGE_FOREIGN"
 msgid "Storage not set up: use the Codeplug Editor"
 msgstr "Memoria non pronta: usa il Codeplug Editor"
+
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_STORAGE_UNREAD"
+msgid "Couldn't read the storage: restart the radio"
+msgstr "Memoria non leggibile: riavvia la radio"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
