@@ -57,8 +57,10 @@ def injectable(radio, pytestconfig):
         skip("no_hw", f"no known path from the programming cable's line to the mic input on the {board!r} "
                     "(--mic-inject-any tries anyway)")
     no = radio.link.mic_eligibility()       # before either over keys the radio
-    if no:
-        skip(*no)
+    if no and no[0] == "not_built":
+        skip("not_built", no[1])
+    elif no:
+        skip("state", no[1])
 
 
 def resync(radio, timeout=3.0):
