@@ -2079,6 +2079,7 @@ static void load_channel(void)
 	view.channel_number = codeplug_zone_at(&z, view.zone_pos);
 	codeplug_channel(view.channel_number, &ch_saved);
 	view.ch = ch_saved;
+	view.ch_id = codeplug_channel_id(&ch_saved);
 #if CONFIG_REPEATER_OPERATION
 	view.repeater_operation = RADIO_REPEATER_NORMAL;
 #endif
@@ -2203,6 +2204,7 @@ static void sim_vfo(bool on)
 		view.dmr.cc = view.dmr.rx_cc = vfo_cc;
 		view.dmr.ts = vfo_ts;
 		view.channel_number = 0;
+		view.ch_id = 0;
 		view.temp = 0;		// the VFO has no temporary changes
 		view.temporary = false;
 		view.split = RADIO_SPLIT_OFF;
@@ -2340,6 +2342,15 @@ void radio_req_power(int8_t dir)
 		set_temp(RADIO_TEMP_POWER);
 	changed();
 }
+// What the UI said the screen names (radio_req_shown)
+static radio_shown_t sim_shown;
+
+bool radio_req_shown(uint16_t number, uint32_t id)
+{
+	sim_shown = (radio_shown_t){ id, number };
+	return true;
+}
+
 void radio_req_squelch(int8_t dir)
 {
 	to_selected();
@@ -2594,7 +2605,7 @@ static uint32_t sim_lh_slow, sim_lh_asked;	// lhslow: the radio core handles no 
 static uint32_t sim_lh_full;			// lhfull: until then its queue has no room for one
 static uint8_t sim_lh_seq, sim_lh_kind;		// ... SIM_LH_ROW or RADIO_LH_*
 static bool sim_lh_waits;
-static uint16_t sim_keys, sim_keys_done, sim_shown;	// keys pressed; radio_req_keys_done's last
+static uint16_t sim_keys, sim_keys_done, sim_lh_drawn;	// keys pressed; radio_req_keys_done's last
 #define SIM_LH_ROW	0xFFu
 
 bool radio_req_keys_done(uint16_t count, uint16_t shown)
@@ -2602,7 +2613,7 @@ bool radio_req_keys_done(uint16_t count, uint16_t shown)
 	if (now_ms < sim_lh_full)
 		return false;
 	sim_keys_done = count;
-	sim_shown = shown;
+	sim_lh_drawn = shown;
 	return true;
 }
 
@@ -2611,7 +2622,7 @@ static uint8_t sim_lh_refuses(void)
 {
 	if (sim_keys_done != sim_keys)
 		return RADIO_PTTR_KEYS;		// a request made before the press is still to come
-	if (focus_id != 0 && sim_shown == 0 && (sim_lh_row != 0 || view.lh_to.owner != RADIO_OVERRIDE_NONE)) {
+	if (focus_id != 0 && sim_lh_drawn == 0 && (sim_lh_row != 0 || view.lh_to.owner != RADIO_OVERRIDE_NONE)) {
 		if (view.state == RS_TX)
 			return RADIO_PTTR_KEYS;
 		if (view.ch.mode != RADIO_MODE_DMR)
@@ -2622,11 +2633,11 @@ static uint8_t sim_lh_refuses(void)
 	}
 	if (sim_lh_row == 0)
 		return now_ms < sim_lh_gone ? RADIO_PTTR_TIMEOUT : RADIO_PTTR_NONE;
-	if (sim_shown == 0)
+	if (sim_lh_drawn == 0)
 		return RADIO_PTTR_HERE;
 	if (sim_lh_why() != RADIO_PTTR_HERE)
 		return sim_lh_why();
-	return sim_shown != view.lh_target_rev ? RADIO_PTTR_KEYS : RADIO_PTTR_NONE;
+	return sim_lh_drawn != view.lh_target_rev ? RADIO_PTTR_KEYS : RADIO_PTTR_NONE;
 }
 
 static void sim_lh_tune(uint32_t entry, uint8_t kind);
@@ -3802,7 +3813,7 @@ static void sim_tune(int pane)
 		view.zone_pos = r->pos;
 		load_channel();
 	}
-	if (sim_keep_ok[pane]) {
+	if (sim_keep_ok[pane] && sim_keep[pane].ch_id == view.ch_id) {	// as the radio core: not kept for another record
 		const radio_view_t *k = &sim_keep[pane];
 		view.ch = k->ch;
 		view.power = k->power;
@@ -4540,20 +4551,21 @@ static void step(void)
 	lock_view();
 	bool dirty = ui_app_tick(&view, now_ms);
 	uint8_t pct = sim_backlight_step();
-#if CONFIG_LAST_HEARD
-	if (ui_lh_report(sim_keys, dirty, pct == 0) && pct == 0)	// as ui.c
-		sim_light = 0;
-#else
-	(void)pct;
-#endif
 	if (dirty && now_ms >= sim_draw_at) {
+		dirty = false;
+		ui_app_shown_take();
 		ui_app_draw();
-#if CONFIG_LAST_HEARD
-		(void)ui_lh_report(sim_keys, false, pct == 0);
-#endif
 	} else if (dirty) {
 		ui_dirty();
 	}
+	bool told = ui_app_shown_send();
+#if CONFIG_LAST_HEARD
+	if (told && ui_lh_report(sim_keys, dirty, pct == 0) && pct == 0)	// as ui.c
+		sim_light = 0;
+#else
+	(void)told;
+	(void)pct;
+#endif
 	if (tick_hook != NULL)
 		tick_hook(now_ms);
 }
@@ -5386,6 +5398,14 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
+	else if (strcmp(key, "drawn") == 0) {	// the channel PTT is for, as the UI reported it drawn: "now" as stored
+		channel_t c;
+		strcpy(got, sim_shown.id == 0 ? "none" : sim_shown.number == 0 ? "vfo" :
+			codeplug_channel(sim_shown.number, &c) && codeplug_channel_id(&c) == sim_shown.id ? "now" : "old");
+	}
+	else if (strcmp(key, "shownch") == 0) snprintf(got, sizeof got, "%u", sim_shown.number);	// ... its number
+	else if (strcmp(key, "shownid") == 0)	// ... and the one the radio core would load compares equal
+		snprintf(got, sizeof got, "%u", sim_shown.number == view.channel_number && sim_shown.id == radio_talk_id(&view));
 	else if (strcmp(key, "avfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].vfo);
 	else if (strcmp(key, "bfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_st.dual.pane[1].rx_hz);
 	// What the UI works from (ui_view): in dual watch, the selected channel wherever the receiver is

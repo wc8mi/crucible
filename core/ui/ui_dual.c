@@ -55,6 +55,7 @@ typedef struct {
 	uint8_t repeater_operation;
 #endif
 	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
+	uint32_t ch_id;		// the record's, also while not valid (snap_take)
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;
 	uint8_t power, temp, squelch, split;	// split: talkaround or reverse (RADIO_SPLIT_*), the key's next step
@@ -220,10 +221,17 @@ static uint8_t shown_mode(const channel_t *c)
 	}
 }
 
+// The record a pane shows, as a view's ch_id has it: 0 for a VFO, whose id is its frequencies and mode
+static uint32_t pane_record(uint8_t i)
+{
+	const ui_dual_pane_t *p = &dual()->pane[i];
+	return p->vfo ? 0 : p->id;
+}
+
 static void pane_fill(uint8_t i)
 {
 	ui_dual_pane_t *p = &dual()->pane[i];
-	const snap_t *s = &snap[i];
+	snap_t *s = &snap[i];
 	// Calls and signal stay: only what the pane is changes
 	bool rx = p->rx, heard = p->heard;
 	int16_t rssi = p->rssi_dbm;
@@ -248,13 +256,18 @@ static void pane_fill(uint8_t i)
 		if (num == 0 || !codeplug_channel(num, &ui_tmp_ch))
 			return;
 		p->number = num;
+		p->id = codeplug_channel_id(&ui_tmp_ch);
 		strcpy(p->zone, z->name);
 		strcpy(p->name, ui_tmp_ch.name);
 	}
+	if (s->ch_id != pane_record(i))
+		s->valid = false;	// taken from another channel that had this number
 	if (s->valid)
 		ui_tmp_ch = s->ch;	// as the radio has it: changes for now included
 	if (radio_listen_band(ui_tmp_ch.rx_hz))
 		ui_tmp_ch.mode = RADIO_MODE_FM;	// the radio core receives FM (or AM) there, whatever the record says
+	if (p->vfo)
+		p->id = codeplug_vfo_id(ui_tmp_ch.rx_hz, ui_tmp_ch.tx_hz, ui_tmp_ch.mode);
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
@@ -313,6 +326,15 @@ static void pane_fill(uint8_t i)
 static void snap_take(uint8_t i, const radio_view_t *v)
 {
 	snap_t *s = &snap[i];
+	if (v->ch_id != pane_record(i)) {
+		// The pane and the radio have two different records of this number: read it again, once for each the
+		// radio loads. Until they agree the pane shows the codeplug's
+		if (s->ch_id != v->ch_id)
+			refill[i] = true;
+		s->ch_id = v->ch_id;
+		s->valid = false;
+		return;
+	}
 	bool was = s->valid;
 	uint8_t power = s->power, squelch = s->squelch;
 	ui_tmp_ch = s->ch;
@@ -321,6 +343,7 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	uint8_t ts = s->ts;
 #endif
 	s->valid = true;
+	s->ch_id = v->ch_id;
 	s->vfo = v->vfo;
 	s->temporary = v->temporary;
 #if CONFIG_REPEATER_OPERATION
@@ -449,6 +472,9 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 		s->zone_size = z->count;
 		s->channel_number = codeplug_zone_at(z, ref[i].pos);
 		strcpy(s->zone_name, z->name);
+		s->ch_id = codeplug_channel_id(&s->ch);
+		if (s->ch_id != pane_record(i))
+			refill[i] = true;	// another channel has the number now
 	}
 	s->valid = true;
 	if (radio_listen_band(s->ch.rx_hz))

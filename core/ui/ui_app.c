@@ -3036,8 +3036,12 @@ static uint8_t ptt_refused_seen;	// view.ptt_refused_seq as last shown
 static uint32_t theme_seen;	// theme_area_serial() of the pack loaded
 #endif
 
+static radio_shown_t shown, told;	// the talk channel drawn, and what the radio core was told
+
 void ui_app_init(void)
 {
+	memset(&shown, 0, sizeof shown);	// as the radio core's at power on
+	memset(&told, 0, sizeof told);
 #if CONFIG_LAST_HEARD
 	ptt_refused_seen = 0;	// as the radio core's at power on
 #endif
@@ -4530,6 +4534,50 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	}
 	bool d = dirty;
 	return d;
+}
+
+// The channel PTT is for on the frame drawn next. The last one stays while the screen names none: a menu is open, or the
+// radio looks for a call (a search, a look at the priority channel, a roaming search)
+void ui_app_shown_take(void)
+{
+#if CONFIG_DUAL_WATCH
+	const radio_view_t *v = radio_view;
+#else
+	const radio_view_t *v = view;
+#endif
+	if (v == NULL || (!ui_resting() && !(v->sat_session && stack[sp].scr == SCR_SATELLITE)))
+		return;
+#if CONFIG_DUAL_WATCH
+	if (ui_st.dual.on && !v->sat_session) {
+		const ui_dual_pane_t *p = &ui_st.dual.pane[ui_st.dual.sel];
+		shown = (radio_shown_t){ p->id, p->number };
+		return;
+	}
+#endif
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_active()) {
+		ui_quickwatch_shown(&shown);
+		return;
+	}
+#endif
+	bool hops = v->scan == SCAN_QUICK || (CONFIG_DUAL_WATCH && v->scan == SCAN_DUAL);	// its slots or panes come next
+	if (v->scan != SCAN_OFF && (hops || (v->scan_phase != SCAN_PH_HOLD && v->scan_phase != SCAN_PH_RESUME)))
+		return;
+#if CONFIG_DMR_ROAMING
+	if (v->roam.state == RROAM_STATE_SEARCH)
+		return;
+#endif
+	shown = (radio_shown_t){ radio_talk_id(v), v->channel_number };
+}
+
+bool ui_app_shown_send(void)
+{
+	if (shown.id == told.id && shown.number == told.number)
+		return true;
+	if (!radio_req_shown(shown.number, shown.id))
+		return false;
+	told = shown;
+	return true;
 }
 
 static bool strip_ok, volbar_top;

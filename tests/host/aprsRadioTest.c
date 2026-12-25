@@ -11,6 +11,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "screen_drawn.h"
 #include "settings/settings.h"
 #include "aprs/aprs.h"
 #include "aprs/aprs_host.h"

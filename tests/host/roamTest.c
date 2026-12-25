@@ -9,6 +9,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "screen_drawn.h"
 #include "radio/roam.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
@@ -1281,6 +1282,60 @@ static void test_ptt_aborts_search(void)
 	CHECK(on_ch() == 3 && sm.roam.state == ROAM_WATCH && RV->home == 2);
 }
 
+static void drawn(void) { screen_drawn(&sm, now); }	// a frame of the screen (screen_drawn.h)
+
+// A press and its release: keyed on this transmit frequency (0: refused)
+static bool ptt_sends(uint32_t hz)
+{
+	int tx = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(500);
+	bool ok = hz != 0 ? hw.tx_calls > tx && hw.keyed && hw.tx_hz == hz : hw.tx_calls == tx && !hw.keyed;
+	req(RREQ_PTT, 0);
+	run(ROAM_QUIET_MS + 1000);
+	return ok;
+}
+
+// Another channel takes a site's number while the radio is away (the write not read yet)
+static void replace_site(int i)
+{
+	strcpy(chans[i + 1].name, "New");
+	chans[i + 1].tx_hz = 433900000;
+}
+
+// The talk gate (radio-features.md 2.2d): PTT during a search goes back to the site the search left, and sends only when
+// that is still the channel shown. A move to another site is the radio's: drawn first
+static void test_shown_search(void)
+{
+	for (int replaced = 0; replaced < 2; replaced++) {
+		start(true);
+		drawn();
+		site(A, -90, true);
+		site(B, -70, true);
+		run(4000);
+		req(RREQ_ROAM, RROAM_NOW);
+		run(ROAM_SETTLE_MS + 200);
+		CHECK(sm.roam.state == ROAM_SEARCH && on_ch() == 2);
+		drawn();		// a search: the site it visits isn't one to talk on
+		if (replaced) {
+			replace_site(A);
+		}
+		CHECK(ptt_sends(replaced ? 0 : 430900000) && on_ch() == 1);
+		drawn();
+		CHECK(ptt_sends(replaced ? 433900000 : 430900000) && on_ch() == 1);
+	}
+	start(true);
+	drawn();
+	site(A, -112, true);
+	site(B, -70, true);
+	until_search(ROAM_DWELL_MS + ROAM_WEAK_MS + 5000);
+	until_watch(15000);
+	CHECK(RV->roams == 1 && on_ch() == 2);
+	CHECK(ptt_sends(0) && on_ch() == 2);
+	drawn();
+	CHECK(ptt_sends(431400000) && on_ch() == 2);
+}
+
 // The repeater doesn't answer our transmission: a search, the origin included
 static void test_tx_fail_trigger(void)
 {
@@ -1545,6 +1600,30 @@ static void test_rc_survey_ptt_and_traffic(void)
 	CHECK(sm.roam.state == ROAM_WATCH && RD->cuts == cuts + 1 && on_ch() == 1);
 }
 
+// A survey round keeps its own site on the screen: redrawn while away, a press still goes out there at once, unless
+// another channel took the number
+static void test_rc_survey_shown(void)
+{
+	for (int replaced = 0; replaced < 2; replaced++) {
+		start(true);
+		beacon(A, -85, 20000);
+		beacon(B, -80, 20000);
+		beacon(C, -95, 20000);
+		drawn();
+		run(2 * 60000 + 30000);
+		until_survey(120000);
+		run(200);
+		CHECK(sm.roam.state == ROAM_SURVEY && on_ch() != 1);
+		drawn();
+		if (replaced) {
+			replace_site(A);
+		}
+		CHECK(ptt_sends(replaced ? 0 : 430900000) && on_ch() == 1);
+		drawn();
+		CHECK(ptt_sends(replaced ? 433900000 : 430900000) && on_ch() == 1);
+	}
+}
+
 int main(void)
 {
 	test_engine_basics();
@@ -1565,6 +1644,9 @@ int main(void)
 	test_hysteresis_stays();
 	test_block_list();
 	test_ptt_aborts_search();
+	screen_auto = false;
+	test_shown_search();
+	screen_auto = true;
 	test_tx_fail_trigger();
 	test_wake_probe();
 	test_lock_and_roam_now();
@@ -1572,6 +1654,9 @@ int main(void)
 	test_rc_defaults_and_store();
 	test_rc_survey();
 	test_rc_survey_ptt_and_traffic();
+	screen_auto = false;
+	test_rc_survey_shown();
+	screen_auto = true;
 	printf("# roamTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

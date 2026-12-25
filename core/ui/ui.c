@@ -278,6 +278,9 @@ static void ui_task(void *arg)
 		}
 		if (ui_app_tick(&view, now))
 			dirty = true;
+#if CONFIG_LAST_HEARD
+		uint16_t taken = input_keys_taken();
+#endif
 		ui_backlight_in_t bl_in = {
 			.now_ms = now,
 			.idle_ms = input_idle_ms(),
@@ -299,30 +302,35 @@ static void ui_task(void *arg)
 		radio_backlight_cfg(&bl_in.dim_s, &bl_in.off_s, &bl_in.batt_level);
 		uint8_t pct = ui_backlight_step(&bl, &bl_in);
 #if CONFIG_LAST_HEARD
+		// The light goes out only once the radio core knows it (ui_lh_report below): until then PTT calls whom the
+		// screen still shows
 		if (pct != 0)
-			set_backlight(pct);
-		// Every request of the keys taken so far is made now, those of a key that only lit the screen among them.
-		// The light goes out only once the radio core knows it: until then PTT calls whom the screen still shows
-		if (ui_lh_report(input_keys_taken(), dirty, pct == 0) && pct == 0)
-			set_backlight(0);
-#else
-		set_backlight(pct);
 #endif
+			set_backlight(pct);
 		backlight_pump(now);
 
 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&
 		    (!input_pending() || now - last_draw >= FRAME_DEFER_MS)) {
 			dirty = false;
 			last_draw = now;
+			ui_app_shown_take();
 			gfx_frame_begin();
 			ui_app_draw();
 			gfx_flush();
-#if CONFIG_LAST_HEARD
-			(void)ui_lh_report(input_keys_taken(), false, pct == 0);
-#endif
 		} else if (!have_fb) {
 			dirty = false;
+			ui_app_shown_take();
 		}
+		bool told = ui_app_shown_send();	// every pass: what a full request queue refused goes out on a later one
+#if CONFIG_LAST_HEARD
+		// Every request of the keys taken so far is in the radio core's queue now, those of a key that only lit the
+		// screen among them, and the frame that shows what they did is on the panel and reported: a press that waited
+		// for them may go on
+		if (told && ui_lh_report(taken, dirty, pct == 0) && pct == 0)
+			set_backlight(0);
+#else
+		(void)told;
+#endif
 		ui_app_status(&status);
 	}
 }
