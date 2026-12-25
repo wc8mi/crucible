@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // codeplug.bin over TFTP (tftp_codeplug.h, docs/spec/tftp.md 3-4).
 //
 // The staging area (hal_flash_map_t.staging_*): sector 0 is the commit record, written only once the whole image is
@@ -107,10 +108,7 @@ static bool staging_ok(void)
 
 static bool flash_read(uint32_t addr, void *buf, uint32_t len)
 {
-	storage_lock();
-	bool ok = board.flash->read(addr, buf, len);
-	storage_unlock();
-	return ok;
+	return codeplug_flash_read(addr, buf, len);
 }
 
 static bool flash_erase(uint32_t addr)
@@ -396,7 +394,11 @@ static bool copy_sector(uint32_t s, uint8_t *buf)
 	if (s == CODEPLUG_KV_ADDR) {	// a whole region sector: the staged bytes replace all of it
 		return staged_read(s, buf, SECTOR) && codeplug_kv_commit(phys(s), buf);
 	}
-	if (!flash_read(phys(s), buf, SECTOR)) {
+	// An edit's save left unfinished is finished first: its sector would be refused here
+	storage_lock();
+	bool ok = codeplug_save_finished();
+	storage_unlock();
+	if (!ok || !flash_read(phys(s), buf, SECTOR)) {
 		return false;
 	}
 	for (unsigned i = 0; i < REGIONS; i++) {

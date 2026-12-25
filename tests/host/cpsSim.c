@@ -6,7 +6,7 @@
 // and the fast codeplug protocol (CODEPLUG, docs/spec/cps-fast.md; tools/cps_fast.py --exec):
 //
 //   cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--nxdn ID]... [--no-staging]
-//          [--features LIST] [--release NAME]
+//          [--bad-read ADDR LEN] [--bad-later ADDR LEN] [--features LIST] [--release NAME]
 //
 // --populate stores a small codeplug first, --image loads a flash image (file offset = flash address), --dump
 // writes the flash to FILE when stdin closes, --list prints the stored channels, contacts and zones and exits, --kinds
@@ -18,7 +18,8 @@
 // signs: the codeplug regression check's dump (cpdump, docs/dev/cps-and-codeplug.md), whose twin is
 // site/tests/cpdump.mjs. Built with modes off (make cpdump-off), the same image prints what such a build reads. A "reboot" (C 6 0 /
 // 1) re-reads the settings and the codeplug, as the radio would after its restart. --no-staging takes the staging area
-// out of the map (a radio whose fast protocol writes go through the journal block by block). --features sets the
+// out of the map (a radio whose fast protocol writes go through the journal block by block). --bad-read is a spot of the
+// flash no read gets past; --bad-later one that is read, then not, by turns, so a reply breaks off in the middle. --features sets the
 // VERSION features list, so a host can be shown an older radio (without CPS_FAST or IDDB_COMPACT). --release adds
 // VERSION's release= (a release build, as tools/kf8s_build.py stamps it); without it the radio runs no release.
 //
@@ -501,8 +502,26 @@ static void feed(const uint8_t *buf, size_t len, uint32_t now)
 	}
 }
 
+// --bad-read: a spot no read gets past. --bad-later: a read over the spot works the first time and fails the second, so
+// a reply that was checked before it began still breaks off in the middle
+static uint32_t later_addr, later_len;
+static bool (*real_read)(uint32_t addr, void *buf, uint32_t len);
+
+static bool later_read(uint32_t addr, void *buf, uint32_t len)
+{
+	static bool fail;
+	if (addr < later_addr + later_len && later_addr < addr + len) {
+		fail = !fail;
+		if (!fail) {
+			return false;
+		}
+	}
+	return real_read(addr, buf, len);
+}
+
 int main(int argc, char **argv)
 {
+	uint32_t bad_addr = 0, bad_len = 0;
 	const char *image = NULL, *dump = NULL;
 	bool demo = false, listing = false, details = false;
 	static uint32_t ids[64];
@@ -529,6 +548,12 @@ int main(int argc, char **argv)
 			dump = argv[++i];
 		} else if (strcmp(argv[i], "--no-staging") == 0) {
 			map.staging_addr = map.staging_size = 0;
+		} else if (strcmp(argv[i], "--bad-read") == 0 && i + 2 < argc) {
+			bad_addr = (uint32_t)strtoul(argv[++i], NULL, 0);
+			bad_len = (uint32_t)strtoul(argv[++i], NULL, 0);
+		} else if (strcmp(argv[i], "--bad-later") == 0 && i + 2 < argc) {
+			later_addr = (uint32_t)strtoul(argv[++i], NULL, 0);
+			later_len = (uint32_t)strtoul(argv[++i], NULL, 0);
 		} else if (strcmp(argv[i], "--features") == 0 && i + 1 < argc) {
 			features = argv[++i];
 		} else if (strcmp(argv[i], "--release") == 0 && i + 1 < argc) {
@@ -539,7 +564,7 @@ int main(int argc, char **argv)
 			master = atoi(argv[++i]);
 		} else {
 			fprintf(stderr, "usage: cpsSim [--populate] [--image FILE] [--dump FILE] [--list] [--kinds] [--detail] [--iddb ID]... [--nxdn ID]... "
-				"[--no-staging] [--features LIST] [--release NAME] [--board-name NAME] [--master LEVEL]\n");
+				"[--no-staging] [--bad-read ADDR LEN] [--bad-later ADDR LEN] [--features LIST] [--release NAME] [--board-name NAME] [--master LEVEL]\n");
 			return 2;
 		}
 	}
@@ -575,6 +600,13 @@ int main(int argc, char **argv)
 		}
 		sim_flash_free();
 		return 0;
+	}
+	if (bad_len != 0) {
+		sim_flash_bad_read(bad_addr, bad_len);
+	}
+	if (later_len != 0) {
+		real_read = sim_flash.read;
+		sim_flash.read = later_read;
 	}
 	uint8_t buf[512];
 	dl_parser_init(&dl);

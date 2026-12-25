@@ -258,6 +258,10 @@ def main():
         link.close()
 
     voice_cases(sim)
+    cpsClientTest.failed_reads(sim, "cps_fast.py", [
+        ("no bad spot", "", []),
+        ("a bad spot", "--bad-read 0x3C00 1", []),
+    ])
 
     # The settings area: written only when the file's is valid and the radio's isn't newer, as cps_client.py
     radio = cps_client.REGIONS["radio"]

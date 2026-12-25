@@ -390,6 +390,32 @@ function simRadio(args = [], { drop = null } = {}) {
 	return s;
 }
 
+// A spot of the radio's memory that can't be read (cpsSim --bad-read), and a reply that breaks off in the middle
+// (--bad-later): the read ends with an error the editor has a text for, and hands out no codeplug
+test("a radio whose memory can't be read ends the editor's read with an error", async () => {
+	const texts = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+	const failed = async (args, timeout = 2000) => {
+		const radio = simRadio(["--populate", ...args]);
+		const tr = new CpsSerial(radio, { cable: false });
+		try {
+			await tr.identify(RADIOS);
+			tr.link.timeout = timeout;
+			await assert.rejects(tr.read(), (e) => {
+				if (e instanceof TransportError) assert.ok(texts[`editor.radio_err.${e.code}`], `no text for ${e.code}`);
+				else assert.ok(e instanceof FastError || /no answer to a codeplug read/.test(e.message), String(e));
+				return true;
+			});
+		} finally {
+			await radio.close();
+		}
+	};
+	await Promise.all([
+		failed(["--bad-read", "0x3C00", "1"]),
+		failed(["--bad-read", "0x3C00", "1", "--features", "FM,DMR"]),
+		failed(["--bad-later", "0x3C00", "1", "--features", "FM,DMR"], 60),
+	]);
+});
+
 const flashImage = (flash) => CodeplugImage.from(flash.slice(0, CODEPLUG_SPAN));
 
 test("a radio with its codeplug at a base reads and writes at that base", async () => {

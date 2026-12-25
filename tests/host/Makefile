@@ -2870,9 +2870,15 @@ cpsFastTest: cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(wildcard
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP_IDDB=0 -o $@ cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c
 
 run: run-cpsfast
-run-cpsfast: cpsFastTest cpsFastTestVoice
+run-cpsfast: cpsFastTest cpsFastTestVoice codeplugHostReadTest
 	./cpsFastTest
+	./codeplugHostReadTest
 	./cpsFastTestVoice
+
+# What the three host readers give of a codeplug the radio cannot read in part
+TESTS   += codeplugHostReadTest
+codeplugHostReadTest: codeplugHostReadTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/net/tftp*.h $(CORE)/storage/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_TFTP_IDDB=0 -o $@ codeplugHostReadTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c
 
 # The same with voice prompts: the voice area (area 1, voice-prompts.md 7.1)
 TESTS   += cpsFastTestVoice

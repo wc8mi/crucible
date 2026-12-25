@@ -103,10 +103,15 @@ static const hal_flash_map_t *map(void)
 
 static bool fread_(uint32_t addr, void *buf, uint32_t len)
 {
+	return codeplug_flash_read(addr, buf, len);
+}
+
+// Before the host changes the image: an edit's save left unfinished, whose sector would be refused as a patch's base
+static void save_finish(void)
+{
 	storage_lock();
-	bool ok = board.flash->read(addr, buf, len);
+	(void)codeplug_save_finished();	// still unfinished: the reads of that sector say so
 	storage_unlock();
-	return ok;
 }
 
 static bool ferase(uint32_t addr)
@@ -476,6 +481,9 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 		return refuse(out, CPSF_R_STORAGE);
 	}
 	uint32_t cap = 0, p;
+	if (area == CPSF_AREA_IMAGE) {
+		save_finish();
+	}
 	if (area == CPSF_AREA_VOICE) {
 		// Direct only: a pack is larger than any staging area, and its header-last order makes a cut harmless
 		if (a[0] == CPSF_MODE_STAGED) {

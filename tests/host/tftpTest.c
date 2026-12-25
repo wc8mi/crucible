@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 //
 // The TFTP server (core/net/tftp.c) behind
 // the real IP gateway, driven by a small client in this file: reads with and without options, blksize negotiation and
@@ -684,7 +685,7 @@ static void test_codeplug(void)
 // for anything else (an erased one, from a tool that doesn't carry it, or a damaged one); a newer one is never written
 static void test_settings_area(void)
 {
-	static uint8_t img[TFTP_CODEPLUG_SIZE];
+	static uint8_t img[TFTP_CODEPLUG_SIZE], other[TFTP_CODEPLUG_SIZE];
 	uint32_t id;
 	capture = false;
 	populate();
@@ -692,12 +693,17 @@ static void test_settings_area(void)
 	CHECK(get("codeplug.bin", NULL, img, sizeof(img), 512) == (long)TFTP_CODEPLUG_SIZE);
 	CHECK(codeplug_kv_check(img + CODEPLUG_KV_ADDR) == CODEPLUG_KV_VALID);
 
+	// A spot of the flash that can't be read: the transfer ends with an error, not with a file
+	sim_flash_bad_read(EE + 0x3C00, 1);
+	CHECK(get("codeplug.bin", NULL, other, sizeof(other), 512) < 0);
+	sim_flash_bad_read(0, 0);
+	CHECK(get("codeplug.bin", NULL, other, sizeof(other), 512) == (long)TFTP_CODEPLUG_SIZE);
+
 	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100222)));
 	CHECK(put("codeplug.bin", NULL, img, sizeof(img), 512) == 0);
 	CHECK(cp_good(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id)) && id == 3100111);	// the file's
 
 	CHECK(cp_done(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 3100333)));
-	static uint8_t other[TFTP_CODEPLUG_SIZE];
 	memcpy(other, img, sizeof(other));
 	memset(other + CODEPLUG_KV_ADDR, 0xFF, 0x1000);				// a file from before the area
 	CHECK(put("codeplug.bin", NULL, other, sizeof(other), 512) == 0);

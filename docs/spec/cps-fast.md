@@ -316,9 +316,12 @@ a count outside its range, an offset past a stream), 3 busy (the storage sector 
 | 6 | STATE | an operation out of order: BLOCK, DATA or END outside a session, END without BLOCK, BEGIN in a session, COMMIT with a block open |
 | 7 | CRC | the block decoded, but its CRC-32 is not the one BLOCK gave |
 | 8 | STREAM | a corrupt LZ4 stream, a gap in the offsets, a stream that doesn't decode to 4096 bytes |
-| 9 | FLASH | a flash erase, program or read-back failed, or a patch's base couldn't be read |
+| 9 | FLASH | a flash erase, program or read-back failed, a block for READ, SUMS or a patch's base couldn't be read, or the block is part of a save that isn't finished (`settings-store.md` 4) |
 | 10 | BASE | a patch whose base CRC-32 isn't the block's on the radio, at BLOCK, or whose block changed before END (3.7) |
 | 11 | DATA | a theme area block that is not a good theme pack, at END (3.9) |
+
+BEGIN of a codeplug session first finishes a save that was left unfinished, so the session works on whole sectors when
+the flash allows it.
 
 These are the CPS's refusals and more: the CPS refuses the settings ring, the journal and the native area at `X 1`
 and filters the calibration window byte by byte (`cps-protocol.md` 2.3); this protocol refuses those blocks whole,

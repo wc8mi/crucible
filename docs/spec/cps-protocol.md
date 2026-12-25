@@ -77,7 +77,8 @@ HR_C7000 ones; `tools/cps_client.py --offset`).
 | 10 | SPI flash security registers (`board.cps->security_read`) |
 | 6, 7, 8, other | `-` (screen capture, WAV and AMBE are not offered) |
 
-A range that runs off the end of the flash or the EEPROM image is refused with `-` before any data goes out.
+A range that runs off the end of the flash or the EEPROM image is refused with `-` before any data goes out. So is a
+range of area 1 or 2 with a part that can't be read or that belongs to an unfinished save (`open-firmware-cps.md` 2.1).
 
 The board's `hal_cps_t` (`board.cps`) supplies the radio-specific answers:
 

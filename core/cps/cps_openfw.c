@@ -142,7 +142,7 @@ static bool vfo_record(uint8_t *rec)
 {
 	channel_t ch;
 	uint32_t a = map()->openfw_eeprom + EE_VFO_A;
-	if (!vfo_from_settings(&ch) || !board.flash->read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
+	if (!vfo_from_settings(&ch) || !codeplug_flash_read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
 		return false;
 	}
 	codeplug_openfw_encode(&ch, rec);
@@ -245,16 +245,22 @@ static void read_flash(uint32_t addr, uint16_t len)
 	uint32_t v = m != NULL ? m->openfw_eeprom + EE_VFO_A : 0;
 	bool overlay = m != NULL && addr < v + CODEPLUG_OPENFW_CHANNEL_SIZE && addr + len > v && vfo_record(vfo);
 
-	// Check the whole range can be read before the header goes out (a failure later can't be a '-' any more)
-	if (!board.flash->read(addr, c, 1)) {
-		refuse();
-		return;
+	// The whole range is read before the header goes out (a failure later can't be a '-' any more), the first chunk
+	// last: it is what goes out with the header
+	for (uint32_t off = (len - 1u) / CHUNK * CHUNK;; off -= CHUNK) {
+		if (!codeplug_flash_read(addr + off, c + 3, len - off < CHUNK ? len - off : CHUNK)) {
+			refuse();
+			return;
+		}
+		if (off == 0) {
+			break;
+		}
 	}
 	size_t h = reply_header(c, len);
 	for (uint32_t off = 0; off < len; off += CHUNK) {
 		uint32_t n = len - off < CHUNK ? len - off : CHUNK;
-		if (!board.flash->read(addr + off, c + h, n)) {
-			memset(c + h, 0xFF, n);
+		if (off != 0 && !codeplug_flash_read(addr + off, c + h, n)) {
+			return;		// the host times out on the short reply; made-up bytes would pass as the codeplug
 		}
 		if (overlay) {
 			overlay_vfo(addr + off, c + h, n, vfo);
@@ -409,8 +415,12 @@ static void cmd_write(void)
 			refuse();
 			return;
 		}
+		// An edit's save left unfinished is finished first: its sector would be refused here
+		storage_lock();
+		(void)codeplug_save_finished();
+		storage_unlock();
 		sector = storage_buffer_acquire();
-		if (sector == NULL || !board.flash->read(addr, sector, STORAGE_SECTOR)) {
+		if (sector == NULL || !codeplug_flash_read(addr, sector, STORAGE_SECTOR)) {
 			drop_sector();
 			refuse();
 			return;

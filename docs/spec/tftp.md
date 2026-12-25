@@ -48,6 +48,10 @@ bytes and everything else is 0xFF:
 | 0x20000-0x2119F | custom data |
 | 0x9B000-0xAEE5F | flash codeplug: channels 129-1024, contacts, RX group lists |
 
+A read that fails, or that meets a sector whose save isn't finished ([settings-store.md](settings-store.md) 4), ends
+the transfer with error 0. The client then has no complete file: the last block, shorter than the block size, never
+came. A commit finishes an earlier save first, and fails if it can't.
+
 Why this one:
 
 - It is what the CPS path already exposes. A TFTP read is byte for byte what `cps_client.py read` (default `radio`

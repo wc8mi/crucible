@@ -115,6 +115,11 @@ large areas (the web flasher's backup) asks for 32 KB at a time and takes what c
 the original firmware and older RadioFoundry builds. qdmr checks that the returned length equals the requested one, and asks
 for 2045 or less. The radio info area always returns its own structure length, whatever length was asked for.
 
+A read of the flash (areas 1 and 2) never returns bytes the radio couldn't read, or bytes of a sector whose save isn't
+finished ([settings-store.md](settings-store.md) 4), as if they were the codeplug. RadioFoundry reads the whole range before
+it sends the header, so the reply is then `-`. If a piece fails after the header went out, the radio sends nothing
+more: the reply stays short, and the client gives it up at its time-out.
+
 In Chrome on macOS the web tools ask for 384 bytes per `R` instead (`serialread.js`, `link.js` `cpsRead`), and for
 384 bytes per debug link `READ_MEM`: a reply of raw flash larger than that, `0xFF` padding and all, loses bytes in the
 Mac's tty ([stub-stm32f4.md](stub-stm32f4.md#reads-in-chrome-on-macos)). `?serialread=read` restores the full size.
@@ -128,7 +133,7 @@ fits a single full-speed USB packet, as the original firmware sends it.
 
 | Sub (byte 1) | Request after bytes 0-1 | Action |
 | --- | --- | --- |
-| 1 | Sector number, 3 bytes BE (image address / 4096) | Prepare a 4 KB flash sector: the radio reads the sector into a RAM buffer. Fails if a sector is already pending |
+| 1 | Sector number, 3 bytes BE (image address / 4096) | Prepare a 4 KB flash sector: the radio finishes an earlier save that was left unfinished, then reads the sector into a RAM buffer. Fails if a sector is already pending, or if the sector can't be read or is still part of an unfinished save |
 | 2 | Address 4 bytes BE, length 2 bytes BE, data | Merge data into the pending sector buffer. Bytes outside the pending sector are ignored. Fails if no sector is pending |
 | 3 | none | Commit: erase the sector and program it as 16 pages of 256 bytes. Clears the pending state |
 | 4 | Address 4 bytes BE, length 2 bytes BE, data | EEPROM write. Real only on the MK22 (I2C EEPROM). On the STM32 radios and the HR_C7000 radios the "EEPROM" is emulated in flash: the radio acknowledges and does nothing, and the PC writes the EEPROM image with sub commands 1-3 instead (section 7.1) |

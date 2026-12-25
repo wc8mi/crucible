@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """tools/cps_client.py against cpsSim (the CPS shim on a simulated DM-1701 flash): info, a qdmr-region read, an edited
 write with save-and-reboot, read back, verify, and the flash dump checked byte for byte. Run by `make -C tests/host`."""
 import os
@@ -29,6 +30,35 @@ def make_area(ars):
     data = (1).to_bytes(2, "little") + (4).to_bytes(2, "little") + ars.to_bytes(4, "little")
     head = b"RFKV" + bytes([1, 16]) + len(data).to_bytes(2, "little") + zlib.crc32(data).to_bytes(4, "little") + bytes(4)
     return (head + data).ljust(4096, b"\xff")
+
+
+def failed_reads(sim, tool, cases):
+    """The command line's read of a radio with a spot of its flash that can't be read, for each (name, sim options,
+    tool options): it ends by itself with an error on the screen, and leaves no file, not even the good part"""
+    with tempfile.TemporaryDirectory(prefix="rfoundry cps ") as d:
+        dump = os.path.join(d, "flash.bin")
+        subprocess.run([sim, "--populate", "--dump", dump], stdin=subprocess.DEVNULL, check=True)
+        runs = []
+        for i, (name, spot, options) in enumerate(cases):       # side by side: each waits out its own timeouts
+            out = os.path.join(d, f"out{i}.bin")
+            cmd = [sys.executable, "-B", os.path.join(HERE, "..", "..", "tools", tool), "--exec",
+                   f"{shlex.quote(sim)} --image {shlex.quote(dump)} {spot}", *options, "read", out]
+            runs.append((name, out, subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                                     stderr=subprocess.PIPE, text=True)))
+        for name, out, p in runs:
+            try:
+                _, err = p.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
+                check(False, f"{tool}, {name}: hangs")
+                continue
+            if name == "no bad spot":
+                check(p.returncode == 0 and os.path.getsize(out) > 0, f"{tool}, {name}: {p.returncode} {err}")
+                continue
+            check(p.returncode != 0 and err.strip(), f"{tool}, {name}: exit {p.returncode}, {err!r}")
+            check("Traceback" not in err, f"{tool}, {name}: {err}")
+            check(not os.path.exists(out), f"{tool}, {name}: a file is left")
 
 
 def area_cases(sim, open_fn, read_area, write):
@@ -257,6 +287,11 @@ def main():
         check(rc == 0, "cps_client verify")
     test_channels(sim)
     test_power_byte()
+    failed_reads(sim, "cps_client.py", [
+        ("no bad spot", "", ["--block", "1024"]),
+        ("a bad spot", "--bad-read 0x3C00 1", ["--block", "1024"]),
+        ("a reply that breaks off", "--bad-later 0x3C00 1", ["--block", "1024"]),
+    ])
     radio = cps_client.REGIONS["radio"]
     area_cases(sim, lambda cmd: cps_client.open_cps(exec_cmd=cmd), lambda c: c.read_image(radio),
                lambda c, img: c.write_image(img, radio, reboot=False))
