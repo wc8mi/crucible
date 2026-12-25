@@ -7,7 +7,8 @@ one question: does the chip take zeros over bytes that are already programmed, a
 no erase between? The data sheets don't say. The answer counts for one JEDEC ID, not for a radio model.
 
 The switch is off by default and is not part of `CONFIG_BENCH_DIAG`. The build stops when a release name is set, and
-on a board without `BOARD_FLASH_REWRITE_TEST := y`. The maximal build leaves it out. The host drives it with
+on a board without `BOARD_FLASH_REWRITE_TEST := y`. The maximal build leaves it out. An image without the
+switch is byte for byte the image from before it, so the switch is not in its `off=` list. The host drives it with
 `rfoundry_debug.py flash-rewrite` over debug link command 0x2B ([debuglink.md](debuglink.md) 3.33). The steps for a
 person are in [docs/testing/flash-rewrite-test.md](../testing/flash-rewrite-test.md).
 

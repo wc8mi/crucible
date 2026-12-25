@@ -468,7 +468,6 @@ codec: $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin)
 # change of either rebuilds build_info.o (the preset can change while the flags stay: a switch set to its default)
 RFOUNDRY_EMPTY :=
 # FLASH_REWRITE_TEST is left out: no release can have it, and an image without it stays as it was
-
 RFOUNDRY_OFF := $(subst $(RFOUNDRY_EMPTY) ,$(strip ,),$(sort $(foreach f,$(filter-out $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN) FLASH_REWRITE_TEST,$(FEATURES)),\
 	$(if $(call feature_on,$(f)),,$(f)))))
 # The build's preset, VERSION preset=: the release variant (VARIANT, full without one), or custom when a
