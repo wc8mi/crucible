@@ -762,6 +762,8 @@ static void every_cut(const region_t *g, op_t op, uint32_t seed, unsigned every)
 	report(&two, full ? "2 cuts" : every == 1 ? "2 cuts, part" : "2 cuts, few");
 }
 
+static unsigned looks = 3000;	// saves tried to reach a place in aimed(); the quick run gives up sooner
+
 // Two cuts aimed at the start step, in a region of any fullness: the first at every operation of the first saves after a
 // start step and of saves that collect garbage, the second at every operation of the start that follows. A save cut at
 // once after a start step that filled half its block, then a cut at a seal of the next start, comes with every reading:
@@ -807,7 +809,7 @@ static void aimed(const region_t *g, uint32_t seed, unsigned gone, unsigned plac
 		bool gc = place % 2 == 0, heavy = place % 4 == 1;
 		step_t st = { 0 };
 		uint32_t n_ops = 0;
-		for (unsigned i = 0; i < 3000 && n_ops == 0; i++) {
+		for (unsigned i = 0; i < looks && n_ops == 0; i++) {
 			if (!gc || i % 9 == 8) {
 				for (unsigned k = rnd() % 5u + 1u; k > 0; k--) {
 					st = any_step();
@@ -1428,6 +1430,7 @@ int main(int argc, char **argv)
 	// The quick run has every operation and every fault in the small regions. The region the radios have takes most of
 	// the time: there it does the versions and quiet starts, and nandLivesTest does lives
 	bool size = scale != 0;
+	looks = scale == 0 ? 300 : looks;
 	if (argc > 3 && strcmp(argv[3], "released") == 0) {
 		layer = &layer_released;		// shows what the released layer does under the same model
 	}
