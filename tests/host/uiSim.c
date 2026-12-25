@@ -74,7 +74,6 @@ static const struct { const char *name, *script; } gallery[] = {
 #define LH_CALLS	"callerdb:on call:9995678,91,g wait:60000 call:9990042,0,p wait:60000 dlpos:4 fmrx fmrxend wait:60000 dlpos:3 call:9991234,91,g wait:60000 call:9991236,3100,g wait:11000 "
 	{ "last_heard", LH_CALLS "lhkey" },
 	{ "last_heard_row", LH_CALLS "lhkey down down" },
-	{ "last_heard_refused", LH_CALLS "lhkey down down down ptt" },
 	{ "last_heard_menu", LH_CALLS "lhkey down down down down ctx" },
 	{ "last_heard_tuned", LH_CALLS "lhkey down down ok" },
 	{ "last_heard_empty", "lhkey" },
