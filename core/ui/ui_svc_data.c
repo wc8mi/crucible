@@ -25,7 +25,7 @@ static void contact_name(uint32_t id, bool group, char *out, size_t len)
 {
 	contact_t c;
 	out[0] = 0;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (unread_as_absent(codeplug_contact_find(id, group, &c))) {
 		strncpy(out, c.name, len - 1);
 		out[len - 1] = 0;
 	}

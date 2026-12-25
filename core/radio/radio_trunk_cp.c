@@ -37,7 +37,7 @@ static int sys_read(uint8_t n, codeplug_system_t *h, uint8_t *v, uint16_t cap)
 	if (n >= RADIO_T3_SYSTEMS) {
 		return -1;
 	}
-	int len = codeplug_system(n, h, v, cap);
+	int len = unread_as_no_length(codeplug_system(n, h, v, cap));
 	return len >= 0 && h->type == CODEPLUG_SYSTYPE_DMR_TRUNK ? len : -1;
 }
 
@@ -57,7 +57,7 @@ bool radio_t3_name(uint8_t n, char *name)
 static bool load_key(uint8_t n, t3_cfg_t *c)
 {
 	uint8_t v[KEY_LEN + 3u];
-	int len = codeplug_system_secret(n, v, sizeof v);
+	int len = unread_as_no_length(codeplug_system_secret(n, v, sizeof v));
 	if (len < (int)KEY_LEN) {
 		return false;
 	}
@@ -107,7 +107,7 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 	// The short data poll (5): UDT_Format, the blocks asked for, then the reply's octets in that format
 	uint8_t p[2u + T3_UDT_MAX];
 	// (a get gives the stored length, which may pass what it copied: a record is cut to the buffer)
-	int plen = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_T3_POLL + n), p, sizeof p);
+	int plen = unread_as_no_length(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_T3_POLL + n), p, sizeof p));
 	plen = plen > (int)sizeof p ? (int)sizeof p : plen;
 	if (plen >= 2) {
 		c->poll_format = p[0] & 0x0Fu;
@@ -117,7 +117,7 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 	}
 #if CONFIG_DMR_TRUNK_SUPL
 	// Supplementary user data offered with each call (5): UDT_Format, then the octets (the poll's buffer)
-	plen = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_T3_SUPL + n), p, 1u + T3_UDT_MAX);
+	plen = unread_as_no_length(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_T3_SUPL + n), p, 1u + T3_UDT_MAX));
 	plen = plen > (int)(1u + T3_UDT_MAX) ? (int)(1u + T3_UDT_MAX) : plen;
 	if (plen >= 2) {
 		c->supl_format = p[0] & 0x0Fu;
@@ -130,7 +130,8 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 	codeplug_sys_entry_t e;
 	uint8_t r[CHAN_BODY];
 	int at = -1;
-	while (s->nchans < RADIO_T3_CHANS && codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, r, sizeof r) >= 0) {
+	while (s->nchans < RADIO_T3_CHANS &&
+	    unread_as_no_length(codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, r, sizeof r)) >= 0) {
 		if (e.len < CHAN_BODY) {
 			continue;
 		}
@@ -152,14 +153,16 @@ static bool usable(uint8_t n)
 	if (sys_read(n, &h, v, 0) < (int)BLOCK_MIN) {
 		return false;
 	}
-	if ((h.flags & CODEPLUG_SYS_NEEDS_KEY) != 0 && codeplug_system_secret(n, k, sizeof k) < (int)KEY_LEN) {
+	if ((h.flags & CODEPLUG_SYS_NEEDS_KEY) != 0 &&
+	    unread_as_no_length(codeplug_system_secret(n, k, sizeof k)) < (int)KEY_LEN) {
 		return false;
 	}
 	// Among the channels radio_t3_load takes: a control channel past them is never hunted on
 	codeplug_sys_entry_t e;
 	int at = -1;
 	uint8_t chans = 0;
-	while (chans < RADIO_T3_CHANS && codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, k, 0) >= 0) {
+	while (chans < RADIO_T3_CHANS &&
+	    unread_as_no_length(codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_CHANNEL, &e, k, 0)) >= 0) {
 		if (e.len < CHAN_BODY) {
 			continue;
 		}
@@ -218,9 +221,9 @@ void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s)
 	// calls, else the first group
 	listen_list_t l;
 	contact_t ct;
-	if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &l)) {
+	if (ch->listen_list != 0 && unread_as_absent(codeplug_listen_list(ch->listen_list, &l))) {
 		for (uint8_t i = 0; i < l.count && i < CODEPLUG_LIST_LEN; i++) {
-			if (!codeplug_contact(l.contacts[i], &ct)) {
+			if (!unread_as_absent(codeplug_contact(l.contacts[i], &ct))) {
 				continue;
 			}
 			if (ct.type == CONTACT_GROUP) {
@@ -230,7 +233,7 @@ void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s)
 			}
 		}
 	}
-	if (ch->contact != 0 && codeplug_contact(ch->contact, &ct)) {
+	if (ch->contact != 0 && unread_as_absent(codeplug_contact(ch->contact, &ct))) {
 		if (ct.type == CONTACT_GROUP) {
 			if (tg_add(c, ct.id, T3_TG_TALK | T3_TG_LISTEN) == NULL) {
 				// A full table: the talkgroup PTT calls takes the RX list's last place
@@ -249,7 +252,7 @@ uint16_t radio_t3_fallback(uint16_t number, const radio_t3_setup_t *s, channel_t
 {
 	codeplug_tag_t t;
 	uint16_t n = s->fb_chan, check = s->fb_check;
-	if (codeplug_tag_read(number, &t)) {
+	if (unread_as_absent(codeplug_tag_read(number, &t))) {
 		if ((t.flags & RADIO_T3_TAG_NO_FALLBACK) != 0) {
 			return 0;
 		}
@@ -258,7 +261,7 @@ uint16_t radio_t3_fallback(uint16_t number, const radio_t3_setup_t *s, channel_t
 			check = t.fb_check;
 		}
 	}
-	if (n == 0 || !codeplug_channel(n, out) || codeplug_name_check(out->name) != check ||
+	if (n == 0 || !unread_as_absent(codeplug_channel(n, out)) || codeplug_name_check(out->name) != check ||
 	    out->kind != CODEPLUG_KIND_NONE) {
 		return 0;	// none, gone, renamed (renumbered), or a channel of a kind (itself trunked)
 	}

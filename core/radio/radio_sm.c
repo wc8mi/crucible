@@ -505,7 +505,7 @@ static bool tones_apply(radio_settings_t *s)
 {
 	radio_tones_t t;
 	radio_tones_unpack(s->tones_off, &t);
-	if (!codeplug_keys_apply(radio_tone_rows, RADIO_TONE_ROWS_N, &t)) {
+	if (!unread_as_absent(codeplug_keys_apply(radio_tone_rows, RADIO_TONE_ROWS_N, &t))) {
 		return false;
 	}
 	s->tones_off = radio_tones_pack(&t);
@@ -523,7 +523,7 @@ static bool sig_apply(radio_settings_t *s)
 	uint8_t v[SIG_REC_LEN];
 	int len;
 	codeplug_kv_begin(&c, CODEPLUG_KEY_SIG_BEGIN, CODEPLUG_KEY_SIG_BEGIN + SIG_EV_COUNT - 1);
-	while ((len = codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
+	while ((len = unread_as_no_length(codeplug_kv_next(&c, &key, v, sizeof(v)))) >= 0) {
 		sig_event_t ev = (sig_event_t)(key - CODEPLUG_KEY_SIG_BEGIN);
 		sig_rec_t r, now;
 		uint8_t a[SIG_REC_LEN], b[SIG_REC_LEN];
@@ -1149,7 +1149,7 @@ static bool parked(const channel_t *ch)
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
 static bool channel_read(uint16_t number, channel_t *ch)
 {
-	if (!codeplug_channel(number, ch)) {
+	if (!unread_as_absent(codeplug_channel(number, ch))) {
 		return false;
 	}
 #if CONFIG_P25
@@ -2103,7 +2103,7 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 
 static bool read_zone(uint16_t index, zone_t *z)
 {
-	if (!codeplug_zone(index, z)) {
+	if (!unread_as_absent(codeplug_zone(index, z))) {
 		return false;
 	}
 	if (z->count > CODEPLUG_ZONE_MAX) {
@@ -3110,17 +3110,17 @@ static void dmr_load_channel(radio_sm_t *sm)
 		}
 		return;
 	}
-	uint16_t talk = codeplug_channel_talk_contact(ch);
-	if (talk != 0 && codeplug_contact(talk, &c)) {
+	uint16_t talk = unread_as_none(codeplug_channel_talk_contact(ch));
+	if (talk != 0 && unread_as_absent(codeplug_contact(talk, &c))) {
 		sm->talk_id = c.id;
 		sm->talk_private = c.type == CONTACT_PRIVATE;
 		sm->talk_ts = c.timeslot;
 		add_name(sm, &c);
 	}
 	static listen_list_t list;	// only the radio task uses it
-	if (ch->listen_list != 0 && codeplug_listen_list(ch->listen_list, &list)) {
+	if (ch->listen_list != 0 && unread_as_absent(codeplug_listen_list(ch->listen_list, &list))) {
 		for (uint8_t i = 0; i < list.count; i++) {
-			if (!codeplug_contact(list.contacts[i], &c)) {
+			if (!unread_as_absent(codeplug_contact(list.contacts[i], &c))) {
 				continue;
 			}
 			if (c.type != CONTACT_PRIVATE && sm->listen_count < CODEPLUG_LIST_LEN) {
@@ -4564,7 +4564,7 @@ static void data_kv_load(void)
 {
 	dmrDataSettings_t set;
 	dmrDataServiceGetSettings(&set);
-	if (codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) {
+	if (unread_as_absent(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set))) {
 		dmrDataServiceSetSettings(&set);
 	}
 }
@@ -4581,7 +4581,7 @@ static void data_save_settings(uint32_t now_ms)
 	    memcmp(cur.ipConfirmedRule, data_saved.ipConfirmedRule, sizeof(cur.ipConfirmedRule)) == 0) {
 		return;
 	}
-	if (codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &cur)) {
+	if (unread_as_absent(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &cur))) {
 		dmrDataServiceSetSettings(&cur);	// the codeplug's key holds against the change
 	}
 	data_saved = cur;
@@ -4764,7 +4764,7 @@ static void data_init(radio_sm_t *sm)
 	// codeplug, a power cut before the copy was saved) differs from data_saved, so the first tick saves the copy
 	// (docs/spec/codeplug-settings.md 5.2: the radio's own copy follows the key)
 	data_saved = set;
-	codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set);
+	unread_as_none(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set));
 	data_tx.list = NULL;
 	dmrDataServiceInit(&env);
 	dmrDataServiceSetSettings(&set);
@@ -5674,7 +5674,7 @@ static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
 	channel_t ch;
 	if (sm->view.vfo) {
 		sm->view.ch = sm->vfo_ch;
-	} else if (sm->have_channels && codeplug_channel(sm->view.channel_number, &ch)) {
+	} else if (sm->have_channels && unread_as_absent(codeplug_channel(sm->view.channel_number, &ch))) {
 		sm->view.ch = ch;
 	}
 	tune(sm, now_ms);
@@ -5993,7 +5993,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->t3_fb == 2 && t3m.state == T3_CAMPED && t3m.confirmed) {
 		// Found from the fallback channel: the trunked channel again (the engine tunes the radio)
 		channel_t ch;
-		if (codeplug_channel(sm->view.channel_number, &ch)) {
+		if (unread_as_absent(codeplug_channel(sm->view.channel_number, &ch))) {
 			load_channel(sm, &ch);
 		}
 		sm->t3_fb = 0;
@@ -6268,13 +6268,14 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 				t->talk_group = (cur ? sm->vfo_talk_private : sm->vfo_other.talk_private) ? 0 : id;
 			}
 		} else {
-			uint16_t talk = codeplug_channel_talk_contact(&ch);
-			if (talk != 0 && codeplug_contact(talk, &c)) {
+			uint16_t talk = unread_as_none(codeplug_channel_talk_contact(&ch));
+			if (talk != 0 && unread_as_absent(codeplug_contact(talk, &c))) {
 				t->talk_group = c.type == CONTACT_PRIVATE ? 0 : c.id;
 			}
-			if (ch.listen_list != 0 && codeplug_listen_list(ch.listen_list, &list)) {
+			if (ch.listen_list != 0 && unread_as_absent(codeplug_listen_list(ch.listen_list, &list))) {
 				for (uint8_t k = 0; k < list.count && t->group_count < RX2_GROUPS; k++) {
-					if (codeplug_contact(list.contacts[k], &c) && c.type != CONTACT_PRIVATE) {
+					if (unread_as_absent(codeplug_contact(list.contacts[k], &c)) &&
+					    c.type != CONTACT_PRIVATE) {
 						t->groups[t->group_count++] = c.id;
 					}
 				}
@@ -7363,7 +7364,7 @@ static void quickwatch_request(radio_sm_t *sm, const radio_req_t *req, uint32_t 
 	}
 	case RQW_LOAD: {
 		uint8_t buf[QUICKWATCH_REC_LEN];
-		int len = codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf);
+		int len = unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_QUICKWATCH, buf, sizeof buf));
 		if (len > 0) {
 			quickwatch_unpack(&sm->quickwatch, buf, (uint16_t)len);
 		} else {
@@ -8136,10 +8137,10 @@ static void roam_cfg_of(const radio_settings_t *s, roam_cfg_t *c)
 static void roam_talk_of(const channel_t *ch, uint32_t *id, bool *priv)
 {
 	contact_t c;
-	uint16_t talk = codeplug_channel_talk_contact(ch);
+	uint16_t talk = unread_as_none(codeplug_channel_talk_contact(ch));
 	*id = 9;
 	*priv = false;
-	if (talk != 0 && codeplug_contact(talk, &c)) {
+	if (talk != 0 && unread_as_absent(codeplug_contact(talk, &c))) {
 		*id = c.id;
 		*priv = c.type == CONTACT_PRIVATE;
 	}
@@ -9406,7 +9407,7 @@ static uint32_t p25_own_id(const radio_sm_t *sm)
 	return sm->own_id;
 #else
 	(void)sm;
-	return codeplug_dmr_id();
+	return unread_as_none(codeplug_dmr_id());
 #endif
 }
 
@@ -11076,7 +11077,7 @@ static void bench_tick(radio_sm_t *sm, uint32_t now_ms)
 static void load_own_id(radio_sm_t *sm)
 {
 #if CONFIG_DMR
-	sm->own_id = codeplug_dmr_id();
+	sm->own_id = unread_as_none(codeplug_dmr_id());
 	if (sm->own_id == 0) {
 		sm->own_id = RADIO_DMR_ID_DEFAULT;
 	}
@@ -11127,7 +11128,7 @@ static void apply_prefs(radio_sm_t *sm, const settings_t *st)
 #if CONFIG_DMR
 	// The radio name (talker alias text): the settings' override, else the codeplug's; hang times from the codeplug
 	codeplug_dmr_settings_t gs;
-	codeplug_dmr_settings(&gs);
+	unread_as_absent(codeplug_dmr_settings(&gs));
 	if (st->radio_name[0] != '\0') {
 		memset(gs.radio_name, 0, sizeof(gs.radio_name));
 		memcpy(gs.radio_name, st->radio_name, CODEPLUG_RADIO_NAME_LEN);
@@ -13005,7 +13006,7 @@ static void tone_search_request(radio_sm_t *sm, const radio_req_t *req, bool bus
 static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	contact_t c;
-	if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
+	if (req->arg > 0 && req->arg <= 0xFFFF && unread_as_absent(codeplug_contact((uint16_t)req->arg, &c))) {
 		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true);
 	}
 }

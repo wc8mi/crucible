@@ -91,14 +91,14 @@ static bool name_eq(const char *a, const char *b)
 static void undo(void)
 {
 	while (added_ch_count > 0) {
-		codeplug_delete_channel(added_ch[--added_ch_count]);
+		cp_done(codeplug_delete_channel(added_ch[--added_ch_count]));
 	}
 	while (added_ct_count > 0) {
-		codeplug_delete_contact(added_ct[--added_ct_count]);
+		cp_done(codeplug_delete_contact(added_ct[--added_ct_count]));
 	}
 #if CONFIG_ZONE_SHARE_MODES
 	while (added_key_count > 0) {
-		codeplug_kv_remove(added_key[--added_key_count]);
+		cp_done(codeplug_kv_remove(added_key[--added_key_count]));
 	}
 #endif
 }
@@ -158,7 +158,7 @@ static zone_import_status_t map_contacts(zone_import_result_t *res)
 	map_scan_t m = { .free_count = 0 };
 	zsContact_t c;
 
-	if (!codeplug_contacts_each(map_one, &m)) {
+	if (!unread_as_absent(codeplug_contacts_each(map_one, &m))) {
 		return ZI_FLASH;	// a contact block unread: a match missed would add the contact twice
 	}
 	uint16_t *free_slots = m.free_slots;
@@ -204,7 +204,7 @@ static zone_import_status_t map_contacts(zone_import_result_t *res)
 		nc.timeslot = c.timeslot;
 		uint16_t slot = free_slots[next_free++];
 
-		if (!codeplug_set_contact(slot, &nc)) {
+		if (!cp_done(codeplug_set_contact(slot, &nc))) {
 			return ZI_FLASH;
 		}
 		added_ct[added_ct_count++] = slot;
@@ -278,7 +278,7 @@ static void mark_used(uint16_t base)
 
 	memset(used_bits, 0, sizeof(used_bits));
 	codeplug_kv_begin(&c, base, (uint16_t)(base + 0xFFu));
-	while (codeplug_kv_next(&c, &key, NULL, 0) >= 0) {
+	while (unread_as_no_length(codeplug_kv_next(&c, &key, NULL, 0)) >= 0) {
 		used_bits[(key - base) >> 3] |= (uint8_t)(1u << ((key - base) & 7u));
 	}
 }
@@ -298,7 +298,7 @@ static int take_free(int limit)
 
 static bool add_key(uint16_t key, const void *value, uint16_t len)
 {
-	if (added_key_count >= ADDED_KEYS_MAX || !codeplug_kv_set(key, value, len)) {
+	if (added_key_count >= ADDED_KEYS_MAX || !cp_done(codeplug_kv_set(key, value, len))) {
 		return false;
 	}
 	added_key[added_key_count++] = key;
@@ -317,7 +317,7 @@ static uint8_t find_system(const zsSystem_t *s, uint8_t *buf, uint16_t cap)
 		return CODEPLUG_SYSTEM_NONE;
 	}
 	codeplug_kv_begin(&c, CODEPLUG_KEY_SYSTEM, CODEPLUG_KEY_SYSTEM + 0xFEu);
-	while ((len = codeplug_kv_next(&c, &key, buf, cap)) >= 0) {
+	while ((len = unread_as_no_length(codeplug_kv_next(&c, &key, buf, cap))) >= 0) {
 		if (len >= (int)CODEPLUG_SYS_HDR + s->idLen && buf[0] == s->type && buf[3] == s->idLen &&
 		    memcmp(&buf[CODEPLUG_SYS_HDR], s->block, s->idLen) == 0) {
 			return (uint8_t)(key - CODEPLUG_KEY_SYSTEM);
@@ -371,7 +371,7 @@ static uint8_t add_system(const zsSystem_t *s)
 	}
 	if (!ok) {
 		while (added_key_count > first) {
-			codeplug_kv_remove(added_key[--added_key_count]);
+			cp_done(codeplug_kv_remove(added_key[--added_key_count]));
 		}
 		return CODEPLUG_SYSTEM_NONE;
 	}
@@ -442,7 +442,7 @@ static bool write_tag(int i, uint16_t n, const char *name, zone_import_result_t 
 			tag.flags &= (uint8_t)~CODEPLUG_TAG_TX;
 			res->unavailable += t.system != 0;
 		}
-		return codeplug_tag_write(n, name, &tag, t.params, t.len);
+		return cp_done(codeplug_tag_write(n, name, &tag, t.params, t.len));
 	}
 	return true;
 }
@@ -475,7 +475,7 @@ bool zone_import_unavailable(const zsRecord_t *r, int i)
 		}
 		// A whole system is added at a free number the radio runs (add_system)
 		for (uint8_t n = 0; n < CODEPLUG_SYSTEMS_RUN; n++) {
-			if (codeplug_kv_get((uint16_t)(CODEPLUG_KEY_SYSTEM + n), buf, 0) < 0) {
+			if (unread_as_no_length(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_SYSTEM + n), buf, 0)) < 0) {
 				return false;
 			}
 		}
@@ -512,12 +512,12 @@ static zone_import_status_t write_channels(zone_import_result_t *res)
 		if (new_zone.count >= codeplug_zone_capacity()) {
 			return ZI_ZONE_FULL;
 		}
-		uint16_t n = codeplug_free_channel();
+		uint16_t n = unread_as_none(codeplug_free_channel());
 
 		if (n == 0) {
 			return ZI_NO_CHANNELS;
 		}
-		if (!codeplug_set_channel(n, &ch)) {
+		if (!cp_done(codeplug_set_channel(n, &ch))) {
 			return ZI_FLASH;
 		}
 		added_ch[added_ch_count++] = n;
@@ -540,7 +540,7 @@ static int find_zone(const char *name, int skip)
 	uint16_t n = codeplug_zone_count();
 
 	for (uint16_t i = 0; i < n; i++) {
-		if ((int)i != skip && codeplug_zone(i, &z) && name_eq(z.name, name)) {
+		if ((int)i != skip && unread_as_absent(codeplug_zone(i, &z)) && name_eq(z.name, name)) {
 			return i;
 		}
 	}
@@ -577,7 +577,7 @@ static bool in_other_zone(uint16_t n, int skip)
 	uint16_t count = codeplug_zone_count();
 
 	for (uint16_t i = 0; i < count; i++) {
-		if ((int)i == skip || !codeplug_zone(i, &new_zone)) {
+		if ((int)i == skip || !unread_as_absent(codeplug_zone(i, &new_zone))) {
 			continue;
 		}
 		for (uint16_t k = 0; k < new_zone.count; k++) {
@@ -637,7 +637,7 @@ static uint32_t list_sig(const uint16_t *list, uint16_t n)
 	channel_t ch;
 
 	for (uint16_t k = 0; k < n; k++) {
-		if (codeplug_channel(list[k], &ch)) {
+		if (unread_as_absent(codeplug_channel(list[k], &ch))) {
 			sig ^= channel_hash(list[k], &ch);
 		}
 	}
@@ -667,10 +667,10 @@ static void mark_replaced(const settings_zs_import_t *earlier)
 		return;
 	}
 	for (uint16_t i = 0; i < imported; i++) {
-		new_hash[i] = codeplug_channel(new_zone.channels[i], &ch) ? channel_hash(0, &ch) : 0;
+		new_hash[i] = unread_as_absent(codeplug_channel(new_zone.channels[i], &ch)) ? channel_hash(0, &ch) : 0;
 	}
 	for (uint16_t k = 0; k < old_zone.count; k++) {
-		if (!codeplug_channel(old_zone.channels[k], &ch)) {
+		if (!unread_as_absent(codeplug_channel(old_zone.channels[k], &ch))) {
 			continue;
 		}
 		uint32_t h = channel_hash(0, &ch);
@@ -753,7 +753,7 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	}
 	// No zones stored yet: the new zone is the first (All channels, never stored, lists every channel anyway)
 	memset(&old_zone, 0, sizeof(old_zone));
-	if (target >= 0 && !codeplug_zone(target, &old_zone)) {
+	if (target >= 0 && !unread_as_absent(codeplug_zone(target, &old_zone))) {
 		return ZI_FLASH;
 	}
 	zone_import_status_t st = map_contacts(res);
@@ -782,7 +782,7 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 
 	if (target >= 0) {
 		// An update rewrites its zone in place: no zone index moves
-		if (!codeplug_set_zone(index, &new_zone)) {
+		if (!cp_done(codeplug_set_zone(index, &new_zone))) {
 			undo();
 			return ZI_FLASH;
 		}
@@ -803,7 +803,7 @@ zone_import_status_t zone_import_zone(const uint8_t *record, int length, uint32_
 	if (target >= 0) {
 		for (uint16_t k = 0; k < old_zone.count; k++) {
 			if (replaced[k] && !in_other_zone(old_zone.channels[k], -1)) {
-				codeplug_delete_channel(old_zone.channels[k]);
+				cp_done(codeplug_delete_channel(old_zone.channels[k]));
 			}
 		}
 	}
@@ -821,7 +821,7 @@ zone_import_status_t zone_import_channel(const uint8_t *record, int length, uint
 	// channel by itself
 	bool stored = zone != CODEPLUG_ZONE_ALL;
 
-	if (!codeplug_zone(zone, &old_zone)) {
+	if (!unread_as_absent(codeplug_zone(zone, &old_zone))) {
 		return ZI_NO_ZONE;
 	}
 	if (stored && old_zone.count >= codeplug_zone_capacity()) {
@@ -886,8 +886,8 @@ static bool contact_on_air(const channel_t *ch, zsContact_t *c, uint16_t *index)
 {
 	contact_t have;
 
-	*index = (ch->contact != 0) ? ch->contact : codeplug_channel_talk_contact(ch);
-	if (*index == 0 || !codeplug_contact(*index, &have) || have.id == 0 || have.id > 0xFFFFFF ||
+	*index = (ch->contact != 0) ? ch->contact : unread_as_none(codeplug_channel_talk_contact(ch));
+	if (*index == 0 || !unread_as_absent(codeplug_contact(*index, &have)) || have.id == 0 || have.id > 0xFFFFFF ||
 	    have.type > CONTACT_ALL_CALL) {
 		return false;
 	}
@@ -923,7 +923,7 @@ static int ex_entries;						// entries the record's systems carry so far
 // octets it takes with its entries
 static bool system_on_air(uint8_t n, zsSystem_t *s, int *size)
 {
-	int len = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_SYSTEM + n), ex_buf, sizeof(ex_buf));
+	int len = unread_as_no_length(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_SYSTEM + n), ex_buf, sizeof(ex_buf)));
 
 	memset(s, 0, sizeof(*s));
 	if (len < (int)CODEPLUG_SYS_HDR || ex_buf[2] == CODEPLUG_SHARE_OFF || ex_buf[3] > ZS_BLOCK_MAX ||
@@ -943,7 +943,7 @@ static bool system_on_air(uint8_t n, zsSystem_t *s, int *size)
 	uint16_t key;
 
 	codeplug_kv_begin(&c, CODEPLUG_KEY_SYS_CHAN, CODEPLUG_KEY_SYS_CHAN + 0xFFu);
-	while (whole && (k = codeplug_kv_next(&c, &key, ex_body, sizeof(ex_body))) >= 0) {
+	while (whole && (k = unread_as_no_length(codeplug_kv_next(&c, &key, ex_body, sizeof(ex_body)))) >= 0) {
 		if (k >= (int)CODEPLUG_SYS_ENTRY_HDR && ex_body[0] == n) {
 			whole = k <= (int)sizeof(ex_body);
 			body += 4 + k - (int)CODEPLUG_SYS_ENTRY_HDR;
@@ -990,9 +990,9 @@ static void system_add(uint8_t n, uint8_t entries)
 static bool tag_on_air(uint16_t number, const channel_t *ch, zsTag_t *t)
 {
 	codeplug_tag_t raw;
-	int len = codeplug_tag_params(number, ch, ex_params, ZS_BODY_MAX);
+	int len = unread_as_no_length(codeplug_tag_params(number, ch, ex_params, ZS_BODY_MAX));
 
-	if (len < 0 || len > ZS_BODY_MAX || !codeplug_tag_read(number, &raw)) {
+	if (len < 0 || len > ZS_BODY_MAX || !unread_as_absent(codeplug_tag_read(number, &raw))) {
 		return false;
 	}
 	memset(t, 0, sizeof(*t));
@@ -1025,7 +1025,8 @@ static void write_modes(zsWriter_t *w, const uint16_t *num, uint8_t channels, ui
 		int len;
 
 		codeplug_kv_begin(&c, CODEPLUG_KEY_SYS_CHAN, CODEPLUG_KEY_SYS_CHAN + 0xFFu);
-		for (int e = 0; e < s.entries && (len = codeplug_kv_next(&c, &key, ex_body, sizeof(ex_body))) >= 0;) {
+		for (int e = 0; e < s.entries &&
+		    (len = unread_as_no_length(codeplug_kv_next(&c, &key, ex_body, sizeof(ex_body)))) >= 0;) {
 			if (len >= (int)CODEPLUG_SYS_ENTRY_HDR && ex_body[0] == ex_sys[k]) {
 				zsEntry_t en = { ex_body[1], ex_body[2], ex_body[3], (uint8_t)(len - (int)CODEPLUG_SYS_ENTRY_HDR),
 						 &ex_body[CODEPLUG_SYS_ENTRY_HDR] };
@@ -1036,7 +1037,7 @@ static void write_modes(zsWriter_t *w, const uint16_t *num, uint8_t channels, ui
 	}
 	zsWriterTags(w, tags);
 	for (uint8_t i = 0; i < channels; i++) {
-		if (!codeplug_channel(num[i], &ch)) {
+		if (!unread_as_absent(codeplug_channel(num[i], &ch))) {
 			w->failed = true;
 			return;
 		}
@@ -1082,7 +1083,7 @@ static int export_list(const char *name, uint8_t flags, const uint16_t *list, ui
 #endif
 	// Choose: each channel in order with its contact, while the whole fits
 	for (uint16_t i = 0; i < n && channels < ZS_CHANNELS_MAX; i++) {
-		if (!codeplug_channel(list[i], &ch)) {
+		if (!unread_as_absent(codeplug_channel(list[i], &ch))) {
 			continue;
 		}
 		int need = 0;
@@ -1169,7 +1170,7 @@ static int export_list(const char *name, uint8_t flags, const uint16_t *list, ui
 		zsWriterContact(&w, &c);
 	}
 	for (uint8_t i = 0; i < channels; i++) {
-		if (!codeplug_channel(ch_num[i], &ch)) {
+		if (!unread_as_absent(codeplug_channel(ch_num[i], &ch))) {
 			return 0;
 		}
 		channel_on_air(&ch, &z);
@@ -1192,7 +1193,7 @@ int zone_export_zone(uint16_t zone, uint8_t *out, int size, uint8_t *included)
 	// Its own copy: an export (the UI task) may run while an import job holds old_zone and new_zone
 	static zone_t ex_zone;
 
-	if (!codeplug_zone(zone, &ex_zone)) {
+	if (!unread_as_absent(codeplug_zone(zone, &ex_zone))) {
 		return 0;
 	}
 	return export_list(ex_zone.name, 0, ex_zone.channels, ex_zone.count, out, size, included);
@@ -1202,7 +1203,7 @@ int zone_export_channel(uint16_t number, uint8_t *out, int size)
 {
 	channel_t ch;
 
-	if (!codeplug_channel(number, &ch)) {
+	if (!unread_as_absent(codeplug_channel(number, &ch))) {
 		return 0;
 	}
 	return export_list(ch.name, ZS_FLAG_CHANNEL, &number, 1, out, size, NULL);

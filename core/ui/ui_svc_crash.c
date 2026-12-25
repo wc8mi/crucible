@@ -46,7 +46,7 @@ bool ui_svc_crash_send(void)
 	const crash_record_t *r = crash_last();
 	int32_t num = ui_svc_setting_get(UI_SET_CRASH_CONTACT);
 	contact_t c;
-	if (r == NULL || num <= 0 || !codeplug_contact((uint16_t)num, &c) || c.id == 0)
+	if (r == NULL || num <= 0 || !unread_as_absent(codeplug_contact((uint16_t)num, &c)) || c.id == 0)
 		return false;
 	static uint8_t pkt[CRASH_PACK_MAX];	// off the UI task's stack
 	size_t n = crash_pack(r, pkt, sizeof pkt, hal_crash_code_addr);

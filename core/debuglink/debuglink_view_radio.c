@@ -317,7 +317,7 @@ void debuglink_view_keys(dl_text_t *t)
 #if CONFIG_KEY_ASSIGN
 	if (board.side_key_count != 0) {
 		uint16_t slots[CODEPLUG_QUICK_KEYS];
-		(void)codeplug_quick_keys(slots);
+		(void)unread_as_absent(codeplug_quick_keys(slots));
 		// The saved assignment lets HIL restore the key through Settings after exercising its physical bit.
 		dl_text(t, "key.first.bit=%u\nkey.first.press=%u\n", board.side_keys[0], keyassign_get(slots, 0, false));
 	}
@@ -933,7 +933,7 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_get_settings(&s);
 			radio_tones_unpack(s.tones_off, &was);
 			radio_tones_unpack((uint8_t)v, &now);
-			if (!codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now)) {
+			if (!cp_done(codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now))) {
 				return DL_ST_BUSY;
 			}
 			radio_get_settings(&s);		// again after the flash write: another change meanwhile stays

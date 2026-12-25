@@ -595,7 +595,7 @@ bool ui_contact_name(uint32_t id, bool group, char *out)
 	out[0] = 0;
 #if CONFIG_DMR
 	contact_t c;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (unread_as_absent(codeplug_contact_find(id, group, &c))) {
 		strcpy(out, c.name);
 		return true;
 	}
@@ -1303,7 +1303,7 @@ static void zone_go(uint16_t zi, bool home)
 	char name[CODEPLUG_NAME_LEN + 1];
 	if (zi == CODEPLUG_ZONE_ALL)
 		sb_str(&b, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
-	else if (codeplug_zone_name(zi, name))
+	else if (unread_as_absent(codeplug_zone_name(zi, name)))
 		sb_str(&b, name);
 	ui_toast(msg);
 }
@@ -1440,10 +1440,10 @@ bool ui_talk_step(int dir)
 	static char msg[48];
 	contact_t c;
 	uint8_t n = 0;
-	uint16_t def = codeplug_channel_talk_contact(&view->ch);
+	uint16_t def = unread_as_none(codeplug_channel_talk_contact(&view->ch));
 	if (def)
 		idx[n++] = def;
-	if (view->ch.listen_list && codeplug_listen_list(view->ch.listen_list, &l)) {
+	if (view->ch.listen_list && unread_as_absent(codeplug_listen_list(view->ch.listen_list, &l))) {
 		for (uint8_t i = 0; i < l.count && n < CODEPLUG_LIST_LEN + 1; i++)
 			if (l.contacts[i] != def)
 				idx[n++] = l.contacts[i];
@@ -1453,12 +1453,12 @@ bool ui_talk_step(int dir)
 	uint8_t cur = 0;
 	if (target_manual()) {
 		for (uint8_t i = 1; i < n; i++)
-			if (codeplug_contact(idx[i], &c) && c.id == view->dmr.target_id &&
+			if (unread_as_absent(codeplug_contact(idx[i], &c)) && c.id == view->dmr.target_id &&
 					(c.type == CONTACT_PRIVATE) == view->dmr.target_private)
 				cur = i;
 	}
 	uint8_t next = (uint8_t)((cur + n + dir) % n);
-	if (!codeplug_contact(idx[next], &c))
+	if (!unread_as_absent(codeplug_contact(idx[next], &c)))
 		return false;
 	ui_target_t t;
 	memset(&t, 0, sizeof t);
@@ -3273,8 +3273,8 @@ __attribute__((noinline)) static void talk_default(void)	// its target stays off
 	memset(&t, 0, sizeof t);
 	t.id = 9u;
 	t.group = true;
-	uint16_t def = codeplug_channel_talk_contact(&view->ch);
-	if (def && codeplug_contact(def, &c)) {
+	uint16_t def = unread_as_none(codeplug_channel_talk_contact(&view->ch));
+	if (def && unread_as_absent(codeplug_contact(def, &c))) {
 		t.id = c.id;
 		t.group = c.type != CONTACT_PRIVATE;
 		strcpy(t.name, c.name);

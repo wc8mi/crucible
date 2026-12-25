@@ -18,7 +18,7 @@ static inline bool contact_text_lookup(uint32_t id, bool group, char *out, size_
 	out[0] = '\0';
 	if (id == 0 || id > 0xFFFFFFu)
 		return false;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (unread_as_absent(codeplug_contact_find(id, group, &c))) {
 		strncpy(out, c.name, len - 1);
 		out[len - 1] = '\0';
 	} else if (!group && dmr_iddb_lookup(id, out, len)) {

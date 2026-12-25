@@ -94,7 +94,7 @@ static void fill(uint32_t now)
 	} else {
 		char cp[CODEPLUG_NAME_LEN + 1];
 
-		codeplug_radio_name(cp);
+		unread_as_absent(codeplug_radio_name(cp));
 		name_copy(data.name, cp, SNMP_NAME_MAX);
 	}
 	data.board = board.name;

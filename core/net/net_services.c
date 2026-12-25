@@ -49,7 +49,7 @@ static void read_callsign(char *out, size_t size)
 	memcpy(name, st.radio_name, SETTINGS_NAME_LEN < CODEPLUG_NAME_LEN ? SETTINGS_NAME_LEN : CODEPLUG_NAME_LEN);
 	name[SETTINGS_NAME_LEN < CODEPLUG_NAME_LEN ? SETTINGS_NAME_LEN : CODEPLUG_NAME_LEN] = '\0';
 	if (name[0] == '\0') {
-		codeplug_radio_name(name);
+		unread_as_absent(codeplug_radio_name(name));
 	}
 	const char *p = name;
 	while (*p == ' ') {

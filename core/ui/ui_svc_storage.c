@@ -512,7 +512,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 #endif
 #if CONFIG_DMR
 	case UI_SET_DMR_ID:
-		return (int32_t)codeplug_dmr_id();
+		return (int32_t)unread_as_none(codeplug_dmr_id());
 #endif
 	case UI_SET_NOISE_REDUCTION:
 		return (SETTINGS_FIELD(accent) & SETTINGS_AUDIO_NO_NOISE_REDUCTION) == 0;
@@ -1581,7 +1581,7 @@ static uint8_t contact_masks_slot(const channel_t *ch)
 {
 	contact_t c;
 	uint16_t talk;
-	if (ch->mode != RADIO_MODE_DMR || (talk = codeplug_channel_talk_contact(ch)) == 0 || !codeplug_contact(talk, &c))
+	if (ch->mode != RADIO_MODE_DMR || (talk = unread_as_none(codeplug_channel_talk_contact(ch))) == 0 || !unread_as_absent(codeplug_contact(talk, &c)))
 		return 0;
 	return c.timeslot != 0 && c.timeslot != (ch->timeslot == 2 ? 2 : 1) ? c.timeslot : 0;
 }
@@ -1653,7 +1653,7 @@ void ui_svc_next_aes_key(channel_t *c)
 	uint16_t record;
 	int len;
 	codeplug_kv_begin(&cursor, CODEPLUG_KEY_TRAFFIC, CODEPLUG_KEY_TRAFFIC + 1023);
-	while ((len = codeplug_kv_next(&cursor, &record, hdr, sizeof hdr)) >= 0) {
+	while ((len = unread_as_no_length(codeplug_kv_next(&cursor, &record, hdr, sizeof hdr))) >= 0) {
 		if (len != CODEPLUG_TRAFFIC_HDR + DMR_AES_KEY_BYTES || hdr[0] == CODEPLUG_SYSTEM_NONE ||
 		    hdr[1] != DMR_AES_ALG_AES256 || hdr[3] != 0)
 			continue;
@@ -1661,7 +1661,7 @@ void ui_svc_next_aes_key(channel_t *c)
 		if (rank > current && rank < best) {
 			codeplug_system_t sys;
 			uint8_t block[CODEPLUG_SYS_HDR];
-			if (codeplug_system(hdr[0], &sys, block, 0) >= 0 && sys.type == CODEPLUG_SYSTYPE_DMR_AES)
+			if (unread_as_no_length(codeplug_system(hdr[0], &sys, block, 0)) >= 0 && sys.type == CODEPLUG_SYSTYPE_DMR_AES)
 				best = rank;
 		}
 	}
@@ -1785,7 +1785,7 @@ static void cp_answer_job(void *ctx)
 		codeplug_accept(true);		// app.c stores it
 		codeplug_reload();		// the old codeplug's records shown; the write made on the built-in set dropped
 		cp_drop();
-	} else if (codeplug_start_new()) {
+	} else if (cp_done(codeplug_start_new())) {
 		job.held = 0;
 		fn(NULL);
 	} else {
@@ -1812,7 +1812,7 @@ bool ui_svc_codeplug_answer(uint8_t answer)
 static void dmr_id_job(void *ctx)
 {
 	(void)ctx;
-	if (!codeplug_set_dmr_id(job.id))
+	if (!cp_done(codeplug_set_dmr_id(job.id)))
 		save_failed(cp_write_text());
 }
 
@@ -1840,7 +1840,7 @@ static void data_id_job(void *ctx)
 	dmr_data_get_settings(&set);
 	was = set;
 	codeplug_keys_set_field(row, &set, job.id);
-	if (!codeplug_keys_store(radio_keys, RADIO_KEYS_N, &was, &set))
+	if (!cp_done(codeplug_keys_store(radio_keys, RADIO_KEYS_N, &was, &set)))
 		save_failed(cp_write_text());
 	else
 		dmr_data_set_settings(&set);
@@ -1870,7 +1870,7 @@ static void tone_job(void *ctx)
 	radio_tones_unpack(rs.tones_off, &was);
 	now = was;
 	codeplug_keys_set_field(codeplug_keys_find(radio_tone_rows, RADIO_TONE_ROWS_N, job.channel), &now, job.temp);
-	if (!codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now)) {
+	if (!cp_done(codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now))) {
 		save_failed(cp_write_text());
 		return;
 	}
@@ -1950,7 +1950,7 @@ static void sig_job(void *ctx)
 	sig_change(&now, (uint8_t)job.channel, (int32_t)job.id);
 	sig_rec_encode(&was, a);
 	sig_rec_encode(&now, b);
-	if (!codeplug_keys_write_record((uint16_t)(CODEPLUG_KEY_SIG_BEGIN + ev), a, b, SIG_REC_LEN)) {
+	if (!cp_done(codeplug_keys_write_record((uint16_t)(CODEPLUG_KEY_SIG_BEGIN + ev), a, b, SIG_REC_LEN))) {
 		save_failed(cp_write_text());
 		return;
 	}
@@ -1997,12 +1997,12 @@ static bool p25_save_now(uint16_t number, const channel_t *ch, const p25_conv_t 
 	if (ch != &job_ch)
 		job_ch = *ch;
 #if CONFIG_DMR
-	job_ch.contact = codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL);
+	job_ch.contact = unread_as_none(codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL));
 #else
 	job_ch.contact = 0;
 #endif
 	job_ch.dmo = s.talkaround == RADIO_P25_TA_ON;
-	return p25_conv_save(number, &job_ch, &conv);
+	return cp_done(p25_conv_save(number, &job_ch, &conv));
 }
 #endif
 
@@ -2020,8 +2020,8 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 		conv = *given;
 	if (ch != &job_ch)
 		job_ch = *ch;
-	job_ch.contact = codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL);	// CONFIG_NXDN needs CONFIG_DMR
-	return nxdn_conv_save(number, &job_ch, &conv);
+	job_ch.contact = unread_as_none(codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL));	// CONFIG_NXDN needs CONFIG_DMR
+	return cp_done(nxdn_conv_save(number, &job_ch, &conv));
 }
 #endif
 
@@ -2037,7 +2037,7 @@ static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t 
 		yc = *given;
 	if (ch != &job_ch)
 		job_ch = *ch;
-	return ysf_chan_save(number, &job_ch, &yc);
+	return cp_done(ysf_chan_save(number, &job_ch, &yc));
 }
 #endif
 
@@ -2057,7 +2057,7 @@ static bool m17_save_now(uint16_t number, const channel_t *ch, const m17_chan_t 
 		mc = *given;
 	if (ch != &job_ch)
 		job_ch = *ch;
-	return m17_chan_save(number, &job_ch, &mc);
+	return cp_done(m17_chan_save(number, &job_ch, &mc));
 }
 #endif
 // A plain channel in an air mode written as a stored channel of its kind (the VFO, a mode changed for now); false in
@@ -2102,7 +2102,7 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 static void save_channel_job(void *ctx)
 {
 	(void)ctx;
-	if (!codeplug_channel(job.channel, &job_ch)) {
+	if (!unread_as_absent(codeplug_channel(job.channel, &job_ch))) {
 		save_failed(TRN(STORE_ERR_CHANNEL_READ, "Couldn't read the channel: not saved"));
 		return;
 	}
@@ -2126,7 +2126,7 @@ static void save_channel_job(void *ctx)
 		job_ch.squelch = job.squelch == 0 ? CODEPLUG_SQUELCH_OPEN : (uint8_t)(job.squelch * 2u);
 	bool ok;
 	if (!air_save_now(job.channel, &job_ch, &ok))
-		ok = codeplug_set_channel(job.channel, &job_ch);
+		ok = cp_done(codeplug_set_channel(job.channel, &job_ch));
 	if (!ok) {
 		save_failed(cp_write_text());
 		return;
@@ -2189,23 +2189,23 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #endif
 	if (!p25 && !nxdn && !ysf && !m17)
 		return false;
-	if (!plain && from != 0 && from != number && codeplug_set_channel(number, ch))
+	if (!plain && from != 0 && from != number && cp_done(codeplug_set_channel(number, ch)))
 		(void)codeplug_tag_copy(from, number, ch);
 #if CONFIG_P25
 	if (p25)
-		*ok = plain ? p25_save_now(number, ch, &conv->p25) : p25_conv_save(number, ch, &conv->p25);
+		*ok = plain ? p25_save_now(number, ch, &conv->p25) : cp_done(p25_conv_save(number, ch, &conv->p25));
 #endif
 #if CONFIG_NXDN
 	if (nxdn)
-		*ok = plain ? nxdn_save_now(number, ch, &conv->nxdn) : nxdn_conv_save(number, ch, &conv->nxdn);
+		*ok = plain ? nxdn_save_now(number, ch, &conv->nxdn) : cp_done(nxdn_conv_save(number, ch, &conv->nxdn));
 #endif
 #if CONFIG_YSF
 	if (ysf)
-		*ok = plain ? ysf_save_now(number, ch, &conv->ysf) : ysf_chan_save(number, ch, &conv->ysf);
+		*ok = plain ? ysf_save_now(number, ch, &conv->ysf) : cp_done(ysf_chan_save(number, ch, &conv->ysf));
 #endif
 #if CONFIG_M17
 	if (m17)
-		*ok = plain ? m17_save_now(number, ch, &conv->m17) : m17_chan_save(number, ch, &conv->m17);
+		*ok = plain ? m17_save_now(number, ch, &conv->m17) : cp_done(m17_chan_save(number, ch, &conv->m17));
 #endif
 	return true;
 }
@@ -2225,7 +2225,7 @@ static void write_channel_job(void *ctx)
 #if CONFIG_DMR
 	// Only a write that sets the slot or the contact says why the slot isn't in effect: an override the CPS set on
 	// purpose stays quiet when the user renames the channel. Any channel, not only the one in use
-	bool slot_set = !codeplug_channel(job.channel, &job_ch) || job_ch.timeslot != job.now.timeslot ||
+	bool slot_set = !unread_as_absent(codeplug_channel(job.channel, &job_ch)) || job_ch.timeslot != job.now.timeslot ||
 			job_ch.contact != job.now.contact || job_ch.listen_list != job.now.listen_list ||
 			job_ch.mode != job.now.mode;
 #endif
@@ -2233,7 +2233,7 @@ static void write_channel_job(void *ctx)
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
-		ok = codeplug_set_channel(job.channel, &job.now) &&
+		ok = cp_done(codeplug_set_channel(job.channel, &job.now)) &&
 		     (job.now.kind == CODEPLUG_KIND_NONE ||
 #if CONFIG_DMR_AES
 		      (job.now.kind == CODEPLUG_KIND_DMR_AES && job.now.aes_ref) ||
@@ -2292,7 +2292,7 @@ bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t fro
 static void write_contact_job(void *ctx)
 {
 	(void)ctx;
-	if (!codeplug_set_contact(job.channel, &job.contact)) {
+	if (!cp_done(codeplug_set_contact(job.channel, &job.contact))) {
 		save_failed(cp_write_text());
 	}
 }
@@ -2413,13 +2413,13 @@ static bool target_find_one(uint16_t index, const contact_t *c, void *ctx)
 static void save_target_job(void *ctx)
 {
 	(void)ctx;
-	if (!codeplug_channel(job.channel, &job_ch)) {
+	if (!unread_as_absent(codeplug_channel(job.channel, &job_ch))) {
 		save_failed(TRN(STORE_ERR_TARGET_CHANNEL_READ, "Couldn't read the channel: for now only"));
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
 	target_find_t f = { .id = job.id, .group = !job.private_call, .ts = job_ch.timeslot == 2 ? 2 : 1 };
-	if (!codeplug_contacts_each(target_find_one, &f)) {
+	if (!unread_as_absent(codeplug_contacts_each(target_find_one, &f))) {
 		// A block not read may hold the better contact: write nothing, the target stays for now
 		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;
@@ -2430,7 +2430,7 @@ static void save_target_job(void *ctx)
 		return;
 	}
 	job_ch.contact = found;
-	if (!codeplug_set_channel(job.channel, &job_ch)) {
+	if (!cp_done(codeplug_set_channel(job.channel, &job_ch))) {
 		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;
 	}
@@ -2548,18 +2548,18 @@ bool ui_svc_aes_recover(bool keep_reservation)
 
 void ui_svc_boot_text(char line1[17], char line2[17])
 {
-	codeplug_boot_text(line1, line2);
+	unread_as_absent(codeplug_boot_text(line1, line2));
 }
 
 void ui_svc_name_get(uint8_t which, char out[17])
 {
 	char other[CODEPLUG_NAME_LEN + 1];
 	if (which == UI_NAME_RADIO)
-		codeplug_radio_name(out);
+		unread_as_absent(codeplug_radio_name(out));
 	else if (which == UI_NAME_BOOT1)
-		codeplug_boot_text(out, other);
+		unread_as_absent(codeplug_boot_text(out, other));
 	else if (which == UI_NAME_BOOT2)
-		codeplug_boot_text(other, out);
+		unread_as_absent(codeplug_boot_text(other, out));
 #if CONFIG_YSF
 	else if (which == UI_NAME_YSF_CALL) {
 		ysf_radio_t r;
@@ -2595,7 +2595,7 @@ static void name_job(void *ctx)
 	char l1[CODEPLUG_NAME_LEN + 1], l2[CODEPLUG_NAME_LEN + 1];
 	bool ok;
 	if (job.channel == UI_NAME_RADIO) {
-		ok = codeplug_set_radio_name(job.name);
+		ok = cp_done(codeplug_set_radio_name(job.name));
 #if CONFIG_YSF
 	} else if (job.channel == UI_NAME_YSF_CALL) {
 		// The YSF record (ysf-codeplug.md 1): the callsign, upper case; empty removes it (the radio name gives one)
@@ -2607,7 +2607,7 @@ static void name_job(void *ctx)
 		for (uint8_t i = 0; i < YSF_CP_CALL_LEN && job.name[i]; i++)
 			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		ysf_radio_encode(&r, rec);
-		ok = r.callsign[0] ? codeplug_kv_set(key, rec, sizeof rec) : (codeplug_kv_remove(key), true);
+		ok = r.callsign[0] ? cp_done(codeplug_kv_set(key, rec, sizeof rec)) : (cp_done(codeplug_kv_remove(key)), true);
 #endif
 #if CONFIG_M17
 	} else if (job.channel == UI_NAME_M17_CALL) {
@@ -2620,7 +2620,7 @@ static void name_job(void *ctx)
 		for (uint8_t i = 0; i < M17_CP_CALL_LEN && job.name[i]; i++)
 			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		m17_radio_encode(&r, rec);
-		ok = r.callsign[0] ? codeplug_kv_set(key, rec, sizeof rec) : (codeplug_kv_remove(key), true);
+		ok = r.callsign[0] ? cp_done(codeplug_kv_set(key, rec, sizeof rec)) : (cp_done(codeplug_kv_remove(key)), true);
 #endif
 #if CONFIG_DSTAR
 	} else if (job.channel == UI_NAME_DSTAR_CALL || job.channel == UI_NAME_DSTAR_SUFFIX) {
@@ -2633,12 +2633,12 @@ static void name_job(void *ctx)
 		for (; i < max && job.name[i]; i++)
 			f[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
 		f[i] = '\0';
-		ok = dstar_radio_save(&r);
+		ok = cp_done(dstar_radio_save(&r));
 #endif
 	} else {
-		codeplug_boot_text(l1, l2);
-		ok = codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
-					    job.channel == UI_NAME_BOOT2 ? job.name : l2);
+		unread_as_absent(codeplug_boot_text(l1, l2));
+		ok = cp_done(codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
+					    job.channel == UI_NAME_BOOT2 ? job.name : l2));
 	}
 	if (!ok)
 		save_failed(cp_write_text());
@@ -2669,7 +2669,7 @@ static void dstar_dprs_job(void *ctx)
 		r.dprs_tx = (job.id & 1u) != 0u;
 	else
 		r.dprs = (job.id & 1u) != 0u;
-	if (!dstar_radio_save(&r))
+	if (!cp_done(dstar_radio_save(&r)))
 		save_failed(cp_write_text());
 }
 
@@ -2725,9 +2725,9 @@ static void nxdn_unit_job(void *ctx)
 
 	if (job.id != 0u) {
 		nxdn_unit_id_encode((uint16_t)job.id, rec);
-		ok = codeplug_kv_set(key, rec, sizeof rec);
+		ok = cp_done(codeplug_kv_set(key, rec, sizeof rec));
 	} else {
-		codeplug_kv_remove(key);	// the DMR ID's again
+		cp_done(codeplug_kv_remove(key));	// the DMR ID's again
 	}
 	if (!ok)
 		save_failed(cp_write_text());
@@ -2757,9 +2757,9 @@ static void p25_unit_job(void *ctx)
 
 	if (job.id != 0u) {
 		p25_unit_id_encode(job.id, rec);
-		ok = codeplug_kv_set(key, rec, sizeof rec);
+		ok = cp_done(codeplug_kv_set(key, rec, sizeof rec));
 	} else {
-		codeplug_kv_remove(key);	// the DMR ID's again
+		cp_done(codeplug_kv_remove(key));	// the DMR ID's again
 	}
 	if (!ok)
 		save_failed(cp_write_text());
@@ -2822,7 +2822,7 @@ static void key_apply(void)
 static void key_load(void)
 {
 	key_serial = codeplug_serial();
-	(void)codeplug_quick_keys(key_slots);	// none stored: all 0, no marker, the board's key map
+	(void)unread_as_absent(codeplug_quick_keys(key_slots));	// none stored: all 0, no marker, the board's key map
 	key_loaded = true;
 	key_apply();
 }
@@ -2836,7 +2836,7 @@ static void key_reload(void)
 static void key_write_job(void *ctx)
 {
 	(void)ctx;
-	if (!codeplug_set_quick_keys(key_job_slots)) {
+	if (!cp_done(codeplug_set_quick_keys(key_job_slots))) {
 		save_failed(TRN(STORE_ERR_KEYS_NOT_SAVED, "Couldn't save the keys: for now only"));
 	}
 }
@@ -3022,7 +3022,7 @@ __attribute__((noinline)) static void home_fn_load(void)
 	home_fn_serial = codeplug_kv_serial();
 	home_fn_loaded = true;
 	home_fn_dirty = false;
-	int len = codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec);
+	int len = unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_HOME_FN, rec, sizeof rec));
 	bool settled = (SETTINGS_FIELD(nxdn_flags) & SETTINGS_HOME_KEY9_DISPLAY) != 0;
 	bool key9_display = len < 0 && settled;
 	for (int i = 0; i < UI_HOME_FN_SLOTS; i++) {	// a record of presses only has no holds
@@ -3043,7 +3043,7 @@ static void home_fn_reload(void)
 static void home_fn_job(void *ctx)
 {
 	(void)ctx;
-	if (!codeplug_kv_set(CODEPLUG_KEY_HOME_FN, job.home_fn, UI_HOME_FN_SLOTS)) {
+	if (!cp_done(codeplug_kv_set(CODEPLUG_KEY_HOME_FN, job.home_fn, UI_HOME_FN_SLOTS))) {
 		save_failed(TRN(STORE_ERR_KEYS_NOT_SAVED, "Couldn't save the keys: for now only"));
 	} else {
 		home_key9_settle();	// a saved record is the user's layout
@@ -3098,8 +3098,8 @@ static void wx_fav_reload(void)
 static void wx_fav_job(void *ctx)
 {
 	(void)ctx;
-	bool ok = wx_fav_len == 0 ? codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV) :
-				    codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, wx_fav_buf, wx_fav_len);
+	bool ok = wx_fav_len == 0 ? cp_done(codeplug_kv_remove(CODEPLUG_KEY_YSF_WX_FAV)) :
+				    cp_done(codeplug_kv_set(CODEPLUG_KEY_YSF_WX_FAV, wx_fav_buf, wx_fav_len));
 	if (!ok) {
 		save_failed(TRN(STORE_ERR_WX_FAV_NOT_SAVED, "Couldn't save favorites: for now only"));
 	}
@@ -3114,7 +3114,7 @@ __attribute__((noinline)) int ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
 			memcpy(buf, wx_fav_buf, n);
 		return (int)wx_fav_len;
 	}
-	return codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, buf, max);
+	return unread_as_no_length(codeplug_kv_get(CODEPLUG_KEY_YSF_WX_FAV, buf, max));
 }
 
 bool ui_svc_ysf_wx_fav_save(const uint8_t *buf, uint16_t len)

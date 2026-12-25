@@ -83,8 +83,8 @@ static void rid_update(void)
 	} else {
 		char name[CODEPLUG_NAME_LEN + 1];
 
-		codeplug_radio_name(name);
-		ysf_rid_fallback(codeplug_dmr_id(), name, r);
+		unread_as_absent(codeplug_radio_name(name));
+		ysf_rid_fallback(unread_as_none(codeplug_dmr_id()), name, r);
 	}
 	rid_seq++;
 	memcpy(rid, r, sizeof rid);

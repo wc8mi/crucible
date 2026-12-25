@@ -202,7 +202,7 @@ static void __attribute__((noinline)) take_codeplug(const settings_t *st, const 
 static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz)
 {
 	codeplug_aprs_t cp;
-	if (!codeplug_aprs(1, &cp)) {
+	if (!unread_as_absent(codeplug_aprs(1, &cp))) {
 		return false;
 	}
 	if (path_from_codeplug(&cp) != path) {
@@ -213,17 +213,17 @@ static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz)
 		memcpy(p1, t, n);
 		p1[n] = '\0';
 		strcpy(p2, comma != NULL ? comma + 1 : "");
-		if (!codeplug_set_aprs_path(1, p1, p2)) {
+		if (!cp_done(codeplug_set_aprs_path(1, p1, p2))) {
 			return false;
 		}
 	}
-	if (cp.ssid != ssid && !codeplug_set_aprs_ssid(1, ssid)) {
+	if (cp.ssid != ssid && !cp_done(codeplug_set_aprs_ssid(1, ssid))) {
 		return false;
 	}
 	if (hz >= 1000000000u) {
 		hz = 0;		// past the record's 8 BCD digits of 10 Hz: the record keeps its own
 	}
-	if (hz != 0 && cp.tx_hz != hz && !codeplug_set_aprs_freq(1, hz)) {
+	if (hz != 0 && cp.tx_hz != hz && !cp_done(codeplug_set_aprs_freq(1, hz))) {
 		return false;
 	}
 	settings_t *s = settings_begin();
@@ -275,7 +275,7 @@ void aprs_ax25_identity_from(const settings_t *st)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
 	codeplug_aprs_t cp;
-	bool have_cp = codeplug_aprs(1, &cp);
+	bool have_cp = unread_as_absent(codeplug_aprs(1, &cp));
 	LOCK();
 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
 	UNLOCK();
@@ -284,7 +284,7 @@ void aprs_ax25_identity_from(const settings_t *st)
 		name[SETTINGS_NAME_LEN] = '\0';
 	}
 	if (name[0] == '\0') {
-		codeplug_radio_name(name);
+		unread_as_absent(codeplug_radio_name(name));
 	}
 	char call[AX25_CALL_LEN + 1];
 	size_t n = 0;

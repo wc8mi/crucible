@@ -60,7 +60,7 @@ void ui_svc_emergency_poll(void)
 	ev.id = a.src;
 	ev.ok = a.kind == DMR_EMERGENCY_ALERT_ALARM;	// an alarm (else a voice call)
 	contact_t c;
-	if (codeplug_contact_find(a.src, false, &c)) {
+	if (unread_as_absent(codeplug_contact_find(a.src, false, &c))) {
 		strncpy(ev.name, c.name, sizeof ev.name - 1);
 	}
 	ui_notify(&ev);

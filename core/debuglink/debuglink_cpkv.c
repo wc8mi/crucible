@@ -34,7 +34,7 @@ size_t __attribute__((noinline)) debuglink_cmd_cpkv(const uint8_t *req, uint16_t
 			return 1;
 		}
 		uint16_t off = len >= 5u ? rd16(req + 3) : 0;
-		int n = codeplug_kv_get(key, v, sizeof v);
+		int n = unread_as_no_length(codeplug_kv_get(key, v, sizeof v));
 		if (n < 0) {
 			out[0] = DL_ST_UNAVAILABLE;	// no such key
 			return 1;
@@ -59,7 +59,7 @@ size_t __attribute__((noinline)) debuglink_cmd_cpkv(const uint8_t *req, uint16_t
 		uint16_t off = rd16(req + 3), n = (uint16_t)(len - 5u);
 		int had = 0;
 		if (off != 0) {
-			had = codeplug_kv_get(key, v, sizeof v);
+			had = unread_as_no_length(codeplug_kv_get(key, v, sizeof v));
 			if (had < (int)off || had > (int)sizeof v) {
 				out[0] = DL_ST_BAD_ARG;	// a patch starts inside the value, of one this command holds whole
 				return 1;
@@ -71,13 +71,13 @@ size_t __attribute__((noinline)) debuglink_cmd_cpkv(const uint8_t *req, uint16_t
 		}
 		memcpy(v + off, req + 5, n);
 		uint16_t total = (uint16_t)(off + n) > (uint16_t)had ? (uint16_t)(off + n) : (uint16_t)had;
-		if (!codeplug_kv_set(key, v, total)) {
+		if (!cp_done(codeplug_kv_set(key, v, total))) {
 			out[0] = DL_ST_BUSY;
 		}
 		return 1;
 	}
 	case DL_CPKV_REMOVE:	// key u16
-		if (!codeplug_kv_remove(key)) {
+		if (!cp_done(codeplug_kv_remove(key))) {
 			out[0] = DL_ST_BUSY;
 		}
 		return 1;

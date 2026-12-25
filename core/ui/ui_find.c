@@ -212,7 +212,7 @@ void ui_find_run(void)
 	if (len == 0)
 		return;
 
-	bool have_zone = codeplug_zone(v->zone_index, &zone);
+	bool have_zone = unread_as_absent(codeplug_zone(v->zone_index, &zone));
 	// 1. Channel by position in the zone
 	if (have_zone && len <= 4 && num >= 1 && num <= codeplug_zone_len(&zone))
 		add(FR_CHANNEL, num - 1u);
@@ -226,10 +226,10 @@ void ui_find_run(void)
 	uint8_t found = 0;
 	if (have_zone && zone.all) {
 		all_scan_t as = { 0, 0 };
-		codeplug_channel_names_each(all_match, &as, true);
+		unread_as_absent(codeplug_channel_names_each(all_match, &as, true));
 	}
 	for (uint16_t i = 0; have_zone && i < zone.count && found < 4; i++) {
-		if (codeplug_channel_name(zone.channels[i], rec_name) && ui_t9_match(rec_name, query)) {
+		if (unread_as_absent(codeplug_channel_name(zone.channels[i], rec_name)) && ui_t9_match(rec_name, query)) {
 			add(FR_CHANNEL, i);
 			found++;
 		}
@@ -238,7 +238,7 @@ void ui_find_run(void)
 	// Contacts and talkgroups: by name, or by ID for 3 digits and more. One scan, many records per flash read
 	// (codeplug_contacts_each): read one at a time, 1024 slots kept the UI and the idle task busy for 0.7 s a key
 	contact_scan_t cs = { .num = num, .len = len, .number = num >= 1 && num <= 0xFFFFFEu };
-	codeplug_contacts_each(contact_match, &cs);
+	unread_as_absent(codeplug_contacts_each(contact_match, &cs));
 	bool known = cs.known;
 	priv_index = cs.priv;
 #endif
@@ -250,7 +250,7 @@ void ui_find_run(void)
 		found++;
 	}
 	for (uint16_t i = 0; i < zn && found < 2; i++) {
-		if (codeplug_zone_name(i, rec_name) && ui_t9_match(rec_name, query)) {
+		if (unread_as_absent(codeplug_zone_name(i, rec_name)) && ui_t9_match(rec_name, query)) {
 			add(FR_ZONE, i);
 			found++;
 		}
@@ -319,7 +319,7 @@ static bool find_target(uint16_t i, ui_target_t *t)
 #if CONFIG_DMR
 	case FR_CONTACT: {
 		contact_t c;
-		if (!codeplug_contact((uint16_t)r->ref, &c))
+		if (!unread_as_absent(codeplug_contact((uint16_t)r->ref, &c)))
 			return false;
 		t->id = c.id;
 		t->group = c.type != CONTACT_PRIVATE;
@@ -346,7 +346,8 @@ static bool find_target(uint16_t i, ui_target_t *t)
 #if CONFIG_DMR
 		// The contact the search found (no scan here: the row is drawn every frame)
 		contact_t c;
-		if (priv_index != 0 && codeplug_contact(priv_index, &c) && c.id == r->ref && c.type == CONTACT_PRIVATE) {
+		if (priv_index != 0 && unread_as_absent(codeplug_contact(priv_index, &c)) && c.id == r->ref &&
+		    c.type == CONTACT_PRIVATE) {
 			t->saved = true;
 			strcpy(t->name, c.name);
 		}
@@ -374,8 +375,8 @@ static void find_item(uint16_t i, ui_item_t *it)
 		const radio_view_t *v = ui_view();
 		sb_str(&b, TR(FIND_ROW_CH, "Ch "));
 		sb_u32(&b, r->ref + 1u, 1);
-		if (codeplug_zone(v->zone_index, &zone) &&
-		    codeplug_channel_name(codeplug_zone_at(&zone, (uint16_t)r->ref), rec_name)) {
+		if (unread_as_absent(codeplug_zone(v->zone_index, &zone)) &&
+		    unread_as_absent(codeplug_channel_name(codeplug_zone_at(&zone, (uint16_t)r->ref), rec_name))) {
 			sb_chr(&b, ' ');
 			sb_str(&b, rec_name);
 		}
@@ -385,7 +386,7 @@ static void find_item(uint16_t i, ui_item_t *it)
 	case FR_ZONE:
 		if (r->ref == CODEPLUG_ZONE_ALL)
 			sb_str(&b, TR(ZONE_NAME_ALL_CHANNELS, "All channels"));
-		else if (codeplug_zone_name((uint16_t)r->ref, rec_name))
+		else if (unread_as_absent(codeplug_zone_name((uint16_t)r->ref, rec_name)))
 			sb_str(&b, rec_name);
 		sb_str(&vb, TR(FIND_CHIP_ZONE, TEXT_ALT_OPEN "Zone" TEXT_ALT_NEXT TEXT_ALT_CLOSE));
 		break;

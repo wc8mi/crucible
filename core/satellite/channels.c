@@ -41,7 +41,7 @@ static int satellite_zone(void)
 {
 	zone_t zone;
 	for (uint16_t i = 0; i < codeplug_zone_count(); i++) {
-		if (codeplug_zone(i, &zone) && strcmp(zone.name, SATELLITE_ZONE_NAME) == 0)
+		if (unread_as_absent(codeplug_zone(i, &zone)) && strcmp(zone.name, SATELLITE_ZONE_NAME) == 0)
 			return i;
 	}
 	return -1;
@@ -51,7 +51,7 @@ static bool has_channel(const zone_t *zone, const char *name)
 {
 	channel_t channel;
 	for (uint16_t i = 0; i < zone->count; i++) {
-		if (codeplug_channel(zone->channels[i], &channel) && strcmp(channel.name, name) == 0)
+		if (unread_as_absent(codeplug_channel(zone->channels[i], &channel)) && strcmp(channel.name, name) == 0)
 			return true;
 	}
 	return false;
@@ -85,7 +85,7 @@ bool satellite_channels_sync(void)
 		index = created;
 	}
 	zone_t zone;
-	if (!codeplug_zone((uint16_t)index, &zone))
+	if (!unread_as_absent(codeplug_zone((uint16_t)index, &zone)))
 		return false;
 	for (uint8_t i = 0; i < count; i++) {
 		satellite_record_summary_t record;
@@ -95,11 +95,11 @@ bool satellite_channels_sync(void)
 		if (has_channel(&zone, name))
 			continue;
 		channel_lookup_t lookup = { .name = name };
-		if (!codeplug_channel_names_each(find_channel, &lookup, true))
+		if (!unread_as_absent(codeplug_channel_names_each(find_channel, &lookup, true)))
 			return false;
 		if (lookup.number != 0u) {
 			if (zone_edit_insert((uint16_t)index, zone.count, lookup.number) != ZONE_EDIT_OK ||
-			    !codeplug_zone((uint16_t)index, &zone))
+			    !unread_as_absent(codeplug_zone((uint16_t)index, &zone)))
 				return false;
 			continue;
 		}
@@ -121,10 +121,10 @@ bool satellite_channels_sync(void)
 		channel.listen_list = 0u;
 		channel.dmr_id = 0u;
 		channel.alias_tx = 0u;
-		uint16_t number = codeplug_free_channel();
+		uint16_t number = unread_as_none(codeplug_free_channel());
 		if (number == 0u || zone_edit_add_new((uint16_t)index, zone.count, number, &channel) != ZONE_EDIT_OK)
 			return false;
-		if (!codeplug_zone((uint16_t)index, &zone))
+		if (!unread_as_absent(codeplug_zone((uint16_t)index, &zone)))
 			return false;
 	}
 	return true;

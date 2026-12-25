@@ -26,7 +26,7 @@ static void contact_name(uint32_t id, bool group, char *out, size_t len)
 {
 	contact_t c;
 	out[0] = 0;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (unread_as_absent(codeplug_contact_find(id, group, &c))) {
 		strncpy(out, c.name, len - 1);
 		out[len - 1] = 0;
 	}
@@ -46,7 +46,7 @@ uint8_t ui_svc_zone_send(uint16_t zone, uint16_t pos, bool one, uint32_t dst, bo
 			return 0;
 	} else {
 		// All channels is never sent as a zone: one of its channels is
-		if (!codeplug_zone(zone, &z) || (z.all && !one))
+		if (!unread_as_absent(codeplug_zone(zone, &z)) || (z.all && !one))
 			return 0;
 		if (one)
 			num = codeplug_zone_at(&z, pos);
