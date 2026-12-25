@@ -1064,10 +1064,66 @@ static void lone_seal(void)
 	CHECK(start(-1) && holds(0, 2222) && save(0, 4444) && start(-1) && holds(0, 4444));
 }
 
+static fault_t cut_at_second_page(op_t op, uint32_t at, const uint8_t *tag)
+{
+	(void)at;
+	return op == OP_PROGRAM && tag[4] == 0 && tag[5] == 0 && tag[6] == 1 ? POWER_CUT : WORKS;
+}
+
+// The one page a cut program left, reading as it was to be from now on
+static page_t *cut_page(void)
+{
+	for (uint32_t p = 0; p < blocks * pages; p++) {
+		if (nand[p].weak == CUT_PROGRAM) {
+			nand[p].weak = SURE;
+			nand[p].error = false;
+			memcpy(nand[p].now, nand[p].will, RAW);
+			return &nand[p];
+		}
+	}
+	return NULL;
+}
+
+// The other side of lone_seal. A save is cut in its second page, which reads right at the next start; that one is cut
+// in its first seal, which reads right too, but the save's second page doesn't any more. No other block is free. The
+// save was never reported done, and what the start block copied from is all there: old or new, but the same from now on
+static void lone_seal_cut_save(void)
+{
+	region(8, 16, 40);
+	blank();
+	CHECK(start(-1) && save(0, 1111));
+	uint32_t source = map[0] / pages;
+	script = cut_at_second_page;
+	save(0, 2222);
+	page_t *half = cut_page();
+	seals_left = 0;
+	script = cut_at_seal;
+	start(-1);
+	script = NULL;
+	page_t *seal = cut_page();
+	CHECK(half != NULL && seal != NULL && cut_block != source);
+	if (half == NULL || seal == NULL) {
+		return;
+	}
+	memset(half->now, 0xFF, RAW);
+	for (uint32_t b = 0; b < blocks; b++) {
+		bad[b] = b != source && b != cut_block;
+	}
+	uint32_t v = 0, after = 0;
+	CHECK(start(-1) && value(0, &v) && (v == 1111 || v == 2222) && nand_sectors_settled(&ns));
+	memset(seal->now, 0xFF, RAW);
+	CHECK(start(-1) && value(0, &after));
+	printf("  a cut save in a start block with one seal: reads %u, then %u\n", (unsigned)v, (unsigned)after);
+	CHECK(after == v);
+	memset(bad, 0, sizeof(bad));
+	CHECK(start(-1) && holds(0, v) && save(0, 4444) && start(-1) && holds(0, 4444));
+}
+
 static void error_tests(void)
 {
 	saves_in_start_block();
 	lone_seal();
+	lone_seal_cut_save();
 	weak_save(false, false);
 	weak_save(true, false);
 	weak_save(false, true);
