@@ -121,7 +121,8 @@ static uint32_t scan(void)
 #ifdef PIN_SK1
 	raw |= (hrc_pin_read(PIN_SK1) ? 0u : 1u << KEY_SK1) | (hrc_pin_read(PIN_SK2) ? 0u : 1u << KEY_SK2);	// low = pressed
 #endif
-	shared_ptt_line_t line = { .flagged = hrc_host_uart_line_errors(), .keyed = dm32_radio_transmitting() };
+	shared_ptt_line_t line = { .flagged = hrc_host_uart_line_errors(), .keyed = dm32_radio_transmitting(),
+		.sound = dm32_amp_own_sound() };
 	line.rx_seen = hrc_host_uart_last_rx(&line.rx_ms);
 	line.tx_seen = hrc_host_uart_last_tx(&line.tx_ms);
 	if (shared_ptt_pressed(&ptt_gate, !hrc_pin_read(PIN_PTT), &line, hal_millis())) {
@@ -154,8 +155,15 @@ static bool ptt_line_stuck(void)
 	return shared_ptt_stuck(&ptt_gate, hal_millis());
 }
 
+// The gate can't tell, or it already reads the key up and scan() still reports it down: the two scans aren't over
+static bool ptt_unsure(void)
+{
+	return shared_ptt_unsure(&ptt_gate) || (stable & ~last_raw & (1u << KEY_PTT)) != 0;
+}
+
 const hal_input_t dm32_input = {
 	.ptt_line_stuck = ptt_line_stuck,
+	.ptt_unsure = ptt_unsure,
 	.init = init,
 	.scan = scan,
 	.encoder = encoder,

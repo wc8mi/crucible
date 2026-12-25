@@ -456,7 +456,7 @@ static void test_fm_and_dmr(void)
 		}
 	}
 	CHECK(visits > 10);
-	r = (radio_req_t){ RREQ_DUAL, 0, 0 };
+	r = (radio_req_t){ .type = RREQ_DUAL };
 	radio_sm_request(&sm, &r, now);
 	run(50);
 #endif

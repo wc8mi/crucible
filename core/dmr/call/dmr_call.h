@@ -55,6 +55,7 @@
 #define DMR_CALL_LBT_RMO_MS		180
 #define DMR_CALL_RMO_HANG_MS		3000	// machine traffic waits this long after a call through a repeater
 #define DMR_CALL_PERMIT_MAX_MS		400	// the talk permit hold keys after this long whatever permit_busy says
+#define DMR_CALL_KEY_PERMIT_MAX_MS	1200	// the same for the physical key's press (permit_key): the longest tone plays out
 // SFR user: which copies of a call are heard (dmr_call_config_t.sfr_rx)
 typedef enum {
 	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
@@ -79,6 +80,13 @@ typedef enum {
 
 // AMBE+2 silence, one 72-bit frame (B9 E8 81 52 61 73 00 2A 6B)
 extern const uint8_t dmr_ambe_silence[DMR_AMBE_FRAME_BYTES];
+
+// What is known of the press PTT is held by (dmr_call_config_t.permit_key)
+typedef enum {
+	DMR_CALL_KEY_OTHER,	// not the physical PTT key's: a program, network audio, an injected key, VOX
+	DMR_CALL_KEY_HELD,	// the physical key's, and it is held
+	DMR_CALL_KEY_UNSURE,	// the physical key's, and it may be up already
+} dmr_call_key_t;
 
 typedef struct {
 	uint32_t id;		// talkgroup or DMR ID (24 bits)
@@ -161,6 +169,9 @@ typedef struct {
 	// DMR_CALL_PERMIT_MAX_MS, then keys. Each hold counts in view.permit_seq: the tone's cue. 0 = keys at once
 	uint16_t permit_hold_ms;
 	bool (*permit_busy)(void);	// NULL = the minimum alone
+	// dmr_call_key_t of the press PTT is held by. The physical key's press keys once the tone has played out and the key
+	// is known to be held, and wakes a dropped repeater again only then. NULL: DMR_CALL_KEY_OTHER
+	uint8_t (*permit_key)(void);
 	// Bursts queued ahead of the air, 0 = DMR_CALL_TX_MAX_INFLIGHT. Each one is 60 ms more between the end being
 	// decided and it going out. A modem that makes the voice itself needs no audio buffered here, so it takes fewer
 	uint8_t tx_ahead;

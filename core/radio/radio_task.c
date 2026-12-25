@@ -936,6 +936,18 @@ static void post_ptt(int32_t edge, radio_ptt_source_t source)
 
 void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
 void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
+void radio_req_ptt_key(bool down)
+{
+	radio_req_t r = { .type = RREQ_PTT, .arg = down };
+#if CONFIG_PA_LEVEL_GUIDE
+	r.arg2 = RADIO_PTT_REMOTE;	// calibration has the physical key's own edge (radio_req_ptt_cal_key)
+#endif
+#if RFOUNDRY_TONE_HOLD
+	r.key_press = radio_sm_key_edge(down);
+#endif
+	if (requests != NULL)
+		(void)send(&r, pdMS_TO_TICKS(50));
+}
 #if CONFIG_PA_LEVEL_GUIDE
 void radio_req_ptt_cal_key(bool down) { post_ptt(down, RADIO_PTT_CAL_KEY); }
 #endif

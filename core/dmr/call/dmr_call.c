@@ -8,6 +8,7 @@
 #include <string.h>
 #include "dmr/call/dmr_call.h"
 #include "config.h"
+#include "hal_traits.h"
 #include "dmr/fec/dmrCach.h"
 #include "dmr/fec/dmrFec.h"
 #include "fec/rx_seen.h"
@@ -197,6 +198,8 @@ static struct {
 	bool rx_echo;		// the call heard (RXC_OTHER) is our own over echoed by the repeater (own_echo)
 	uint32_t permit_ms;	// the talk permit hold's start (TX_PERMIT)
 	bool permit_done;	// this PTT press had its hold
+	bool permit_heard;	// a permit has sounded in this press, though permit_done may be clear for another
+	uint8_t key;		// dmr_call_key_t of this press, as last seen with PTT held
 	uint32_t tx_slot_ms;	// last TX slot started, before the modem FIFO drains any further
 	uint32_t tx_end_ms;	// the last voice call of ours ended (DMR_CALL_OWN_ECHO_MS)
 	bool tx_end_seen;
@@ -1858,6 +1861,18 @@ static void wake_listen(bool listen)
 	}
 }
 
+// The physical key's press after its talk permit sounded: whether it still waits, for the whole tone and until the key is
+// known to be held. It sends nothing meanwhile, neither voice nor another wake-up. Any other press: false
+static bool key_waits(uint32_t now)
+{
+	uint32_t held = now - s.permit_ms;
+
+	if (!RFOUNDRY_TONE_HOLD || !s.permit_heard || s.key == DMR_CALL_KEY_OTHER || s.data_active)
+		return false;
+	return held < s.cfg.permit_hold_ms || s.key == DMR_CALL_KEY_UNSURE ||
+	       (held < DMR_CALL_KEY_PERMIT_MAX_MS && s.cfg.permit_busy != NULL && s.cfg.permit_busy());
+}
+
 static void tx_wakeup(uint32_t now)
 {
 	uint8_t tries = s.cfg.wakeup_attempts ? s.cfg.wakeup_attempts : DMR_CALL_WAKEUP_ATTEMPTS;
@@ -1974,6 +1989,8 @@ static void tx_access(uint32_t now)
 			tx_deny(DMR_TX_ERR_BUSY);
 		return;
 	}
+	if (key_waits(now))
+		return;
 	if (s.cfg.rmo && !access_repeater_up(now)) {
 		s.slot_waiting = false;
 		tx_wakeup(now);
@@ -1982,7 +1999,7 @@ static void tx_access(uint32_t now)
 	} else if (s.cfg.permit_hold_ms != 0 && !s.permit_done) {
 		s.tx = TX_PERMIT;	// admitted: the talk permit sounds now, while we still receive
 		s.permit_ms = now;
-		s.permit_done = true;
+		s.permit_done = s.permit_heard = true;
 		s.view.permit_seq++;
 		s.dirty = true;
 	} else {
@@ -2075,6 +2092,12 @@ bool dmr_call_modem_fault(void)
 	return modem_fault();
 }
 
+static void key_follow(void)
+{
+	if (RFOUNDRY_TONE_HOLD && s.ptt)
+		s.key = s.cfg.permit_key != NULL ? s.cfg.permit_key() : (uint8_t)DMR_CALL_KEY_OTHER;
+}
+
 static void tx_ptt_pressed(uint32_t now)
 {
 	if (s.tx != TX_NONE)
@@ -2097,7 +2120,8 @@ static void tx_ptt_pressed(uint32_t now)
 	s.wake_tries = 0;
 	s.rewoken = false;
 	s.drop_wait = false;
-	s.permit_done = false;
+	s.permit_done = s.permit_heard = false;
+	key_follow();
 	s.slot_waiting = false;
 	s.tx = TX_ACCESS;
 	s.dirty = true;
@@ -2160,6 +2184,7 @@ static void tx_finished(uint32_t now)
 
 static void tx_poll(uint32_t now)
 {
+	key_follow();
 	if (!s.data_active && s.tx >= TX_ACCESS && s.tx <= TX_PERMIT && tx_timed_out(now)) {
 		tx_deny(DMR_TX_ERR_TIMEOUT);
 		return;
@@ -2190,13 +2215,21 @@ static void tx_poll(uint32_t now)
 			wake_listen(false);
 			s.tx = TX_ACCESS;
 			tx_access(now);
-		} else if (!before(now, s.deadline))
-			tx_wakeup(now);
+		} else if (!before(now, s.deadline)) {
+			if (RFOUNDRY_TONE_HOLD && s.permit_heard && s.key != DMR_CALL_KEY_OTHER && !s.ptt && !s.data_active) {
+				s.tx = TX_NONE;		// the key let go after its permit, not a short press: no more wake-ups
+				s.wake_listening = false;
+				s.dirty = true;
+			} else if (!key_waits(now)) {
+				tx_wakeup(now);
+			}
+		}
 		break;
 	case TX_PERMIT: {
 		uint32_t held = now - s.permit_ms;
+		bool waits = key_waits(now);
 
-		if (voice_channel_busy(now) || (s.cfg.rmo && !repeater_up(now))) {
+		if (voice_channel_busy(now) || (!waits && s.cfg.rmo && !repeater_up(now))) {
 			// A call began in the hold: access again, as if it had been there at PTT (through a repeater the key-up
 			// is impolite, so it would go over the call). A new permit plays once the channel is free. The hold can
 			// outlast DMR_CALL_REPEATER_HOLD_MS: a repeater that dropped in it is woken again, not keyed blind
@@ -2204,6 +2237,9 @@ static void tx_poll(uint32_t now)
 			s.permit_done = false;
 			s.dirty = true;
 			tx_access(now);
+		} else if (RFOUNDRY_TONE_HOLD && s.key != DMR_CALL_KEY_OTHER) {
+			if (!waits)
+				tx_start_voice(now);
 		} else if (held >= DMR_CALL_PERMIT_MAX_MS ||
 		    (held >= s.cfg.permit_hold_ms && !(s.cfg.permit_busy != NULL && s.cfg.permit_busy())))
 			tx_start_voice(now);

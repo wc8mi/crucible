@@ -11,7 +11,7 @@
 #include "input/input_forward.h"
 
 static unsigned ptt_downs, ptt_ups, burst_downs, burst_ups;
-void radio_req_ptt(bool down) { if (down) ptt_downs++; else ptt_ups++; }
+void radio_req_ptt_key(bool down) { if (down) ptt_downs++; else ptt_ups++; }
 void radio_req_monitor(bool down) { (void)down; }
 void radio_req_monitor_held_up(void) {}
 void radio_req_tone_burst_key(bool down) { if (down) burst_downs++; else burst_ups++; }

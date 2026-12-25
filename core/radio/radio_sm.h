@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hal_traits.h"
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
 #include "radio/scan.h"
@@ -324,6 +325,7 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 
 typedef struct {
 	uint8_t type;		// radio_req_type_t
+	uint8_t key_press;	// RREQ_PTT down: the physical key's own press (radio_sm_key_edge); 0: any other PTT
 #if CONFIG_PA_LEVEL_GUIDE
 	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
 #endif
@@ -473,6 +475,12 @@ typedef struct {
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
+#if RFOUNDRY_TONE_HOLD
+	// The physical key's own press (radio_sm_key_edge)
+	uint8_t key_press;		// the stamp of the press PTT is held by; 0: another source's, or none
+	uint32_t key_up_ms;		// when its release was first seen counted, its request not here yet; 0: not
+	uint32_t key_ch, key_hz;	// the channel it was made on (key_channel)
+#endif
 	bool host_audio;		// this PTT is a host audio session's (USRP): its audio, not the microphone
 	uint32_t host_pushes;		// the host's audio pushes last seen, and when they last moved (the watchdog)
 	uint32_t host_push_ms;
@@ -923,6 +931,16 @@ static inline radio_req_t radio_pa_trial_req(uint32_t hz, uint8_t level, uint16_
 uint32_t radio_sm_selected_vfo_memory(const radio_sm_t *sm, radio_vfo_memory_t *out);
 #endif
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+#if RFOUNDRY_TONE_HOLD
+// The physical PTT key (the radio's own, a wired hand mic), from the input task (input/ptt_key.h). A start tone or a
+// talk permit holds its press back; it then keys only if the key is still held, on the channel it was made on
+enum {
+	RADIO_KEY_SHARED = 1u << 0,	// an injected PTT is held, or was during this press: not the key's alone
+	RADIO_KEY_UNSURE = 1u << 1,	// PTT is reported held, but the key may be up
+};
+void radio_sm_key_scan(uint8_t line);	// every key scan, before its edges
+uint8_t radio_sm_key_edge(bool down);	// an edge, before its request: a release is counted; a press's radio_req_t.key_press
+#endif
 #if CONFIG_AIR
 // Zero for radio-wide settings; otherwise the active VFO and the revision of its copied profile.
 #endif

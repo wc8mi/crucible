@@ -982,6 +982,21 @@ since a grounded line receives nothing. A good byte that ends a held press while
 own RF as well. The press then counts as released until the pin reads high, so the radio neither keys again into its
 own RF nor reads the line as latched. RF that holds a released line steadily low, with no character, still reads as
 held, and the transmit time-out ends it.
+The radio's own speaker reaches the line too. Symptom: with a wired hand mic and the start tone on, the tone played
+and the radio never transmitted (RadioFoundry issue 1764). Cause: a hand mic's speaker and its PTT key share a ground,
+so the tone puts flagged characters on the line (about 9 in each 10 ms key scan) and reads it high for 100 ms and more
+with the key held; the gate took them for noise on a released line. The line reads low and quiet on the first scan
+after the tone. Rule: a board whose speaker shares the PTT line's ground says when its speaker plays the radio's own
+sound (`shared_ptt_line_t.sound`; never received audio, which can last for minutes). A reported press then stays
+through the sound and 100 ms more (`SHARED_PTT_SOUND_TAIL_MS`), at most 1.5 s from the last scan that read the key
+(`SHARED_PTT_SOUND_MAX_MS`). Every scan that reads the key held moves that limit, not only the first one of the press:
+the tone can come seconds after the press, from a slow repeater or a busy channel. Keeping the press isn't enough: the key can come up while the tone hides it, and the radio
+would key on a released PTT. So the gate also says that it can't tell (`hal_input_t.ptt_unsure`), and the core doesn't
+key that press until it can. Don't wait a fixed time for the release to reach the core instead: the request queue can
+drop it, and a stale press then keys, on whatever channel is selected by then. The core counts the key's releases apart
+from the queue ([radio-features.md](radio-features.md#34a-the-ptt-keys-press-through-a-tone)). The sound never starts a
+press. On a line that doesn't hear the sound (fewer than 4 characters in the press), 30 ms of quiet high ends the press
+as usual, so the radio's own PTT key works during a tone.
 
 **16.3 PTT on an empty mic jack.**
 Symptom: a radio powered on without its hand mic transmitted at once (RadioFoundry, issue #230). Cause: the PTT pin's

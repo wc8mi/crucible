@@ -54,6 +54,8 @@ void dm32_bcast_audio(bool on);	// the broadcast receiver's audio path (CONFIG_B
 // Who keeps the speaker amplifier on: 0x01 receive audio, 0x02 speaker PCM, 0x04 the broadcast receiver, 0x40 the
 // TX tone's sidetone (radio_dm32.c amp())
 uint8_t dm32_amp_users(void);
+// The speaker plays the radio's own sound: a beep or the TX tone's sidetone, not received audio or the broadcast receiver
+bool dm32_amp_own_sound(void);
 #if CONFIG_DMR && CONFIG_AIR	// HRC_BASEBAND and board.baseband exist only with DMR (dmr_glue.h, board_fields.h)
 extern const hal_baseband_t dm32_copy;	// radio_dm32.c: the receive copy with its measured inverse (board.baseband)
 #endif

@@ -4,7 +4,8 @@
 // PTT on a pin shared with the serial line (shared_ptt.h)
 #include "input/sharedptt/shared_ptt.h"
 
-bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line, uint32_t now_ms)
+// The line taken at its word: no sound of the radio's own on it
+static bool judge(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line, uint32_t now_ms)
 {
 	(void)plug_ptt_pressed(&s->arm, pin_low, now_ms);	// only its arm: the idle high since start-up
 	if (!pin_low) {
@@ -81,7 +82,73 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 	return true;
 }
 
+// A reported press while the radio's own sound can be on the line: whether to keep it without judging the line. A low read
+// with nothing received proves the key; anything else says nothing about it on a line that hears the sound
+static bool sound_holds(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line, uint32_t now_ms)
+{
+	uint16_t chars = (uint16_t)((uint16_t)line->flagged - s->flagged);
+	bool noisy = chars != 0 || (line->rx_seen && (uint32_t)(now_ms - line->rx_ms) < SHARED_PTT_QUIET_MS);
+
+	if (line->sound && (uint32_t)(now_ms - s->low_ms) >= SHARED_PTT_SETTLE_MS) {
+		uint32_t n = (uint32_t)s->sound_chars + chars;
+		s->sound_chars = n > 0xFFu ? 0xFFu : (uint8_t)n;
+	}
+	if (pin_low && !noisy) {
+		s->proven_ms = now_ms;
+		s->unsure = false;
+	} else {
+		s->unsure = true;
+	}
+	if (pin_low || noisy) {
+		s->quiet_high = false;
+	} else if (!s->quiet_high) {
+		s->quiet_high = true;
+		s->high_ms = now_ms;
+	}
+	// A line that hasn't heard the sound reads the key as always
+	if (s->sound_chars < SHARED_PTT_SOUND_CHARS && s->quiet_high &&
+	    (uint32_t)(now_ms - s->high_ms) >= SHARED_PTT_SOUND_UP_MS) {
+		return false;
+	}
+	if ((uint32_t)(now_ms - s->proven_ms) >= SHARED_PTT_SOUND_MAX_MS) {
+		return false;
+	}
+	s->flagged = (uint16_t)line->flagged;	// the sound's characters, not noise on a released line
+	return true;
+}
+
+bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line, uint32_t now_ms)
+{
+	if (line->sound) {
+		s->sound_seen = true;
+		s->sound_ms = now_ms;
+	} else if (s->sound_seen && (uint32_t)(now_ms - s->sound_ms) >= SHARED_PTT_SOUND_TAIL_MS) {
+		s->sound_seen = false;
+	}
+	bool was = s->state == SHARED_PTT_PRESSED;
+	if (was && s->sound_seen && sound_holds(s, pin_low, line, now_ms)) {
+		return true;
+	}
+	bool pressed = judge(s, pin_low, line, now_ms);
+	if (pressed) {
+		// Every scan that reads the key held counts, not the press alone: the sound can come long after it (a repeater
+		// slow to wake, a busy channel, a tone during the call)
+		s->proven_ms = now_ms;
+		s->quiet_high = false;
+		if (!was) {
+			s->sound_chars = 0;
+		}
+	}
+	s->unsure = false;
+	return pressed;
+}
+
 bool shared_ptt_stuck(const shared_ptt_t *s, uint32_t now_ms)
 {
 	return s->stuck_timing && (uint32_t)(now_ms - s->stuck_ms) >= SHARED_PTT_STUCK_MS;
+}
+
+bool shared_ptt_unsure(const shared_ptt_t *s)
+{
+	return s->unsure;
 }

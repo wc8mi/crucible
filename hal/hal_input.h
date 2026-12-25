@@ -151,6 +151,11 @@ typedef struct {
 	// The PTT line is stuck low and only a power cycle can release it (docs/spec/gotchas.md 16.5). The core flashes the
 	// LEDs to ask for one. NULL: the board can't tell
 	bool (*ptt_line_stuck)(void);
+	// PTT is reported pressed, but the radio's own sound is on the PTT line and the key may have come up already
+	// (docs/spec/gotchas.md 16.2). True until the key has been read again or the press has ended; the board bounds it.
+	// The key's press, held back for a tone, doesn't key while it is true (input/ptt_key.h; only on a board with
+	// BOARD_TONE_HOLD). Input task, after the key scan. NULL: never
+	bool (*ptt_unsure)(void);
 } hal_input_t;
 
 #endif

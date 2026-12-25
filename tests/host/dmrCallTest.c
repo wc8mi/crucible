@@ -1166,6 +1166,129 @@ static void test_tx_permit_hold(void)
 	run_ms(3000);
 }
 
+static uint8_t permit_key_now;
+static uint8_t permit_key(void) { return permit_key_now; }
+
+// The physical key's press (permit_key): keys only once the tone has played out and the key is known to be held. Any
+// other press keeps DMR_CALL_PERMIT_MAX_MS, whatever is known of the key's line
+static void test_tx_permit_key(void)
+{
+	dmr_call_config_t c = base_cfg();
+	c.permit_hold_ms = 40;
+	c.permit_busy = permit_busy;
+	c.permit_key = permit_key;
+
+	// Not the key's press: as without permit_key
+	permit_key_now = DMR_CALL_KEY_OTHER;
+	setup(&c);
+	permit_busy_flag = true;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_PERMIT_MAX_MS - 20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	run_ms(40);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Held through a 900 ms permit, then through the key's own doubt: keys after both
+	permit_key_now = DMR_CALL_KEY_UNSURE;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(900);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	permit_busy_flag = false;
+	run_ms(100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	permit_key_now = DMR_CALL_KEY_HELD;
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+
+	// A tone that never ends: the held key keys at DMR_CALL_KEY_PERMIT_MAX_MS
+	setup(&c);
+	permit_busy_flag = true;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_KEY_PERMIT_MAX_MS - 20);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	run_ms(40);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Let go in the tone, seen only later: nothing is sent, and the next press keys
+	setup(&c);
+	permit_key_now = DMR_CALL_KEY_UNSURE;
+	dmr_call_ptt(true);
+	run_ms(900);
+	dmr_call_ptt(false);
+	permit_busy_flag = false;
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.tx_begins == 0 && sim.air_count == 0);
+	permit_key_now = DMR_CALL_KEY_HELD;
+	dmr_call_ptt(true);
+	run_ms(80);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The repeater drops in the permit. In doubt, no other wake-up goes out; let go, none ever does
+	c.rmo = true;
+	c.ts = 2;
+	for (int held = 0; held < 2; held++) {
+		setup(&c);
+		sim.repeater = true;
+		run_ms(180);
+		permit_key_now = DMR_CALL_KEY_UNSURE;
+		permit_busy_flag = true;
+		dmr_call_ptt(true);
+		run_ms(10);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT);
+		sim.repeater = false;
+		run_ms(900);
+		permit_busy_flag = false;
+		run_ms(60);
+		CHECK(sim.tx_begins == 0 && sim.air_count == 0);
+		if (held == 0) {
+			dmr_call_ptt(false);
+			run_ms(3000);
+			CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.tx_begins == 0 && sim.air_count == 0);
+		}
+		// Known to be held (or the next press): the repeater is woken, then the call keys
+		permit_key_now = DMR_CALL_KEY_HELD;
+		sim.wake_repeater_on_csbk = true;
+		if (held == 0)
+			dmr_call_ptt(true);
+		run_ms(700);
+		CHECK(sim.air_count >= 1 && sim.air[0].kind == DMR_BURST_CSBK);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+		dmr_call_ptt(false);
+		run_ms(600);
+	}
+	// The repeater fades and is back before the tone ends: the same permit, no second one and no wake-up
+	setup(&c);
+	sim.repeater = true;
+	run_ms(180);
+	permit_key_now = DMR_CALL_KEY_HELD;
+	permit_busy_flag = true;
+	uint8_t seq = V()->permit_seq;
+	dmr_call_ptt(true);
+	run_ms(10);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 40);
+	sim.repeater = true;
+	run_ms(180);
+	permit_busy_flag = false;
+	run_ms(60);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && V()->permit_seq == (uint8_t)(seq + 1));
+	CHECK(sim.air_count == 0 || sim.air[0].kind != DMR_BURST_CSBK);
+	dmr_call_ptt(false);
+	run_ms(600);
+	permit_busy_flag = false;
+	permit_key_now = DMR_CALL_KEY_OTHER;
+}
+
 static void test_rmo_air_slot_alignment(void)
 {
 	for (uint8_t ts = 1; ts <= 2; ts++) {
@@ -5749,6 +5872,7 @@ int main(void)
 	test_tx_release_keeps_said();
 	test_tx_tail_hold();
 	test_tx_permit_hold();
+	test_tx_permit_key();
 	test_tx_timeout_and_starve();
 	test_tx_timeout_boundary();
 	test_tx_rc_cease();

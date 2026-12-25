@@ -17,12 +17,13 @@ static uint32_t flagged;	// the UART's running count of flagged characters
 static bool keyed;		// the radio transmits
 static bool tx_seen;		// the radio has sent on the line
 static uint32_t tx_ms;		// when it last did
+static bool sound;		// the speaker plays the radio's own sound
 
 // The gate as a board calls it, with the line's flagged count and TX state from above
 static bool gate(shared_ptt_t *s, bool pin_low, bool rx_seen, uint32_t rx_ms, uint32_t now_ms)
 {
 	shared_ptt_line_t line = { .rx_seen = rx_seen, .rx_ms = rx_ms, .flagged = flagged, .keyed = keyed,
-				  .tx_seen = tx_seen, .tx_ms = tx_ms };
+				  .tx_seen = tx_seen, .tx_ms = tx_ms, .sound = sound };
 	return shared_ptt_pressed(s, pin_low, &line, now_ms);
 }
 
@@ -88,6 +89,256 @@ static uint32_t host_traffic(shared_ptt_t *s, uint32_t t0, uint32_t ms)
 		next_scan = t + 10u + (rnd(4) == 0 ? rnd(10) : 0u);	// on time, or late
 	}
 	return pressed;
+}
+
+// The radio's own sound on the line (docs/spec/gotchas.md 16.2, RadioFoundry issue 1764). As measured on a wired hand mic,
+// the start tone puts about 9 flagged characters a 10 ms scan on the line and reads high for 100 ms and more with the
+// key held; the line is quiet again on the first scan after it
+#define TONE_AT		100u	// from the key going down to the tone on the line
+#define TONE_MS		200u
+
+// A press on an idle line, up to the report. The key is down from t; returns the time of the last scan
+static uint32_t sound_press(shared_ptt_t *s, uint32_t t)
+{
+	*s = (shared_ptt_t){ 0 };
+	keyed = sound = tx_seen = false;
+	idle(s, false, 0, t - IDLE_FROM_START, IDLE_FROM_START);
+	CHECK(press_after(s, false, 0, t, 10, 100) == SHARED_PTT_HOLD_MS);
+	CHECK(!shared_ptt_unsure(s));
+	return t + SHARED_PTT_HOLD_MS;
+}
+
+// One scan of a wired mic with the tone playing: characters, and the pin high most of the time whatever the key does
+static bool tone_scan(shared_ptt_t *s, uint32_t t)
+{
+	flagged += 9u;
+	return gate(s, t % 150u == 0u, false, 0, t);
+}
+
+static void test_sound(void)
+{
+	shared_ptt_t s;
+	// The start of the clock, and across its wrap
+	static const uint32_t starts[] = { 100000u, 0u - 150u };
+	for (unsigned c = 0; c < 2; c++) {
+		uint32_t t0 = starts[c], t;
+
+		// The reported failure: the key held through the start tone stays pressed, so the radio can key after it. It is
+		// unsure while the tone hides the key and sure on the first quiet scan, before the speaker is let go
+		t = sound_press(&s, t0) + 10u;
+		sound = true;
+		for (; t != t0 + TONE_AT; t += 10u) {
+			CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));
+		}
+		for (; t != t0 + TONE_AT + TONE_MS; t += 10u) {
+			CHECK(tone_scan(&s, t) && shared_ptt_unsure(&s));
+		}
+		for (int i = 0; i < 8; i++, t += 10u) {
+			CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));
+		}
+		sound = false;
+		for (int i = 0; i < 300; i++, t += 10u) {
+			CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));
+		}
+		CHECK(s.noise_releases == 0u);
+		// The next valid action: letting go ends it at once, and the next press counts
+		CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s));
+		CHECK(press_after(&s, false, 0, t + 10u, 10, 100) == SHARED_PTT_HOLD_MS);
+
+		// Let go during the tone on a wired mic: the line can't tell, so the press is still reported, but unsure on
+		// every scan until the release is found. It is counted by then, so nothing may key in between
+		t = sound_press(&s, t0) + 10u;
+		sound = true;
+		for (; t != t0 + TONE_AT + 60u; t += 10u) {
+			(void)(t - t0 < TONE_AT ? gate(&s, true, false, 0, t) : tone_scan(&s, t));
+		}
+		for (; t != t0 + TONE_AT + TONE_MS; t += 10u) {
+			CHECK(tone_scan(&s, t) && shared_ptt_unsure(&s));
+		}
+		uint32_t quiet = t, up = 0;
+		for (; t != quiet + 80u; t += 10u) {
+			CHECK(gate(&s, false, false, 0, t) && shared_ptt_unsure(&s));
+		}
+		sound = false;
+		for (; up == 0u && t != quiet + 400u; t += 10u) {
+			if (!gate(&s, false, false, 0, t)) {
+				up = t - quiet;
+			}
+			CHECK(shared_ptt_unsure(&s) == (up == 0u));
+		}
+		CHECK(up != 0u && up <= 80u + SHARED_PTT_SOUND_TAIL_MS);
+		CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s));
+		// ... and the next press is a press
+		CHECK(press_after(&s, false, 0, t + 10u, 10, 100) == SHARED_PTT_HOLD_MS && !shared_ptt_unsure(&s));
+	}
+
+	// The radio's own PTT button, or a mic that doesn't hear the tone. Held: never unsure, so nothing waits. Let go
+	// during the tone: unsure from the first high read, released within SHARED_PTT_SOUND_UP_MS, and a second press
+	// during the same tone counts as one (a refusal's tone, then PTT again)
+	uint32_t t = sound_press(&s, 200000) + 10u;
+	sound = true;
+	for (int i = 0; i < 20; i++, t += 10u) {
+		CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));
+	}
+	for (uint32_t d = 0; d < SHARED_PTT_SOUND_UP_MS; d += 10u, t += 10u) {
+		CHECK(gate(&s, false, false, 0, t) && shared_ptt_unsure(&s));
+	}
+	CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s));
+	t += 10u;
+	CHECK(press_after(&s, false, 0, t, 10, 100) == SHARED_PTT_HOLD_MS);
+	t += SHARED_PTT_HOLD_MS + 10u;
+	// The new press starts clean: held through the rest of the tone, and sure
+	for (int i = 0; i < 10; i++, t += 10u) {
+		CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));
+	}
+
+	// The key bounces open for one scan during the tone: still the same press
+	CHECK(gate(&s, false, false, 0, t) && gate(&s, true, false, 0, t + 10u) && !shared_ptt_unsure(&s));
+
+	// The tone never starts a press, on a released line or after the tone ended one
+	s = (shared_ptt_t){ 0 };
+	sound = false;
+	idle(&s, false, 0, 300000, IDLE_FROM_START);
+	sound = true;
+	for (t = 301000; t < 304000; t += 10u) {
+		flagged += 9u;
+		CHECK(!gate(&s, t % 30u != 0u, false, 0, t) && !shared_ptt_unsure(&s));
+	}
+
+	// Good bytes framed by the tone don't end the press, idle or keyed
+	for (int k = 0; k < 2; k++) {
+		t = sound_press(&s, 400000);
+		keyed = k != 0;
+		sound = true;
+		for (int i = 0; i < 20; i++) {
+			t += 10u;
+			flagged += 5u;
+			CHECK(gate(&s, i % 4 == 0, true, t - 1u, t));
+		}
+		sound = false;
+		uint32_t last = t - 1u;
+		for (int i = 0; i < 30; i++) {
+			t += 10u;
+			CHECK(gate(&s, true, true, last, t));
+		}
+		CHECK(!shared_ptt_unsure(&s));
+		CHECK(!gate(&s, false, true, last, t + 10u));
+	}
+
+	// A sound that doesn't end (a voice prompt, a held tone) can't hold a released key: given up in time, unsure to the end
+	for (int k = 0; k < 2; k++) {
+		t = sound_press(&s, 500000);
+		keyed = k != 0;
+		sound = true;
+		uint32_t from = t;
+		bool p = true;
+		while (p && t < from + 5000u) {
+			t += 10u;
+			p = tone_scan(&s, t);
+			CHECK(shared_ptt_unsure(&s) == p);
+		}
+		CHECK(!p && t - from <= SHARED_PTT_SOUND_MAX_MS + 10u);
+		for (int i = 0; i < 100; i++) {
+			t += 10u;
+			CHECK(!tone_scan(&s, t));	// and not pressed again
+		}
+		CHECK(!shared_ptt_unsure(&s));
+	}
+	// A key still held shows between the notes, so a long sequence doesn't end it
+	t = sound_press(&s, 600000);
+	sound = true;
+	for (int i = 0; i < 500; i++) {
+		t += 10u;
+		CHECK(i % 50 == 49 ? gate(&s, true, false, 0, t) : tone_scan(&s, t));
+	}
+
+	// Received audio isn't the radio's own sound, and the rules outside it stand: the same noise ends the press
+	t = sound_press(&s, 700000) + SHARED_PTT_SETTLE_MS;
+	CHECK(gate(&s, true, false, 0, t));
+	CHECK(!tone_scan(&s, t + 10u) && !shared_ptt_unsure(&s));
+	// RF from the radio's transmission after the tail ends it too
+	t = sound_press(&s, 800000);
+	sound = true;
+	CHECK(gate(&s, true, false, 0, t + 10u));
+	sound = false;
+	keyed = true;
+	t += 10u + SHARED_PTT_SOUND_TAIL_MS;
+	CHECK(gate(&s, true, false, 0, t));
+	flagged++;
+	CHECK(!gate(&s, true, false, 0, t + 10u));
+	CHECK(s.noise_releases == 1u);
+	keyed = sound = false;
+}
+
+// The sound comes long after the press: a repeater slow to wake, a polite wait for a busy channel, a tone in the middle of
+// a call. The hold's limit runs from the last scan that read the key, whatever the scan was judged by, never from the press
+static void test_sound_late(void)
+{
+	shared_ptt_t s;
+	static const uint32_t quiet[] = { 0u, 100u, 1400u, 1490u, 1500u, 1510u, 1600u, 3000u, 60000u };
+	for (unsigned q = 0; q < sizeof quiet / sizeof quiet[0]; q++) {
+		for (int up = 0; up < 2; up++) {
+			// Held on a quiet line, then a tone whose first scan is already noise, twice in the one press
+			uint32_t t = sound_press(&s, 100000) + 10u;
+			for (int n = 0; n < 2; n++) {
+				for (uint32_t d = 0; d < SHARED_PTT_SETTLE_MS + quiet[q]; d += 10u, t += 10u) {
+					CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));
+				}
+				sound = true;
+				for (uint32_t d = 0; d < 900u; d += 10u, t += 10u) {
+					flagged += 9u;
+					CHECK(gate(&s, false, false, 0, t) && shared_ptt_unsure(&s));
+				}
+				if (up != 0) {
+					break;
+				}
+				CHECK(gate(&s, true, false, 0, t) && !shared_ptt_unsure(&s));	// held: sure again at once
+				sound = false;
+				t += 10u;
+			}
+			// Let go, in the tone or right after it: unsure on every scan until it is found
+			sound = false;
+			uint32_t end = t;
+			while (gate(&s, false, false, 0, t) && t - end < 1000u) {
+				CHECK(shared_ptt_unsure(&s));
+				t += 10u;
+			}
+			CHECK(t - end <= SHARED_PTT_SOUND_TAIL_MS);
+			CHECK(!gate(&s, false, false, 0, t) && !shared_ptt_unsure(&s) && s.noise_releases == 0u);
+			CHECK(press_after(&s, false, 0, t + 10u, 10, 100) == SHARED_PTT_HOLD_MS);	// the next press
+		}
+	}
+
+	// After a long hold a sound that doesn't end still gives the press up, at the limit from the last read
+	uint32_t t = sound_press(&s, 100000);
+	for (int i = 0; i < 300; i++) {
+		t += 10u;
+		CHECK(gate(&s, true, false, 0, t));
+	}
+	uint32_t from = t;
+	sound = true;
+	do {
+		t += 10u;
+		flagged += 9u;
+	} while (gate(&s, false, false, 0, t) && t - from < 5000u);
+	CHECK(t - from == SHARED_PTT_SOUND_MAX_MS);
+	sound = false;
+
+	// The key bounces open on the last scan of one sound: that isn't the start of a release in the next one
+	t = sound_press(&s, 100000) + 10u;
+	sound = true;
+	CHECK(gate(&s, true, false, 0, t));
+	sound = false;
+	t += SHARED_PTT_SOUND_TAIL_MS - 10u;
+	CHECK(gate(&s, false, false, 0, t));
+	for (int i = 0; i < 20; i++) {
+		t += 10u;
+		CHECK(gate(&s, true, false, 0, t));
+	}
+	sound = true;
+	CHECK(gate(&s, false, false, 0, t + 10u) && shared_ptt_unsure(&s));
+	CHECK(gate(&s, true, false, 0, t + 20u) && !shared_ptt_unsure(&s));
+	sound = false;
 }
 
 int main(void)
@@ -460,6 +711,9 @@ int main(void)
 		CHECK(!gate(&held, false, true, 70427, 73010));	// let go, then a new press keys
 		CHECK(press_after(&held, true, 70427, 73020, 10, 100) == SHARED_PTT_HOLD_MS);
 	}
+
+	test_sound();
+	test_sound_late();
 
 	if (failures == 0) {
 		printf("sharedPttTest: all passed\n");

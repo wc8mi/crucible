@@ -37,6 +37,16 @@
 // line is often on a connector, and with a cable or a mic in it can read high while the pads and what is plugged in
 // come up, then rest low. A press is a fall from idle high, never a level found at start-up (docs/spec/gotchas.md
 // 16.3).
+//
+// A wired hand mic's speaker and its PTT line share a ground, so the radio's own sound (the start tone, a refusal, the
+// sidetone) puts characters on the line and reads it high for 100 ms and more with the key held. Judged as above, the
+// start tone ended the press that asked for it, and the radio never keyed (RadioFoundry issue 1764). So while the board
+// says the radio's own sound plays (shared_ptt_line_t.sound), and SHARED_PTT_SOUND_TAIL_MS after, a press already
+// reported stays, for at most SHARED_PTT_SOUND_MAX_MS since the key was last read. The gate can't tell then whether the
+// key is still held: it says so (shared_ptt_unsure), and the radio doesn't key until the line reads low and quiet
+// again. A key let go in that time is found when the sound ends and sends nothing. A line that doesn't hear the sound (the
+// radio's own PTT key, another accessory) still releases during it. The sound never starts a press, and received audio
+// isn't the radio's own sound: it can last for minutes.
 #ifndef SHARED_PTT_H
 #define SHARED_PTT_H
 
@@ -53,6 +63,15 @@
 #define SHARED_PTT_SETTLE_MS	50u
 // A low read this soon after the radio's own serial send may be the clamp: longer than a key scan plus the clamp's few ms
 #define SHARED_PTT_TX_GUARD_MS	20u
+// The radio's own sound counts as on the line for this long after it ends: the speaker's queue and the line settle.
+// Measured on a hand mic, the line read low on the first scan after the sound (RadioFoundry pull request 1937)
+#define SHARED_PTT_SOUND_TAIL_MS	100u
+// A press the sound hides (no quiet low read) is given up after this long. Longer than the longest start tone (900 ms)
+#define SHARED_PTT_SOUND_MAX_MS		1500u
+// A press with this many characters from the sound is on a line that hears it: its high reads say nothing about the key
+#define SHARED_PTT_SOUND_CHARS		4u
+// On a line that hasn't heard the sound, the key is up once the pin has read high this long with no character
+#define SHARED_PTT_SOUND_UP_MS		30u
 // Low this long without being able to count as a press: the line is stuck. Longer than a key held across a power-on
 #define SHARED_PTT_STUCK_MS	2000u
 
@@ -64,6 +83,7 @@ typedef struct {
 	bool keyed;		// the radio is transmitting
 	bool tx_seen;		// the radio has sent on the line
 	uint32_t tx_ms;		// when it last did (same clock): now while a send is under way
+	bool sound;		// the speaker plays the radio's own sound (a beep, a sidetone), not received audio
 } shared_ptt_line_t;
 
 enum { SHARED_PTT_UP, SHARED_PTT_LOW, SHARED_PTT_PRESSED, SHARED_PTT_NOISE };
@@ -86,10 +106,20 @@ typedef struct {
 	bool high_tx_seen;	// the line's tx_seen at the same scan
 	bool after_send;	// went low right after the radio's own serial send: no press until it reads high
 	bool stuck_timing;	// stuck_ms is running
+	bool sound_seen;	// sound_ms counts
+	bool quiet_high;	// high_ms is running
+	uint8_t sound_chars;	// characters the sound has put on the line during this press, up to 255
+	bool unsure;		// the press reported can't be confirmed (shared_ptt_unsure)
+	uint32_t sound_ms;	// the last scan with the radio's own sound
+	uint32_t proven_ms;	// PRESSED: the last scan that read the key held
+	uint32_t high_ms;	// PRESSED, during the sound: when the pin was first read high with no character since
 } shared_ptt_t;
 
 // pin_low: the PTT pin as read now
 bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line, uint32_t now_ms);
+// The last scan reported a press it couldn't confirm because of the radio's own sound: don't key on it now
+// (hal_input_t.ptt_unsure)
+bool shared_ptt_unsure(const shared_ptt_t *s);
 // The line has stayed low for SHARED_PTT_STUCK_MS without being able to count as a press, as of the last scan
 bool shared_ptt_stuck(const shared_ptt_t *s, uint32_t now_ms);
 

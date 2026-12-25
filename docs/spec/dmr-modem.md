@@ -405,6 +405,10 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   call, as in TX access. Activity that makes the channel busy during the hold sends it back to TX access: it is
   refused, or waits out `access_wait_ms` and holds again with a new permit. Through a repeater the key-up is
   impolite, so without this it would go over the call.
+  The press of the radio's own PTT key or a wired hand mic (`dmr_call_config_t.permit_key`,
+  [radio-features.md](radio-features.md) 3.4a) waits for the whole tone instead, at most `DMR_CALL_KEY_PERMIT_MAX_MS`
+  (1200 ms), and until the key is known to be held. If the repeater drops during that hold, it is woken again only once
+  the key is known to be held, so a key let go behind the tone sends no more wake-ups.
 - After our own transmission, the receiver keeps the slot lock and the call's destination for the capture timeout.
 
 ---

@@ -2504,6 +2504,7 @@ static void ptt(bool down)
 	changed();
 }
 void radio_req_ptt(bool down) { ptt(down); }
+void radio_req_ptt_key(bool down) { ptt(down); }
 
 #if CONFIG_SCAN
 // Shared zone-scan / Quick Watch last-heard store for the UI sim (callers are under CONFIG_SCAN)

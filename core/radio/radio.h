@@ -945,6 +945,8 @@ void radio_req_ptt(bool down);
 void radio_req_ptt_host(bool down);
 // A host or combined input edge with the ordinary microphone audio path.
 void radio_req_ptt_remote(bool down);
+// An edge of the merged PTT input: the radio's own PTT key, a wired hand mic, or an injected key (input/ptt_key.h)
+void radio_req_ptt_key(bool down);
 #if CONFIG_PA_LEVEL_GUIDE
 // Physical input edges that combine with no host-injected state.
 void radio_req_ptt_cal_key(bool down);

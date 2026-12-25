@@ -598,6 +598,15 @@ line. So, as `drivers/input/sharedptt` describes, no new press starts while the 
 at a flagged character after its own break and bounce (`SHARED_PTT_SETTLE_MS`). The diag line `ue N` counts the
 flagged characters.
 
+**The radio's own tones on a wired hand mic (RadioFoundry issue 1764).** Measured by RadioFoundry with a hand mic on the
+K-type jack: while the start tone plays, UART0 receives about 9 flagged characters in each 10 ms key scan and the pin
+reads high for 100 ms and more, with the key held; it reads low again on the first scan after the tone. The gate ended
+the press as noise, so the radio played the tone and never transmitted. The key scan now passes `dm32_amp_own_sound()`
+to the gate: the sidetone of a tone sent on air, or a beep on the speaker PCM (`beep_on_speaker`), but not received
+audio or the broadcast receiver. The gate keeps the press through it and the core keys once the line is read again
+([gotchas.md](gotchas.md) 16.2). Crucible's version is host-tested only (`tests/host/sharedPttTest.c`,
+`boards/dm32/tests/ownSoundTest.c`); it is untested on a radio.
+
 ### 6.3 Rotary encoder
 
 A = GPIO 0x27, B = 0x26, inputs with GPIO B interrupts (vector 46). On every change of B: direction = −1 if A == B

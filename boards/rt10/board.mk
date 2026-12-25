@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 # Retevis RT10: HR_C7000 SoC (C-SKY CK803S + DMR modem) + FD6818 on a two-wire bus, no display, a 16-position channel
 # knob (docs/spec/hardware-rt10.md). The PC link is UART0 on the accessory jack
 PLATFORM   := hrc7000
@@ -16,3 +17,5 @@ MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
 # PTT shares UART0's RX line, and the radio sending while the host still sends latched that line low until a power
 # cycle (hardware-rt10.md 3.1): a host port write waits for 2 ms of quiet first (platform/hrc7000/uart_idle.h)
 MCU_DEFS   += -DHRC_HOST_TX_IDLE_MS=2u
+# The start tone and the talk permit play before keying (CAP_BEEP_NOT_ON_AIR, CAP_BEEP_NOT_IN_FM_TX)
+BOARD_TONE_HOLD := y

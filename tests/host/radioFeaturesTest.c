@@ -13,6 +13,9 @@
 #include "board.h"
 #undef board
 #include "radio/scan_heard.h"
+#include "input/input_engine.h"
+#include "input/ptt_key.h"
+#include "input/sharedptt/shared_ptt.h"
 #include "radio/radio_sm.h"
 #include "radio/radio_deadline.h"
 #include "radio/scan.h"
@@ -1307,7 +1310,7 @@ static void test_beep_module(void)
 	// Own stream: started, one silent block with the speaker routed (the route settles), the pattern for its length
 	// (25 ms = 200 samples: two blocks), the route held through four silent blocks, then the stream stops
 	beep_play(BEEP_KEY, 100, false);
-	CHECK(aud.starts == 1 && aud.streaming && beep_busy());
+	CHECK(aud.starts == 1 && aud.streaming && beep_busy() && beep_on_speaker());
 	int16_t blk[AUDIO_BLOCK_SAMPLES];
 	beep_audio_block(mic, blk, NULL);
 	CHECK(aud.pcm && blk[0] == 0 && blk[80] == 0 && blk[159] == 0 && beep_busy());
@@ -1332,11 +1335,12 @@ static void test_beep_module(void)
 		beep_audio_block(mic, blk, NULL);
 		beep_service(false, 0);
 		CHECK(aud.pcm && aud.streaming && !beep_busy() && blk[0] == 0);	// held: the queued tail plays out
+		CHECK(beep_on_speaker());
 	}
 	beep_audio_block(mic, blk, NULL);
 	CHECK(!aud.pcm);
 	beep_service(false, 0);
-	CHECK(!aud.streaming && aud.stops == 1);
+	CHECK(!aud.streaming && aud.stops == 1 && !beep_on_speaker());
 
 	// The stream's clock stops after one block (a codec that goes quiet): the beep gives the stream and the speaker
 	// route up after STALL_POLLS polls instead of holding the PCM route on until a reboot
@@ -1350,7 +1354,7 @@ static void test_beep_module(void)
 	}
 	CHECK(aud.streaming && aud.pcm);	// 7 polls (175 ms) without a block: still waiting
 	beep_service(false, 0);
-	CHECK(!aud.streaming && !aud.pcm && !beep_busy() && aud.stops == 2);
+	CHECK(!aud.streaming && !aud.pcm && !beep_busy() && !beep_on_speaker() && aud.stops == 2);
 	beep_stats_t bs;
 	beep_get_stats(&bs);
 	CHECK(bs.stalls == 1);
@@ -1384,7 +1388,7 @@ static void test_beep_module(void)
 
 	// Shared (the voice stream runs): no stream started; beep_mix adds into the block
 	beep_play(BEEP_TX_PERMIT, 50, true);
-	CHECK(aud.starts == 4);	// no stream of its own
+	CHECK(aud.starts == 4 && beep_on_speaker());	// no stream of its own
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
@@ -1408,11 +1412,12 @@ static void test_beep_module(void)
 	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last tone (the eleventh was the
 	// first of them)
 	for (int i = 0; i < BEEP_ROUTE_HOLD_BLOCKS; i++) {
+		CHECK(beep_on_speaker());
 		CHECK(beep_mix(blk) && blk[42] == 1000);
 		CHECK(beep_mic_echo() == (i + 1 < BEEP_ECHO_BLOCKS));
 	}
 	CHECK(!beep_mix(blk));
-	CHECK(!beep_mic_echo());
+	CHECK(!beep_mic_echo() && !beep_on_speaker());	// the voice stream goes on without the beep
 	// The call end: one lead-in block, then 100+50 ms = 1200 samples, so the ninth block is half the second note (and
 	// its fade); then the speaker held routed BEEP_ROUTE_HOLD_BLOCKS more, which the mic's echo doesn't outlast
 	beep_play(BEEP_CALL_END, 50, true);
@@ -7997,6 +8002,594 @@ static void test_dmr_permit_before_key(void)
 	board.caps = caps;
 }
 
+// The physical PTT key (the radio's own, a wired hand mic) through a start tone or a talk permit (radio_sm.c key_state):
+// it transmits only if it is still held when the tone ends, on the channel it was pressed on, and the next press works.
+// The scans are the input task's: the radio's own scan every INPUT_SCAN_MS, its edge after two alike
+static struct {
+	ptt_key_t key;
+	bool raw, injected, unsure;	// the key; a debug link key; the board can't tell (hal_input_t.ptt_unsure)
+	bool was, held;
+	bool lose_up;			// a full queue drops the release
+	bool wired;			// raw is a wired hand mic's key: read through the board's gate, on a line that hears the beeps
+	bool other;			// BOARD_KEY_LINE: another key of the radio, down with or without this one
+	shared_ptt_t gate;
+	uint32_t flagged;
+} in;
+#if BOARD_KEY_LINE
+// A board's own key scan on simulated pins (its tests/ directory): its filter, and what it says of the key
+bool board_key_line_scan(bool ptt_low, uint32_t flagged, bool sound, bool keyed, bool other_key, uint32_t now, bool *unsure);
+#define KEY_DOWN_MS	30u	// what the gate's hold and the board's filter add before a press is reported
+#else
+#define KEY_DOWN_MS	0u
+#endif
+
+static void key_post(bool down)	// as radio_task.c radio_req_ptt_key
+{
+	radio_req_t r = { .type = RREQ_PTT, .key_press = radio_sm_key_edge(down), .arg = down };
+	if (down || !in.lose_up) {
+		radio_sm_request(&sm, &r, now);
+	}
+}
+static void scan_run(uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms; t += INPUT_SCAN_MS) {
+		bool raw = in.raw, unsure = in.unsure;
+#if BOARD_KEY_LINE
+		bool noise = in.wired && beep_busy();
+		in.flagged += noise ? 9u : 0u;
+		raw = board_key_line_scan(in.raw && !noise, in.flagged, beep_on_speaker(), sm.view.state == RS_TX, in.other, now,
+					  &unsure);
+		unsure = unsure || in.unsure;
+#else
+		if (in.wired) {		// gotchas.md 16.2: the beep's characters, and the pin high whatever the key does
+			bool noise = beep_busy();
+			in.flagged += noise ? 9u : 0u;
+			shared_ptt_line_t line = { .flagged = in.flagged, .keyed = sm.view.state == RS_TX,
+						   .sound = beep_on_speaker() };
+			raw = shared_ptt_pressed(&in.gate, in.raw && !noise, &line, now);
+			unsure = shared_ptt_unsure(&in.gate);
+		}
+#endif
+		bool pressed = raw || in.injected;
+		radio_sm_key_scan(ptt_key_scan(&in.key, raw, in.injected, in.held, unsure));
+		if (pressed == in.was && pressed != in.held) {
+			in.held = pressed;
+			key_post(pressed);
+		}
+		in.was = pressed;
+		run(INPUT_SCAN_MS);
+	}
+}
+static void set_sig_long_notes(radio_settings_t *s)	// 300 ms, 250 ms of silence, 350 ms
+{
+	static const uint16_t hz[] = { 1000, 0, 1400 }, ms[] = { 300, 250, 350 };
+	s->sig_fm[SIG_EV_BEGIN] = s->sig_dmr[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+	sig_chain_put(s, SIG_EV_BEGIN, hz, ms, 3);
+}
+static void set_sig_off(radio_settings_t *s) { s->sig_fm[SIG_EV_BEGIN] = SIG_OUT_OFF; }
+static void key_start(void)
+{
+	board.caps |= CAP_BEEP_NOT_ON_AIR | CAP_BEEP_NOT_IN_FM_TX;
+	start();
+	memset(&in, 0, sizeof(in));
+	settings(set_sig_long_notes);
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	hw.tx_calls = 0;
+}
+// Transmissions begun. DMR sets the transmitter up before the permit and is on air from the modem's first burst
+static int on_air(void)
+{
+	return sm.view.ch.mode == RADIO_MODE_DMR ? (int)sim.tx_begins : hw.tx_calls;
+}
+// The operator presses the key: nothing during the tone, then one transmission on the channel shown, until the release
+static void next_press_works(int line)
+{
+	int calls = on_air();
+	in.raw = in.injected = in.unsure = in.lose_up = false;
+	scan_run(1500);
+	bool ok = !sm.ptt && sm.view.state != RS_TX && on_air() == calls;
+	in.raw = true;
+	scan_run(800);
+	ok = ok && sm.ptt && on_air() == calls;
+	scan_run(300);
+	ok = ok && sm.view.state == RS_TX && on_air() == calls + 1 && hw.tx_hz == sm.view.ch.tx_hz && !sm.host_audio;
+	in.raw = false;
+	scan_run(1500);
+	ok = ok && !sm.ptt && sm.view.state != RS_TX && on_air() == calls + 1;
+	if (!ok) {
+		printf("next press, line %d\n", line);
+	}
+	CHECK(ok);
+}
+
+static void test_key_press_fm(void)
+{
+	const uint32_t caps = board.caps;
+	key_start();
+	next_press_works(__LINE__);
+
+	// Let go at any moment of the tone, its pause between the notes and its very end included: nothing is sent, then or
+	// on a channel selected right after. With the release's request, and without it (a full queue)
+	for (uint32_t ms = 30; ms <= 930; ms += 20) {
+		for (int k = 0; k < 4; k++) {
+			req(RREQ_ZONE_POS, 0);
+			run(20);
+			hw.tx_calls = 0;
+			in.lose_up = (k & 1) != 0;
+			in.raw = true;
+			scan_run(ms + KEY_DOWN_MS);
+			CHECK(sm.ptt && hw.tx_calls == 0);
+			in.raw = false;
+			if ((k & 2) != 0) {
+				req(RREQ_ZONE_POS, 1);
+			}
+			scan_run(1200);
+			CHECK(!sm.ptt && hw.tx_calls == 0 && sm.view.state != RS_TX);
+		}
+		if (ms % 100 == 30) {
+			next_press_works(__LINE__);
+		}
+	}
+
+	// A line that hears the tone: the board can't tell whether the key is held, and doesn't let it key, the longest hold
+	// included. Then the key is found held (it transmits), or let go, with another channel selected meanwhile or not
+	for (int k = 0; k < 4; k++) {
+		req(RREQ_ZONE_POS, 0);
+		run(20);
+		hw.tx_calls = 0;
+		in.raw = true;
+		scan_run(20);
+		in.unsure = true;
+		scan_run(1480);
+		CHECK(sm.ptt && hw.tx_calls == 0);
+		if (k == 2) {
+			req(RREQ_ZONE_POS, 1);
+		}
+		in.lose_up = k == 3;
+		in.raw = k == 0;
+		in.unsure = false;
+		scan_run(300);
+		if (k == 0) {
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.tx_hz == 146520000);
+		} else {
+			CHECK(!sm.ptt && hw.tx_calls == 0);
+		}
+		next_press_works(__LINE__);
+	}
+
+	// Held all along, but another channel was selected during the tone: refused there with the error tone until the
+	// key is let go. Back on the first channel before the tone ends: transmitted there
+	for (int k = 0; k < 2; k++) {
+		req(RREQ_ZONE_POS, 0);
+		run(20);
+		hw.tx_calls = 0;
+		in.raw = true;
+		scan_run(300);
+		req(RREQ_ZONE_POS, 1);
+		scan_run(200);
+		if (k == 1) {
+			req(RREQ_ZONE_POS, 0);
+		}
+		scan_run(1200);
+		if (k == 0) {
+			CHECK(hw.tx_calls == 0 && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+		} else {
+			CHECK(hw.tx_calls == 1 && hw.tx_hz == 146520000 && sm.view.state == RS_TX);
+		}
+		next_press_works(__LINE__);
+	}
+
+	// The press waits in the queue until after its own release: nothing, and it is not taken for the next one
+	hw.tx_calls = 0;
+	radio_req_t late = { .type = RREQ_PTT, .key_press = radio_sm_key_edge(true), .arg = 1 };
+	(void)radio_sm_key_edge(false);
+	radio_sm_request(&sm, &late, now);
+	CHECK(!sm.ptt);
+	run(1500);
+	CHECK(!sm.ptt && hw.tx_calls == 0);
+	next_press_works(__LINE__);
+	// The release's request is lost, and the next press comes before that is noticed: a new press with its own tone
+	hw.tx_calls = 0;
+	key_post(true);
+	run(500);
+	(void)radio_sm_key_edge(false);
+	run(20);
+	key_post(true);
+	run(700);
+	CHECK(sm.ptt && hw.tx_calls == 0);	// the first press's tone would be over
+	run(500);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	key_post(false);
+	run(500);
+	next_press_works(__LINE__);
+
+	// No tone: keyed at once, and a lost release ends it all the same
+	settings(set_sig_off);
+	hw.tx_calls = 0;
+	in.raw = true;
+	scan_run(40 + KEY_DOWN_MS);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	in.lose_up = true;
+	in.raw = false;
+	scan_run(300);
+	CHECK(!sm.ptt && sm.view.state != RS_TX);
+	board.caps = caps;
+	start();
+}
+
+static unsigned csbks_on_air(void)
+{
+	unsigned n = 0;
+	for (unsigned i = 0; i < sim.air_count; i++)
+		n += sim.air[i].kind == DMR_BURST_CSBK;
+	return n;
+}
+
+static void test_key_press_dmr(void)
+{
+	const uint32_t caps = board.caps, tx6 = chans[6].tx_hz;
+	key_start();
+	chans[6].tx_hz = 443500000;	// through a repeater
+	req(RREQ_ZONE_POS, 5);
+	sim.repeater = true;
+	run(300);
+	CHECK(sm.view.dmr.rmo && sm.view.dmr.repeater_up);
+
+	// A permit longer than DMR_CALL_PERMIT_MAX_MS: held to its end, and let go at any moment of it nothing is sent
+	unsigned begins = sim.tx_begins;
+	for (uint32_t ms = 40; ms <= 900; ms += 40) {
+		for (int k = 0; k < 3; k++) {
+			in.lose_up = k == 1;
+			in.raw = true;
+			scan_run(20);
+			in.unsure = k == 2;
+			scan_run(ms);
+			CHECK(sm.view.dmr.state == RDMR_TX_PERMIT);
+			in.raw = in.unsure = false;
+			scan_run(1200);
+			CHECK(!sm.ptt && sm.view.state != RS_TX && sim.tx_begins == begins);
+		}
+	}
+	next_press_works(__LINE__);
+	CHECK(sim.tx_begins == begins + 1);
+
+	// The channel can't be changed under the permit
+	begins = sim.tx_begins;
+	uint16_t on = sm.view.channel_number;
+	in.raw = true;
+	scan_run(120);
+	req(RREQ_ZONE_POS, 0);
+	scan_run(1100);
+	CHECK(sm.view.dmr.state == RDMR_TX && sim.tx_begins == begins + 1 && sm.view.channel_number == on);
+	next_press_works(__LINE__);
+
+	// The repeater drops during the permit, and the key is let go behind the tone: no wake-up burst, then or later
+	for (int k = 0; k < 3; k++) {
+		sim.repeater = true;
+		run(300);
+		begins = sim.tx_begins;
+		unsigned csbks = csbks_on_air();
+		in.raw = true;
+		scan_run(120);
+		CHECK(sm.view.dmr.state == RDMR_TX_PERMIT);
+		sim.repeater = false;
+		in.unsure = k != 0;
+		scan_run(k == 0 ? 600 : 2000);
+		CHECK(sm.ptt && sim.tx_begins == begins);
+		in.lose_up = k == 2;
+		in.raw = in.unsure = false;
+		scan_run(3000);
+		CHECK(!sm.ptt && sm.view.state != RS_TX && sim.tx_begins == begins && csbks_on_air() == csbks);
+		// The next press wakes the repeater, sounds the permit and talks
+		sim.wake_repeater_on_csbk = true;
+		in.lose_up = false;
+		in.raw = true;
+		scan_run(2000);
+		CHECK(sm.view.dmr.state == RDMR_TX && csbks_on_air() == csbks + 1);
+		in.raw = false;
+		scan_run(1500);
+		CHECK(sm.view.state != RS_TX);
+		sim.wake_repeater_on_csbk = false;
+	}
+	// Held, with the repeater gone and not coming back: it is called as often as set, but not after the key is let go
+	sim.repeater = true;
+	run(300);
+	unsigned csbks = csbks_on_air();
+	in.raw = true;
+	scan_run(120);
+	sim.repeater = false;
+	while (csbks_on_air() == csbks && sm.view.dmr.state != RDMR_IDLE) {
+		scan_run(INPUT_SCAN_MS);
+	}
+	CHECK(csbks_on_air() == csbks + 1);
+	in.raw = false;
+	scan_run(5000);
+	CHECK(csbks_on_air() == csbks + 1 && !sm.ptt && sm.view.state != RS_TX);
+	// A tap before any permit still wakes the repeater, as other radios do
+	csbks = csbks_on_air();
+	in.raw = true;
+	scan_run(40);
+	in.raw = false;
+	scan_run(5000);
+	CHECK(csbks_on_air() > csbks + 1 && !sm.ptt);
+	sim.repeater = true;
+	run(300);
+	next_press_works(__LINE__);
+
+	chans[6].tx_hz = tx6;
+	board.caps = caps;
+	start();
+}
+
+// A wired hand mic from its line to the transmitter: the gate, the key scan, the core and the DMR stack together, with the
+// line hearing every beep. FM's tone comes with the press; a repeater that answers late puts a DMR permit seconds after it
+static void test_key_press_wired(void)
+{
+	const uint32_t caps = board.caps, tx6 = chans[6].tx_hz;
+	key_start();
+	in.wired = true;
+	scan_run(1000);
+	next_press_works(__LINE__);
+	for (uint32_t ms = 60; ms <= 900; ms += 40) {	// let go in the tone
+		hw.tx_calls = 0;
+		in.raw = true;
+		scan_run(ms);
+		in.raw = false;
+		scan_run(1500);
+		CHECK(!sm.ptt && hw.tx_calls == 0 && sm.view.state != RS_TX);
+	}
+	next_press_works(__LINE__);
+
+	chans[6].tx_hz = 443500000;	// through a repeater
+	req(RREQ_ZONE_POS, 5);
+	for (uint32_t late = 0; late <= 1800; late += 200) {	// later, the wake-up gives up
+		for (int up = 0; up < 3; up++) {	// 0: held, 1: let go during the permit, 2: as it comes
+			sim.repeater = false;
+			scan_run(1500);
+			unsigned begins = sim.tx_begins;
+			in.raw = true;
+			scan_run(40 + KEY_DOWN_MS + late);
+			CHECK(sm.ptt && sm.view.dmr.state != RDMR_TX && sm.view.dmr.state != RDMR_TX_PERMIT);
+			in.raw = up != 2;
+			sim.repeater = true;
+			for (int i = 0; i < 100 && sm.ptt && sm.view.dmr.state != RDMR_TX_PERMIT; i++) {
+				scan_run(INPUT_SCAN_MS);
+			}
+			unsigned woken = sim.tx_begins;		// the wake-ups before the answer
+			CHECK(woken >= begins && (up == 2 || sm.view.dmr.state == RDMR_TX_PERMIT));
+			scan_run(300);
+			CHECK(sm.ptt == (up != 2));
+			in.raw = up == 0;
+			scan_run(1500);
+			CHECK(sim.tx_begins == woken + (up == 0) && sm.ptt == (up == 0));
+			CHECK((sm.view.dmr.state == RDMR_TX) == (up == 0));
+			next_press_works(__LINE__);
+		}
+	}
+	chans[6].tx_hz = tx6;
+	board.caps = caps;
+	start();
+}
+
+// The key's press with VOX, the tone burst and an injected key at the same time
+static void test_key_press_joined(void)
+{
+	const uint32_t caps = board.caps;
+	key_start();
+	settings(set_vox_all);
+
+	// VOX keeps its own hold whatever the key's line does, and transmits after its tone
+	hw.mic = 90;
+	run(300);
+	CHECK(sm.ptt && sm.vox_keyed && hw.tx_calls == 0);
+	(void)radio_sm_key_edge(false);
+	unsigned gaps = 0;
+	for (int i = 0; i < 60; i++) {
+		run(20);
+		gaps += !sm.ptt || !sm.vox_keyed;
+	}
+	CHECK(gaps == 0 && sm.view.state == RS_TX && hw.tx_calls == 1);
+	// A press that has already ended doesn't take it over
+	radio_req_t late = { .type = RREQ_PTT, .key_press = radio_sm_key_edge(true), .arg = 1 };
+	(void)radio_sm_key_edge(false);
+	radio_sm_request(&sm, &late, now);
+	CHECK(sm.vox_keyed && sm.view.state == RS_TX);
+	hw.mic = 0;
+	run(1500);
+	CHECK(!sm.ptt && !sm.vox_keyed && sm.view.state != RS_TX);
+	next_press_works(__LINE__);
+
+	// A press 50 ms after a channel change in VOX's tone takes over and talks there; let go, or the channel changed again,
+	// before the tone ends, nothing is sent
+	for (int k = 0; k < 3; k++) {
+		req(RREQ_ZONE_POS, 0);
+		run(50);
+		hw.tx_calls = 0;
+		hw.mic = 90;
+		run(300);
+		CHECK(sm.vox_keyed && hw.tx_calls == 0);
+		req(RREQ_ZONE_POS, 1);
+		run(50);
+		in.raw = true;
+		scan_run(20 + KEY_DOWN_MS);
+		hw.mic = 0;
+		CHECK(sm.ptt && !sm.vox_keyed && !sm.view.vox_keyed && sm.key_press != 0);
+		in.raw = k != 1;
+		if (k == 2) {
+			req(RREQ_ZONE_POS, 0);
+		}
+		scan_run(1200);
+		if (k == 0) {
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.tx_hz == 146940000);
+		} else {
+			CHECK(sm.view.state != RS_TX && hw.tx_calls == 0);
+		}
+		next_press_works(__LINE__);
+	}
+	// The key's release is lost while the operator is still talking: VOX keys next, and that hold is its own, not the key's
+	hw.tx_calls = 0;
+	in.raw = true;
+	scan_run(1200);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	hw.mic = 90;
+	in.lose_up = true;
+	in.raw = false;
+	bool keyed = false;
+	for (int i = 0; i < 300 && !keyed; i++) {
+		scan_run(INPUT_SCAN_MS);
+		keyed = sm.vox_keyed;
+	}
+	CHECK(keyed && sm.key_press == 0);
+	scan_run(1500);
+	CHECK(sm.vox_keyed && sm.view.state == RS_TX && hw.tx_calls == 2);
+	hw.mic = 0;
+	scan_run(1500);
+	CHECK(!sm.ptt && sm.view.state != RS_TX);
+	next_press_works(__LINE__);
+	settings(set_vox_off);
+
+	// The tone burst key during the press's start tone: the press stays the key's, and its release ends it
+	for (int k = 0; k < 2; k++) {
+		hw.tx_calls = 0;
+		in.raw = true;
+		scan_run(300);
+		req(RREQ_TONE_BURST_KEY, 1);
+		scan_run(100);
+		req(RREQ_TONE_BURST_KEY, 0);
+		CHECK(sm.ptt && !sm.burst_keyed && hw.tx_calls == 0);
+		if (k == 0) {
+			scan_run(1000);
+			CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+		} else {
+			in.raw = false;
+			scan_run(1200);
+			CHECK(!sm.ptt && hw.tx_calls == 0);
+		}
+		next_press_works(__LINE__);
+	}
+
+	// An injected key takes part in the press, before the key, during its hold or while its release debounces: PTT is
+	// then held as long as either is, and the line's doubts don't count
+	for (int k = 0; k < 3; k++) {
+		hw.tx_calls = 0;
+		in.injected = k == 0;
+		in.raw = k != 0;
+		scan_run(100);
+		in.raw = k != 2;
+		in.injected = true;
+		scan_run(100);
+		in.raw = false;
+		in.unsure = true;
+		scan_run(1100);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+		in.injected = false;
+		scan_run(300);
+		CHECK(!sm.ptt && sm.view.state != RS_TX);
+		next_press_works(__LINE__);
+	}
+	board.caps = caps;
+	start();
+}
+
+// PTT that isn't the physical key's: a program (the API, the debug link's ptt command) and a host's audio (USRP). A tone
+// holds them back as it always has, and nothing said of the key's line reaches them
+static void test_other_ptt(void)
+{
+	const uint32_t caps = board.caps;
+	int16_t pcm[AUDIO_BLOCK_SAMPLES] = { 0 };
+	key_start();
+	tap_hw = (typeof(tap_hw)){ .ok = true };
+	for (int src = 1; src <= 2; src++) {		// 1: a program, 2: a host's audio
+		for (int k = 0; k < 5; k++) {
+			req(RREQ_ZONE_POS, 0);
+			run(50);
+			hw.tx_calls = 0;
+			if (k == 1) {
+				radio_sm_key_scan(RADIO_KEY_UNSURE);
+			}
+			req2(RREQ_PTT, src, RADIO_PTT_REMOTE);
+			run(200);
+			CHECK(sm.ptt && sm.key_press == 0 && hw.tx_calls == src - 1);	// the host sends its own tones
+			if (k == 2) {
+				(void)radio_sm_key_edge(false);
+			}
+			if (k == 3) {
+				req(RREQ_ZONE_POS, 1);	// goes on where the radio is once the tone is over
+			}
+			if (k == 4) {
+				req2(RREQ_PTT, 0, RADIO_PTT_REMOTE);
+			}
+			for (int i = 0; i < 50; i++) {
+				if (src == 2) {
+					audio_mux_host_push(pcm, AUDIO_BLOCK_SAMPLES);
+				}
+				run(20);
+			}
+			if (k == 4) {
+				CHECK(!sm.ptt && hw.tx_calls == src - 1);
+			} else {
+				CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && sm.host_audio == (src == 2));
+				CHECK(hw.tx_hz == (k == 3 && src == 1 ? 146940000u : 146520000u));
+			}
+			req2(RREQ_PTT, 0, RADIO_PTT_REMOTE);
+			radio_sm_key_scan(0);
+			run(300);
+			next_press_works(__LINE__);
+		}
+	}
+	// An injected key posts through the same path as the physical key. Its press isn't stamped, so one the core comes to
+	// late, its release already counted, keys as it always has
+	ptt_key_t key = { 0 };
+	hw.tx_calls = 0;
+	radio_sm_key_scan(ptt_key_scan(&key, false, true, false, false));
+	radio_req_t late = { .type = RREQ_PTT, .key_press = radio_sm_key_edge(true), .arg = 1 };
+	CHECK(late.key_press == 0);
+	(void)radio_sm_key_edge(false);
+	radio_sm_request(&sm, &late, now);
+	run(1200);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	req(RREQ_PTT, 0);
+	run(300);
+	// Once an injected key took part, the press isn't the physical key's alone until PTT has been up
+	CHECK(ptt_key_scan(&key, true, true, true, false) == RADIO_KEY_SHARED);
+	CHECK(ptt_key_scan(&key, true, false, true, false) == RADIO_KEY_SHARED);
+	CHECK(ptt_key_scan(&key, false, false, false, false) == 0);
+	CHECK(ptt_key_scan(&key, true, false, true, false) == 0);
+	radio_sm_key_scan(0);
+	next_press_works(__LINE__);
+
+	// Joined to a held key it ends the press with its own release, and the source stays who started it
+	hw.tx_calls = 0;
+	in.raw = true;
+	scan_run(200);
+	req2(RREQ_PTT, 1, RADIO_PTT_REMOTE);
+	CHECK(sm.ptt && sm.key_press == 0);
+	scan_run(1000);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && !sm.host_audio);
+	req2(RREQ_PTT, 0, RADIO_PTT_REMOTE);
+	scan_run(300);
+	CHECK(!sm.ptt && sm.view.state != RS_TX);
+	next_press_works(__LINE__);
+
+	// DMR: a program's press keys when the hold's old maximum is over, with the permit still playing
+	req(RREQ_ZONE_POS, 5);
+	run(300);
+	unsigned begins = sim.tx_begins;
+	radio_sm_key_scan(RADIO_KEY_UNSURE);
+	req2(RREQ_PTT, 1, RADIO_PTT_REMOTE);
+	run(DMR_CALL_PERMIT_MAX_MS - 50);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && sim.tx_begins == begins);
+	run(100);
+	CHECK(sm.view.dmr.state == RDMR_TX && sim.tx_begins == begins + 1);
+	req2(RREQ_PTT, 0, RADIO_PTT_REMOTE);
+	radio_sm_key_scan(0);
+	run(1500);
+	next_press_works(__LINE__);
+	board.caps = caps;
+	start();
+}
+
 // A short PTT press through a repeater: the wake-up goes on after the release, and the user hears the talk permit when
 // the repeater answers (the call would have gone through) or the deny tone when none ever does
 static void test_dmr_short_press_wake(void)
@@ -8852,8 +9445,75 @@ static void test_voice_area_load(void)
 }
 #endif
 
+#if BOARD_KEY_LINE
+// Let go before the transmitter is on, at every scan of the tone and of the time the board needs to read the key again:
+// nothing is sent, then or later. With another key moving in the same scans, which holds the board's filter back
+static void key_line_release(int channel, bool wired, uint32_t from, uint32_t to)
+{
+	unsigned held = 0, sent = 0;
+	in.wired = wired;
+	req(RREQ_ZONE_POS, channel);
+	for (uint32_t ms = from; ms <= to; ms += INPUT_SCAN_MS) {
+		for (int k = 0; k < 3; k++) {	// 1: another key comes down with the release, 2: and goes up a scan later
+			scan_run(500);
+			int calls = on_air();
+			in.raw = true;
+			scan_run(ms);
+			CHECK(sm.ptt);
+			bool begun = on_air() != calls;
+			in.raw = false;
+			in.other = k != 0;
+			scan_run(INPUT_SCAN_MS);
+			in.other = k == 1;
+			scan_run(1500);
+			in.other = false;
+			if (!begun && on_air() != calls) {
+				printf("keyed after the release: channel %d, wired %d, %u ms, keys %d\n", channel, wired, ms, k);
+			}
+			CHECK(on_air() == calls + begun && !sm.ptt && sm.view.state != RS_TX);
+			held += !begun;
+			sent += begun;
+		}
+		if (ms % 100 == 0) {
+			next_press_works(__LINE__);
+		}
+	}
+	CHECK(held > 0 && sent > 0);	// the times span the end of the tone
+	next_press_works(__LINE__);
+	in.wired = false;
+}
+
+// The whole way with a board's own key scan: line, gate, filter, input task, core, DMR stack
+static void test_key_line(void)
+{
+	const uint32_t caps = board.caps, tx6 = chans[6].tx_hz;
+	key_start();
+	scan_run(1000);
+	for (int wired = 0; wired < 2; wired++) {
+		key_line_release(0, wired != 0, 60, 1300);
+	}
+	chans[6].tx_hz = 443500000;	// through a repeater that is up: the permit comes with the press
+	sim.repeater = true;
+	for (int wired = 0; wired < 2; wired++) {
+		key_line_release(5, wired != 0, 60, 1300);
+	}
+	chans[6].tx_hz = tx6;
+	board.caps = caps;
+	start();
+}
+#endif
+
 int main(void)
 {
+#if BOARD_KEY_LINE
+	test_key_line();
+	test_key_press_fm();
+	test_key_press_dmr();
+	test_key_press_wired();
+	test_key_press_joined();
+	printf("# radioFeaturesTest, a board's key line: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
 #if CONFIG_TONE_SEARCH
 	test_tone_search();
 #endif
@@ -8975,6 +9635,11 @@ int main(void)
 	test_sig_dmr_air();
 	test_tone_keys();
 	test_dmr_short_press_wake();
+	test_key_press_fm();
+	test_key_press_dmr();
+	test_key_press_wired();
+	test_key_press_joined();
+	test_other_ptt();
 	test_vibrate();
 	test_host_audio();
 	printf("# radioFeaturesTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The input task: scans board.input every INPUT_SCAN_MS, runs the gesture engine, queues events for the UI.
 // PTT and MONITOR edges also go straight to the radio core so they work whatever the UI is doing.
 // Keys injected by the host (input_inject_*, for the debug link) are ORed into the scan here.
@@ -10,8 +11,10 @@
 #include "input/input.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
+#include "input/ptt_key.h"
 #include "input/switch_follow.h"
 #include "radio/radio.h"
+#include "radio/radio_sm.h"
 #include "debuglink/dlog.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -134,7 +137,7 @@ static void switch_poll(uint32_t now)
 	}
 }
 
-#if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_GUIDE || RFOUNDRY_TONE_HOLD
 static uint32_t ptt_key_mask(void)
 {
 	uint32_t mask = 0;
@@ -151,8 +154,13 @@ static void input_task(void *arg)
 {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
-#if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_GUIDE || RFOUNDRY_TONE_HOLD
 	uint32_t physical_ptt_mask = ptt_key_mask();
+#endif
+#if RFOUNDRY_TONE_HOLD
+	ptt_key_t ptt_key = { 0 };
+#endif
+#if CONFIG_PA_LEVEL_GUIDE
 	bool physical_ptt_prev = false;
 	bool physical_ptt_held = false;
 #endif
@@ -185,7 +193,7 @@ static void input_task(void *arg)
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
-#if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_GUIDE || RFOUNDRY_TONE_HOLD
 			physical_ptt_mask = ptt_key_mask();
 #endif
 		}
@@ -200,6 +208,10 @@ static void input_task(void *arg)
 				radio_req_ptt_cal_key(physical_ptt);
 		}
 		physical_ptt_prev = physical_ptt;
+#endif
+#if RFOUNDRY_TONE_HOLD
+		radio_sm_key_scan(ptt_key_scan(&ptt_key, (keys & physical_ptt_mask) != 0, (inj_keys & physical_ptt_mask) != 0,
+			(engine.held & physical_ptt_mask) != 0, board.input->ptt_unsure != NULL && board.input->ptt_unsure()));
 #endif
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));

@@ -7,6 +7,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 // The caps change at run time here (the status LED's colors): defined writable, the core sees it const
 #define board board_as_declared
 #include "board.h"
@@ -22747,8 +22749,74 @@ static void test_mic_test(void)
 }
 #endif
 
+#if CONFIG_DMR_EMERGENCY && CONFIG_DMR_TRUNK_TX && !FAKE_MODEM_VOICE
+// A test of the first use after power on: what an earlier test left in the core's statics would hide the fault
+static void in_new_process(void (*test)(int), int arg)
+{
+	fflush(stdout);
+	pid_t pid = fork();
+	if (pid == 0) {
+		failures = 0;
+		test(arg);
+		fflush(stdout);
+		_exit(failures != 0);
+	}
+	int status = -1;
+	CHECK(pid > 0 && waitpid(pid, &status, 0) == pid && status == 0);
+}
+
+// Transmissions the radio starts by itself on a board whose talk permit sounds before keying, before anyone has pressed
+// PTT since start-up: the permit's hold asks about a key that never sent a request. which 0: the
+// emergency's open microphone, 1: an Ambient Listening call. Then the key's own press and an injected one work
+static void test_no_ptt_yet(int which)
+{
+	const uint32_t caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	if (which == 0) {
+		dmr_start(true);
+		dmr_emergency_settings_t es;
+		dmr_emergency_settings_default(&es);
+		es.mode = DMR_EMERGENCY_MODE_CALL;
+		es.hot_mic_s = 10;
+		dmr_emergency_set_settings(&es);
+		run(20);
+		unsigned begins = sim.tx_begins;
+		CHECK(dmr_emergency_start());
+		run(500);
+		CHECK(sm.em_keyed && sm.key_press == 0 && sm.view.state == RS_TX && sim.tx_begins == begins + 1);
+		run(500);
+		dmr_emergency_cancel();
+		run(1500);
+		CHECK(!sm.em_keyed && !sm.ptt && sm.view.state == RS_IDLE);
+		dmr_emergency_settings_default(&es);
+		dmr_emergency_set_settings(&es);
+	} else {
+		test_t3_als();
+	}
+	dmr_start(true);
+	for (int key = 1; key >= 0; key--) {
+		unsigned begins = sim.tx_begins;
+		radio_req_t r = { .type = RREQ_PTT, .key_press = key != 0 ? radio_sm_key_edge(true) : 0, .arg = 1 };
+		radio_sm_request(&sm, &r, now);
+		run(600);
+		CHECK((sm.key_press != 0) == (key != 0) && sm.view.state == RS_TX && sim.tx_begins == begins + 1);
+		if (key != 0) {
+			(void)radio_sm_key_edge(false);
+		}
+		req(RREQ_PTT, 0);
+		run(1000);
+		CHECK(!sm.ptt && sm.view.state == RS_IDLE);
+	}
+	board.caps = caps;
+}
+#endif
+
 int main(void)
 {
+#if CONFIG_DMR_EMERGENCY && CONFIG_DMR_TRUNK_TX && !FAKE_MODEM_VOICE
+	in_new_process(test_no_ptt_yet, 0);
+	in_new_process(test_no_ptt_yet, 1);
+#endif
 #if FAKE_MODEM_VOICE
 	test_modem_voice();
 #if CONFIG_NXDN
