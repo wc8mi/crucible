@@ -660,6 +660,18 @@ static bool clear_hidden(nand_sectors_t *ns, uint32_t from)
 	return cleared;
 }
 
+// The blocks a save wants free: the reserve, or as many as the superseded pages make up. A region with almost no good
+// block left would otherwise move pages at every save and gain nothing
+static bool short_of_blocks(const nand_sectors_t *ns)
+{
+	uint32_t dead = 0;
+	for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+		dead += b != ns->open && usable(ns, b) ? ppb(ns) - ns->live[b] : 0;
+	}
+	uint32_t can = dead / ppb(ns);
+	return free_blocks(ns) < (can < NAND_SECTORS_RESERVE ? can : NAND_SECTORS_RESERVE);
+}
+
 // pages free pages in the open block: a new block when it hasn't, after garbage collection if allowed. A save leaves
 // spare 1 block free: the start step after a power cut needs one. The second try of a save may not collect: the page
 // that went wrong has to stay the end of the stream but for this same record, or the next mount takes it as finished
@@ -670,7 +682,7 @@ static bool room(nand_sectors_t *ns, uint16_t pages, unsigned spare, bool may_co
 	}
 	bool fits = ns->open != NONE && ns->next + pages <= ppb(ns);
 	// Free blocks that wore out are made up for at the next save, not only once the open block is full
-	if (fits && free_blocks(ns) >= (may_collect ? NAND_SECTORS_RESERVE : spare)) {
+	if (fits && free_blocks(ns) >= spare && !(may_collect && short_of_blocks(ns))) {
 		return true;
 	}
 	if (!fits) {
@@ -1133,9 +1145,9 @@ static void hold(nand_sectors_t *ns)
 // Rebuild the map and finish what the last session may have left unfinished
 static void mount_settle(nand_sectors_t *ns, bool answered)
 {
-	bool all = !mount_order(ns);
+	bool all = !mount_order(ns), gave = false;
 	// Without an answer about every block nothing is written: one that seems to be gone may hold the newest records
-	for (unsigned attempt = 0; answered && attempt < 3; attempt++) {
+	for (unsigned attempt = 0; answered && attempt <= ATTEMPTS; attempt++) {
 		uint32_t from;
 		uint16_t source, spare;
 		if (mount_list(ns, false, &from, &source)) {
@@ -1154,11 +1166,15 @@ static void mount_settle(nand_sectors_t *ns, bool answered)
 			mount_map(ns);
 			return;
 		}
-		// The end of the stream only then, twice if a block was free. Without one, a block gives way for the last try
+		// The end of the stream only then, again if a block was free. Without one, one block gives way, once: also
+		// the one this start has just failed to seal, while all it was to replace is still there
 		all = false;
 		mount_order(ns);
-		if (attempt == 1 && spare == 0 && !give_way(ns)) {
-			break;
+		if (attempt > 0 && spare == 0) {
+			if (gave || attempt == ATTEMPTS || !give_way(ns)) {
+				break;
+			}
+			gave = true;
 		}
 	}
 	mount_map(ns);

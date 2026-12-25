@@ -724,7 +724,12 @@ static void aimed(const region_t *g, uint32_t seed, unsigned gone, unsigned plac
 		worn_erase[b] = worn_program[b] = true;
 		for (unsigned i = 0; i < 4000 && bad_marks == before; i++) {
 			step_t st = any_step();
-			save(&st);
+			if (!save(&st) && !layer->settled()) {
+				CHECK(start());		// given up: the next start settles it to old or new
+				if (!matches()) {
+					step_model(&st);
+				}
+			}
 		}
 		CHECK(bad_marks != before && matches());
 	}
@@ -984,6 +989,28 @@ static void bad_until_stop(const region_t *g, uint32_t seed)
 			}
 		}
 	}
+}
+
+// Almost no good block to spare: garbage collection can't get the blocks it wants free, and must not move pages at every
+// save for nothing. Each page moved is one more that a power cut can hit
+static void lean(const region_t *g, uint32_t seed, uint32_t most)
+{
+	rng = seed;
+	create(g->blocks, g->pages, g->sectors);
+	CHECK(start());
+	for (uint32_t s = 0; s < sectors; s++) {
+		step_t st = { DO_REPLACE, (uint16_t)s, rnd() };
+		CHECK(save(&st));
+	}
+	uint32_t before = programs, saves = 400;
+	for (uint32_t i = 0; i < saves; i++) {
+		step_t st = { DO_REPLACE, (uint16_t)(rnd() % sectors), rnd() };
+		CHECK(save(&st));
+	}
+	CHECK(matches());
+	uint32_t each = (programs - before) / saves;
+	CHECK(each <= most);
+	printf("  %s, almost no block to spare: %u page programs a save\n", g->name, (unsigned)each);
 }
 
 // --- The released layer's flash, and back ---
@@ -1435,7 +1462,13 @@ int main(int argc, char **argv)
 			}
 		}
 	}
+	if (all || strncmp(part, "faults2", strlen(part)) == 0) {
+		// The one free block of a start takes the first seal and fails at the second: the same start tries again
+		faults(&spare3, OP_GC, 20010, 1, 9);
+	}
 	if (all || strcmp(part, "quiet") == 0) {
+		lean(&(region_t){ 7, 16, 40, "7x16" }, 12300, 12);
+		lean(&(region_t){ 21, 64, 608, "21x64" }, 12301, 40);
 		quiet_start(&small, 12000, 200);
 		quiet_start(&spare3, 12100, 200);
 		quiet_start(&radio, 12200, size ? 200 : 20);

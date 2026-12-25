@@ -108,7 +108,8 @@ replaces it. The mark of a start block that was itself replaced no longer counts
 
 Before it opens a block, the step counts the copies. If they and the marks don't fit in one block, it writes no START
 mark and no seal and erases nothing. The count can only fail in a region without a start block. The step then lists
-the newest block's last record alone, as it also does when such a region has fewer than 2 free blocks, as in a region with a start block. In all other cases the copies fit:
+the newest block's last record alone, as it also does when such a region has fewer than 2 free blocks and as in a
+region with a start block. In all other cases the copies fit:
 
 | Listed | Pages needed | Pages there |
 |---|---|---|
@@ -122,6 +123,9 @@ start block cut between its seals it is enough that the region holds the sectors
 came from. A start block that was saved to since is compared like any other. Both
 rest on what a cut page reads at this start, so a sector can be lost here (section 7, known limits). If no block can
 be found the region is still readable and saves are refused until the next start.
+
+A start makes up to 4 attempts. At most one block gives way in a start. It can be the one the same start has just
+failed to finish: the blocks it was to replace are all still there.
 
 ## 4. Foreign data
 
@@ -166,7 +170,7 @@ one of them can't be erased or retired, the save is refused with nothing written
 
 | Topic | Rule |
 |---|---|
-| Garbage collection | Before a new block is opened, or before any save once blocks went bad, while 2 or fewer blocks are free: the block with the fewest current pages is emptied (its current records moved to the stream under new sequence numbers, data moved inside the chip and read back), then erased |
+| Garbage collection | Before a new block is opened, or before a save that finds fewer than 2 blocks free because blocks went bad (only as many as the superseded pages can make free), while 2 or fewer blocks are free: the block with the fewest current pages is emptied (its current records moved to the stream under new sequence numbers, data moved inside the chip and read back), then erased |
 | Wear | Blocks are opened in turn round the region. Every 16 blocks opened, the block holding the oldest data is emptied the same way, so blocks full of data that never changes take their turn too |
 | Factory bad blocks | Never programmed or erased |
 | A block the chip reports failing | Program failure: the block takes no more pages, its current records are moved out first, then it is retired. Erase failure: retired at once. Retiring erases it if it can and programs page 0 to 0x00 throughout (the factory bad-block form). The mark is read back. While it doesn't show, the block is not used, and retiring it is tried again |
@@ -223,7 +227,7 @@ it from then on, except in a region with almost no free block left (known limits
 | The start step couldn't finish: no free block, the chip took no program in any attempt, a block that has to be erased first couldn't be, or a block didn't say whether it is bad | `nand_sectors_mount` is true and every sector reads. A sector whose save was cut reads old or new, and may read the other way at a later start. Every write, replace and erase returns false in that session, also one that changes nothing, and no older copy is given up. `settled` is false. The next start tries again |
 | 2 or fewer good blocks beyond the data, or few and small blocks (up to 10 of 8 or 16 pages), and many cuts | A sector can change or be lost although `settled` was true: the known limits |
 | A page of finished content that no longer reads (decay, not a power cut) | Reads fail or give the record before it. A transient read error changes nothing |
-| A save, or a garbage collection copy, that fails in all its attempts without a power cut | The old content for the rest of the session, in which every later save returns false and `settled` is false. The next start step settles the sector to the old or the new content and saves work again. One bad page or block that a retry gets past changes nothing. Two attempts in a row whose second page fails, each in the first record of its block, can keep both blocks from use and fail the save if no more blocks are to spare |
+| A save, or a garbage collection copy, that fails in all its attempts without a power cut | The old content for the rest of the session, in which every later save returns false and `settled` is false. The next start step settles the sector to the old or the new content and saves work again. One bad page or block that a retry gets past changes nothing. Two attempts in a row whose second page fails, each in the first record of its block, can keep both blocks from use and fail the save if no more blocks are to spare. In a region with only 3 blocks beyond the data, one page that fails during garbage collection can do the same |
 | A free block that may show old records can't be erased or retired before the first save | That save returns false with nothing written, `settled` stays true, and the next save tries again |
 | The mount fails (foreign data, unusable geometry) | Nothing reads |
 
