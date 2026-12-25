@@ -101,10 +101,17 @@ static const hal_flash_map_t *map(void)
 	return board.flash != NULL ? storage_map() : NULL;
 }
 
+// Whether a bank is in use or the place isn't known (storage.h): this protocol writes the open-firmware images only. A
+// staged write's record stays until they are in use again
+static bool images_closed(void)
+{
+	return map() != NULL && storage_codeplug_closed(map()->openfw_eeprom, CPSF_BLOCK);
+}
+
 static bool fread_(uint32_t addr, void *buf, uint32_t len)
 {
 	storage_lock();
-	bool ok = board.flash->read(addr, buf, len);
+	bool ok = storage_codeplug_read(addr, buf, len);
 	storage_unlock();
 	return ok;
 }
@@ -473,6 +480,9 @@ static size_t op_begin(const uint8_t *a, uint16_t len, uint8_t *out, uint32_t no
 		return refuse(out, CPSF_R_STATE);
 	}
 	if (!storage_ready()) {
+		return refuse(out, CPSF_R_STORAGE);
+	}
+	if (area == CPSF_AREA_IMAGE && images_closed()) {
 		return refuse(out, CPSF_R_STORAGE);
 	}
 	uint32_t cap = 0, p;
@@ -868,7 +878,7 @@ bool cps_fast_resume(void)
 	uint32_t cap = stage_cap(), crc;
 
 	memset(&s, 0, sizeof(s));
-	if (cap == 0 || !storage_ready() || !fread_(map()->staging_addr, r, sizeof(r))) {
+	if (cap == 0 || !storage_ready() || images_closed() || !fread_(map()->staging_addr, r, sizeof(r))) {
 		return false;
 	}
 	uint32_t magic = get32(r), count = get32(&r[8]);

@@ -805,6 +805,19 @@ static void test_bad_requests(void)
 	CHECK(read_block(2, 0x5000, 16, b) && memcmp(b, sim_flash_data + EE + 0x5000, 16) == 0);
 	CHECK(read_block(1, FLASH_SIZE - 0x20, 0x20, b));	// the very end: fine
 
+	// A byte the flash can't give, anywhere in the range: '-' and no part of a reply, never 0xFF in its place
+	static const uint32_t bad_at[] = { 0, 1, 700, 2044 };
+	for (unsigned i = 0; i < sizeof(bad_at) / sizeof(bad_at[0]); i++) {
+		cps_stats_t s0, s1;
+		cps_get_stats(&s0);
+		sim_flash_bad_read(0x5000u + bad_at[i], 1);
+		CHECK(r_nak(1, 0x5000, 2045) && r_nak(2, 0x5000, 2045));
+		sim_flash_bad_read(0, 0);
+		cps_get_stats(&s1);
+		CHECK(s1.refused == s0.refused + 2 && s1.reads == s0.reads);
+	}
+	CHECK(r_nak(1, 0x5000, 0) && read_block(1, 0x5000, 32, b));
+
 	// A data block shorter than its header says: taken at the gap, only the bytes that came
 	memset(d, 0x5C, sizeof(d));
 	CHECK(x_prepare(0x6));

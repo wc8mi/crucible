@@ -2918,6 +2918,25 @@ run-cpsfast: cpsFastTest cpsFastTestVoice
 	./cpsFastTest
 	./cpsFastTestVoice
 
+# Everything that reads or writes the codeplug, in the open-firmware images and in each bank (settings-store.md 4.1).
+# The "as today" line holds the answers and every flash call on the open-firmware images: the same with the switch off
+CPBANK  := codeplugBankTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(CORE)/net/tftp_iddb.c $(CORE)/codeplug/dmr_iddb.c \
+           $(CORE)/debuglink/debuglink_cpkv.c $(CORE)/ui/theme_pack.c
+CPBANK_FLAGS := -I$(ROOT)/hal -I. -Wshadow -DCONFIG_THEME_PACKS=1 -DCONFIG_NXDN=1
+TESTS   += codeplugBankTest codeplugBankOffTest
+codeplugBankTest: $(CPBANK) $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/net/tftp*.h $(CORE)/storage/*.h) sim/sim_flash.h
+	$(CC) $(CFLAGS) $(CPBANK_FLAGS) -DCONFIG_CODEPLUG_BANKS=1 -o $@ $(CPBANK)
+codeplugBankOffTest: $(CPBANK) $(wildcard $(CORE)/cps/*.h $(CORE)/codeplug/*.h $(CORE)/net/tftp*.h $(CORE)/storage/*.h) sim/sim_flash.h
+	$(CC) $(CFLAGS) $(CPBANK_FLAGS) -DCONFIG_CODEPLUG_BANKS=0 -o $@ $(CPBANK)
+run: run-codeplugBank
+run-codeplugBank: codeplugBankTest codeplugBankOffTest
+	./codeplugBankTest > codeplugBankTest.out || { cat codeplugBankTest.out; exit 1; }
+	./codeplugBankOffTest > codeplugBankOffTest.out || { cat codeplugBankOffTest.out; exit 1; }
+	@tail -2 codeplugBankTest.out; tail -1 codeplugBankOffTest.out
+	@on=$$(grep "^as today" codeplugBankTest.out); off=$$(grep "^as today" codeplugBankOffTest.out); \
+	if [ -z "$$on" ] || [ "$$on" != "$$off" ]; then echo "FAIL: with the banks on: $$on; off: $$off"; exit 1; fi
+.PHONY: run-codeplugBank
+
 # The same with voice prompts: the voice area (area 1, voice-prompts.md 7.1)
 TESTS   += cpsFastTestVoice
 cpsFastTestVoice: cpsFastTest.c $(CPS) $(CPSF) $(CORE)/net/tftp_codeplug.c $(CORE)/voice/voice_area.c $(wildcard $(CORE)/cps/*.h $(CORE)/net/tftp*.h $(CORE)/storage/*.h $(CORE)/voice/voice_area.h)

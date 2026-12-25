@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // codeplug.bin over TFTP (tftp_codeplug.h, docs/spec/tftp.md 3-4).
 //
 // The staging area (hal_flash_map_t.staging_*): sector 0 is the commit record, written only once the whole image is
@@ -108,7 +109,7 @@ static bool staging_ok(void)
 static bool flash_read(uint32_t addr, void *buf, uint32_t len)
 {
 	storage_lock();
-	bool ok = board.flash->read(addr, buf, len);
+	bool ok = storage_codeplug_read(addr, buf, len);
 	storage_unlock();
 	return ok;
 }
@@ -257,6 +258,10 @@ static int open_write(uint32_t tsize, const char **msg)
 	}
 	if (!storage_ready()) {
 		*msg = "the radio's flash isn't writable (foreign settings region?)";
+		return TFTP_FAIL(TFTP_ERR_ACCESS);
+	}
+	if (storage_codeplug_closed(map()->openfw_eeprom, SECTOR)) {
+		*msg = "this radio's codeplug is written by its own sync only";
 		return TFTP_FAIL(TFTP_ERR_ACCESS);
 	}
 	if (!staging_ok()) {
@@ -510,7 +515,9 @@ bool tftp_codeplug_resume(void)
 	uint8_t h[HEADER_LEN];
 	uint32_t crc;
 
-	if (!staging_ok() || !storage_ready() || !flash_read(map()->staging_addr, h, sizeof(h))) {
+	// With a bank in use (storage.h) the record stays until the open-firmware images are in use again
+	if (!staging_ok() || !storage_ready() || storage_codeplug_closed(map()->openfw_eeprom, SECTOR) ||
+	    !flash_read(map()->staging_addr, h, sizeof(h))) {
 		return false;
 	}
 	bool blank = true;

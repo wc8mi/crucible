@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The DMR ID database over TFTP (tftp_iddb.h, docs/spec/tftp.md 5).
 //
 // A database is too big for the staging area (megabytes against 256 KB), and doesn't need it: a broken one only
@@ -128,6 +129,10 @@ int tftp_iddb_begin(const uint8_t *h, const char **msg)
 	memset(&d, 0, sizeof(d));
 	if (map() == NULL || board.flash == NULL || !tftp_iddb_header_ok(h, &end, msg)) {
 		return TFTP_FAIL(TFTP_ERR_OTHER);
+	}
+	if (storage_codeplug_closed(map()->openfw_eeprom, SECTOR)) {
+		*msg = "this radio's codeplug is written by its own sync only";
+		return TFTP_FAIL(TFTP_ERR_ACCESS);
 	}
 	memcpy(d.h, h, sizeof(d.h));
 	parse(h, false, &d.rec, &d.count);
@@ -296,6 +301,10 @@ static int open_write(uint32_t tsize, const char **msg)
 	}
 	if (!storage_ready() || map() == NULL) {
 		*msg = "the radio's flash isn't writable (foreign settings region?)";
+		return TFTP_FAIL(TFTP_ERR_ACCESS);
+	}
+	if (storage_codeplug_closed(map()->openfw_eeprom, SECTOR)) {
+		*msg = "this radio's codeplug is written by its own sync only";
 		return TFTP_FAIL(TFTP_ERR_ACCESS);
 	}
 	if (tsize != 0 && tsize < TFTP_IDDB_HEADER) {

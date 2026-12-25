@@ -178,12 +178,12 @@ static bool have_flash(void)
 
 static bool flash_read(uint32_t addr, void *buf, uint32_t len)
 {
-	return have_flash() && board.flash->read(addr, buf, len);
+	return have_flash() && storage_codeplug_read(addr, buf, len);
 }
 
 static bool flash_write(uint32_t addr, const void *buf, uint32_t len)
 {
-	return storage_write(addr, buf, len);
+	return storage_codeplug_write(addr, buf, len);
 }
 
 static uint16_t le16(const uint8_t *p)
@@ -1279,6 +1279,13 @@ codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
 	    (saved_levels != old && saved_levels != 0u)) {
 		return CODEPLUG_MIGRATE_NONE;
 	}
+#if CONFIG_CODEPLUG_BANKS
+	// The saved count is about the open-firmware images: a bank's codeplug came with its own power bytes. Where the
+	// place isn't known the count is kept, and the next start that knows it converts them
+	if (storage_banks() && storage_place() != STORAGE_PLACE_A) {
+		return storage_place() == STORAGE_PLACE_NONE ? CODEPLUG_MIGRATE_FAILED : CODEPLUG_MIGRATE_NONE;
+	}
+#endif
 	storage_lock();
 	uint8_t *buf = index_settled() ? storage_buffer_acquire() : NULL;
 	bool ok = buf != NULL;
@@ -1294,7 +1301,7 @@ codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
 		uint32_t sec = addr & ~(uint32_t)(STORAGE_SECTOR - 1u);
 		if (!loaded || sec != base) {
 			if (patched) {
-				ok = storage_sector_write(base, buf);
+				ok = storage_codeplug_sector_write(base, buf);
 				changed = changed || ok;
 				patched = false;
 			}
@@ -1319,7 +1326,7 @@ codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
 		}
 	}
 	if (ok && patched) {
-		ok = storage_sector_write(base, buf);
+		ok = storage_codeplug_sector_write(base, buf);
 		changed = changed || ok;
 	}
 	if (buf != NULL) {

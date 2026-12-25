@@ -142,7 +142,7 @@ static bool vfo_record(uint8_t *rec)
 {
 	channel_t ch;
 	uint32_t a = map()->openfw_eeprom + EE_VFO_A;
-	if (!vfo_from_settings(&ch) || !board.flash->read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
+	if (!vfo_from_settings(&ch) || !storage_codeplug_read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
 		return false;
 	}
 	codeplug_openfw_encode(&ch, rec);
@@ -246,15 +246,17 @@ static void read_flash(uint32_t addr, uint16_t len)
 	bool overlay = m != NULL && addr < v + CODEPLUG_OPENFW_CHANNEL_SIZE && addr + len > v && vfo_record(vfo);
 
 	// Check the whole range can be read before the header goes out (a failure later can't be a '-' any more)
-	if (!board.flash->read(addr, c, 1)) {
-		refuse();
-		return;
+	for (uint32_t off = 0; off < len; off += CHUNK) {
+		if (!storage_codeplug_read(addr + off, c, len - off < CHUNK ? len - off : CHUNK)) {
+			refuse();
+			return;
+		}
 	}
 	size_t h = reply_header(c, len);
 	for (uint32_t off = 0; off < len; off += CHUNK) {
 		uint32_t n = len - off < CHUNK ? len - off : CHUNK;
-		if (!board.flash->read(addr + off, c + h, n)) {
-			memset(c + h, 0xFF, n);
+		if (!storage_codeplug_read(addr + off, c + h, n)) {
+			memset(c + h, 0xFF, n);	// read a moment ago: only a fault that comes and goes ends here
 		}
 		if (overlay) {
 			overlay_vfo(addr + off, c + h, n, vfo);
@@ -349,7 +351,8 @@ static bool overlaps(uint32_t a, uint32_t alen, uint32_t b, uint32_t blen)
 }
 
 // A sector the open-firmware CPS may write: inside the EEPROM image or the open-firmware flash image, never one of the
-// radio's own areas; the calibration sector with only its window (sector_cal)
+// radio's own areas; the calibration sector with only its window (sector_cal). With a bank in use (storage.h) the
+// codeplug's sectors are refused: the CPS doesn't know the bank
 static bool writable(uint32_t addr, bool *cal)
 {
 	const hal_flash_map_t *m = map();
@@ -360,6 +363,9 @@ static bool writable(uint32_t addr, bool *cal)
 	if (overlaps(addr, STORAGE_SECTOR, m->settings_addr, m->settings_size) ||
 	    overlaps(addr, STORAGE_SECTOR, m->journal_addr, 2u * STORAGE_SECTOR) ||
 	    overlaps(addr, STORAGE_SECTOR, m->native_addr, m->native_size)) {
+		return false;
+	}
+	if (storage_codeplug_closed(addr, STORAGE_SECTOR)) {
 		return false;
 	}
 	if (m->calibration_size != 0 && overlaps(addr, STORAGE_SECTOR, m->calibration_addr, m->calibration_size)) {
@@ -410,7 +416,7 @@ static void cmd_write(void)
 			return;
 		}
 		sector = storage_buffer_acquire();
-		if (sector == NULL || !board.flash->read(addr, sector, STORAGE_SECTOR)) {
+		if (sector == NULL || !storage_codeplug_read(addr, sector, STORAGE_SECTOR)) {
 			drop_sector();
 			refuse();
 			return;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug settings area (docs/spec/codeplug-settings.md). Reads walk the flash a few bytes at a time (no sector
 // in RAM, and nothing of the area kept between calls); a write applies a batch of sets and removes to the sector in
 // the storage's shared buffer and rewrites it through the journal in one step, so a power cut leaves the old area or
@@ -73,7 +74,7 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
 	uint32_t a;
 	uint16_t hdr;
 	*count = 0;
-	if (!area_addr(&a) || !board.flash->read(a, b, CODEPLUG_KV_HDR)) {
+	if (!area_addr(&a) || !storage_codeplug_read(a, b, CODEPLUG_KV_HDR)) {
 		return CODEPLUG_KV_EMPTY;
 	}
 	codeplug_kv_state_t s = header(b, &hdr, len, crc);
@@ -84,7 +85,7 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
 	uint32_t c = 0, at = 0, entry = 0;
 	while (at < *len) {
 		uint32_t n = *len - at < sizeof(b) ? *len - at : sizeof(b);
-		if (!board.flash->read(*data + at, b, n)) {
+		if (!storage_codeplug_read(*data + at, b, n)) {
 			return CODEPLUG_KV_BAD;
 		}
 		c = storage_crc32(c, b, n);
@@ -94,7 +95,7 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
 		return CODEPLUG_KV_BAD;
 	}
 	while (entry < *len) {	// the entries' framing, a header at a time
-		if (*len - entry < ENTRY_HDR || !board.flash->read(*data + entry, b, ENTRY_HDR) ||
+		if (*len - entry < ENTRY_HDR || !storage_codeplug_read(*data + entry, b, ENTRY_HDR) ||
 		    get16(&b[2]) > *len - entry - ENTRY_HDR) {
 			return CODEPLUG_KV_BAD;
 		}
@@ -142,7 +143,7 @@ static bool walk_data(codeplug_kv_cursor_t *c, uint32_t *data)
 		return true;
 	}
 	uint8_t h[CODEPLUG_KV_HDR];
-	if (!area_addr(&a) || !board.flash->read(a, h, sizeof(h)) || header(h, &hdr, &len, &crc) != CODEPLUG_KV_VALID ||
+	if (!area_addr(&a) || !storage_codeplug_read(a, h, sizeof(h)) || header(h, &hdr, &len, &crc) != CODEPLUG_KV_VALID ||
 	    hdr != c->hdr || len != c->len || crc != c->crc) {
 		return false;
 	}
@@ -155,7 +156,7 @@ static bool seen_flash(uint32_t data, uint32_t from, uint32_t end, uint16_t k)
 {
 	uint8_t e[ENTRY_HDR];
 	for (uint32_t at = from; at < end; at += ENTRY_HDR + get16(&e[2])) {
-		if (!board.flash->read(data + at, e, ENTRY_HDR) || get16(e) == k) {
+		if (!storage_codeplug_read(data + at, e, ENTRY_HDR) || get16(e) == k) {
 			return true;	// a read that fails: skip the entry rather than give a value that may not count
 		}
 	}
@@ -169,7 +170,7 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 	storage_lock();
 	if (!c->done && walk_data(c, &data)) {
 		uint8_t e[ENTRY_HDR];
-		while (found < 0 && c->at < c->len && board.flash->read(data + c->at, e, ENTRY_HDR)) {
+		while (found < 0 && c->at < c->len && storage_codeplug_read(data + c->at, e, ENTRY_HDR)) {
 			uint16_t k = get16(e), n = get16(&e[2]);
 			uint32_t at = c->at;
 			c->at = (uint16_t)(at + ENTRY_HDR + n);
@@ -181,7 +182,7 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 			} else if (seen_flash(data, c->first, at, k)) {
 				continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
 			}
-			if (max != 0 && !board.flash->read(data + at + ENTRY_HDR, buf, n < max ? n : max)) {
+			if (max != 0 && !storage_codeplug_read(data + at + ENTRY_HDR, buf, n < max ? n : max)) {
 				break;
 			}
 			*key = k;
@@ -241,7 +242,9 @@ bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector)
 
 bool codeplug_kv_commit(uint32_t addr, const uint8_t *sector)
 {
-	return codeplug_kv_keep(addr, sector) || storage_sector_write(addr, sector);
+	// Refused first: a sector kept as it is would read as written
+	return !storage_codeplug_closed(addr, STORAGE_SECTOR) &&
+	       (codeplug_kv_keep(addr, sector) || storage_sector_write(addr, sector));
 }
 
 // Whether an entry before the one at end has key k
@@ -383,8 +386,8 @@ bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
 	storage_lock();
 	uint8_t *b = storage_buffer_acquire();
 	bool changed = false;
-	bool ok = b != NULL && board.flash->read(a, b, STORAGE_SECTOR) && edit(b, ops, n, &changed) &&
-		  (!changed || storage_sector_write(a, b));
+	bool ok = b != NULL && storage_codeplug_read(a, b, STORAGE_SECTOR) && edit(b, ops, n, &changed) &&
+		  (!changed || storage_codeplug_sector_write(a, b));
 	if (b != NULL) {
 		storage_buffer_release();
 	}
