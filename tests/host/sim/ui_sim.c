@@ -1159,6 +1159,9 @@ const char *ui_svc_p25_name(uint32_t id)
 
 // Channels the channel editor saved (ui_svc_write_channel): they shadow the built-in ones and fill numbers past 40
 #define SIM_EDITS	8
+#if UI_AIR_CONV
+static bool block_unread;	// "blkunread": a stored channel's P25, NXDN, YSF or M17 block can't be read
+#endif
 static struct {
 	uint16_t number;
 	channel_t ch;
@@ -1210,6 +1213,14 @@ bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t fro
 	(void)from;
 	if (sim_hold())
 		return sim_held;
+	if (ch->tag_unread) {	// as the storage job answers (codeplug_set_channel_tag refuses it)
+		ui_event_t ev;
+		memset(&ev, 0, sizeof ev);
+		ev.kind = UI_EV_SAVE_FAILED;
+		ev.why = TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved");
+		ui_notify(&ev);
+		return true;
+	}
 	channel_t c = *ch;
 	if (c.kind == CODEPLUG_KIND_NONE) {
 		c.kind = c.mode == RADIO_MODE_P25 ? CODEPLUG_KIND_P25 : c.mode == RADIO_MODE_YSF ? CODEPLUG_KIND_YSF :
@@ -1315,7 +1326,7 @@ static bool p25_radio;		// below: the "p25" token
 // A stored P25 channel's block (p25_codeplug.c): the defaults (NAC 293, normal squelch)
 bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out)
 {
-	if (ch->kind != CODEPLUG_KIND_P25)
+	if (ch->kind != CODEPLUG_KIND_P25 || block_unread)
 		return false;
 	out->rx_nac = out->tx_nac = P25_NAC_DEFAULT;
 	out->squelch = P25_SQUELCH_NORMAL;
@@ -1331,7 +1342,7 @@ bool radio_nxdn_fits(void) { return nxdn_radio; }
 // A stored NXDN channel's set-up (nxdn_codeplug.c): 9600 bit/s, RAN 1, unless the editor saved a block
 bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 {
-	if (ch->kind != CODEPLUG_KIND_NXDN)
+	if (ch->kind != CODEPLUG_KIND_NXDN || block_unread)
 		return false;
 	memset(out, 0, sizeof *out);
 	out->conv = (nxdn_conv_t){ .rate9600 = true, .rx_ran = 1, .tx_ran = 1, .squelch = NXDN_SQUELCH_RAN };
@@ -1349,7 +1360,7 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 // A stored M17 channel's block (m17_codeplug.c): CAN 0, BROADCAST, unless the editor saved one
 bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 {
-	if (ch->kind != CODEPLUG_KIND_M17)
+	if (ch->kind != CODEPLUG_KIND_M17 || block_unread)
 		return false;
 	memset(out, 0, sizeof *out);
 	if (sim_air(number) != NULL)
@@ -1403,7 +1414,7 @@ bool radio_ysf_fits(void) { return ysf_radio; }
 // A stored YSF channel's DG-IDs (ysf_codeplug.c): 0 and 0, unless the editor saved a block
 bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out)
 {
-	if (ch->kind != CODEPLUG_KIND_YSF)
+	if (ch->kind != CODEPLUG_KIND_YSF || block_unread)
 		return false;
 	memset(out, 0, sizeof *out);
 	if (sim_air(number) != NULL)
@@ -4325,6 +4336,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	t3_dial_digits[0] = t3_cli_digits[0] = 0;
 #endif
 	n_edits = 0;
+#if UI_AIR_CONV
+	block_unread = false;
+#endif
 	n_ct_edits = 0;
 	sim_names_reset();
 	sim_cp_serial = 0;
@@ -6682,6 +6696,12 @@ static bool run_token(char *t, char *err, size_t len)
 		bcast_rx = true;
 		return true;
 	}
+#if UI_AIR_CONV
+	if (strcmp(t, "blkunread") == 0) {	// no channel's P25, NXDN, YSF or M17 block can be read
+		block_unread = true;
+		return true;
+	}
+#endif
 	if (strcmp(t, "p25") == 0) {		// this radio runs P25
 		p25_radio = true;
 		return true;

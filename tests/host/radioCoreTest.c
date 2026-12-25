@@ -1080,8 +1080,11 @@ cp_got_t codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 	}
 	return stub_bool(true);
 }
+static bool contacts_unread;	// the contact table can't be read
 cp_got_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 {
+	if (contacts_unread)
+		return cp_unread();
 	for (unsigned i = 0; i < sizeof(contacts) / sizeof(contacts[0]); i++) {
 		if (contacts[i].id == id && (contacts[i].type != CONTACT_PRIVATE) == group) {
 			if (out != NULL)
@@ -13182,6 +13185,15 @@ static void test_p25_stored(void)
 	storage_job_poll();
 	CHECK(p25_saved.number == 6 && p25_saved.conv.rx_nac == 0x2B0 && p25_saved.conv.tx_nac == 0x2B1);
 	CHECK(p25_saved.conv.squelch == P25_SQUELCH_SELECTIVE && p25_saved.ch.contact == 3 && p25_saved.ch.dmo);
+	// The contacts can't be read: nothing is saved, instead of a channel that calls talk group 1
+	memset(&p25_saved, 0, sizeof p25_saved);
+	n_ev = 0;
+	contacts_unread = true;
+	CHECK(ui_svc_write_channel(6, &ed, 0));
+	storage_job_poll();
+	contacts_unread = false;
+	CHECK(p25_saved.number == 0 && n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED &&
+	      strcmp(tr_en(last_ev.why), "Couldn't write the codeplug: not saved") == 0);
 	// No stored contact for the talk group: none (talk group 1); automatic talkaround, normal squelch
 	s.tx_dst = 4242;
 	s.rx_tgid = 0;
@@ -15985,6 +15997,15 @@ static void test_nxdn_stored(void)
 	CHECK(nxdn_saved.number == 6 && !nxdn_saved.conv.rate9600 && nxdn_saved.conv.rx_ran == 12 &&
 	      nxdn_saved.conv.tx_ran == 13);
 	CHECK(nxdn_saved.conv.squelch == NXDN_SQUELCH_SELECTIVE && nxdn_saved.ch.contact == 3);
+	// The contacts can't be read: nothing is saved, instead of a channel that calls group 1
+	memset(&nxdn_saved, 0, sizeof nxdn_saved);
+	n_ev = 0;
+	contacts_unread = true;
+	CHECK(ui_svc_write_channel(6, &ed, 0));
+	storage_job_poll();
+	contacts_unread = false;
+	CHECK(nxdn_saved.number == 0 && n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED &&
+	      strcmp(tr_en(last_ev.why), "Couldn't write the codeplug: not saved") == 0);
 	// No stored contact for the group: none (group 1); RAN squelch
 	s.tx_dst = 4242;
 	s.rx_gid = 0;

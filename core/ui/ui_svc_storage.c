@@ -1999,7 +1999,10 @@ static bool p25_save_now(uint16_t number, const channel_t *ch, const p25_conv_t 
 	if (ch != &job_ch)
 		job_ch = *ch;
 #if CONFIG_DMR
-	job_ch.contact = unread_as_none(codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL));
+	cp_got_t contact = codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL);
+	if (cp_is_unread(contact))
+		return false;	// saved without it, the channel would lose its talk target
+	job_ch.contact = cp_good(contact) ? (uint16_t)cp_value(contact) : 0;
 #else
 	job_ch.contact = 0;
 #endif
@@ -2022,7 +2025,10 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 		conv = *given;
 	if (ch != &job_ch)
 		job_ch = *ch;
-	job_ch.contact = unread_as_none(codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL));	// CONFIG_NXDN needs CONFIG_DMR
+	cp_got_t contact = codeplug_contact_find_index(s.tx_dst, !s.unit_call, NULL);	// CONFIG_NXDN needs CONFIG_DMR
+	if (cp_is_unread(contact))
+		return false;	// saved without it, the channel would lose its talk target
+	job_ch.contact = cp_good(contact) ? (uint16_t)cp_value(contact) : 0;
 	return cp_done(nxdn_conv_save(number, &job_ch, &conv));
 }
 #endif
@@ -2104,7 +2110,7 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 static void save_channel_job(void *ctx)
 {
 	(void)ctx;
-	if (!unread_as_absent(codeplug_channel(job.channel, &job_ch))) {
+	if (!cp_good(codeplug_channel(job.channel, &job_ch))) {
 		save_failed(TRN(STORE_ERR_CHANNEL_READ, "Couldn't read the channel: not saved"));
 		return;
 	}
@@ -2237,6 +2243,7 @@ static void write_channel_job(void *ctx)
 #if CONFIG_DMR
 	// Only a write that sets the slot or the contact says why the slot isn't in effect: an override the CPS set on
 	// purpose stays quiet when the user renames the channel. Any channel, not only the one in use
+	// unread: only the note after the save depends on it
 	bool slot_set = !unread_as_absent(codeplug_channel(job.channel, &job_ch)) || job_ch.timeslot != job.now.timeslot ||
 			job_ch.contact != job.now.contact || job_ch.listen_list != job.now.listen_list ||
 			job_ch.mode != job.now.mode;
@@ -2426,13 +2433,13 @@ static bool target_find_one(uint16_t index, const contact_t *c, void *ctx)
 static void save_target_job(void *ctx)
 {
 	(void)ctx;
-	if (!unread_as_absent(codeplug_channel(job.channel, &job_ch))) {
+	if (!cp_good(codeplug_channel(job.channel, &job_ch))) {
 		save_failed(TRN(STORE_ERR_TARGET_CHANNEL_READ, "Couldn't read the channel: for now only"));
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
 	target_find_t f = { .id = job.id, .group = !job.private_call, .ts = job_ch.timeslot == 2 ? 2 : 1 };
-	if (!unread_as_absent(codeplug_contacts_each(target_find_one, &f))) {
+	if (!cp_good(codeplug_contacts_each(target_find_one, &f))) {
 		// A block not read may hold the better contact: write nothing, the target stays for now
 		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;

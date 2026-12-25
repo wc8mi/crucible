@@ -3041,6 +3041,7 @@ static uint16_t ced_src;		// the stored channel it was read from (a copy's sourc
 static ui_air_conv_t ced_air;		// a P25 or NXDN channel's own settings, read once on entry (the list redraws often)
 #if CONFIG_CHANNEL_EDIT
 static ui_air_conv_t ced_air_orig;	// as stored
+static bool ced_air_unread;		// a stored channel's block that couldn't be read: ced_air has the defaults
 #endif
 
 // A P25 or NXDN channel's settings where none are stored: the default NAC both ways; NXDN the radio default's rate and
@@ -3339,6 +3340,7 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 	const radio_view_t *v = ui_view();
 	bool here = ch->kind == CODEPLUG_KIND_NONE && (v->vfo ? number == 0 : v->channel_number == number);
 	(void)here;	// M17 alone (P25, NXDN and YSF off) takes the VFO's settings, not the view's
+	bool read = true;
 	memset(&ced_air, 0, sizeof ced_air);
 #if CONFIG_P25
 	if (ced_is_p25(ch)) {
@@ -3347,7 +3349,7 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 			// The view has the NAC received only: one NAC both ways (any NAC: the default sent)
 			c->rx_nac = v->p25.rx_nac;
 			c->tx_nac = c->rx_nac == P25_NAC_ANY ? P25_NAC_DEFAULT : c->rx_nac;
-		} else if (!p25_conv_params(number, ch, c)) {
+		} else if (!(read = p25_conv_params(number, ch, c))) {
 			ced_air_default(RADIO_MODE_P25);
 		}
 	}
@@ -3360,7 +3362,7 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 			c->rate9600 = (v->nxdn.flags & RADIO_NXDN_9600) != 0;
 			c->rx_ran = v->nxdn.rx_ran;
 			c->tx_ran = v->nxdn.tx_ran;
-		} else if (nxdn_conv_load(number, ch, &cfg)) {
+		} else if ((read = nxdn_conv_load(number, ch, &cfg))) {
 			*c = cfg.conv;
 		} else {
 			ced_air_default(RADIO_MODE_NXDN);
@@ -3379,18 +3381,21 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 			(void)ysf_chan_load(number, ch, &own);
 			c->voice = own.voice;
 			c->narrow = own.narrow;
-		} else if (!ysf_chan_load(number, ch, c)) {
+		} else if (!(read = ysf_chan_load(number, ch, c))) {
 			ced_air_default(RADIO_MODE_YSF);
 		}
 	}
 #endif
 #if CONFIG_M17
 	// A stored channel's own block; the VFO and a plain channel in M17, the VFO's settings
-	if (ced_is_m17(ch) && !m17_chan_load(number, ch, &ced_air.m17))
+	if (ced_is_m17(ch) && !(read = m17_chan_load(number, ch, &ced_air.m17)))
 		ced_air_default(RADIO_MODE_M17);
 #endif
 #if CONFIG_CHANNEL_EDIT
 	ced_air_orig = ced_air;
+	ced_air_unread = !read && number != 0 && ch->kind != CODEPLUG_KIND_NONE;
+#else
+	(void)read;
 #endif
 #else
 	(void)number;
@@ -4039,8 +4044,12 @@ static bool ced_write(uint16_t num, bool as_new)
 	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
 	// settings, a copy its source's tag)
 	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch) || ced_is_ysf(&ced_ch) || ced_is_m17(&ced_ch)) &&
-	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RATE) || ced_air_changed(CE_VOICE)))
+	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RATE) || ced_air_changed(CE_VOICE))) {
+		// The rest of a block that wasn't read is a default: the write is refused, not made over the stored one
+		if (ced_air_unread && ced_ch.kind == ced_orig.kind)
+			ced_ch.tag_unread = true;
 		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
+	}
 #endif
 	return ui_svc_write_channel(num, &ced_ch, ced_src);
 }

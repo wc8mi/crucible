@@ -1253,6 +1253,16 @@ static const flow_t flows[] = {
 	// A contact past 65519 would call group 1: refused in the picker
 	{ "NXDN edit: a group past 65519 refused", "contacts:full chkind:3,nxdn ok 5 ok down down down down down down down down down ok", "5 6 6 4 ok",
 	  "screen=chpick toast=NXDN_IDs_go_up_to_65519", 5, false },
+	// The channel's own block couldn't be read, so what the editor shows is a default: a new NAC or RAN is refused, not
+	// written with defaults for the rest. A change that leaves the block alone is saved
+	{ "stored P25 channel: a new NAC saved", "chkind:3,p25 ok 5 ok down down down", "ok 1 9 up 5 ok long:ok",
+	  "focus=NAC shows=1A5 writes=1", 7, true },
+	{ "stored P25 channel, block unread: a new NAC refused", "chkind:3,p25 blkunread ok 5 ok down down down",
+	  "ok 1 9 up 5 ok long:ok", "writes=0 toast=Couldn't_write_the_codeplug:_not_saved", 7, false },
+	{ "stored NXDN channel, block unread: a new RAN refused", "chkind:3,nxdn blkunread ok 5 ok down down down",
+	  "ok 1 7 ok long:ok", "writes=0 toast=Couldn't_write_the_codeplug:_not_saved", 5, false },
+	{ "stored P25 channel, block unread: another talkgroup saved", "chkind:3,p25 blkunread ok 5 ok down down down down down down down down",
+	  "ok down ok long:ok", "screen=channel shows=TG_91_World writes=1", 4, true },
 	{ "stored P25 channel: Mode steps back to P25", "chkind:3,p25 ok 5 ok down down", "ok ok ok long:ok",
 	  "focus=Mode shows=P25 shows=NAC toast=No_changes_to_save", 4, false },
 	{ "stored P25 channel made DMR: a change", "chkind:3,p25 ok 5 ok down down ok ok", "back",
