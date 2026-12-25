@@ -14,6 +14,7 @@
 #define nand_sectors_replace	FN(replace_)
 #define nand_sectors_erase	FN(erase_)
 #define nand_sectors_get_stats	FN(get_stats_)
+#define nand_sectors_settled	FN(settled_)
 #include LAYER_SOURCE
 #include "nandLayer.h"
 
@@ -42,6 +43,11 @@ static bool l_read(uint32_t addr, void *buf, uint32_t len) { return nand_sectors
 static bool l_write(uint32_t addr, const void *buf, uint32_t len) { return nand_sectors_write(&ram.ns, addr, buf, len); }
 static bool l_replace(uint32_t addr, const void *buf) { return nand_sectors_replace(&ram.ns, addr, buf); }
 static bool l_erase(uint32_t addr) { return nand_sectors_erase(&ram.ns, addr); }
+#ifdef LAYER_RELEASED
+static bool l_settled(void) { return true; }
+#else
+static bool l_settled(void) { return nand_sectors_settled(&ram.ns); }
+#endif
 static void l_stats(nand_sectors_stats_t *out) { nand_sectors_get_stats(&ram.ns, out); }
 static void l_save(void) { kept = ram; }
 static void l_restore(void) { ram = kept; }
@@ -49,5 +55,5 @@ static void l_restore(void) { ram = kept; }
 #define STR2(x)	#x
 #define STR(x)	STR2(x)
 const nand_layer_t LAYER_ID = {
-	STR(LAYER_ID), l_mount, l_read, l_write, l_replace, l_erase, l_stats, l_save, l_restore,
+	STR(LAYER_ID), l_mount, l_read, l_write, l_replace, l_erase, l_settled, l_stats, l_save, l_restore,
 };

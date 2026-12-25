@@ -112,18 +112,23 @@ typedef struct {
 
 // Scan the region and rebuild the map: every block's spare areas, then the data of each sector's current record
 // (a record torn by a power cut is set aside and the one before it used). What the last session's writes may have left
-// unfinished is written again before any block is erased; after a session without writes nothing is. False if the geometry is unusable, or if any block holds data the layer didn't write (its first or last
-// page programmed, readable and without the layer's spare area): then nothing at all is programmed or erased, and
-// the stats say which block
+// unfinished is written again before any block is erased; after a session without writes nothing is. From then on every
+// sector reads the same at each later start until it is written again. If no block could be written for that, the mount
+// is true and reads work, but every write, replace and erase returns false until a later mount can.
+// False if the geometry is unusable, or if any block holds data the layer didn't write (its first or last page
+// programmed, readable and without the layer's spare area): then nothing at all is programmed or erased, and the stats
+// say which block
 bool nand_sectors_mount(nand_sectors_t *ns);
 // CRC-32 (IEEE 802.3, reflected) of len bytes over crc, and of len bytes of 0xFF: the tags' data CRC, shared with
 // nand_blocks. Start from ~0u and invert the result
 uint32_t nand_sectors_crc(uint32_t crc, const void *buf, uint32_t len);
 uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len);
 uint32_t nand_sectors_size(const nand_sectors_t *ns);
+// Did the mount finish the start step (nand-sectors.md 7)? hal_flash_t.settled
+bool nand_sectors_settled(const nand_sectors_t *ns);
 bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t len);
 // NOR semantics: only erased bits may be programmed (a byte may go from 1 to 0 bits, never back). A write that would
-// set a 0 bit to 1 is refused whole (false, nothing written). Writing what is already there is a no-op. Each sector
+// set a 0 bit to 1 is refused whole (false, nothing written). Writing what is already there writes nothing. Each sector
 // the range touches is rewritten as a whole: a power cut leaves it old or new, never a mix, and no other sector moves
 bool nand_sectors_write(nand_sectors_t *ns, uint32_t addr, const void *buf, uint32_t len);
 // Replace the whole sector at addr (aligned) with 4 KB of any content, in one record: a power cut leaves the old or the

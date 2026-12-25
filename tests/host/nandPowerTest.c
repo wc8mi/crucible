@@ -59,6 +59,7 @@ static flash_t nand, kept;
 static weak_t weak[MAX_WEAK];
 static unsigned weaks;
 static uint32_t ops, cut_at, cuts, programs, erases, violations;
+static bool stuck;		// the chip takes no program and no erase, without a failure of its own
 static bool off, worn_program[MAX_BLOCKS], worn_erase[MAX_BLOCKS];
 static uint32_t bad_marks;
 static bool saving, tight;	// tight: a run at the known limit (last_block, last_seal)
@@ -170,7 +171,8 @@ static nand_result_t sim_program(void *ctx, uint32_t page, uint32_t src, const n
 	static uint8_t buf[RAW];
 	bool torn;
 	uint32_t b = page / ppb();
-	if (page >= dev.blocks * ppb() || (src != NAND_SECTORS_NO_PAGE && nand.err[src]) || !begin(&torn)) {
+	if (page >= dev.blocks * ppb() || (src != NAND_SECTORS_NO_PAGE && nand.err[src]) || stuck ||
+	    !begin(&torn)) {
 		return NAND_ERROR;
 	}
 	if (src != NAND_SECTORS_NO_PAGE) {
@@ -203,7 +205,7 @@ static nand_result_t sim_erase(void *ctx, uint16_t b)
 {
 	bool torn;
 	uint32_t first = b * ppb();
-	if (b >= dev.blocks || !begin(&torn)) {
+	if (b >= dev.blocks || stuck || !begin(&torn)) {
 		return NAND_ERROR;
 	}
 	erases++;
@@ -243,7 +245,7 @@ static void sim_mark_bad(void *ctx, uint16_t b)
 {
 	bool torn;
 	uint32_t page = b * ppb();
-	if (!begin(&torn)) {
+	if (stuck || !begin(&torn)) {
 		return;
 	}
 	bad_marks++;
@@ -534,7 +536,7 @@ static void count(tally_t *t, outcome_t o)
 
 static void report(const tally_t *t, const char *set)
 {
-	printf("  %-44s %-12s %7u runs, %u wrong", t->name, set, (unsigned)t->runs, (unsigned)wrong(t));
+	printf("  %-46s %-12s %7u runs, %u wrong", t->name, set, (unsigned)t->runs, (unsigned)wrong(t));
 	for (unsigned o = 1; o < OUTCOMES; o++) {
 		if (t->by[o] != 0) {
 			printf("; %s %u", outcome_name[o], (unsigned)t->by[o]);
@@ -791,7 +793,7 @@ static void aimed(const region_t *g, uint32_t seed, unsigned gone, unsigned plac
 		put_back();
 	}
 	if (two.runs == 0) {
-		printf("  %-44s no save works, all data readable\n", name);
+		printf("  %-46s no save works, all data readable\n", name);
 		CHECK(gone != 0 && kept_whole());
 		return;
 	}
@@ -800,7 +802,7 @@ static void aimed(const region_t *g, uint32_t seed, unsigned gone, unsigned plac
 		report(&three, "3 cuts, part");
 	}
 	if (refused != 0) {
-		printf("  %-44s in %u of these the next save was refused, all data readable\n", name, (unsigned)refused);
+		printf("  %-46s in %u of these the next save was refused, all data readable\n", name, (unsigned)refused);
 	}
 }
 
@@ -1030,10 +1032,115 @@ static void versions(const region_t *g, uint32_t seed, uint32_t rounds)
 		cut.runs -= gap;
 		report(&cut, "sample");
 		if (gap != 0) {
-			printf("  %-44s %u more runs: the released layer had no block left to save to, all data readable\n",
+			printf("  %-46s %u more runs: the released layer had no block left to save to, all data readable\n",
 			       cut.name, (unsigned)gap);
 		}
 	}
+}
+
+// --- What a finished start read stays ---
+
+// The first of steps[0..n) that make the model what the region holds now. False if none do
+static bool follow(const step_t *steps, unsigned n)
+{
+	unsigned done = 0;
+	while (!matches()) {
+		if (done == n) {
+			return false;
+		}
+		step_model(&steps[done++]);
+	}
+	return true;
+}
+
+// The promise to the layer's callers (nand-sectors.md 7): once a start has finished its start step, every sector reads
+// at all later starts what it read at that one, until it is written again. A save is cut at each of its operations, with
+// each reading at the next start, and nothing is saved afterwards: only starts, each with new readings of the cut pages.
+// In every other run the next start is cut too. In every third the chip takes nothing at one start: that start can't
+// finish. It must read old or new, refuse saves, and call nothing saved that a later start then reads differently
+static void promise(const region_t *g, op_t op, uint32_t seed, unsigned rounds)
+{
+	char name[64];
+	snprintf(name, sizeof(name), "%s, only starts, %s", op_name[op], g->name);
+	tally_t t = { .name = name }, held = { .name = name };
+	step_t steps[2];
+	uint32_t n_ops;
+	unsigned n = set_up(g, op, seed, steps, &n_ops);
+	for (uint32_t i = 0; n != 0 && i < n_ops * DRAWS * rounds; i++) {
+		static uint8_t b[SECTOR];
+		put_back();
+		violations = 0;
+		cut_at = ops + 1u + i / DRAWS % n_ops;
+		save(&steps[0]);
+		power_on((draw_t)(i % DRAWS));
+		outcome_t o = GOOD;
+		bool sure = false;		// the region said that it holds this content
+		if (i % 3 == 0) {
+			uint32_t at = steps[0].s * SECTOR;
+			step_t other = { DO_REPLACE, (uint16_t)((steps[0].s + 1u) % sectors), rnd() };
+			stuck = true;
+			o = !start() ? NO_START : !follow(steps, n) ? MIXED : step_layer(&other) ? WRONG_ORDER : GOOD;
+			// Saving what is there already: a yes means that it stays
+			CHECK(layer->read(at, b, SECTOR));
+			sure = blank(b, SECTOR) ? layer->erase(at) : layer->replace(at, b);
+			stuck = false;
+			CHECK(layer != &layer_tree || layer->settled() == sure);
+			if (!sure) {
+				memcpy(model, model_kept, sectors * SECTOR);
+			}
+			power_on((draw_t)(rnd() % DRAWS));
+		}
+		for (bool cut = i % 2 == 0; o == GOOD; cut = false) {
+			cut_at = cut ? ops + 1u + rnd() % 8u : 0;
+			bool ok = start();
+			if (!off) {
+				o = ok ? GOOD : NO_START;
+				break;
+			}
+			power_on((draw_t)(rnd() % DRAWS));
+		}
+		cut_at = 0;
+		CHECK(layer->settled());
+		if (o == GOOD && !follow(steps, sure ? 0 : n)) {
+			o = sure ? CHANGED : MIXED;
+		}
+		for (unsigned k = 0; k < 6 && o == GOOD; k++) {
+			power_on((draw_t)(rnd() % DRAWS));
+			o = !start() ? NO_START : !matches() ? CHANGED : GOOD;
+			CHECK(layer->settled());
+		}
+		count(i % 3 == 0 ? &held : &t, o == GOOD && violations != 0 ? WRONG_ORDER : o);
+	}
+	report(&t, "6 starts");
+	report(&held, "1 can't write");
+}
+
+// No block to write to: every erase fails, so the first start after a cut save retires each free block it tries. The
+// region reads old or new, says that it isn't settled and refuses every save, at this start and at the later ones
+static void no_free_block(const region_t *g, uint32_t seed)
+{
+	step_t steps[2];
+	uint32_t n_ops, unsettled = 0;
+	unsigned n = set_up(g, OP_REPLACE, seed, steps, &n_ops);
+	CHECK(layer->settled());
+	for (unsigned d = 0; n != 0 && d < DRAWS * DRAWS; d++) {
+		put_back();
+		cut_at = ops + n_ops;		// the second page: the first one names the sector
+		save(&steps[0]);
+		for (uint32_t b = 0; b < g->blocks; b++) {
+			worn_erase[b] = true;
+		}
+		for (unsigned k = 0; k < 3; k++) {
+			step_t other = { DO_REPLACE, (uint16_t)((steps[0].s + 1u) % sectors), rnd() };
+			power_on((draw_t)(k == 0 ? d % DRAWS : k == 1 ? d / DRAWS : rnd() % DRAWS));
+			CHECK(start() && follow(steps, n));
+			CHECK(!layer->settled() && !step_layer(&other));
+			unsettled += !layer->settled();
+			memcpy(model, model_kept, sectors * SECTOR);
+		}
+		memset(worn_erase, 0, sizeof(worn_erase));
+	}
+	printf("  no free block, %s: %u starts not settled, old or new read, no save\n", g->name, (unsigned)unsettled);
 }
 
 // --- A start with nothing to do ---
@@ -1138,6 +1245,22 @@ int main(int argc, char **argv)
 		versions(&small, 10000, 60 * n);
 		versions(&spare3, 11000, 60 * n);
 		versions(&radio, 11500, 2 * n);
+	}
+	if (all || strcmp(part, "promise") == 0) {
+		const op_t cut_ops[] = { OP_EDIT, OP_REPLACE, OP_ERASE, OP_GC, OP_LEVEL };
+		for (unsigned i = 0; i < 5; i++) {
+			unsigned rounds = i < 3 ? 12 : 1;	// collection and leveling have many more operations
+			promise(&small, cut_ops[i], 14000 + i, rounds * (scale == 0 ? 1 : 10 * scale));
+			promise(&spare3, cut_ops[i], 14100 + i, rounds * (scale == 0 ? 1 : 10 * scale));
+			if (i < 3) {
+				promise(&radio, cut_ops[i], 14200 + i, scale == 0 ? 3 : 12 * scale);
+			}
+		}
+	}
+	if ((all || strcmp(part, "promise") == 0) && layer == &layer_tree) {
+		no_free_block(&small, 14300);
+		no_free_block(&spare3, 14400);
+		no_free_block(&radio, 14500);
 	}
 	if (all || strcmp(part, "quiet") == 0) {
 		quiet_start(&small, 12000);

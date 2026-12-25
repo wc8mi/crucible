@@ -1104,6 +1104,11 @@ uint32_t nand_sectors_size(const nand_sectors_t *ns)
 	return (uint32_t)ns->sectors * NAND_SECTORS_SECTOR;
 }
 
+bool nand_sectors_settled(const nand_sectors_t *ns)
+{
+	return ns->mounted && !ns->unsettled;
+}
+
 // --- Read, write, erase ---
 
 static bool range_ok(const nand_sectors_t *ns, uint32_t addr, uint32_t len)
@@ -1196,7 +1201,7 @@ static bool write_sector(nand_sectors_t *ns, uint16_t s, uint32_t off, const uin
 		}
 	}
 	if (!changed) {
-		return true;
+		return !ns->unsettled;		// a later start may read it differently: not saved
 	}
 	for (unsigned attempt = 0; attempt < ATTEMPTS; attempt++) {
 		if (!room(ns, 2, true)) {
@@ -1262,7 +1267,7 @@ bool nand_sectors_erase(nand_sectors_t *ns, uint32_t addr)
 	}
 	uint16_t s = (uint16_t)(addr / NAND_SECTORS_SECTOR);
 	if (!is_data(ns->map[s])) {
-		return true;			// erased already
+		return !ns->unsettled;		// erased already
 	}
 	busy(ns);
 	meta_t m[2];

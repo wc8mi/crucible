@@ -382,6 +382,11 @@ static uint32_t fl_jedec(void)
 	return (uint32_t)(id >> 8) << 16 | (id & 0xFFu);
 }
 
+static bool fl_settled(void)
+{
+	return nand_sectors_settled(&layer);
+}
+
 hal_flash_t nand_store_flash = {
 	.init = fl_init,
 	.size = 0,
@@ -394,6 +399,7 @@ hal_flash_t nand_store_flash = {
 	.sync = fl_sync,
 #endif
 	.jedec = fl_jedec,
+	.settled = fl_settled,
 };
 
 bool nand_store_mount(void)

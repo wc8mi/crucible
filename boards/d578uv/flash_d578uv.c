@@ -157,6 +157,11 @@ static bool syn(void)
 	return ok;
 }
 
+static bool settled(void)
+{
+	return nand_sectors_settled(&layer);
+}
+
 hal_flash_t d578uv_flash = {
 	.init = init,
 	.size = 0,
@@ -166,6 +171,7 @@ hal_flash_t d578uv_flash = {
 	.erase = er,
 	.replace = rep,
 	.sync = syn,
+	.settled = settled,
 	.map = &map,
 };
 

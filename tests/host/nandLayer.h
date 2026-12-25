@@ -19,6 +19,7 @@ typedef struct {
 	bool (*write)(uint32_t addr, const void *buf, uint32_t len);
 	bool (*replace)(uint32_t addr, const void *buf);
 	bool (*erase)(uint32_t addr);
+	bool (*settled)(void);		// the released layer has no such answer: true
 	void (*stats)(nand_sectors_stats_t *out);
 	void (*save)(void);		// keep the layer's RAM, and put it back: a test repeats one operation many times
 	void (*restore)(void);
