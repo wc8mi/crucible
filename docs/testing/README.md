@@ -134,8 +134,8 @@ RFOUNDRY_HIL_DELETE_MESSAGE=1 python3 -m pytest tests/hil/test_ui.py -v -rs -k d
 RFOUNDRY_HIL_FACTORY_RESET=1 python3 -m pytest tests/hil/test_ui.py -v -rs -k factory --allow-reboot   # erases all settings
 ```
 
-Factory reset puts every setting back to its default (brightness, privacy keys, radio settings, the channel position)
-and erases the native area; the codeplug and calibration stay. Note the settings before running it.
+Factory reset puts every setting back to its default (brightness, privacy keys, radio settings, the channel position).
+The codeplug and calibration stay. Note the settings before running it.
 
 ## 3. Hardware in the loop, on air (opt-in)
 

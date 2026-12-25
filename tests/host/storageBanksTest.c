@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// The reserved start of the native area (core/storage/storage.h): what a factory reset leaves there, and with
-// CONFIG_CODEPLUG_BANKS the banks' own journal. Built with the switch on and off; both print a checksum of every flash
-// call a radio on the open-firmware images makes, and the Makefile compares the two
+// The two codeplug banks in the reserved start of the native area (core/storage/storage.h) and their own journal. Built
+// with CONFIG_CODEPLUG_BANKS on and off; both print a checksum of every flash call a radio on the open-firmware images
+// makes, and the Makefile compares the two
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +34,9 @@ void storage_quick_unlock(void) {}
 	.calibration_addr = CAL, .calibration_size = 0x200u, \
 	.native_addr = NATIVE, .native_size = (native_bytes) }
 static const hal_flash_map_t map = MAP(STORAGE_NATIVE_PLAN + 0x4000u);
+#if CONFIG_CODEPLUG_BANKS
 static const hal_flash_map_t map_exact = MAP(STORAGE_NATIVE_PLAN);
+#endif
 
 // The simulated flash behind a checksum of each call and its data
 static uint32_t trace, calls;
@@ -52,12 +54,20 @@ static bool note(uint8_t op, uint32_t addr, uint32_t len, const void *data, bool
 	return ok;
 }
 static bool t_init(void) { return true; }
+static uint32_t reads, bad_read;	// read calls, and which of them fails (from 1; 0: none)
+static uint32_t weak_at;		// a write there is cut (SIM_WEAK), 0 = none
 static bool t_read(uint32_t a, void *b, uint32_t n)
 {
-	bool ok = sim_flash.read(a, b, n);
+	bool ok = ++reads != bad_read && sim_flash.read(a, b, n);
 	return note(1, a, n, ok ? b : NULL, ok);
 }
-static bool t_write(uint32_t a, const void *b, uint32_t n) { return note(2, a, n, b, sim_flash.write(a, b, n)); }
+static bool t_write(uint32_t a, const void *b, uint32_t n)
+{
+	if (weak_at != 0 && a == weak_at) {
+		sim_flash_fault(SIM_WEAK, 0);
+	}
+	return note(2, a, n, b, sim_flash.write(a, b, n));
+}
 static bool t_erase(uint32_t a) { return note(3, a, 0, NULL, sim_flash.erase(a)); }
 static hal_flash_t flash = { .init = t_init, .erase_size = SECTOR, .read = t_read, .write = t_write, .erase = t_erase };
 const board_t board = { .name = "test", .flash = &flash };
@@ -77,6 +87,7 @@ static void fill(uint8_t *b, uint8_t seed, uint32_t n)
 	}
 }
 
+#if CONFIG_CODEPLUG_BANKS
 static uint8_t was[FLASH_SIZE];
 static void keep(void) { memcpy(was, sim_flash_data, FLASH_SIZE); }
 // Whether the flash outside of len bytes at addr is as at keep()
@@ -85,62 +96,9 @@ static bool same_but(uint32_t addr, uint32_t len)
 	return memcmp(was, sim_flash_data, addr) == 0 &&
 	       memcmp(&was[addr + len], &sim_flash_data[addr + len], FLASH_SIZE - addr - len) == 0;
 }
+#endif
 
 // --- both builds ---
-
-static void put_native(uint32_t at, uint32_t word)
-{
-	CHECK(sim_flash.write(at, &word, 4));
-}
-
-// A factory reset looks for the native codeplug behind the reserved part, and nothing in front of it counts: also not
-// a decision record whose first word looks like the native header
-static void test_reset(void)
-{
-	const uint32_t at = NATIVE + STORAGE_NATIVE_PLAN;
-	uint32_t steps = 0;
-
-	create(&map);
-	CHECK(storage_init());
-	fill(&sim_flash_data[NATIVE], 9, STORAGE_NATIVE_PLAN);
-	memset(&sim_flash_data[NATIVE], 0xFF, 4);
-	put_native(NATIVE, STORAGE_NATIVE_MAGIC);
-	keep();
-	CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK && same_but(0, 0));
-	sim_flash_data[at + 0x1000u] = 0x5A;		// another firmware's
-	keep();
-	CHECK(storage_native_erase() == STORAGE_NATIVE_FOREIGN && same_but(0, 0));
-	put_native(at, STORAGE_NATIVE_MAGIC);
-	sim_flash_data[at + 0x3000u] = 0x5A;
-	keep();
-	// A cut at each erase, and the reset again
-	for (uint32_t cut = 0; cut < 20; cut++) {
-		memcpy(sim_flash_data, was, FLASH_SIZE);
-		if (cut == 0) {
-			sim_flash_cut_next();
-		} else {
-			sim_flash_cut_after(cut);
-		}
-		storage_native_t r = storage_native_erase();
-		CHECK(same_but(at, 0x4000u));
-		if (r == STORAGE_NATIVE_ERASED) {
-			steps = cut;
-			break;
-		}
-		sim_flash_power_on();
-		CHECK(storage_init());
-		CHECK(storage_native_erase() != STORAGE_NATIVE_FAILED && same_but(at, 0x4000u));
-	}
-	sim_flash_power_on();
-	CHECK(steps == 3);
-	CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK && same_but(at, 0x4000u));
-	// An area with the reserved part only
-	create(&map_exact);
-	CHECK(storage_init());
-	put_native(NATIVE, STORAGE_NATIVE_MAGIC);
-	keep();
-	CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK && same_but(0, 0));
-}
 
 #define SAVES 3
 // base may be in the bank in use: then the save names the address its codeplug has in the open-firmware images
@@ -195,6 +153,60 @@ static void test_as_today(void)
 	CHECK(storage_init());
 	CHECK(sim_flash_violations() == 0);
 	printf("as today: %u flash calls, checksum %08x\n", (unsigned)calls, (unsigned)trace);
+}
+
+// The boot of a radio, up to its housekeeping task: from then on a save may give up an entry that three starts failed on
+static void boot_a(void)
+{
+	(void)storage_init();
+	storage_job_poll();
+}
+
+// A chosen limit, not an oversight: on the open-firmware images a sector that can't be read at three starts gives the
+// entry up at the next save, and when the sector reads again its record is half new, half old. A sector that never reads
+// again must not refuse every save for good there. The banks' journal does it the other way (test_target_unreadable)
+static void test_a_gives_up(void)
+{
+	static uint8_t img[SECTOR], old[2 * SECTOR], e[64], new2[2 * SECTOR];
+	static const uint32_t base = 0x3000u;
+	storage_stats_t st;
+
+	for (unsigned c = 0; c < 4; c++) {
+		bool whole = c >= 2;
+		unsigned starts = 2 + c % 2;		// 2: not given up
+		create(&map);
+		boot_a();
+		fill(sim_flash_data, 1, 0x10000u);
+		fill(img, 70, SECTOR);
+		memset(e, 0x5A, sizeof(e));
+		memcpy(old, &sim_flash_data[base], sizeof(old));
+		memcpy(new2, old, sizeof(old));
+		memcpy(&new2[whole ? 0 : SECTOR - 32u], whole ? img : e, whole ? SECTOR : sizeof(e));
+		sim_flash_draw(SIM_READ_OLD, 1);
+		if (whole) {
+			sim_flash_cut_after(SECTOR + 26u);	// J0 and J1 are written, the target isn't erased yet
+		} else {
+			weak_at = J0 + 24u + sizeof(e) + 4u;	// the first sector is done, the second's copy not bound
+		}
+		CHECK(!save(whole ? 0 : 2, base, img, e));
+		weak_at = 0;
+		sim_flash_fault(SIM_NO_FAULT, 0);
+		sim_flash_power_on();
+		sim_flash_bad_read(base + (whole ? 0 : SECTOR), SECTOR);
+		for (unsigned i = 0; i < starts; i++) {
+			boot_a();
+			CHECK(storage_pending());
+		}
+		CHECK(save(1, 0x7000u, img, e) == (starts == 3));
+		storage_get_stats(&st);
+		CHECK(st.pending == (starts != 3));
+		sim_flash_bad_read(0, 0);
+		boot_a();
+		CHECK(!storage_pending() && (memcmp(&sim_flash_data[base], new2, sizeof(new2)) == 0) == (starts != 3) &&
+		      memcmp(&sim_flash_data[base], old, sizeof(old)) != 0);
+		CHECK(save(2, 0x7000u, img, e));
+	}
+	CHECK(sim_flash_violations() == 0);
 }
 
 #if CONFIG_CODEPLUG_BANKS
@@ -274,11 +286,7 @@ static void test_mount(void)
 	      !save(1, BANK_Q, img_n, edit) && !save(1, CAL, img_n, edit) && !storage_write(0, NULL, 0));
 	CHECK(storage_start(STORAGE_PLACE_NONE) && storage_place() == STORAGE_PLACE_NONE);
 	CHECK(!save(1, 0x5000u, img_n, edit) && !save(1, BANK_P, img_n, edit));
-	// A factory reset needs no journal
-	CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK);
 	CHECK(same_but(0, 0) && sim_flash_units() == u);
-	put_native(NATIVE + STORAGE_NATIVE_PLAN, STORAGE_NATIVE_MAGIC);
-	CHECK(storage_native_erase() == STORAGE_NATIVE_ERASED && same_but(0, 0));
 	// The entry of the open-firmware images waits while a bank is used, byte for byte, and is finished there later
 	CHECK(start(STORAGE_PLACE_Q) && !storage_pending());
 	CHECK(save(2, BANK_Q, img_n, edit) && start(STORAGE_PLACE_Q) && save(0, BANK_Q + 0x4000u, img_n, edit));
@@ -573,6 +581,185 @@ static void test_other_bank(void)
 	CHECK(start(STORAGE_PLACE_Q) && holds(CAL, cal) && rest_same(CAL));
 }
 
+// A start on a bank, up to the housekeeping task. fail_read: which read of its replay fails (from 1; 0: none)
+static bool boot_bank(storage_place_t p, uint32_t fail_read)
+{
+	bool ok = storage_mount();
+	reads = 0;
+	bad_read = fail_read;
+	ok = storage_start(p) && ok;
+	bad_read = 0;
+	storage_job_poll();
+	return ok;
+}
+
+// After a fault is gone: the edit at base is whole, old or new, the next edit works and the next start keeps it
+static bool whole_again(storage_place_t p, unsigned kind, uint32_t base, const uint8_t w[2 * SECTOR])
+{
+	static uint8_t w2[2 * SECTOR];
+	uint32_t next = bank_of(p) + 0x7000u;
+	bool good = boot_bank(p, 0) && !storage_pending() && (holds(base, w) || !changed(base)) && rest_same(base);
+	keep();
+	wanted(2, next, w2);
+	good = good && save(2, next, img_n, edit) && boot_bank(p, 0) && holds(next, w2) && rest_same(next);
+	return good && save(kind, base, img_n, edit) && boot_bank(p, 0) && holds(base, w);
+}
+
+// The other way than on the open-firmware images (test_a_gives_up): a sector of a bank that can't be read is never a
+// failed start. The entry stays, edits are refused, and once the sector reads again the edit is finished
+static void test_target_unreadable(void)
+{
+	static const uint32_t gone[] = { BANK_P, BANK_P + SECTOR, PJ0, PJ0 + SECTOR };
+	uint8_t w[2 * SECTOR];
+	storage_stats_t st;
+
+	storage_get_stats(&st);
+	uint32_t dropped = st.dropped;
+	for (unsigned c = 0; c < 8; c++) {
+		uint32_t bad = gone[c / 2];
+		bool whole = c % 2 != 0;
+		if (whole && bad == BANK_P + SECTOR) {
+			continue;			// not a sector of that save
+		}
+		setup();
+		keep();
+		wanted(whole ? 0 : 2, BANK_P, w);
+		CHECK(boot_bank(STORAGE_PLACE_P, 0));
+		sim_flash_draw(SIM_READ_OLD, 1);
+		if (whole) {
+			sim_flash_cut_after(SECTOR + 26u);
+		} else {
+			weak_at = PJ0 + 24u + 64u + (bad == BANK_P ? 0 : 4u);
+		}
+		CHECK(!save(whole ? 0 : 2, BANK_P, img_n, edit));
+		weak_at = 0;
+		sim_flash_fault(SIM_NO_FAULT, 0);
+		sim_flash_power_on();
+		if (!whole && bad == BANK_P) {
+			// The mark is needed too: without it the entry hasn't touched its sectors and is dropped
+			CHECK(sim_flash.write(PJ0 + 16u, "", 1));
+		}
+		sim_flash_bad_read(bad, SECTOR);
+		static uint8_t held[FLASH_SIZE];
+		memcpy(held, sim_flash_data, FLASH_SIZE);
+		for (unsigned i = 0; i < 5; i++) {
+			CHECK(boot_bank(STORAGE_PLACE_P, 0) && storage_pending());
+			memcpy(held, sim_flash_data, PJ0 + SECTOR);	// a start may bind the copy
+			CHECK(!save(0, BANK_P + 4u * SECTOR, img_n, edit) && !save(1, CAL, img_n, edit) && storage_pending());
+			// Nothing erased or counted for it. J1 may be made again, for a copy that wasn't bound yet
+			CHECK(memcmp(held, sim_flash_data, PJ0 + SECTOR) == 0 &&
+			      memcmp(&held[BANK_P], &sim_flash_data[BANK_P], FLASH_SIZE - BANK_P) == 0);
+			CHECK(sim_flash_data[PJ0 + 21u] == 0xFF);
+		}
+		storage_get_stats(&st);
+		CHECK(st.dropped == dropped);
+		sim_flash_bad_read(0, 0);
+		// Gone within the same session: this save finishes the entry
+		if (c % 4 < 2) {
+			CHECK(save(1, BANK_P + 0x9000u, img_n, edit) && !storage_pending() && holds(BANK_P, w));
+			keep();
+		}
+		CHECK(whole_again(STORAGE_PLACE_P, whole ? 0 : 2, BANK_P, w) && holds(BANK_P, w));
+	}
+
+	// The save was whole but for the retirement, and J1 holds something else by now: the sector itself is the only copy
+	setup();
+	CHECK(boot_bank(STORAGE_PLACE_P, 0));
+	wanted(0, BANK_P, w);
+	sim_flash_draw(SIM_READ_OLD, 1);
+	weak_at = PJ0 + 4u;
+	(void)save(0, BANK_P, img_n, edit);
+	weak_at = 0;
+	sim_flash_fault(SIM_NO_FAULT, 0);
+	sim_flash_power_on();
+	sim_flash_sure();
+	sim_flash_data[PJ0 + SECTOR + 7u] ^= 1u;
+	sim_flash_bad_read(BANK_P, SECTOR);
+	for (unsigned i = 0; i < 4; i++) {
+		CHECK(boot_bank(STORAGE_PLACE_P, 0) && !save(1, BANK_P + 0x5000u, img_n, edit) && storage_pending());
+		CHECK(sim_flash_data[PJ0 + 21u] == 0xFF);
+	}
+	sim_flash_bad_read(0, 0);
+	CHECK(boot_bank(STORAGE_PLACE_P, 0) && !storage_pending() && memcmp(&sim_flash_data[BANK_P], w, SECTOR) == 0);
+	CHECK(save(1, BANK_P + 0x5000u, img_n, edit) && boot_bank(STORAGE_PLACE_P, 0));
+
+	// A sector that can't be written still counts, also with failed reads at the starts between
+	setup();
+	keep();
+	CHECK(boot_bank(STORAGE_PLACE_Q, 0));
+	sim_flash_cut_after(2u * SECTOR);		// the target is half programmed
+	CHECK(!save(0, BANK_Q, img_n, edit));
+	sim_flash_power_on();
+	sim_flash_bad_range(BANK_Q, SECTOR);
+	for (unsigned i = 0; i < 3; i++) {
+		CHECK(boot_bank(STORAGE_PLACE_Q, 0));
+		if (i == 2) {			// the third failed start: still not given up for a failed read
+			sim_flash_bad_read(BANK_Q, SECTOR);
+			CHECK(!save(1, BANK_Q + 0x5000u, img_n, edit) && storage_pending());
+			sim_flash_bad_read(0, 0);
+		}
+		CHECK(!save(1, BANK_Q + 0x5000u, img_n, edit) == (i < 2));
+		if (i < 2) {
+			sim_flash_bad_read(BANK_Q, SECTOR);
+			CHECK(boot_bank(STORAGE_PLACE_Q, 0) && !save(1, BANK_Q + 0x5000u, img_n, edit));
+			sim_flash_bad_read(0, 0);
+		}
+	}
+	storage_get_stats(&st);
+	CHECK(st.dropped == dropped + 1u && !storage_pending());
+	sim_flash_bad_range(0, 0);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// A cut at each step of an edit in a bank, then one failed read at three starts, each read of the replay in turn, and an
+// edit after them. It is refused while the entry is pending, and the first edit is whole at the first good start
+static void test_read_errors(void)
+{
+	uint8_t w[2 * SECTOR];
+	unsigned n = 0, bad = 0;
+
+	for (unsigned kind = 0; kind < SAVES; kind++) {
+		bool done = false;
+		for (uint32_t i = 0; !done && i < 200; i++) {
+			bool more = true;
+			for (uint32_t k = 1; more; k += k < 6 ? 1 : 5) {
+				storage_place_t p = k % 2 != 0 ? STORAGE_PLACE_P : STORAGE_PLACE_Q;
+				uint32_t base = bank_of(p) + 0x3000u;
+				setup();
+				sim_flash_sure();
+				keep();
+				wanted(kind, base, w);
+				CHECK(boot_bank(p, 0));
+				sim_flash_draw(k % SIM_DRAWS, i + k);
+				sim_flash_fault(SIM_WEAK, i);
+				done = save(kind, base, img_n, edit);
+				sim_flash_fault(SIM_NO_FAULT, 0);
+				sim_flash_power_on();
+				bool good = true;
+				for (unsigned b = 0; b < 3; b++) {
+					good = boot_bank(p, k) && good;
+					more = b == 0 ? reads >= k : more;
+				}
+				good = good && sim_flash_data[PJ0 + 21u] != 0;	// none of them counted
+				if (storage_pending()) {
+					reads = 0;
+					bad_read = k;
+					good = !save(1, bank_of(p) + 0x9000u, img_n, edit) && good;
+					bad_read = 0;
+				}
+				good = good && whole_again(p, kind, base, w);
+				n++;
+				if (!good && bad++ < 5) {
+					printf("FAIL kind %u: cut at %u, read %u fails\n", kind, (unsigned)i, (unsigned)k);
+				}
+			}
+		}
+	}
+	printf("failed reads: %u runs, %u wrong\n", n, bad);
+	failures += bad != 0;
+	CHECK(n > 300 && sim_flash_violations() == 0);
+}
+
 // A foreign region is claimed as today; the banks' journal isn't part of it
 static void test_claim(void)
 {
@@ -646,8 +833,8 @@ static void test_no_banks(void)
 
 int main(void)
 {
-	test_reset();
 	test_as_today();
+	test_a_gives_up();
 #if CONFIG_CODEPLUG_BANKS
 	test_mount();
 	test_guard();
@@ -655,6 +842,8 @@ int main(void)
 	test_write();
 	test_cuts();
 	test_other_bank();
+	test_target_unreadable();
+	test_read_errors();
 	test_claim();
 	test_no_banks();
 #endif

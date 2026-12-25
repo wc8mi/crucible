@@ -8179,11 +8179,6 @@ msgid "Reset: the settings couldn't be saved"
 msgstr "Restablecer: no se guardaron los ajustes"
 
 #: core/ui/ui_svc_storage.c
-msgctxt "STORE_ERR_RESET_ERASE"
-msgid "Reset: native area couldn't be erased"
-msgstr "Restablecer: no se borró el área nativa"
-
-#: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_KEYS_NOT_SAVED"
 msgid "Couldn't save the keys: for now only"
 msgstr "Error al guardar las claves: solo por ahora"

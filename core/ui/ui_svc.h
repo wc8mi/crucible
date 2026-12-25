@@ -497,9 +497,9 @@ void ui_svc_emergency_poll(void);
 void ui_svc_aprs_msg_poll(void);
 // The emergency screen was acknowledged: the received alert is dismissed (weak no-op without dmr-ext)
 void ui_svc_emergency_dismiss(void);
-// The settings back to their defaults and the native codeplug area emptied (never the open-firmware codeplug or the
-// calibration: those would need a second, explicit confirmation), then the radio restarts. Done by the housekeeping
-// task, not the UI's; false if it can't be started (no flash, or a save still going on)
+// The settings back to their defaults (never a codeplug or the calibration: those would need a second, explicit
+// confirmation), then the radio restarts. Done by the housekeeping task, not the UI's; false if it can't be started (no
+// flash, or a save still going on)
 bool ui_svc_factory_reset(void);
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 bool ui_svc_aes_migration_required(void);

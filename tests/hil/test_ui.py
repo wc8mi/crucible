@@ -886,10 +886,10 @@ def test_delete_message(home, request, pytestconfig):
 @pytest.mark.reboot
 @pytest.mark.factory_reset
 @skip_if(os.environ.get("RFOUNDRY_HIL_FACTORY_RESET") != "1", "opt_in",
-         "erases the settings and the native area: set RFOUNDRY_HIL_FACTORY_RESET=1 (and --allow-reboot)")
+         "erases the settings: set RFOUNDRY_HIL_FACTORY_RESET=1 (and --allow-reboot)")
 def test_factory_reset(home):
-    """Settings > Advanced > Factory reset > Yes: the settings go back to their defaults, the native area is erased
-    (never the codeplug or calibration), and the radio restarts. The channel position survives only as the default."""
+    """Settings > Advanced > Factory reset > Yes: the settings go back to their defaults (never the codeplug
+    or calibration), and the radio restarts. The channel position survives only as the default."""
     r = home
     r.version()     # known before the restart: reconnect() checks a radio on another port against it
     zones = r.core().get("zone_count")

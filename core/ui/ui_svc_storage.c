@@ -2462,10 +2462,9 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 }
 #endif
 
-// Factory reset: the settings back to the defaults (saved at once), the native area emptied when it holds our data
-// or nothing (storage_native_erase leaves another firmware's data alone), then a restart so every task starts from
-// the defaults. Never the open-firmware codeplug, the calibration, or the settings ring and journal as raw flash (the
-// defaults go in as a new record, through the foreign region guard)
+// Factory reset: the settings back to the defaults (saved at once), then a restart so every task starts from the
+// defaults. It writes a new record into the settings ring and touches nothing else on the flash: not a codeplug, its
+// journal, the choice between codeplugs or the calibration
 static void factory_reset_job(void *ctx)
 {
 	(void)ctx;
@@ -2479,15 +2478,8 @@ static void factory_reset_job(void *ctx)
 	board_rx_ext_set(false);
 	settings_end(hal_millis());
 	codeplug_accept(false);
-	bool saved = settings_flush();
-	// A detour's hold saves nothing (settings_flush false): no erase then, never half a reset
-	storage_native_t n = settings_held() ? STORAGE_NATIVE_FAILED : storage_native_erase();
-	if (!saved && storage_ready()) {
+	if (!settings_flush() && storage_ready()) {	// also while a detour's hold saves nothing
 		save_failed(TRN(STORE_ERR_RESET_SETTINGS, "Reset: the settings couldn't be saved"));
-		return;
-	}
-	if (n == STORAGE_NATIVE_FAILED && storage_ready()) {
-		save_failed(TRN(STORE_ERR_RESET_ERASE, "Reset: native area couldn't be erased"));
 		return;
 	}
 	if (board.system != NULL && board.system->reboot != NULL) {
