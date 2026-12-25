@@ -2784,6 +2784,25 @@ run: run-dstarcp
 run-dstarcp: dstarCodeplugTest
 	./dstarCodeplugTest
 .PHONY: run-dstarcp
+
+# What a PTT press sends when a flash read fails: the radio core with every mode on the real codeplug code. Today's
+# faults are expected failures (unreadPttTest.c)
+TESTS   += unreadPttTest
+UNREADP := $(filter-out radioCoreTest.c sim/codeplug_copy_stub.c %/radio_dstar_mem.c m17BenchStub.c %.a $(CORE)/ui/ui_svc_% \
+           $(CORE)/input/keyassign.c $(CORE)/debuglink/%,$(sort $(RCM17) $(RCDSTAR) $(RCP25T) $(CPTAG) \
+           $(P25CP) $(NXDNCP) $(YSFCP) $(M17CP) $(DSTARCP)))
+
+unreadPttTest: unreadPttTest.c $(UNREADP) out/c2/libc2fxp.a $(wildcard $(CORE)/*/*.h) sim/sim_flash.h sim/dmr_sim_modem.h
+	$(CC) $(CFLAGS) -O1 $(CORE_HAL) -I. -I$(C2)/include -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_YSF_VW=1 \
+		-DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -DCONFIG_AIR_RAW=1 -DCONFIG_SATELLITE_TLE=1 \
+		-o $@ unreadPttTest.c $(UNREADP) out/c2/libc2fxp.a -lm
+
+run: run-unreadptt
+run-unreadptt: unreadPttTest
+	./unreadPttTest
+.PHONY: run-unreadptt
+
 # Zone editing (core/codeplug/zone_edit.c) on the real codeplug over a simulated flash: add, move, remove, copy,
 # rename, delete, a new channel added in one step, the limits
 ZEDIT   := $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/codeplug/zone_settle.c $(CPEDIT) \
