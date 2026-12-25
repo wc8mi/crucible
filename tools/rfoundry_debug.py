@@ -91,11 +91,9 @@ import collections
 import contextlib
 import json
 import os
-import signal
 import socket
 import struct
 import sys
-import threading
 import time
 import zlib
 
@@ -704,45 +702,6 @@ class _AdmittedPort:
             setattr(self._port, name, value)
 
 
-class _MicOver:
-    """One open microphone over (DebugLink.mic_over): its bounds, and burst(), the one thing a caller can do"""
-
-    def __init__(self, link, wrapper, raw, proof, until):
-        self._link, self.wrapper, self.raw, self.proof, self.until = link, wrapper, raw, proof, until
-        self.listed = proof.get("txlim"), proof.get("n"), proof.get("hz")
-        self.left = link.MIC_BURSTS
-        self.revoked = None
-        self.started = False
-
-    def burst(self):
-        """One burst of the pattern, drained to the line. Anything that stops it part way, an interruption included,
-        revokes the over."""
-        link = self._link
-        if link._mic is not self:
-            raise DebugLinkError("the microphone over is closed")
-        try:
-            if not (self.revoked or self.started):     # set once: a later change is someone else's, and refused
-                self.started = True
-                self.raw.write_timeout = link.MIC_WRITE_TIMEOUT_S
-                self.raw.baudrate = link.MIC_BAUD
-            left = self.deadline() - time.monotonic()
-            if not self.revoked and 0 < left < self.raw.write_timeout:
-                self.raw.write_timeout = left           # a write that blocks gives up at the deadline too
-            sent = link.s.write(link.MIC_BURST)
-            if sent != len(link.MIC_BURST):
-                raise DebugLinkError(f"the microphone burst was cut short: {sent} of {len(link.MIC_BURST)} bytes")
-            link.s.flush()                      # drained: the burst is on the line, then the gap
-            if time.monotonic() > self.deadline():
-                raise DebugLinkError("the microphone burst ran past its deadline")
-        except BaseException as e:
-            self.revoked = self.revoked or str(e) or type(e).__name__
-            raise
-
-    def deadline(self):
-        """The earliest of the timed PTT's end and every send cutoff around this moment (bounded, exchange_until)"""
-        return _least(self.until, self._link._until, self._link.exchange_until)
-
-
 class DebugLink:
     """One open debug link. All methods raise DebugLinkError on an error status or a time-out.
 
@@ -879,10 +838,8 @@ class DebugLink:
         """Why this write must not go out now, or None. The one rule for acquisition, refresh, handback and reading
         only (the class docstring); the port asks it for every write, so a request, a hold, a forward and a raw write
         all pass here. A writer's hold is made fresh first (acquire), so no frame, raw bytes included, goes out on a
-        hold the radio let go of. While a microphone over is open (mic_over) only its burst goes out."""
+        hold the radio let go of."""
         d = bytes(data)
-        if self._mic is not None:
-            return self._mic_refusal(d)
         frames = scan_frames(d)
         one = len(frames) == 1 and frames[0][:2] == (0, len(d))     # exactly one complete frame, nothing else
         cmd, payload = (frames[0][2], frames[0][3]) if one else (None, b"")
@@ -1097,172 +1054,6 @@ class DebugLink:
             self._diag_malformed = ()
 
     _diag_malformed = ()                # the start-of-frame kinds the open diagnostic_raw() allows
-
-    # ── the microphone cable pattern ──
-    # One over of a tone on the cable's host-to-radio line, which some radios couple into the microphone input. These
-    # are the only raw bytes that go to a keyed radio, and every bound is fixed here, not chosen by the caller
-    MIC_BAUD = 6000                     # 0x55 at this rate is a 3 kHz square
-    MIC_BURST = b"\x55" * 120           # 0.2 s of it, the one write an open over admits
-    MIC_BURSTS = 8                      # bursts per over: the byte budget
-    MIC_BURST_S = 0.2                   # one burst, and the gap after it
-    MIC_KEY_UP_S = 0.8                  # the over is on air and the voice stream runs before the first burst
-    MIC_OVER_S = MIC_KEY_UP_S + 2 * MIC_BURSTS * MIC_BURST_S + 0.3     # the timed PTT: no burst may run past it
-    MIC_WRITE_TIMEOUT_S = 1.0
-    _mic = None                         # the open over (mic_over), or None
-
-    def mic_eligibility(self):
-        """Why the microphone pattern must not be used on this link, read from the radio now: (kind, reason), or None.
-        kind "not_built": not a dedicated test image (CONFIG_TX_LIMIT_TEST). That image starts blocked, so a restart
-        while the line carries the pattern cannot leave the radio free to transmit; no other image is used. kind
-        "state": this link, the radio's identity or the run's exact transmit list is not confirmed."""
-        if not self.gated or self.air or self.read_only:
-            return "state", "the microphone pattern is for a gated, writing link of a run, on a cable"
-        if self.local_serial() is None:
-            return "state", "the microphone pattern goes only to a local serial device"
-        self._check_proof(force=True)
-        proof = self._proof
-        if not (self.secured and proof):
-            return "state", ("the microphone pattern needs the run's transmit list confirmed "
-                             f"({self.proof_lost or 'no list in force'})")
-        if proof.get("test") is not True:
-            return "not_built", "the microphone pattern needs a dedicated test image (CONFIG_TX_LIMIT_TEST)"
-        hz = proof.get("hz")
-        if proof.get("txlim") != "list" or not hz or len(hz) != proof.get("n"):
-            return "state", "the microphone pattern needs the run's transmit list confirmed (no exact list in force)"
-        return None
-
-    @contextlib.contextmanager
-    def mic_over(self):
-        """One timed over, with or without the microphone pattern on the serial line. Needs what mic_eligibility() asks,
-        read now. Keys with the firmware's own PTT time-out (the run's TX guard judges that request like any other) and
-        yields a _MicOver, whose burst() is the only way to write: no port is handed out. While the over is open the
-        port admits that one burst, MIC_BURSTS times, before the earliest of the timed PTT and any enclosing send
-        cutoff, and nothing else. A wrong write, a short, failed or interrupted one, an interrupting signal, the end of
-        the time, a lost proof or another port revokes the over. Leaving the block, however it is left, restores the
-        port's settings, proves the PTT released and reads the identity, the image, the list and the uptime again. An
-        over that was revoked or that this cannot confirm is not a measurement: the link's grant is taken back and this
-        raises."""
-        if self._mic is not None:
-            raise DebugLinkError("a microphone over is already open")
-        no = self.mic_eligibility()
-        if no:
-            raise DebugLinkError(no[1])
-        wrapper, proof = self.local_serial(), self._proof
-        raw = object.__getattribute__(wrapper, "_port")
-        baud, write_timeout = raw.baudrate, raw.write_timeout
-        until = time.monotonic() + self.MIC_OVER_S          # from before the request: never later than the radio's own
-        over = _MicOver(self, wrapper, raw, proof, until)
-        interrupted = None
-        try:
-            with self._revoke_on_signal(over):
-                self.ptt(True, int(self.MIC_OVER_S * 1000))
-                self._mic = over
-                yield over
-        except BaseException as e:
-            interrupted = e
-            raise
-        finally:
-            self._mic = None
-            why = over.revoked or (interrupted is not None and (str(interrupted) or type(interrupted).__name__))
-            try:
-                self._mic_end(over, baud, write_timeout, why)
-            except DebugLinkError:
-                if interrupted is None:     # the caller's own exception, when there is one, is the one that goes on
-                    raise
-
-    @contextlib.contextmanager
-    def _revoke_on_signal(self, over):
-        """An interrupting signal revokes the over before its handler runs, so an interruption the caller catches inside
-        the over still ends it. Only signals with a Python handler are hooked (SIGINT, and a test timeout's SIGALRM),
-        and only the main thread receives them."""
-        old = {}
-
-        def interrupt(signum, frame):
-            over.revoked = over.revoked or f"interrupted ({signal.Signals(signum).name})"
-            old[signum](signum, frame)
-
-        try:
-            if threading.current_thread() is threading.main_thread():
-                for name in ("SIGINT", "SIGTERM", "SIGALRM"):
-                    signum = getattr(signal, name, None)
-                    if signum is not None and callable(signal.getsignal(signum)):
-                        old[signum] = signal.getsignal(signum)
-                        signal.signal(signum, interrupt)
-            yield
-        finally:
-            for signum, handler in old.items():
-                signal.signal(signum, handler)
-
-    def _mic_refusal(self, d):
-        """Why a write must not go out while a microphone over is open; None spends one burst of its budget. A refusal
-        revokes the over: nothing more of it goes out."""
-        m = self._mic
-        proof = self._proof
-        why = m.revoked
-        if why:
-            pass
-        elif d != self.MIC_BURST:
-            why = "a write that is not the microphone burst"
-        elif m.left <= 0:
-            why = f"the over's {self.MIC_BURSTS} bursts are spent"
-        elif self._cleanup or time.monotonic() + self.MIC_BURST_S > m.deadline():
-            why = "the burst would run past the timed PTT or an enclosing send cutoff"
-        elif (self.read_only or not (self.gated and self.secured) or proof is not m.proof or self._identity_lost
-              or (proof.get("txlim"), proof.get("n"), proof.get("hz")) != m.listed):
-            why = f"the confirmed transmit list no longer stands ({self.proof_lost or self._identity_lost})"
-        elif self.s is not m.wrapper or object.__getattribute__(self.s, "_port") is not m.raw:
-            why = "the link's port changed"
-        elif m.raw.baudrate != self.MIC_BAUD:
-            why = f"the port is not at {self.MIC_BAUD} baud"
-        if why is None:
-            m.left -= 1
-            return None
-        m.revoked = why
-        return f"microphone pattern not sent: {why}"
-
-    def _mic_end(self, over, baud, write_timeout, why):
-        """The port's settings back, the debug link answering again, the PTT proven released and the over's proof read
-        again. why: the over was revoked or left by an exception. DebugLinkError, with the grant taken back, when the
-        over is not a measurement; an interruption of this cleanup takes the grant back too."""
-        errors = [why] if why else []
-        done = False
-        try:
-            for name, value in (("baudrate", baud), ("write_timeout", write_timeout)):
-                try:
-                    setattr(over.raw, name, value)
-                except (OSError, ValueError) as e:
-                    errors.append(f"{name} not restored: {e}")
-            with self.cleanup():
-                # A read first: a reply lost just after the odd-baud bytes must not count against the release's identity read
-                for _ in range(10):
-                    try:
-                        self.s.reset_input_buffer()
-                        self.buf.clear()
-                        self.ping()
-                        break
-                    except (DebugLinkError, OSError):
-                        time.sleep(0.2)
-                try:
-                    self.ptt_release(tries=20)
-                except (DebugLinkError, OSError, struct.error) as e:
-                    errors.append(f"PTT release not proven: {e}")
-                # A restart drops the list and the key, so the release above proves nothing about the over itself
-                if not errors:
-                    try:
-                        self._check_proof(force=True)
-                    except (DebugLinkError, OSError, ValueError, struct.error) as e:
-                        errors.append(f"the transmit list could not be read again: {e}")
-                    else:
-                        if not (self.secured and self._proof is over.proof):
-                            errors.append(self.proof_lost or "the confirmed transmit list no longer stands")
-            done = True
-        finally:
-            if errors or not done:
-                self.secure(False)
-                self.proof_lost = ("the microphone over is not a valid measurement: "
-                                   + ("; ".join(errors) or "its cleanup was interrupted"))
-        if errors:
-            raise DebugLinkError(self.proof_lost)
 
     def _diag_frame_kind(self, d):
         """Which allowed malformed kind a write is, exactly, or None: the checks that make it harmless are in here."""

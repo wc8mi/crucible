@@ -411,10 +411,6 @@ the tail and leaves the group whole. A host reads a reply that ends with `trunca
 last line, `txlim.last_hz`, is there whole; a reply that ends before it, or with a last line that has no newline (a transport
 that lost the end), is no evidence.
 
-One host use needs this image and no other: the programming cable microphone pattern ([tests/hil/README.md](../../tests/hil/README.md)).
-The radio takes no debug link request while the serial line carries the pattern, so the host cannot see a restart until the over
-ends. The block at start is what keeps a restarted radio from transmitting in that time.
-
 A host that finds `txlim.test=1` compares the list exactly with what it set (an equal count of other frequencies is a
 mismatch), refuses a reply whose `txlim.hz` is not the `txlim.n` numbers it counts or that lacks the line on an image it
 saw with it, and takes a proof made on this image as lost when another answers. A run that started on this image does not
