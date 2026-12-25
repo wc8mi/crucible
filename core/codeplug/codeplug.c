@@ -1782,7 +1782,8 @@ typedef struct {
 static cp_put_t put_zone_key(const zone_key_t *k)
 {
 	uint8_t v[2] = { (uint8_t)k->value, (uint8_t)(k->value >> 8) };
-	return !k->write ? cp_put(CP_DONE) : k->value != 0 ? codeplug_kv_set(k->key, v, sizeof(v)) : codeplug_kv_remove(k->key);
+	return !k->write ? cp_put(CP_DONE) : k->value != 0 ? codeplug_kv_set(k->key, v, sizeof(v)) :
+	    codeplug_kv_remove(k->key);
 }
 
 // Every read of it done here. old: the stored record, NULL for a new zone
@@ -1839,7 +1840,8 @@ cp_put_t codeplug_set_zone(uint16_t index, const zone_t *z)
 	storage_lock();
 	cp_put_t p = materialize();
 	if (cp_done(p)) {
-		look_at_banks();	// members_ok asks for the banks of the stored members too; before the count, it can index again
+		// members_ok asks for the banks of the stored members too; before the count, it can index again
+		look_at_banks();
 		cp_got_t known = codeplug_zones_known();
 		p = !cp_good(known) ? cp_put(CP_UNREAD) : index > zone_count ? cp_put(CP_REFUSED) : members_ok(index, z, old);
 	}

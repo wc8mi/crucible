@@ -1583,7 +1583,8 @@ static uint8_t contact_masks_slot(const channel_t *ch)
 {
 	contact_t c;
 	uint16_t talk;
-	if (ch->mode != RADIO_MODE_DMR || (talk = unread_as_none(codeplug_channel_talk_contact(ch))) == 0 || !unread_as_absent(codeplug_contact(talk, &c)))
+	if (ch->mode != RADIO_MODE_DMR || (talk = unread_as_none(codeplug_channel_talk_contact(ch))) == 0 ||
+	    !unread_as_absent(codeplug_contact(talk, &c)))
 		return 0;
 	return c.timeslot != 0 && c.timeslot != (ch->timeslot == 2 ? 2 : 1) ? c.timeslot : 0;
 }
@@ -1663,7 +1664,8 @@ void ui_svc_next_aes_key(channel_t *c)
 		if (rank > current && rank < best) {
 			codeplug_system_t sys;
 			uint8_t block[CODEPLUG_SYS_HDR];
-			if (unread_as_no_length(codeplug_system(hdr[0], &sys, block, 0)) >= 0 && sys.type == CODEPLUG_SYSTYPE_DMR_AES)
+			if (unread_as_no_length(codeplug_system(hdr[0], &sys, block, 0)) >= 0 &&
+			    sys.type == CODEPLUG_SYSTYPE_DMR_AES)
 				best = rank;
 		}
 	}
@@ -2657,7 +2659,8 @@ static void name_job(void *ctx)
 #endif
 	} else {
 		// Both lines are written: the other one as it is stored
-		ok = !cp_is_unread(codeplug_boot_text(l1, l2)) && cp_done(codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
+		ok = !cp_is_unread(codeplug_boot_text(l1, l2)) &&
+		    cp_done(codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
 					    job.channel == UI_NAME_BOOT2 ? job.name : l2));
 	}
 	if (!ok)

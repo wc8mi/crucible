@@ -456,7 +456,8 @@ cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
 		put = codeplug_flash_read(a, b, STORAGE_SECTOR) ? edit(b, ops, n, &changed) : cp_put(CP_UNREAD);
 		if (cp_done(put) && changed) {
 			if (storage_sector_write(a, b)) {
-				kv_serial++;	// the radio core takes the new values when it sees it move: no codeplug reload
+				// the radio core takes the new values when it sees it move: no codeplug reload
+				kv_serial++;
 			} else {
 				codeplug_save_failed();
 				put = cp_put(CP_NOT_SAVED);

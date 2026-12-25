@@ -103,7 +103,8 @@ static zone_edit_result_t number_free(uint16_t number)
 static zone_edit_result_t load(uint16_t zone)
 {
 	if (!codeplug_settled()) {
-		return ZONE_EDIT_FAILED;	// an earlier save; or the numbers may mean other zones now than the caller saw
+		// an earlier save; or the numbers may mean other zones now than the caller saw
+		return ZONE_EDIT_FAILED;
 	}
 	cp_got_t n = codeplug_zones_known();
 	if (cp_good(n)) {
@@ -367,7 +368,8 @@ zone_edit_result_t zone_edit_delete(uint16_t zone)
 	const bool settled = codeplug_settled();	// as in load
 	cp_got_t n = codeplug_zones_known();
 	const bool noted = settled && cp_good(n) && zone < cp_value(n) && codeplug_zones_stored();
-	zone_edit_result_t r = !settled ? ZONE_EDIT_FAILED : noted ? ZONE_EDIT_OK : cp_is_unread(n) ? ZONE_EDIT_UNREAD : ZONE_EDIT_NO_ZONE;
+	zone_edit_result_t r = !settled ? ZONE_EDIT_FAILED : noted ? ZONE_EDIT_OK :
+	    cp_is_unread(n) ? ZONE_EDIT_UNREAD : ZONE_EDIT_NO_ZONE;
 	if (r == ZONE_EDIT_OK && settings_held()) {
 		r = ZONE_EDIT_FAILED;	// a detour holds the settings: the saved indexes couldn't move with the zones
 	}

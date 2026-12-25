@@ -9,7 +9,8 @@
 #include "storage/storage.h"
 
 #define TAG_VALUE_MAX	CODEPLUG_TAG_VALUE_MAX
-#define TAG_PARAMS_MAX	(TAG_VALUE_MAX - CODEPLUG_TAG_HEAD_MAX)	// the longest parameter block this firmware writes (it reads and keeps any length)
+// The longest parameter block this firmware writes (it reads and keeps any length)
+#define TAG_PARAMS_MAX	(TAG_VALUE_MAX - CODEPLUG_TAG_HEAD_MAX)
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static void wr16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
@@ -87,7 +88,8 @@ cp_got_t codeplug_tag_params(uint16_t number, const channel_t *ch, uint8_t *buf,
 }
 
 // A whole value into v: its length, 0 when it can't be stored
-static uint16_t build(uint8_t v[TAG_VALUE_MAX], const char *name, const codeplug_tag_t *t, const uint8_t *params, uint16_t len)
+static uint16_t build(uint8_t v[TAG_VALUE_MAX], const char *name, const codeplug_tag_t *t, const uint8_t *params,
+		      uint16_t len)
 {
 	if (t->kind == 0u || t->kind == 0xFFu || len > TAG_PARAMS_MAX) {
 		return 0;
@@ -366,7 +368,8 @@ cp_put_t codeplug_tag_plan(codeplug_tag_plan_t *p, uint16_t number, const channe
 			p->act = CODEPLUG_TAG_P_WRITE;
 			flags = t.flags;
 		} else if (len != 0) {
-			codeplug_tag_t n = { .kind = ch->kind, .system = ch->system, .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
+			codeplug_tag_t n = { .kind = ch->kind, .system = ch->system,
+					     .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
 			p->len = build(p->v, ch->name, &n, params, len);
 			p->act = CODEPLUG_TAG_P_WRITE;
 		} else if (stored && (old_name == NULL || ours)) {

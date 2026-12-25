@@ -53,7 +53,8 @@ CP_CHECK cp_put_t codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n,
 
 // A record key (docs/spec/codeplug-settings.md 3.2, 4) as codeplug_keys_store does a scalar: the first len bytes of the
 // key are set to now when they differ from was. DONE when the caller may go on and set now as the radio's own: the
-// key was written, or couldn't be and the codeplug holds none. Any other answer when the key is present, or can't be read, and wasn't updated
+// key was written, or couldn't be and the codeplug holds none. Any other answer when the key is present, or can't be
+// read, and wasn't updated
 CP_CHECK cp_put_t codeplug_keys_store_record(uint16_t key, const void *was, const void *now, uint16_t len);
 
 // As codeplug_keys_store_record, for a record that has no copy in settings_t (the signaling tone chains): the codeplug

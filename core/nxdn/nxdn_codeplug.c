@@ -92,7 +92,8 @@ static void talk_target(const channel_t *ch, uint16_t *target, bool *unit)
 {
 	contact_t c;
 #if CONFIG_DMR
-	uint16_t idx = (uint16_t)unread_as_none(codeplug_channel_talk_contact(ch));	// the contact, else the RX group list's first group
+	// the contact, else the RX group list's first group
+	uint16_t idx = (uint16_t)unread_as_none(codeplug_channel_talk_contact(ch));
 #else
 	uint16_t idx = ch->contact;
 #endif
