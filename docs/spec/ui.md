@@ -977,7 +977,7 @@ as one LZ4 block (`core/ui/fonts/spleen_packed.inc`) and draws them from RAM. It
 | Decoder | `core/cps/cps_lz4.c`, which the codeplug tools' protocol already uses |
 | Check | the block must decode to exactly the expected length, and a 32-bit sum of the result must match |
 | Damaged block | the three fonts get the shapes of the 5x8 font, which is never packed, in their own cells. Text stays readable, the layout stays the same, and the radio starts and takes an update |
-| Time | about 270,000 instructions, so 2 to 4 ms at 168 MHz (an estimate from an emulated Cortex-M4, not measured on a radio), and about 120 B of stack |
+| Time | about 270,000 instructions, so about 4 to 8 ms at 72 MHz (an estimate from an emulated Cortex-M4, not measured on a radio), and about 120 B of stack |
 | Not packed | the 5x8 font, the index tables, the 16x32 font, the anti-aliased fonts and the Chinese glyphs |
 | Making the block | `python3 tools/fontpack.py` after a change to a font; `--check` (in `tools/ci.sh`) fails if the block is out of date |
 | Tests | `tests/host/fontPackedTest.c`: every glyph, every single-bit fault of the block, a block cut short. `make -C tests/host ui-packed-compare` draws every gallery screen with both kinds of font and compares the files; `UI_LANG=es` does it in a language |
