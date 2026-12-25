@@ -26,6 +26,7 @@ typedef enum {
 	ZONE_EDIT_EDGE,		// a move past the first or last position
 	ZONE_EDIT_NO_NAME,	// an empty name
 	ZONE_EDIT_NO_FREE,	// no free channel number
+	ZONE_EDIT_UNREAD,	// something the edit depends on can't be read: nothing changed
 } zone_edit_result_t;
 
 // --- A zone_t in RAM ---
@@ -48,8 +49,9 @@ zone_edit_result_t zone_edit_insert(uint16_t zone, uint16_t pos, uint16_t channe
 zone_edit_result_t zone_edit_remove(uint16_t zone, uint16_t pos);
 zone_edit_result_t zone_edit_move(uint16_t zone, uint16_t pos, int dir);
 // Write ch at channel number (a free one, codeplug_free_channel) and insert it at pos in the zone. Checked before
-// anything is written, so a refusal leaves no channel behind
-zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch);
+// anything is written, so a refusal leaves no channel behind. from: the channel ch is a copy of (a channel of a kind
+// takes its tag, channel-modes.md 2.4), 0 for none
+zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch, uint16_t from);
 // A new zone with the same channels, named zone_copy_name of it. *index: where it landed
 zone_edit_result_t zone_edit_copy(uint16_t zone, uint16_t *index);
 zone_edit_result_t zone_edit_rename(uint16_t zone, const char *name);

@@ -128,9 +128,15 @@ static uint8_t accept;	// codeplug_accept_t: the owner's "Use anyway", which tur
 
 // Open-firmware codeplug index
 static uint8_t used[CH_MAX / 8];	// bit set = channel record passed the checks
-// Bit per bank where a read failed at the index (its in-use bitmap, or a record it marks): which of its channels exist
-// isn't known, so until an index reads it nothing writes that bitmap (it would clear their bits) or a free slot there
-static uint8_t banks_unread;
+// What the index couldn't read. Each part has a mark of its own, is read again at the next use that depends on it, and
+// comes back without a restart (look_again). Until then a write that depends on it is refused
+static uint8_t banks_unread;	// bit per bank whose in-use bitmap wasn't read: which of its channels exist isn't known
+static bool zones_unread;	// the zone layout byte or in-use bitmap
+static cp_got_t keyring;	// another editor's keyring (below), UNREAD until its place was read
+// The evidence that couldn't be read: how many records it may hold, and the first failed read, which is tried again
+static uint16_t ev_unread;
+static uint32_t ev_at;
+static uint8_t ev_len;
 
 // The Open25 web editor's AES keyring (docs/spec/channel-modes.md 2.5): a 16 byte header at EEPROM 0x7C00, the
 // magic "DVAES1" and two NULs, slot count 4, entry size 96, CRC-32 of bytes 0-11 at 12. Our layout leaves 0x7C00 unused
@@ -181,9 +187,11 @@ static bool flash_read(uint32_t addr, void *buf, uint32_t len)
 	return have_flash() && board.flash->read(addr, buf, len);
 }
 
-static bool flash_write(uint32_t addr, const void *buf, uint32_t len)
+// The one place a save's answer comes from storage: any failure there is NOT_SAVED (the old data, the new, or finished
+// later from the journal)
+static cp_put_t flash_write(uint32_t addr, const void *buf, uint32_t len)
 {
-	return storage_write(addr, buf, len);
+	return cp_put(storage_write(addr, buf, len) ? CP_DONE : CP_NOT_SAVED);
 }
 
 static uint16_t le16(const uint8_t *p)
@@ -417,21 +425,32 @@ static bool all_ff(const uint8_t *p, unsigned len)
 	return len == 0;
 }
 
-// Erased flash (all 0xFF), read in pieces; a read that fails counts as erased (the record isn't counted)
-static bool erased(uint32_t addr, unsigned len, uint8_t *buf, unsigned size)
+// Evidence that couldn't be read: count records at most, len bytes at addr
+static void ev_lost(uint32_t addr, uint8_t len, uint16_t count)
+{
+	if (ev_unread == 0) {
+		ev_at = addr;
+		ev_len = len;
+	}
+	ev_unread = (uint16_t)(ev_unread + count);
+}
+
+// Erased flash (all 0xFF), read in pieces: 1 or 0. An unread piece is counted as lost evidence here
+static cp_got_t erased(uint32_t addr, unsigned len, uint8_t *buf, unsigned size)
 {
 	while (len > 0) {
 		unsigned n = len < size ? len : size;
 		if (!flash_read(addr, buf, n)) {
-			return true;
+			ev_lost(addr, (uint8_t)n, 1);
+			return cp_unread();
 		}
 		if (!all_ff(buf, n)) {
-			return false;
+			return cp_got(0);
 		}
 		addr += n;
 		len -= n;
 	}
-	return true;
+	return cp_got(1);
 }
 
 static bool bank_known(uint16_t number)
@@ -452,8 +471,9 @@ static void find_max(void)
 
 // In-use bitmaps, then the frequencies of every marked record: an erased bank (all 0xFF) fails the BCD check. Counts
 // the channels' evidence on the way: a marked record that isn't erased is good with valid frequencies and name. A read
-// that fails is no evidence that a record is unused: what it hides is left out and its bank marked unknown
-// (banks_unread). Otherwise a save in the bank would write the drop to flash and a new channel could take the slot
+// that fails is no evidence that a record is unused: a bank without its bitmap is marked (banks_unread), and a record
+// keeps its in-use bit and answers UNREAD itself. Otherwise a save in the bank would write the drop to flash and a new
+// channel could take the slot
 static void index_channels(void)
 {
 	uint8_t r[CH_SIZE];
@@ -463,6 +483,7 @@ static void index_channels(void)
 		if (!flash_read(bank_bitmap(bank), bits, CH_PER_BANK / 8u)) {
 			memset(bits, 0, CH_PER_BANK / 8u);
 			banks_unread |= (uint8_t)(1u << bank);
+			ev_lost(bank_bitmap(bank), CH_PER_BANK / 8u, CH_PER_BANK);
 			continue;
 		}
 		for (unsigned k = 0; k < CH_PER_BANK; k++) {
@@ -472,8 +493,7 @@ static void index_channels(void)
 			}
 			uint32_t rx, tx;
 			if (!flash_read(channel_addr(number), r, sizeof(r))) {
-				set_used(number, false);
-				banks_unread |= (uint8_t)(1u << bank);
+				ev_lost(channel_addr(number), sizeof(r), 1);
 				continue;
 			}
 			if (!freq(&r[CH_RX], &rx) || !freq(&r[CH_TX], &tx)) {
@@ -493,7 +513,8 @@ static void index_zones(void)
 	zone_count = 0;
 	zone_channels = 80;
 	zone_record = ZONE_RECORD_80;
-	if (!flash_read(ZONE_LAYOUT, &layout, 1) || !flash_read(ZONE_BITMAP, bits, sizeof(bits))) {
+	zones_unread = !flash_read(ZONE_LAYOUT, &layout, 1) || !flash_read(ZONE_BITMAP, bits, sizeof(bits));
+	if (zones_unread) {
 		return;
 	}
 	zone_channels = layout <= 0x04 ? 80 : 16;
@@ -503,7 +524,8 @@ static void index_zones(void)
 			continue;
 		}
 		uint8_t first;
-		if (flash_read(ZONE_DATA + slot * zone_record, &first, 1) && first != 0x00 && first != 0xFF) {
+		// A record that can't be read is a zone all the same, and says UNREAD itself (codeplug_zone)
+		if (!flash_read(ZONE_DATA + slot * zone_record, &first, 1) || (first != 0x00 && first != 0xFF)) {
 			zone_slot[zone_count++] = (uint8_t)slot;
 		}
 	}
@@ -523,22 +545,38 @@ static void index_evidence(void)
 		uint32_t rec = ZONE_NAME_LEN + 2u * (layout <= 0x04 ? 80u : 16u);
 		for (unsigned slot = 0; slot < ZONE_SLOTS; slot++) {
 			uint32_t a = ZONE_DATA + slot * rec;
-			if ((bits[slot / 8u] & (1u << (slot % 8u))) != 0 && !erased(a, rec, r, sizeof(r)) &&
-			    flash_read(a, r, ZONE_NAME_LEN)) {
+			if ((bits[slot / 8u] & (1u << (slot % 8u))) == 0) {
+				continue;
+			}
+			cp_got_t blank = erased(a, rec, r, sizeof(r));
+			if (!cp_good(blank) || cp_value(blank) != 0) {
+				continue;
+			}
+			if (flash_read(a, r, ZONE_NAME_LEN)) {
 				named(r);
+			} else {
+				ev_lost(a, ZONE_NAME_LEN, 1);
 			}
 		}
+	} else {
+		ev_lost(ZONE_BITMAP, sizeof(bits), ZONE_SLOTS);
 	}
 	// RX group lists whose count is set: a count past 32 members is bad
 	for (unsigned i = 0; i < LIST_COUNT; i++) {
 		uint8_t n;
-		if (!flash_read(LIST_COUNTS + i, &n, 1) || n == 0 || n == 0xFF) {
+		if (!flash_read(LIST_COUNTS + i, &n, 1)) {
+			ev_lost(LIST_COUNTS + i, 1, 1);
+			continue;
+		}
+		if (n == 0 || n == 0xFF) {
 			continue;
 		}
 		if (n > 33u) {
 			ev_bad++;
 		} else if (flash_read(LIST_BASE + i * LIST_SIZE, r, CODEPLUG_NAME_LEN)) {
 			named(r);
+		} else {
+			ev_lost(LIST_BASE + i * LIST_SIZE, CODEPLUG_NAME_LEN, 1);
 		}
 	}
 }
@@ -553,12 +591,23 @@ static void index_builtin(void)
 	}
 }
 
-static bool keyring_found(void)
+static cp_got_t find_keyring(void)
 {
 	static const uint8_t magic[8] = { 'D', 'V', 'A', 'E', 'S', '1', 0, 0 };
 	uint8_t h[16];
-	return flash_read(OTHER_KEYRING, h, sizeof h) && memcmp(h, magic, sizeof magic) == 0 && h[8] == 4u &&
-	       h[9] == 96u && le32(&h[12]) == storage_crc32(0, h, 12);
+	if (!flash_read(OTHER_KEYRING, h, sizeof h)) {
+		return have_flash() ? cp_unread() : cp_got(0);
+	}
+	return cp_got(memcmp(h, magic, sizeof magic) == 0 && h[8] == 4u && h[9] == 96u &&
+		      le32(&h[12]) == storage_crc32(0, h, 12));
+}
+
+cp_got_t codeplug_other_keyring(void)
+{
+	if (cp_is_unread(keyring)) {
+		keyring = find_keyring();
+	}
+	return keyring;
 }
 
 static bool index_held;		// index_all read the flash while an earlier save wasn't finished (storage_pending)
@@ -571,16 +620,17 @@ static codeplug_source_t index_all(void)
 	fl_base = m != NULL ? m->openfw_flash : DEFAULT_FLASH_BASE;
 	memset(used, 0, sizeof(used));
 	banks_unread = 0;
+	zones_unread = false;
 	channel_max = 0;
 	zone_count = 0;
-	ev_good = ev_bad = 0;
+	ev_good = ev_bad = ev_unread = 0;
 	index_held = storage_pending();
 	index_builtin();
 	if (have_flash()) {
 		index_channels();
 		index_evidence();
 	}
-	codeplug_tag_keyring(keyring_found());	// a sign of that editor's tag layout
+	keyring = find_keyring();	// a sign of that editor's tag layout
 	// Records in use that fail the rule are another firmware's codeplug: shown as none (the built-in set), the bytes
 	// left alone
 	if (codeplug_foreign()) {
@@ -594,6 +644,103 @@ static codeplug_source_t index_all(void)
 		source = CODEPLUG_BUILTIN;
 	}
 	return source;
+}
+
+// A part of the index that wasn't read (len bytes at addr failed): read again, and when that works now the whole index
+// with it. The serial moves, so every copy made from the old one is made again. Under storage_lock
+static void look_again(uint32_t addr, uint8_t len)
+{
+	uint8_t b[CH_SIZE];
+	_Static_assert(sizeof(b) >= sizeof(((channel_t *)0)->name) && CH_PER_BANK / 8u <= sizeof(b), "an index read fits");
+	if (flash_read(addr, b, len)) {
+		index_all();
+		serial++;
+	}
+}
+
+static void look_at_banks(void)
+{
+	for (unsigned bank = 0; bank < CH_BANKS; bank++) {
+		if ((banks_unread & (1u << bank)) != 0) {
+			look_again(bank_bitmap(bank), CH_PER_BANK / 8u);
+		}
+	}
+}
+
+// Whether records that weren't read could turn the verdict of codeplug_foreign(). Without a bad one found there is no
+// question
+static bool verdict_open(void)
+{
+	return codeplug_acceptance() != CODEPLUG_ACCEPT_YES && ev_bad != 0 && ev_unread != 0 &&
+	       (codeplug_foreign() ? (uint32_t)ev_bad * 4u <= (uint32_t)ev_good + ev_unread
+				   : ((uint32_t)ev_bad + ev_unread) * 4u > ev_good);
+}
+
+cp_got_t codeplug_ours(void)
+{
+	storage_lock();
+	if (verdict_open()) {
+		look_again(ev_at, ev_len);
+	}
+	cp_got_t g = verdict_open() ? cp_unread() : codeplug_foreign() ? cp_not_there() : cp_got(1);
+	storage_unlock();
+	return g;
+}
+
+// Whether a codeplug is stored: UNREAD while what couldn't be read may be what makes it look like none. Under
+// storage_lock
+static cp_got_t stored(void)
+{
+	if (source != CODEPLUG_BUILTIN) {
+		return source == CODEPLUG_OPENFW ? cp_got(1) : cp_not_there();
+	}
+	cp_got_t ours = codeplug_ours();
+	if (source == CODEPLUG_BUILTIN && cp_good(ours) && banks_unread != 0) {
+		look_at_banks();
+	}
+	if (source == CODEPLUG_OPENFW) {
+		return cp_got(1);
+	}
+	return cp_is_unread(ours) || (cp_good(ours) && banks_unread != 0) ? cp_unread() : cp_not_there();
+}
+
+// Whether channel number exists in the stored codeplug: 1 or 0, UNREAD while its bank isn't known. Under storage_lock
+static cp_got_t in_use(uint16_t number)
+{
+	if (number < 1 || number > CH_MAX) {
+		return cp_got(0);
+	}
+	if (!bank_known(number)) {
+		look_again(bank_bitmap((number - 1u) / CH_PER_BANK), CH_PER_BANK / 8u);
+	}
+	return bank_known(number) ? cp_got(is_used(number)) : cp_unread();
+}
+
+cp_got_t codeplug_channels_known(void)
+{
+	storage_lock();
+	cp_got_t g = stored();
+	if (cp_good(g) && banks_unread != 0) {
+		look_at_banks();
+	}
+	g = cp_is_unread(g) || (cp_good(g) && banks_unread != 0) ? cp_unread() : cp_got(1);
+	storage_unlock();
+	return g;
+}
+
+cp_got_t codeplug_zones_known(void)
+{
+	storage_lock();
+	cp_got_t g = stored();
+	if (cp_good(g) && zones_unread) {
+		look_again(ZONE_LAYOUT, 1);
+		if (zones_unread) {
+			look_again(ZONE_BITMAP, (ZONE_SLOTS + 7u) / 8u);
+		}
+	}
+	g = cp_is_unread(g) || (cp_good(g) && zones_unread) ? cp_unread() : cp_got(codeplug_zone_count());
+	storage_unlock();
+	return g;
 }
 
 codeplug_source_t codeplug_init(void)
@@ -832,17 +979,22 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 
 static uint32_t ch_errors;	// a used channel that couldn't be read or decoded (codeplug_channel_errors)
 
-static bool openfw_channel(uint16_t number, channel_t *out)
+static cp_got_t openfw_channel(uint16_t number, channel_t *out)
 {
 	uint8_t r[CH_SIZE];
-	if (!is_used(number)) {
-		return false;
+	cp_got_t here = in_use(number);
+	if (!cp_good(here) || cp_value(here) == 0) {
+		return cp_good(here) ? cp_not_there() : here;
 	}
-	if (!flash_read(channel_addr(number), r, sizeof(r)) || !codeplug_openfw_decode(r, out)) {
+	if (!flash_read(channel_addr(number), r, sizeof(r))) {
 		ch_errors++;
-		return false;
+		return cp_unread();
 	}
-	return true;
+	if (!codeplug_openfw_decode(r, out)) {
+		ch_errors++;
+		return cp_not_there();	// it couldn't be read at the index, and is no channel
+	}
+	return cp_got(1);
 }
 
 uint32_t codeplug_channel_errors(void)
@@ -850,14 +1002,14 @@ uint32_t codeplug_channel_errors(void)
 	return ch_errors;
 }
 
-bool codeplug_channel(uint16_t number, channel_t *out)
+cp_got_t codeplug_channel(uint16_t number, channel_t *out)
 {
-	bool ok;
+	cp_got_t g = cp_not_there();
 	storage_lock();
-	switch (source) {
-	case CODEPLUG_OPENFW:
-		ok = openfw_channel(number, out);
-		if (ok) {
+	cp_got_t have = stored();
+	if (cp_good(have)) {
+		g = openfw_channel(number, out);
+		if (cp_good(g)) {
 			codeplug_tag_apply(number, out);	// so no caller takes a tagged channel for a plain one
 #if CONFIG_MDC1200
 			if (out->kind != CODEPLUG_KIND_NONE && out->ani_type != CODEPLUG_ANI_NONE) {
@@ -869,16 +1021,13 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 			}
 #endif
 		}
-		break;
-	case CODEPLUG_BUILTIN:
-		ok = builtin_channel(number, out);
-		break;
-	default:
-		ok = false;
-		break;
+	} else if (source == CODEPLUG_BUILTIN && builtin_channel(number, out)) {
+		g = cp_got(1);
+	} else if (cp_is_unread(have)) {
+		g = have;
 	}
 	storage_unlock();
-	return ok;
+	return g;
 }
 
 // The scans' block buffer (codeplug_contacts_each, codeplug_channel_names_each). Static, used only under the storage
@@ -896,32 +1045,36 @@ bool codeplug_channel_used(uint16_t number)
 	return source == CODEPLUG_BUILTIN ? number >= 1 && number <= builtin_count : source == CODEPLUG_OPENFW && is_used(number);
 }
 
-bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
+cp_got_t codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
 {
-	if (source == CODEPLUG_BUILTIN) {
-		if (number < 1 || number > builtin_count) {
-			return false;
+	uint8_t r[CODEPLUG_NAME_LEN];
+	cp_got_t g = cp_not_there();
+	storage_lock();
+	cp_got_t have = stored();
+	if (cp_good(have)) {
+		g = in_use(number);
+		if (cp_good(g)) {
+			g = cp_value(g) == 0 ? cp_not_there() :
+			    flash_read(channel_addr(number) + CH_NAME, r, sizeof(r)) ? cp_got(1) : cp_unread();
 		}
+		if (cp_good(g)) {
+			copy_name(out, r, CODEPLUG_NAME_LEN);
+		}
+	} else if (source == CODEPLUG_BUILTIN && number >= 1 && number <= builtin_count) {
 		strncpy(out, builtin[builtin_map[number - 1u]].name, CODEPLUG_NAME_LEN);
 		out[CODEPLUG_NAME_LEN] = '\0';
-		return true;
+		g = cp_got(1);
+	} else if (cp_is_unread(have)) {
+		g = have;
 	}
-	if (source != CODEPLUG_OPENFW) {
-		return false;
-	}
-	uint8_t r[CODEPLUG_NAME_LEN];
-	storage_lock();
-	bool ok = is_used(number) && flash_read(channel_addr(number) + CH_NAME, r, sizeof(r));
 	storage_unlock();
-	if (ok) {
-		copy_name(out, r, CODEPLUG_NAME_LEN);
-	}
-	return ok;
+	return g;
 }
 
-bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
+cp_got_t codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
+	cp_got_t known = codeplug_channels_known();	// first: it may bring back what the walk goes over
 	uint16_t top = codeplug_channel_count();
 	bool ok = true, go = true;
 	uint16_t n;
@@ -948,7 +1101,12 @@ bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
 			if (!names && (table || is_used(k))) {
 				got = "";
 			} else if (table || nested) {
-				got = codeplug_channel_name(k, name) ? name : NULL;
+				cp_got_t one = codeplug_channel_name(k, name);
+				got = cp_good(one) ? name : NULL;
+				if (cp_is_unread(one)) {
+					ok = false;	// not an empty number
+					break;
+				}
 			} else if (is_used(k)) {
 				copy_name(name, &scan_blk[(k - lo) * CH_SIZE + CH_NAME], CODEPLUG_NAME_LEN);
 				got = name;
@@ -958,7 +1116,7 @@ bool codeplug_channel_names_each(codeplug_name_fn fn, void *ctx, bool names)
 		in_scan = nested;
 		storage_unlock();
 	}
-	return ok;
+	return ok ? known : cp_unread();
 }
 
 uint16_t codeplug_zone_count(void)
@@ -1029,8 +1187,8 @@ uint16_t codeplug_all_pos(uint16_t number)
 }
 
 #if CONFIG_ZONE_PRIORITY
-// Under storage_lock
-static uint16_t slot_priority(uint8_t slot)
+// Under storage_lock. UNREAD: the keys are walked again at the next use
+static cp_got_t slot_priority(uint8_t slot)
 {
 	uint8_t kv = codeplug_kv_serial();
 	if (!zone_prio_read || kv != zone_prio_serial) {
@@ -1038,84 +1196,100 @@ static uint16_t slot_priority(uint8_t slot)
 		codeplug_kv_cursor_t c;
 		uint16_t key;
 		uint8_t v[CODEPLUG_KV_SCALAR];
-		int n;
+		cp_got_t g;
 		uint32_t x;
+		zone_prio_read = false;
 		codeplug_kv_begin(&c, CODEPLUG_KEY_ZONE_PRIO, (uint16_t)(CODEPLUG_KEY_ZONE_PRIO + ZONE_SLOTS - 1u));
-		while ((n = codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
-			if (codeplug_kv_uint(v, n, &x) && x <= 0xFFFFu) {
+		while (cp_good(g = codeplug_kv_next(&c, &key, v, sizeof(v)))) {
+			if (codeplug_kv_uint(v, cp_value(g), &x) && x <= 0xFFFFu) {
 				zone_prio[key - CODEPLUG_KEY_ZONE_PRIO] = (uint16_t)x;
 			}
+		}
+		if (cp_is_unread(g)) {
+			return g;
 		}
 		zone_prio_serial = kv;
 		zone_prio_read = true;
 	}
-	return zone_prio[slot];
+	return cp_got(zone_prio[slot]);
 }
 #endif
 
-bool codeplug_zone(uint16_t index, zone_t *out)
+// Stored zone index is there: UNREAD while the zones aren't known. Under storage_lock
+static cp_got_t zone_there(uint16_t index)
 {
-	bool ok = true;
+	cp_got_t n = codeplug_zones_known();
+	return !cp_good(n) ? n : index < cp_value(n) ? cp_got(0) : cp_not_there();
+}
+
+cp_got_t codeplug_zone(uint16_t index, zone_t *out)
+{
+	uint8_t r[ZONE_RECORD_80];
 	if (index == CODEPLUG_ZONE_ALL && source != CODEPLUG_NONE) {
 		memset(out, 0, sizeof(*out));
 		strncpy(out->name, ALL_CHANNELS, CODEPLUG_NAME_LEN);
 		out->all = true;
-		return true;
+		out->members_unread = !cp_good(codeplug_channels_known());
+		return cp_got(1);
 	}
 	storage_lock();
-	if (index >= codeplug_zone_count()) {
-		storage_unlock();
-		return false;
+	cp_got_t g = zone_there(index);
+	if (cp_good(g) && !flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, zone_record)) {
+		g = cp_unread();
+	} else if (cp_good(g) && (r[0] == 0x00 || r[0] == 0xFF)) {
+		g = cp_not_there();	// it couldn't be read at the index, and is no zone
 	}
-	memset(out, 0, sizeof(*out));
-	{
-		uint8_t r[ZONE_RECORD_80];
-		ok = flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, zone_record);
-		if (ok) {
-			copy_name(out->name, r, ZONE_NAME_LEN);
-			for (unsigned i = 0; i < zone_channels && out->count < CODEPLUG_ZONE_MAX; i++) {
-				uint16_t n = le16(&r[ZONE_NAME_LEN + 2u * i]);
-				if (n == 0) {
-					break;
-				}
-				if (is_used(n)) {
-					out->channels[out->count++] = n;	// skip references to empty or broken records
-				}
+	if (cp_good(g)) {
+		memset(out, 0, sizeof(*out));
+		copy_name(out->name, r, ZONE_NAME_LEN);
+		for (unsigned i = 0; i < zone_channels && out->count < CODEPLUG_ZONE_MAX; i++) {
+			uint16_t n = le16(&r[ZONE_NAME_LEN + 2u * i]);
+			if (n == 0) {
+				break;
 			}
-#if CONFIG_ZONE_PRIORITY
-			// Kept only while it is a member: a channel removed by another editor leaves no priority behind
-			uint16_t p = slot_priority(zone_slot[index]);
-			for (uint16_t i = 0; p != 0 && i < out->count; i++) {
-				if (out->channels[i] == p) {
-					out->priority = p;
-					break;
-				}
+			// One more try per zone, not one per member
+			cp_got_t here = out->members_unread && n <= CH_MAX && !bank_known(n) ? cp_unread() : in_use(n);
+			if (cp_is_unread(here)) {
+				out->members_unread = true;	// a zone written back from this would lose it
+			} else if (cp_value(here) != 0) {
+				out->channels[out->count++] = n;	// skip references to empty or broken records
 			}
-#endif
 		}
+#if CONFIG_ZONE_PRIORITY
+		// Kept only while it is a member: a channel removed by another editor leaves no priority behind
+		cp_got_t p = slot_priority(zone_slot[index]);
+		out->prio_unread = !cp_good(p);
+		for (uint16_t i = 0; cp_good(p) && cp_value(p) != 0 && i < out->count; i++) {
+			if (out->channels[i] == cp_value(p)) {
+				out->priority = out->channels[i];
+				break;
+			}
+		}
+#endif
 	}
 	storage_unlock();
-	return ok;
+	return g;
 }
 
-bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
+cp_got_t codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 {
 	uint8_t r[ZONE_NAME_LEN];
-	bool ok;
-	storage_lock();
 	if (index == CODEPLUG_ZONE_ALL && source != CODEPLUG_NONE) {
 		strncpy(out, ALL_CHANNELS, CODEPLUG_NAME_LEN + 1);
-		ok = true;
-	} else if (index >= codeplug_zone_count()) {
-		ok = false;
-	} else {
-		ok = flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, sizeof(r));
-		if (ok) {
-			copy_name(out, r, ZONE_NAME_LEN);
-		}
+		return cp_got(1);
+	}
+	storage_lock();
+	cp_got_t g = zone_there(index);
+	if (cp_good(g) && !flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, sizeof(r))) {
+		g = cp_unread();
+	} else if (cp_good(g) && (r[0] == 0x00 || r[0] == 0xFF)) {
+		g = cp_not_there();
+	}
+	if (cp_good(g)) {
+		copy_name(out, r, ZONE_NAME_LEN);
 	}
 	storage_unlock();
-	return ok;
+	return g;
 }
 
 // --- Editing ---
@@ -1127,7 +1301,7 @@ static const uint8_t zero[32];	// what the bitmaps and the quick keys are cleare
 // first and the flash read again. This edit fails even then, as it was made from what the radio showed before
 static bool index_settled(void)
 {
-	if (index_held && flash_write(0, NULL, 0)) {
+	if (index_held && cp_done(flash_write(0, NULL, 0))) {
 		index_all();
 		serial++;
 		return false;
@@ -1135,133 +1309,236 @@ static bool index_settled(void)
 	return !index_held;
 }
 
+static cp_put_t set_channel(uint16_t number, const channel_t *ch, const codeplug_tag_from_t *from);
+
 // A codeplug to edit: the built-in set first becomes a stored one (its channels written, the bitmaps, zones and
 // lists that may hold junk from other firmware cleared). Never over another firmware's codeplug (foreign): only
-// codeplug_start_new clears that
-static bool materialize(void)
+// codeplug_start_new clears that. And never while a part that wasn't read may be what makes it look blank
+static cp_put_t materialize(void)
 {
 	if (!index_settled()) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
-	if (source == CODEPLUG_OPENFW) {
-		return true;
+	cp_got_t have = stored();
+	if (cp_good(have)) {
+		return cp_put(CP_DONE);
 	}
-	// An unread bitmap may be what made it look blank: clearing the bitmaps could drop a whole codeplug
-	if (source != CODEPLUG_BUILTIN || !storage_ready() || codeplug_foreign() || banks_unread != 0) {
-		return false;
+	if (cp_is_unread(have)) {
+		return cp_put(CP_UNREAD);
 	}
-	bool ok = true;
-	for (unsigned bank = 0; bank < CH_BANKS && ok; bank++) {
-		ok = flash_write(bank_bitmap(bank), zero, CH_PER_BANK / 8u);
+	if (source != CODEPLUG_BUILTIN || !storage_ready() || codeplug_foreign()) {
+		return cp_put(CP_REFUSED);
 	}
-	ok = ok && flash_write(ZONE_BITMAP, zero, sizeof(zero)) && flash_write(LIST_COUNTS, NULL, LIST_COUNT);
+	if (cp_is_unread(codeplug_tag_any())) {
+		return cp_put(CP_UNREAD);	// each channel below looks for a tag left at its number
+	}
+	cp_put_t p = cp_put(CP_DONE);
+	for (unsigned bank = 0; bank < CH_BANKS && cp_done(p); bank++) {
+		p = flash_write(bank_bitmap(bank), zero, CH_PER_BANK / 8u);
+	}
+	p = cp_done(p) ? flash_write(ZONE_BITMAP, zero, sizeof(zero)) : p;
+	p = cp_done(p) ? flash_write(LIST_COUNTS, NULL, LIST_COUNT) : p;
 	memset(used, 0, sizeof(used));
 	channel_max = 0;
 	zone_count = 0;
 	zone_channels = 80;
 	zone_record = ZONE_RECORD_80;
 	source = CODEPLUG_OPENFW;
-	for (uint16_t n = 1; n <= builtin_count && ok; n++) {
+	for (uint16_t n = 1; n <= builtin_count && cp_done(p); n++) {
 		channel_t ch;
 		builtin_channel(n, &ch);
-		ok = codeplug_set_channel(n, &ch);
+		p = set_channel(n, &ch, NULL);
 	}
-	if (!ok) {
+	if (!cp_done(p)) {
 		index_all();
+		serial++;
+		return cp_put(CP_NOT_SAVED);	// whatever stopped it: the bitmaps are cleared
 	}
-	return ok;
+	return p;
 }
 
 // Also the rest the evidence reads (the callsign and DMR ID, the contacts) and what the radio reads (boot text, quick
 // keys), so the codeplug made is a clean one and the next start-up finds it ours
-bool codeplug_start_new(void)
+cp_put_t codeplug_start_new(void)
 {
 	_Static_assert(sizeof(zero) >= CODEPLUG_QUICK_KEYS * 2u, "zero clears the quick keys");
+	cp_put_t p = cp_put(CP_REFUSED);
 	storage_lock();
-	bool settled = index_settled();
-	bool ok = settled && !codeplug_foreign();	// nothing to clear: the edit makes the codeplug as for a blank flash
-	if (settled && !ok && storage_ready()) {
-		ok = flash_write(GEN_BASE, NULL, GEN_CLEAR) && flash_write(BOOT_TEXT, NULL, 2u * CODEPLUG_NAME_LEN) &&
-		     flash_write(QUICK_KEYS, zero, CODEPLUG_QUICK_KEYS * 2u) &&
-		     flash_write(CONTACT_BASE, NULL, CONTACT_COUNT * CONTACT_SIZE) &&
-		     // The settings area: keys from before the other firmware (it never wrote there) would come back to
-		     // life in a codeplug meant to be clean (docs/spec/codeplug-settings.md 5)
-		     flash_write(EE(CODEPLUG_KV_ADDR), NULL, STORAGE_SECTOR);
-		ev_bad = 0;	// cleared: ours from now on (a failure re-reads it, materialize)
-		banks_unread = 0;	// the owner chose to clear it: materialize writes every bitmap
-		ok = ok && materialize();
-		if (!ok) {
+	if (index_settled() && !codeplug_foreign()) {
+		// Nothing to clear: the edit makes the codeplug as for a blank flash. Not known yet: nothing is cleared
+		p = cp_put(cp_is_unread(stored()) ? CP_UNREAD : CP_DONE);
+	} else if (!index_held && codeplug_foreign() && storage_ready()) {
+		p = flash_write(GEN_BASE, NULL, GEN_CLEAR);
+		p = cp_done(p) ? flash_write(BOOT_TEXT, NULL, 2u * CODEPLUG_NAME_LEN) : p;
+		p = cp_done(p) ? flash_write(QUICK_KEYS, zero, CODEPLUG_QUICK_KEYS * 2u) : p;
+		p = cp_done(p) ? flash_write(CONTACT_BASE, NULL, CONTACT_COUNT * CONTACT_SIZE) : p;
+		// The settings area: keys from before the other firmware (it never wrote there) would come back to
+		// life in a codeplug meant to be clean (docs/spec/codeplug-settings.md 5)
+		p = cp_done(p) ? flash_write(EE(CODEPLUG_KV_ADDR), NULL, STORAGE_SECTOR) : p;
+		if (cp_done(p)) {
+			// Cleared: ours from now on (a failure re-reads it), and the owner chose to clear what wasn't read:
+			// materialize writes every bitmap
+			ev_bad = ev_unread = 0;
+			banks_unread = 0;
+			zones_unread = false;
+			serial++;	// what was found in the settings area is of before
+			p = materialize();
+		}
+		if (!cp_done(p)) {
 			index_all();
+			serial++;
+			p = cp_put(CP_NOT_SAVED);
 		}
 	}
 	storage_unlock();
-	return ok;
+	return p;
 }
 
-static bool write_bitmap(uint16_t number)
+// One record of the codeplug, or part of one: what every setting's writer does
+static cp_put_t put_bytes(uint32_t addr, const void *buf, uint32_t len)
+{
+	storage_lock();
+	cp_put_t p = materialize();
+	if (cp_done(p)) {
+		p = flash_write(addr, buf, len);
+		serial++;	// a failed write too: what is there now is read again
+	}
+	storage_unlock();
+	return p;
+}
+
+static cp_put_t write_bitmap(uint16_t number)
 {
 	unsigned bank = (number - 1u) / CH_PER_BANK;
 	return flash_write(bank_bitmap(bank), &used[bank * (CH_PER_BANK / 8u)], CH_PER_BANK / 8u);
 }
 
-uint16_t codeplug_free_channel(void)
+static uint16_t first_free(void)
 {
 	uint16_t n;
-	storage_lock();
-	for (n = 1; n <= CH_MAX && (source == CODEPLUG_BUILTIN ? n <= builtin_count : is_used(n) || !bank_known(n)); n++) {
+	for (n = 1; n <= CH_MAX && (is_used(n) || !bank_known(n)); n++) {
 	}
-	storage_unlock();
-	return n <= CH_MAX ? n : 0;
+	return n;
 }
 
-bool codeplug_set_channel(uint16_t number, const channel_t *ch)
+cp_got_t codeplug_free_channel(void)
 {
-	uint8_t r[CH_SIZE];
+	storage_lock();
+	cp_got_t g = stored();
+	if (cp_good(g)) {
+		uint16_t n = first_free();
+		if (n > CH_MAX && banks_unread != 0) {
+			look_at_banks();
+			n = first_free();
+		}
+		g = n <= CH_MAX ? cp_got(n) : banks_unread != 0 ? cp_unread() : cp_not_there();
+	} else if (cp_absent(g)) {
+		_Static_assert(CH_MAX > UINT8_MAX, "the built-in set never takes every number");
+		g = cp_got(source == CODEPLUG_BUILTIN ? builtin_count + 1 : 1);
+	}
+	storage_unlock();
+	return g;
+}
+
+// ch written at number, with its tag (docs/spec/channel-modes.md 2.4): from its own, or from what from says. Everything
+// the write depends on is read before the first byte is written
+static cp_put_t set_channel(uint16_t number, const channel_t *ch, const codeplug_tag_from_t *from)
+{
+	uint8_t r[CH_SIZE], src[CH_SIZE];
+	char old_name[CODEPLUG_NAME_LEN + 1], src_name[CODEPLUG_NAME_LEN + 1];
+	codeplug_tag_from_t copy;
+	codeplug_tag_plan_t plan;
 	if (number < 1 || number > CH_MAX || ch->rx_hz == 0 || ch->tx_hz == 0 || ch->rx_hz >= 1000000000u ||
 	    ch->tx_hz >= 1000000000u) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
-	codeplug_tag_t tag;
-	uint8_t action = CODEPLUG_TAG_W_NONE;
+	if (ch->tag_unread) {
+		return cp_put(CP_UNREAD);	// ch was read without its tag: this would write the kind away
+	}
+	const bool copied = from != NULL && from->number != 0;
 	storage_lock();
-	// A channel shown may be rewritten in an unknown bank: its in-use bit is set already, the bitmap isn't written
-	bool ok = materialize() && (is_used(number) || bank_known(number)) &&
-		  flash_read(channel_addr(number), r, sizeof(r));
-	if (ok) {
-		// The channel's tag follows it, or goes (docs/spec/channel-modes.md 2.4); a tagged kind keeps its safe base
-		bool safe;
-		action = codeplug_tag_before_write(number, ch, is_used(number), (const char *)&r[CH_NAME], &tag, &safe);
-		if (!is_used(number)) {
+	cp_put_t p = materialize();
+	cp_got_t here = cp_done(p) ? in_use(number) : cp_not_there();
+	const bool old = cp_good(here) && cp_value(here) != 0;
+	if (cp_done(p) && (cp_is_unread(here) || (old && !flash_read(channel_addr(number), r, sizeof(r))))) {
+		p = cp_put(CP_UNREAD);
+	}
+	if (cp_done(p) && copied) {
+		cp_got_t there = in_use(from->number);
+		if (!cp_good(there) || cp_value(there) == 0) {
+			p = cp_stop(cp_good(there) ? cp_not_there() : there);
+		} else if (!flash_read(channel_addr(from->number), src, sizeof(src))) {
+			p = cp_put(CP_UNREAD);
+		} else {
+			copy_name(src_name, &src[CH_NAME], CODEPLUG_NAME_LEN);
+			copy = (codeplug_tag_from_t){ .number = from->number, .name = src_name };
+			from = &copy;
+		}
+	}
+	if (cp_done(p)) {
+		if (old) {
+			copy_name(old_name, &r[CH_NAME], CODEPLUG_NAME_LEN);
+		}
+		p = codeplug_tag_plan(&plan, number, ch, old ? old_name : NULL, from);
+	}
+	if (cp_done(p)) {
+		if (!old) {
 			blank_channel(r);	// a free slot's bytes aren't ours to keep (another firmware's, or deleted)
 		}
-		uint8_t base_mode = r[CH_MODE], base_flag4 = r[CH_FLAG4];
+		const uint8_t own = FLAG4_RX_ONLY | FLAG4_25K;
+		uint8_t base_mode = copied ? src[CH_MODE] : r[CH_MODE], base_flag4 = copied ? src[CH_FLAG4] : r[CH_FLAG4];
 		codeplug_openfw_encode(ch, r);
-		if (safe) {
-			r[CH_MODE] = 1;
-			r[CH_FLAG4] |= FLAG4_RX_ONLY;
-		} else if (ch->kind != CODEPLUG_KIND_NONE) {
-			// The tag that follows says the base record is a channel of its own (flag bit 1). Its mode, receive-only
-			// bit and bandwidth are that channel's: ch has the kind's in their place, so they stay as stored
-			const uint8_t own = FLAG4_RX_ONLY | FLAG4_25K;
+		if (ch->kind != CODEPLUG_KIND_NONE && plan.base_own && (old || copied)) {
+			// The tag says the base record is a channel of its own (flag bit 1). Its mode, receive-only bit and
+			// bandwidth are that channel's: ch has the kind's in their place, so they stay as stored
 			r[CH_MODE] = base_mode;
 			r[CH_FLAG4] = (uint8_t)((r[CH_FLAG4] & ~own) | (base_flag4 & own));
+		} else if (ch->kind != CODEPLUG_KIND_NONE) {
+			r[CH_MODE] = 1;		// the safe base: a radio that doesn't know the kind receives DMR
+			r[CH_FLAG4] |= FLAG4_RX_ONLY;
 		}
-		ok = flash_write(channel_addr(number), r, sizeof(r));
-	}
-	if (ok && !is_used(number)) {
-		set_used(number, true);		// the record first, then its in-use bit
-		ok = write_bitmap(number);
-		if (!ok) {
-			set_used(number, false);
+		// The tag first: a cut after it leaves a tag whose name doesn't fit the record, which isn't used. Then the
+		// record, and last the in-use bit that makes a new one a channel
+		p = codeplug_tag_carry_out(&plan, number);
+		if (cp_done(p)) {
+			p = flash_write(channel_addr(number), r, sizeof(r));
 		}
-	}
-	if (ok) {
+		if (cp_done(p) && !old) {
+			set_used(number, true);
+			p = write_bitmap(number);
+			if (!cp_done(p)) {
+				set_used(number, false);
+			}
+		}
 		find_max();
 		serial++;
 	}
 	storage_unlock();
-	// The record first: a cut between the two leaves a harmless record
-	return ok && codeplug_tag_after_write(number, ch, action, &tag);
+	return p;
+}
+
+cp_put_t codeplug_set_channel(uint16_t number, const channel_t *ch)
+{
+	return set_channel(number, ch, NULL);
+}
+
+cp_put_t codeplug_set_channel_tag(uint16_t number, const channel_t *ch, const codeplug_tag_t *t, const uint8_t *params,
+				  uint16_t len)
+{
+	if (ch->kind == CODEPLUG_KIND_NONE || ch->kind != t->kind) {
+		return cp_put(CP_REFUSED);
+	}
+	const codeplug_tag_from_t from = { .tag = t, .params = params, .len = len };
+	return set_channel(number, ch, &from);
+}
+
+cp_put_t codeplug_set_channel_copy(uint16_t number, const channel_t *ch, uint16_t of)
+{
+	if (of < 1 || of > CH_MAX) {
+		return cp_put(CP_REFUSED);
+	}
+	const codeplug_tag_from_t from = { .number = of };
+	return set_channel(number, ch, ch->kind != CODEPLUG_KIND_NONE && of != number ? &from : NULL);
 }
 
 // The power byte as firmware read it before BOARD_POWER_DIRECT_MIN: spread under 9 levels, one byte per level from 9
@@ -1280,8 +1557,14 @@ codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
 		return CODEPLUG_MIGRATE_NONE;
 	}
 	storage_lock();
-	uint8_t *buf = index_settled() ? storage_buffer_acquire() : NULL;
-	bool ok = buf != NULL;
+	// All of it readable before the first byte changes: a second run would take a level already moved for an old one
+	bool ok = index_settled() && cp_good(codeplug_channels_known());
+	for (uint16_t n = 1; ok && source == CODEPLUG_OPENFW && n <= channel_max; n++) {
+		uint8_t b;
+		ok = !is_used(n) || flash_read(channel_addr(n) + CH_POWER, &b, 1);
+	}
+	uint8_t *buf = ok ? storage_buffer_acquire() : NULL;
+	ok = buf != NULL;
 	bool changed = false;
 	uint32_t base = 0;
 	bool loaded = false, patched = false;
@@ -1332,151 +1615,193 @@ codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
 	return ok ? CODEPLUG_MIGRATE_DONE : CODEPLUG_MIGRATE_FAILED;
 }
 
-bool codeplug_base_copy(uint16_t from, uint16_t to)
-{
-	uint8_t r[CH_SIZE];
-	uint8_t mode, flag4;
-	if (source != CODEPLUG_OPENFW || from < 1 || from > CH_MAX || to < 1 || to > CH_MAX || from == to) {
-		return false;
-	}
-	const uint8_t own = FLAG4_RX_ONLY | FLAG4_25K;
-	storage_lock();
-	bool ok = index_settled() && is_used(from) && is_used(to) && flash_read(channel_addr(from) + CH_MODE, &mode, 1) &&
-		  flash_read(channel_addr(from) + CH_FLAG4, &flag4, 1) && flash_read(channel_addr(to), r, sizeof(r));
-	if (ok) {
-		r[CH_MODE] = mode;
-		r[CH_FLAG4] = (uint8_t)((r[CH_FLAG4] & ~own) | (flag4 & own));
-		ok = flash_write(channel_addr(to), r, sizeof(r));
-	}
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
-}
-
-bool codeplug_delete_channel(uint16_t number)
+cp_put_t codeplug_delete_channel(uint16_t number)
 {
 	if (number < 1 || number > CH_MAX) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
 	storage_lock();
-	bool ok = materialize() && bank_known(number);
-	if (ok && is_used(number)) {
-		set_used(number, false);
-		ok = write_bitmap(number);
-		if (!ok) {
-			set_used(number, true);
-		}
+	cp_put_t p = materialize();
+	cp_got_t here = cp_done(p) ? in_use(number) : cp_not_there();
+	cp_got_t tag = cp_done(p) ? codeplug_tag_stored(number) : cp_not_there();
+	if (cp_done(p) && (cp_is_unread(here) || cp_is_unread(tag))) {
+		p = cp_put(CP_UNREAD);
 	}
-	if (ok) {
+	if (cp_done(p)) {
+		const bool old = cp_value(here) != 0;
+		if (old) {
+			set_used(number, false);
+			p = write_bitmap(number);
+			if (!cp_done(p)) {
+				set_used(number, true);
+			}
+		}
+		// Its tag goes too: a channel written at this number later is a new one
+		if (cp_done(p) && cp_good(tag)) {
+			p = codeplug_tag_remove(number);
+			if (!cp_done(p) && old) {
+				p = cp_put(CP_NOT_SAVED);	// the channel is gone, its tag isn't
+			}
+		}
 		find_max();
 		serial++;
 	}
 	storage_unlock();
-	// Its tag goes too: a channel written at this number later is a new one. Nothing is written when there is none
-	return ok && codeplug_tag_remove(number);
+	return p;
 }
 
-static bool write_zone_bitmap(uint8_t slot, bool on)
+// Whether zone slot can be written: every member a channel, and no member of the stored one hidden
+static cp_put_t members_ok(uint16_t index, const zone_t *z, uint8_t old[ZONE_RECORD_80])
 {
-	uint8_t byte;
-	uint32_t a = ZONE_BITMAP + slot / 8u;
-	if (!flash_read(a, &byte, 1)) {
-		return false;
+	for (uint16_t i = 0; i < z->count; i++) {
+		cp_got_t here = in_use(z->channels[i]);
+		if (!cp_good(here) || cp_value(here) == 0) {
+			return cp_put(cp_is_unread(here) ? CP_UNREAD : CP_REFUSED);
+		}
 	}
-	byte = on ? (uint8_t)(byte | (1u << (slot % 8u))) : (uint8_t)(byte & ~(1u << (slot % 8u)));
-	return flash_write(a, &byte, 1);
+	if (index >= zone_count) {
+		return cp_put(CP_DONE);
+	}
+	if (!flash_read(ZONE_DATA + zone_slot[index] * zone_record, old, zone_record)) {
+		return cp_put(CP_UNREAD);
+	}
+	// A channel of a bank that isn't known isn't in z: written back, the zone would lose it
+	for (unsigned i = 0; banks_unread != 0 && i < zone_channels; i++) {
+		uint16_t n = le16(&old[ZONE_NAME_LEN + 2u * i]);
+		if (n == 0) {
+			break;
+		}
+		if (n <= CH_MAX && !bank_known(n)) {
+			return cp_put(CP_UNREAD);
+		}
+	}
+	return cp_put(CP_DONE);
 }
 
-bool codeplug_set_zone(uint16_t index, const zone_t *z)
+// What a zone write does with the priority key of its slot
+typedef struct {
+	uint16_t key, value;
+	bool write;
+	bool first;	// before the record: what the stored record lists hides the new value until then
+} zone_key_t;
+
+static cp_put_t put_zone_key(const zone_key_t *k)
 {
-	uint8_t r[ZONE_RECORD_80];
+	uint8_t v[2] = { (uint8_t)k->value, (uint8_t)(k->value >> 8) };
+	return !k->write ? cp_put(CP_DONE) : k->value != 0 ? codeplug_kv_set(k->key, v, sizeof(v)) : codeplug_kv_remove(k->key);
+}
+
+// Every read of it done here. old: the stored record, NULL for a new zone
+static cp_put_t plan_zone_key(zone_key_t *k, uint8_t slot, const zone_t *z, const uint8_t *old, uint16_t channels)
+{
+	memset(k, 0, sizeof(*k));
+#if CONFIG_ZONE_PRIORITY
+	if (z->prio_unread && old != NULL) {
+		// z was read without it. An edit of the rest leaves the key alone: what it names is shown while it is a member
+		return cp_put(z->priority != 0 ? CP_UNREAD : CP_DONE);
+	}
+	cp_got_t now = slot_priority(slot);
+	if (!cp_good(now)) {
+		return cp_put(CP_UNREAD);
+	}
+	k->key = (uint16_t)(CODEPLUG_KEY_ZONE_PRIO + slot);
+	for (uint16_t i = 0; z->priority != 0 && i < z->count; i++) {
+		if (z->channels[i] == z->priority) {
+			k->value = z->priority;
+		}
+	}
+	// Only when it changes: most zone writes leave the key area alone
+	k->write = cp_value(now) != k->value;
+	k->first = true;	// a new zone in a freed slot must not take the old one's
+	for (uint16_t i = 0; old != NULL && k->value != 0 && k->first && i < channels; i++) {
+		uint16_t n = le16(&old[ZONE_NAME_LEN + 2u * i]);
+		if (n == 0) {
+			break;
+		}
+		k->first = n != k->value;
+	}
+	if (old != NULL && k->value == 0) {
+		k->first = false;
+	}
+#else
+	(void)slot;
+	(void)z;
+	(void)old;
+	(void)channels;
+#endif
+	return cp_put(CP_DONE);
+}
+
+cp_put_t codeplug_set_zone(uint16_t index, const zone_t *z)
+{
+	uint8_t r[ZONE_RECORD_80], old[ZONE_RECORD_80];
 	if (z->count > CODEPLUG_ZONE_MAX || z->name[0] == '\0') {
-		return false;
+		return cp_put(CP_REFUSED);
+	}
+	if (z->members_unread) {
+		return cp_put(CP_UNREAD);	// z was read without some of its channels: this would write them away
 	}
 	storage_lock();
-	bool ok = materialize();
-	// Every channel must exist
-	for (uint16_t i = 0; ok && i < z->count; i++) {
-		ok = is_used(z->channels[i]);
+	cp_put_t p = materialize();
+	if (cp_done(p)) {
+		cp_got_t known = codeplug_zones_known();
+		p = !cp_good(known) ? cp_put(CP_UNREAD) : index > zone_count ? cp_put(CP_REFUSED) : members_ok(index, z, old);
 	}
-	// A bank with a read that failed at the index: the virtual zone, or a stored one listing the bank's channels,
-	// was read without the ones it hides, and written back would lose them
-	if (ok && banks_unread != 0) {
-		ok = zone_count > 0;
-		if (ok && index < zone_count) {
-			ok = flash_read(ZONE_DATA + zone_slot[index] * zone_record, r, zone_record);
-			for (unsigned i = 0; ok && i < zone_channels; i++) {
-				uint16_t n = le16(&r[ZONE_NAME_LEN + 2u * i]);
-				if (n == 0) {
-					break;
-				}
-				ok = n > CH_MAX || bank_known(n);
-			}
-		}
+	// A fresh zone table gets the 80-channel layout (slot 0's padding selects it). The old 16-channel layout holds at
+	// most 16 per zone; switching layouts would need every zone rewritten
+	const bool append = index >= zone_count;
+	const uint16_t channels = zone_count == 0 ? 80u : zone_channels;
+	const uint32_t record = zone_count == 0 ? ZONE_RECORD_80 : zone_record;
+	uint16_t slot = append ? codeplug_zone_add_index() : zone_slot[index];
+	const uint32_t bits_at = ZONE_BITMAP + slot / 8u;
+	uint8_t bits = 0;
+	zone_key_t key;
+	if (cp_done(p) && (z->count > channels || slot >= ZONE_SLOTS)) {
+		p = cp_put(CP_NO_ROOM);
 	}
-	// The old 16-channel layout holds at most 16 per zone; switching layouts would need every zone rewritten
-	if (ok && zone_channels != 80 && zone_count > 0 && z->count > zone_channels) {
-		ok = false;
+	if (cp_done(p) && append && !flash_read(bits_at, &bits, 1)) {
+		p = cp_put(CP_UNREAD);
 	}
-	uint8_t slot = 0;
-	bool append = zone_count == 0 || index >= zone_count;
-	if (ok && zone_count == 0) {
-		zone_channels = 80;		// a fresh zone table: the 80-channel layout (slot 0's padding selects it)
-		zone_record = ZONE_RECORD_80;
+	if (cp_done(p)) {
+		p = plan_zone_key(&key, (uint8_t)slot, z, append ? NULL : old, channels);
 	}
-	if (ok && append) {
-		if (index != zone_count) {
-			ok = false;
-		}
-		bool taken[ZONE_SLOTS] = { false };
-		for (uint8_t i = 0; i < zone_count; i++) {
-			taken[zone_slot[i]] = true;
-		}
-		for (slot = 0; slot < ZONE_SLOTS && taken[slot]; slot++) {
-		}
-		ok = ok && slot < ZONE_SLOTS;
-	} else if (ok) {
-		slot = zone_slot[index];
-	}
-	if (ok) {
+	if (cp_done(p)) {
 		memset(r, 0, sizeof(r));
 		put_name(r, z->name, ZONE_NAME_LEN);
-		for (uint16_t i = 0; i < z->count && i < zone_channels; i++) {
+		for (uint16_t i = 0; i < z->count; i++) {
 			put16(&r[ZONE_NAME_LEN + 2u * i], z->channels[i]);
 		}
-		ok = flash_write(ZONE_DATA + slot * zone_record, r, zone_record) && write_zone_bitmap(slot, true);
-	}
-	bool prio_ok = true;
-#if CONFIG_ZONE_PRIORITY
-	if (ok) {
-		// The priority key goes with the record (a new zone in a freed slot must not take the old one's), and only
-		// when it changes: most zone writes leave the key area alone. A failed key write still re-indexes below
-		uint16_t p = 0;
-		for (uint16_t i = 0; z->priority != 0 && i < z->count; i++) {
-			if (z->channels[i] == z->priority) {
-				p = z->priority;
+		if (key.first) {
+			p = put_zone_key(&key);
+		}
+		if (cp_done(p) && (append || memcmp(r, old, record) != 0)) {
+			p = flash_write(ZONE_DATA + slot * record, r, record);
+		}
+		if (cp_done(p) && append) {
+			bits |= (uint8_t)(1u << (slot % 8u));	// last: it makes the record a zone
+			p = flash_write(bits_at, &bits, 1);
+		}
+		if (cp_done(p) && !key.first) {
+			p = put_zone_key(&key);
+			if (!cp_done(p) && memcmp(r, old, record) != 0) {
+				p = cp_put(CP_NOT_SAVED);	// the zone is saved, its priority isn't
 			}
 		}
-		if (slot_priority(slot) != p) {
-			uint8_t v[2] = { (uint8_t)p, (uint8_t)(p >> 8) };
-			uint16_t key = (uint16_t)(CODEPLUG_KEY_ZONE_PRIO + slot);
-			prio_ok = p != 0 ? codeplug_kv_set(key, v, sizeof(v)) : codeplug_kv_remove(key);
+		if (cp_done(p) && append) {
+			zone_channels = channels;
+			zone_record = record;
+			// An added zone takes the lowest free slot, and zones are in slot order: slot zones come before it
+			memmove(&zone_slot[slot + 1u], &zone_slot[slot], (zone_count - slot) * sizeof(zone_slot[0]));
+			zone_slot[slot] = (uint8_t)slot;
+			zone_count++;
 		}
-	}
-#endif
-	if (ok) {
-		index_zones();
-		for (uint16_t i = 0; i < zone_count; i++) {
-			if (zone_slot[i] == slot) {
-				zone_written = i;	// an added zone takes the lowest free slot: not always the last index
-			}
+		if (cp_done(p)) {
+			zone_written = append ? slot : index;
 		}
 		serial++;
 	}
 	storage_unlock();
-	return ok && prio_ok;
+	return p;
 }
 
 uint16_t codeplug_zone_written(void)
@@ -1508,71 +1833,93 @@ uint16_t codeplug_zone_capacity(void)
 	return n;
 }
 
-bool codeplug_delete_zone(uint16_t index)
+cp_put_t codeplug_delete_zone(uint16_t index)
 {
 	storage_lock();
-	bool ok = index_settled() && source == CODEPLUG_OPENFW && index < zone_count && write_zone_bitmap(zone_slot[index], false);
-#if CONFIG_ZONE_PRIORITY
-	if (ok && slot_priority(zone_slot[index]) != 0) {
-		codeplug_kv_remove((uint16_t)(CODEPLUG_KEY_ZONE_PRIO + zone_slot[index]));	// a zone added there later starts with none
+	cp_put_t p = cp_put(CP_REFUSED);
+	if (index_settled()) {
+		cp_got_t there = zone_there(index);
+		p = cp_good(there) ? cp_put(CP_DONE) : cp_stop(there);
 	}
+	uint8_t bits = 0;
+	const uint8_t slot = cp_done(p) ? zone_slot[index] : 0;
+	const uint32_t bits_at = ZONE_BITMAP + slot / 8u;
+	if (cp_done(p) && !flash_read(bits_at, &bits, 1)) {
+		p = cp_put(CP_UNREAD);
+	}
+	if (cp_done(p)) {
+		bits &= (uint8_t)~(1u << (slot % 8u));
+		p = flash_write(bits_at, &bits, 1);
+		if (cp_done(p)) {
+			zone_count--;
+			memmove(&zone_slot[index], &zone_slot[index + 1u], (zone_count - index) * sizeof(zone_slot[0]));
+#if CONFIG_ZONE_PRIORITY
+			// Its priority goes if it can. One left behind is no zone's: a new zone in the slot writes its own first
+			cp_got_t prio = slot_priority(slot);
+			if (cp_good(prio) && cp_value(prio) != 0) {
+				cp_put_t left = codeplug_kv_remove((uint16_t)(CODEPLUG_KEY_ZONE_PRIO + slot));
+				(void)left;
+			}
 #endif
-	if (ok) {
-		index_zones();
+		}
 		serial++;
 	}
 	storage_unlock();
-	return ok;
+	return p;
 }
 
-void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1])
+// len bytes at addr when a codeplug is stored: GOOD, NOT_THERE without one, UNREAD
+static cp_got_t get_bytes(uint32_t addr, void *buf, uint32_t len)
+{
+	storage_lock();
+	cp_got_t g = stored();
+	if (cp_good(g) && !flash_read(addr, buf, len)) {
+		g = cp_unread();
+	}
+	storage_unlock();
+	return g;
+}
+
+cp_got_t codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1])
 {
 	uint8_t b[GEN_NAME_LEN];
 	out[0] = '\0';
-	storage_lock();
-	if (source == CODEPLUG_OPENFW && flash_read(GEN_CALLSIGN, b, sizeof(b))) {
+	cp_got_t g = get_bytes(GEN_CALLSIGN, b, sizeof(b));
+	if (cp_good(g)) {
 		copy_name(out, b, GEN_NAME_LEN);
 	}
-	storage_unlock();
+	return g;
 }
 
-bool codeplug_quick_keys(uint16_t out[CODEPLUG_QUICK_KEYS])
+cp_got_t codeplug_quick_keys(uint16_t out[CODEPLUG_QUICK_KEYS])
 {
 	uint8_t b[CODEPLUG_QUICK_KEYS * 2u];
-	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && flash_read(QUICK_KEYS, b, sizeof(b));
-	storage_unlock();
+	cp_got_t g = get_bytes(QUICK_KEYS, b, sizeof(b));
 	for (unsigned i = 0; i < CODEPLUG_QUICK_KEYS; i++) {
-		out[i] = ok ? le16(&b[2u * i]) : 0;
+		out[i] = cp_good(g) ? le16(&b[2u * i]) : 0;
 	}
-	return ok;
+	return g;
 }
 
-bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS])
+cp_put_t codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS])
 {
 	uint8_t b[CODEPLUG_QUICK_KEYS * 2u];
 	for (unsigned i = 0; i < CODEPLUG_QUICK_KEYS; i++) {
 		put16(&b[2u * i], in[i]);
 	}
-	storage_lock();
-	bool ok = materialize() && flash_write(QUICK_KEYS, b, sizeof(b));
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return put_bytes(QUICK_KEYS, b, sizeof(b));
 }
 
-void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1])
+cp_got_t codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1])
 {
 	uint8_t b[2u * CODEPLUG_NAME_LEN];
 	line1[0] = line2[0] = '\0';
-	storage_lock();
-	if (source == CODEPLUG_OPENFW && flash_read(BOOT_TEXT, b, sizeof(b))) {
+	cp_got_t g = get_bytes(BOOT_TEXT, b, sizeof(b));
+	if (cp_good(g)) {
 		copy_name(line1, b, CODEPLUG_NAME_LEN);
 		copy_name(line2, b + CODEPLUG_NAME_LEN, CODEPLUG_NAME_LEN);
 	}
-	storage_unlock();
+	return g;
 }
 
 #if CONFIG_APRS_AFSK
@@ -1605,19 +1952,20 @@ static void aprs_path(char *out, const uint8_t *p)
 	out[n] = '\0';
 }
 
-bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
+cp_got_t codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 {
 	uint8_t b[APRS_SIZE];
 	memset(out, 0, sizeof(*out));
 	if (n < 1 || n > CODEPLUG_APRS_CONFIGS) {
-		return false;
+		return cp_not_there();
 	}
-	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && flash_read(APRS_BASE + (uint32_t)(n - 1u) * APRS_SIZE, b, sizeof(b));
-	storage_unlock();
+	cp_got_t g = get_bytes(APRS_BASE + (uint32_t)(n - 1u) * APRS_SIZE, b, sizeof(b));
+	if (!cp_good(g)) {
+		return g;
+	}
 	uint16_t magic = le16(&b[0x3E]);
-	if (!ok || b[0] == 0xFF || b[0] == 0x00 || (magic != APRS_MAGIC && magic != APRS_MAGIC - 1u)) {
-		return false;
+	if (b[0] == 0xFF || b[0] == 0x00 || (magic != APRS_MAGIC && magic != APRS_MAGIC - 1u)) {
+		return cp_not_there();
 	}
 	out->ssid = b[0x08] <= 15 ? b[0x08] : 0;
 	aprs_path(out->path[0], &b[0x0F]);
@@ -1633,7 +1981,7 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 	if (!freq(&b[0x37], &out->tx_hz)) {
 		out->tx_hz = 0;
 	}
-	return true;
+	return g;
 }
 
 // One path entry from "CALL-N" (or "" for none): the callsign space padded, then the SSID
@@ -1656,26 +2004,28 @@ static void put_aprs_path(uint8_t *p, const char *text)
 }
 
 // Rewrite len bytes at off of configuration n's record, after checking it holds a configuration
-static bool aprs_patch(uint8_t n, uint8_t off, const uint8_t *bytes, uint8_t len)
+static cp_put_t aprs_patch(uint8_t n, uint8_t off, const uint8_t *bytes, uint8_t len)
 {
 	uint8_t b[APRS_SIZE];
 	if (n < 1 || n > CODEPLUG_APRS_CONFIGS) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
 	uint32_t addr = APRS_BASE + (uint32_t)(n - 1u) * APRS_SIZE;
+	cp_put_t p;
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && flash_read(addr, b, sizeof(b));
-	uint16_t magic = le16(&b[0x3E]);
-	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u) &&
-	     flash_write(addr + off, bytes, len);
-	if (ok) {
+	cp_got_t g = get_bytes(addr, b, sizeof(b));
+	uint16_t magic = cp_good(g) ? le16(&b[0x3E]) : 0;
+	if (cp_good(g) && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u)) {
+		p = flash_write(addr + off, bytes, len);
 		serial++;
+	} else {
+		p = cp_stop(g);
 	}
 	storage_unlock();
-	return ok;
+	return p;
 }
 
-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
+cp_put_t codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
 {
 	uint8_t p[14];
 	put_aprs_path(&p[0], path1);
@@ -1683,12 +2033,12 @@ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
 	return aprs_patch(n, 0x0Fu, p, sizeof(p));
 }
 
-bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
+cp_put_t codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
 {
-	return ssid <= 15 && aprs_patch(n, 0x08u, &ssid, 1);
+	return ssid <= 15 ? aprs_patch(n, 0x08u, &ssid, 1) : cp_put(CP_REFUSED);
 }
 
-bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
+cp_put_t codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
 {
 	uint8_t f[4];
 	put_freq(f, hz);
@@ -1696,31 +2046,19 @@ bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
 }
 #endif
 
-bool codeplug_set_radio_name(const char *name)
+cp_put_t codeplug_set_radio_name(const char *name)
 {
 	uint8_t b[GEN_NAME_LEN];
 	put_name(b, name, GEN_NAME_LEN);
-	storage_lock();
-	bool ok = materialize() && flash_write(GEN_CALLSIGN, b, sizeof(b));
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return put_bytes(GEN_CALLSIGN, b, sizeof(b));
 }
 
-bool codeplug_set_boot_text(const char *line1, const char *line2)
+cp_put_t codeplug_set_boot_text(const char *line1, const char *line2)
 {
 	uint8_t b[2u * CODEPLUG_NAME_LEN];
 	put_name(b, line1, CODEPLUG_NAME_LEN);
 	put_name(b + CODEPLUG_NAME_LEN, line2, CODEPLUG_NAME_LEN);
-	storage_lock();
-	bool ok = materialize() && flash_write(BOOT_TEXT, b, sizeof(b));
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return put_bytes(BOOT_TEXT, b, sizeof(b));
 }
 
 #if CONFIG_DMR
@@ -1744,36 +2082,26 @@ static void put_bcd_id(uint8_t *p, uint32_t id)
 	p[3] = (uint8_t)w;
 }
 
-uint32_t codeplug_dmr_id(void)
+cp_got_t codeplug_dmr_id(void)
 {
 	uint8_t b[4];
-	uint32_t id = 0;
-	storage_lock();
-	if (source == CODEPLUG_OPENFW && flash_read(GEN_DMR_ID, b, sizeof(b))) {
-		id = bcd_id(b);
-	}
-	storage_unlock();
-	return id;
+	cp_got_t g = get_bytes(GEN_DMR_ID, b, sizeof(b));
+	uint32_t id = cp_good(g) ? bcd_id(b) : 0;
+	return !cp_good(g) ? g : id != 0 ? cp_got((int32_t)id) : cp_not_there();
 }
 
-bool codeplug_set_dmr_id(uint32_t id)
+cp_put_t codeplug_set_dmr_id(uint32_t id)
 {
 	uint8_t b[4];
 	if (id > 0xFFFFFFu) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
 	if (id == 0) {
 		memset(b, 0xFF, sizeof(b));
 	} else {
 		put_bcd_id(b, id);
 	}
-	storage_lock();
-	bool ok = materialize() && flash_write(GEN_DMR_ID, b, sizeof(b));
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return put_bytes(GEN_DMR_ID, b, sizeof(b));
 }
 
 // One contact record decoded; false for an empty or unusable slot
@@ -1798,32 +2126,41 @@ static bool contact_decode(const uint8_t *r, contact_t *out)
 // The contacts are read on the built-in set too: the first contact saved from the keypad (a new or a sanitized radio)
 // needs its free slot and duplicate check, and a contact the CPS stored beside no channels is still there. Not
 // another firmware's: codeplug_start_new clears them before the first edit
-static bool contacts_shown(void)
+static cp_got_t contacts_shown(void)
 {
-	return source == CODEPLUG_OPENFW || (source == CODEPLUG_BUILTIN && !codeplug_foreign());
+	storage_lock();
+	cp_got_t g = source == CODEPLUG_BUILTIN ? codeplug_ours() : cp_got(1);
+	g = source == CODEPLUG_NONE ? cp_not_there() : g;
+	storage_unlock();
+	return g;
 }
 
-bool codeplug_contact(uint16_t index, contact_t *out)
+cp_got_t codeplug_contact(uint16_t index, contact_t *out)
 {
 	uint8_t r[CONTACT_SIZE];
+	if (index < 1 || index > CODEPLUG_CONTACTS_MAX) {
+		return cp_not_there();
+	}
 	storage_lock();
-	bool ok = contacts_shown() && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
-		  flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
+	cp_got_t g = contacts_shown();
+	if (cp_good(g) && !flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r))) {
+		g = cp_unread();
+	}
 	storage_unlock();
-	return ok && contact_decode(r, out);
+	return !cp_good(g) ? g : contact_decode(r, out) ? cp_got(1) : cp_not_there();
 }
 
-
-bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
+cp_got_t codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
-	if (source == CODEPLUG_BUILTIN && codeplug_foreign()) {
+	cp_got_t shown = contacts_shown();
+	if (cp_absent(shown) && source == CODEPLUG_BUILTIN) {
 		// Another firmware's contacts: none shown, every slot free (the first edit clears them)
 		for (uint16_t index = 1; index <= CODEPLUG_CONTACTS_MAX && fn(index, NULL, ctx); index++) {
 		}
-		return true;
+		return cp_got(1);
 	}
-	if (!contacts_shown()) {
-		return false;
+	if (!cp_good(shown)) {
+		return shown;
 	}
 	contact_t c;
 	bool ok = true, go = true;
@@ -1837,21 +2174,23 @@ bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 		ok = nested || flash_read(CONTACT_BASE + first * CONTACT_SIZE, scan_blk, n * CONTACT_SIZE);
 		for (unsigned i = 0; i < n && ok && go; i++) {
 			uint16_t index = (uint16_t)(first + i + 1u);
-			bool have = nested ? codeplug_contact(index, &c) : contact_decode(&scan_blk[i * CONTACT_SIZE], &c);
-			go = fn(index, have ? &c : NULL, ctx);
+			cp_got_t one = nested ? codeplug_contact(index, &c) :
+				       contact_decode(&scan_blk[i * CONTACT_SIZE], &c) ? cp_got(1) : cp_not_there();
+			ok = !cp_is_unread(one);
+			go = ok && fn(index, cp_good(one) ? &c : NULL, ctx);
 		}
 		in_scan = nested;
 		storage_unlock();
 	}
-	return ok;
+	return ok ? cp_got(1) : cp_unread();
 }
 
-bool codeplug_set_contact(uint16_t index, const contact_t *c)
+cp_put_t codeplug_set_contact(uint16_t index, const contact_t *c)
 {
 	uint8_t r[CONTACT_SIZE];
 	if (index < 1 || index > CODEPLUG_CONTACTS_MAX || c->type > CONTACT_ALL_CALL || c->name[0] == '\0' ||
 	    (c->type != CONTACT_ALL_CALL && (c->id == 0 || c->id > 0xFFFFFFu)) || c->timeslot > 2) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
 	put_name(r, c->name, CODEPLUG_NAME_LEN);
 	put_bcd_id(&r[0x10], c->type == CONTACT_ALL_CALL ? 0xFFFFFFu : c->id);
@@ -1859,42 +2198,34 @@ bool codeplug_set_contact(uint16_t index, const contact_t *c)
 	r[0x15] = 0;
 	r[0x16] = 0;
 	r[0x17] = c->timeslot == 0 ? 0x01u : (uint8_t)((c->timeslot - 1u) << 1);
-	storage_lock();
-	bool ok = materialize() && flash_write(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return put_bytes(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
 }
 
-bool codeplug_delete_contact(uint16_t index)
+cp_put_t codeplug_delete_contact(uint16_t index)
 {
 	uint8_t r[CONTACT_SIZE];
 	if (index < 1 || index > CODEPLUG_CONTACTS_MAX) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
 	memset(r, 0xFF, sizeof(r));
-	storage_lock();
-	bool ok = materialize() && flash_write(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return put_bytes(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
 }
 
-bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+cp_got_t codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
 	uint8_t n;
 	uint8_t r[LIST_SIZE];
+	if (index < 1 || index > CODEPLUG_LISTS_MAX) {
+		return cp_not_there();
+	}
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && index >= 1 && index <= CODEPLUG_LISTS_MAX &&
-		  flash_read(LIST_COUNTS + (index - 1u), &n, 1) && n != 0 && n != 0xFF &&
-		  flash_read(LIST_BASE + (index - 1u) * LIST_SIZE, r, sizeof(r));
+	cp_got_t g = get_bytes(LIST_COUNTS + (index - 1u), &n, 1);
+	if (cp_good(g)) {
+		g = n == 0 || n == 0xFF ? cp_not_there() : get_bytes(LIST_BASE + (index - 1u) * LIST_SIZE, r, sizeof(r));
+	}
 	storage_unlock();
-	if (!ok) {
-		return false;
+	if (!cp_good(g)) {
+		return g;
 	}
 	memset(out, 0, sizeof(*out));
 	copy_name(out->name, r, CODEPLUG_NAME_LEN);
@@ -1909,48 +2240,43 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 		}
 		out->contacts[out->count++] = c;
 	}
-	return true;
+	return g;
 }
 
-bool codeplug_set_listen_list(uint16_t index, const listen_list_t *l)
+cp_put_t codeplug_set_listen_list(uint16_t index, const listen_list_t *l)
 {
 	uint8_t r[LIST_SIZE];
 	if (index < 1 || index > CODEPLUG_LISTS_MAX || l->count > CODEPLUG_LIST_LEN || l->name[0] == '\0') {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
 	memset(r, 0, sizeof(r));
 	put_name(r, l->name, CODEPLUG_NAME_LEN);
 	for (unsigned i = 0; i < l->count; i++) {
 		if (l->contacts[i] == 0 || l->contacts[i] > CODEPLUG_CONTACTS_MAX) {
-			return false;
+			return cp_put(CP_REFUSED);
 		}
 		put16(&r[ZONE_NAME_LEN + 2u * i], l->contacts[i]);
 	}
 	uint8_t n = (uint8_t)(l->count + 1u);
 	storage_lock();
 	// The record first, then the count that makes it visible
-	bool ok = materialize() && flash_write(LIST_BASE + (index - 1u) * LIST_SIZE, r, sizeof(r)) &&
-		  flash_write(LIST_COUNTS + (index - 1u), &n, 1);
-	if (ok) {
+	cp_put_t p = materialize();
+	if (cp_done(p)) {
+		p = flash_write(LIST_BASE + (index - 1u) * LIST_SIZE, r, sizeof(r));
+		p = cp_done(p) ? flash_write(LIST_COUNTS + (index - 1u), &n, 1) : p;
 		serial++;
 	}
 	storage_unlock();
-	return ok;
+	return p;
 }
 
-bool codeplug_delete_listen_list(uint16_t index)
+cp_put_t codeplug_delete_listen_list(uint16_t index)
 {
 	uint8_t n = 0;
 	if (index < 1 || index > CODEPLUG_LISTS_MAX) {
-		return false;
+		return cp_put(CP_REFUSED);
 	}
-	storage_lock();
-	bool ok = materialize() && flash_write(LIST_COUNTS + (index - 1u), &n, 1);
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return put_bytes(LIST_COUNTS + (index - 1u), &n, 1);
 }
 
 typedef struct {
@@ -1973,20 +2299,20 @@ static bool find_one(uint16_t index, const contact_t *c, void *ctx)
 	return false;
 }
 
-uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 {
 	if (id == 0 || id > 0xFFFFFFu) {
-		return 0;
+		return cp_not_there();
 	}
 	// Locked like every other reader: the radio task and the UI task both search, and an edit may be writing
 	find_t f = { .id = id, .group = group, .out = out };
-	codeplug_contacts_each(find_one, &f);
-	return f.index;
+	cp_got_t g = codeplug_contacts_each(find_one, &f);
+	return f.index != 0 ? cp_got(f.index) : cp_is_unread(g) ? g : cp_not_there();
 }
 
-bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
+cp_got_t codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
-	return codeplug_contact_find_index(id, group, out) != 0;
+	return codeplug_contact_find_index(id, group, out);
 }
 
 // A stored hang time in ms. A byte above 131 is more than the field holds: the longest time, not what is left of it
@@ -1996,13 +2322,14 @@ static uint16_t hang_ms(uint8_t v)
 	return (uint16_t)(ms > UINT16_MAX ? UINT16_MAX : ms);
 }
 
-bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
+cp_got_t codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 {
 	uint8_t g[0x1A];
 
 	memset(out, 0, sizeof(*out));
-	if (source != CODEPLUG_OPENFW || !flash_read(GEN_BASE, g, sizeof(g))) {
-		return false;
+	cp_got_t got = get_bytes(GEN_BASE, g, sizeof(g));
+	if (!cp_good(got)) {
+		return got;
 	}
 	unsigned n = 0;
 	while (n < CODEPLUG_RADIO_NAME_LEN && g[n] >= 0x20 && g[n] < 0x7F) {
@@ -2019,6 +2346,6 @@ bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 	if (g[GEN_PRIV_HANG] != 0xFF) {
 		out->private_hang_ms = hang_ms(g[GEN_PRIV_HANG]);
 	}
-	return true;
+	return got;
 }
 #endif

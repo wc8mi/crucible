@@ -62,7 +62,7 @@ uint32_t p25_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id)
 uint32_t p25_radio_unit_id(uint32_t dmr_id)
 {
 	uint8_t b[8];
-	return p25_unit_id_decode(b, codeplug_mode_settings(CODEPLUG_KIND_P25, b, sizeof b), dmr_id);
+	return p25_unit_id_decode(b, unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_P25, b, sizeof b)), dmr_id);
 }
 
 void p25_unit_id_encode(uint32_t id, uint8_t out[P25_CP_RADIO_LEN])
@@ -86,7 +86,7 @@ static uint32_t unit_id(const channel_t *ch, uint32_t own)
 	if (own >= 1u && own <= P25_CP_UNIT_MAX) {
 		return own;
 	}
-	return p25_radio_unit_id(codeplug_dmr_id());
+	return p25_radio_unit_id((uint32_t)unread_as_none(codeplug_dmr_id()));
 }
 
 // The talk target from the record's contact (2): a group, a unit, all call; none = talk group 1
@@ -94,13 +94,13 @@ static void talk_target(const channel_t *ch, uint32_t *target, bool *unit)
 {
 	contact_t c;
 #if CONFIG_DMR
-	uint16_t idx = codeplug_channel_talk_contact(ch);	// the contact, else the RX group list's first group
+	uint16_t idx = (uint16_t)unread_as_none(codeplug_channel_talk_contact(ch));	// the contact, else the RX group list's first group
 #else
 	uint16_t idx = ch->contact;
 #endif
 	*target = P25_CP_TG_DEFAULT;
 	*unit = false;
-	if (idx == 0u || !codeplug_contact(idx, &c)) {
+	if (idx == 0u || !unread_as_absent(codeplug_contact(idx, &c))) {
 		return;
 	}
 	p25_cp_contact_target(&c, target, unit);
@@ -113,7 +113,7 @@ bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out)
 	if (ch->kind != CODEPLUG_KIND_P25) {
 		return false;
 	}
-	int len = codeplug_tag_params(number, ch, b, (uint16_t)cap);
+	int len = unread_as_no_length(codeplug_tag_params(number, ch, b, (uint16_t)cap));
 	if (len < 0) {
 		return false;
 	}
@@ -128,7 +128,7 @@ bool p25_conv_encrypted(uint16_t number, const channel_t *ch)
 	if (ch->kind != CODEPLUG_KIND_P25) {
 		return false;
 	}
-	int len = codeplug_tag_params(number, ch, b, (uint16_t)cap);
+	int len = unread_as_no_length(codeplug_tag_params(number, ch, b, (uint16_t)cap));
 	return len > (int)P25_CP_ENCRYPT_AT && (b[P25_CP_ENCRYPT_AT] & 1u) != 0;
 }
 
@@ -144,7 +144,7 @@ bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out)
 	return true;
 }
 
-bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
+cp_put_t p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 {
 	channel_t c = *ch;
 	uint8_t blk[P25_CP_CONV_LEN];
@@ -160,8 +160,7 @@ bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 	p25_conv_encode(conv, blk);
 	// A tag of the kind that followed the record keeps its fallback, its other flags and what it stores after this
 	// block (an editor's or a later firmware's); else a new one
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, sizeof blk) ||
-						     codeplug_tag_write(number, c.name, &t, blk, sizeof blk));
+	return codeplug_set_channel_tag(number, &c, &t, blk, sizeof blk);
 }
 
 #if CONFIG_P25_TRUNK
@@ -230,10 +229,10 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	uint8_t b[24 + CODEPLUG_SYS_HDR];
 	codeplug_system_t sy;
 	codeplug_tag_t t;
-	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || !codeplug_tag_read(number, &t) || t.kind != ch->kind) {
+	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || !unread_as_absent(codeplug_tag_read(number, &t)) || t.kind != ch->kind) {
 		return false;
 	}
-	int len = codeplug_system(ch->system, &sy, b, 24);
+	int len = unread_as_no_length(codeplug_system(ch->system, &sy, b, 24));
 	if (len < 0 || sy.type != CODEPLUG_SYSTYPE_P25_TRUNK) {
 		return false;
 	}
@@ -245,14 +244,14 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	codeplug_sys_entry_t e;
 	int at = -1;
 	while (out->ctl_count < P25_CP_CTL_MAX &&
-	       codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24) >= 0) {
+	       cp_good(codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24))) {
 		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
 			out->ctl_site[out->ctl_count] = e.group;
 			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count++]);
 		}
 	}
 	at = -1;
-	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_PLAN, &e, b, 24) >= 0) {
+	while (cp_good(codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_PLAN, &e, b, 24))) {
 		if (e.group < P25_CP_IDEN_MAX && (out->iden_set & (1u << e.group)) == 0) {
 			out->iden_set |= (uint16_t)(1u << e.group);
 			p25_iden_decode(b, e.len, &out->iden[e.group]);
@@ -264,7 +263,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	talk_target(ch, &tg, &unit);
 	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
 	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
-	int n = codeplug_tag_params(number, ch, p, 1);
+	int n = unread_as_no_length(codeplug_tag_params(number, ch, p, 1));
 	out->follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
 	if ((t.flags & P25_TAG_NO_FALLBACK) == 0) {
 		bool own = (t.flags & CODEPLUG_TAG_FALLBACK) != 0;
@@ -272,7 +271,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		uint16_t check = own ? t.fb_check : sy.fb_check;
 		// the fallback is a plain channel of that name still
 		channel_t f;
-		if (fb != 0u && codeplug_channel(fb, &f) && f.kind == CODEPLUG_KIND_NONE &&
+		if (fb != 0u && unread_as_absent(codeplug_channel(fb, &f)) && f.kind == CODEPLUG_KIND_NONE &&
 		    codeplug_name_check(f.name) == check) {
 			out->fallback = fb;
 		}

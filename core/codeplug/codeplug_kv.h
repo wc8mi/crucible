@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "codeplug/codeplug.h"	// CODEPLUG_DMR_ID_MAX
+#include "codeplug/codeplug_result.h"
 
 #define CODEPLUG_KV_ADDR	0xE000u		// in the EEPROM image: one STORAGE_SECTOR
 #define CODEPLUG_KV_MAGIC	0x564B4652u	// bytes 52 46 4B 56, "RFKV"
@@ -65,11 +66,12 @@ typedef enum {
 	CODEPLUG_KV_NEWER,	// our magic with a later version: read as empty and never written
 } codeplug_kv_state_t;
 
-// The value's length (at most max bytes are copied to buf), or -1 when the key is absent or the area isn't valid. Each
-// call checks the whole area: to read several keys, walk them with codeplug_kv_next
-int codeplug_kv_get(uint16_t key, void *buf, uint16_t max);
-// A value that is a DMR ID: false when absent, empty, not a scalar or above CODEPLUG_DMR_ID_MAX (as if absent)
-bool codeplug_kv_get_id(uint16_t key, uint32_t *id);
+// The value's length (at most max bytes are copied to buf). NOT_THERE when the key is absent or what is in the area isn't
+// a valid one, UNREAD when a read failed or another firmware's codeplug waits for the user's answer. Each call checks the
+// whole area: to read several keys, walk them with codeplug_kv_next
+CP_CHECK cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max);
+// A value that is a DMR ID: NOT_THERE when absent, empty, not a scalar or above CODEPLUG_DMR_ID_MAX
+CP_CHECK cp_got_t codeplug_kv_get_id(uint16_t key, uint32_t *id);
 
 // A scalar's widest value (docs/spec/codeplug-settings.md 3.1); a reader gives codeplug_kv_next a buffer of this size
 #define CODEPLUG_KV_SCALAR	8
@@ -135,16 +137,17 @@ typedef struct {
 	uint32_t crc;		// the header as checked: data CRC, data length, header length (0 until checked)
 	uint16_t len;
 	uint8_t hdr;
-	uint8_t done;
+	uint8_t done;		// 1 at the end, 2 when a read failed: later calls answer the same
 	uint16_t at;		// the next entry, from the data's start
 	uint16_t first;		// the first entry in range (CODEPLUG_KV_NONE: none yet), where a duplicate check starts
 	uint16_t lo, hi;
 } codeplug_kv_cursor_t;
 #define CODEPLUG_KV_NONE	0xFFFFu
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi);
-// The next entry in range: its key in *key, its value's length (at most max bytes copied to buf); -1 at the end, when
-// the area isn't valid or changed since the walk began. max 0 (buf may be NULL) walks the keys only
-int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max);
+// The next entry in range: its key in *key, its value's length (at most max bytes copied to buf). NOT_THERE at the
+// end or when the area isn't a valid one, UNREAD when a read failed or the area changed since the walk began: then there
+// may be more. max 0 (buf may be NULL) walks the keys only
+CP_CHECK cp_got_t codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max);
 
 // One change of a batch (codeplug_kv_write): set key to len bytes at value, or with len CODEPLUG_KV_REMOVE remove it.
 // len | CODEPLUG_KV_HEAD sets the first len bytes and keeps what the stored value has after them: a record's fields
@@ -157,13 +160,14 @@ typedef struct {
 	const void *value;
 } codeplug_kv_op_t;
 // Apply n sets and removes in order, then write the area in one journaled sector rewrite (through the shared sector
-// buffer) and bump codeplug_kv_serial(). All or nothing: false, and nothing written, if any op doesn't fit, names key 0 or
-// 0xFFFF, while a CPS session holds the buffer, when the storage region isn't ours or the area is CODEPLUG_KV_NEWER.
-// A batch that changes nothing (a key set to the value it has, an absent key removed) is true with no write
-bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n);
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len);
-bool codeplug_kv_set_u32(uint16_t key, uint32_t value);
-bool codeplug_kv_remove(uint16_t key);
+// buffer) and bump codeplug_kv_serial(). All or nothing: NO_ROOM if an op doesn't fit, UNREAD if the stored area can't be
+// read, REFUSED for key 0 or 0xFFFF, while a CPS session holds the buffer, when the storage region isn't ours or the
+// area is CODEPLUG_KV_NEWER, NOT_SAVED if the write failed. A batch that changes nothing (a key set to the value it
+// has, an absent key removed) is DONE with no write
+CP_CHECK cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n);
+CP_CHECK cp_put_t codeplug_kv_set(uint16_t key, const void *value, uint16_t len);
+CP_CHECK cp_put_t codeplug_kv_set_u32(uint16_t key, uint32_t value);
+CP_CHECK cp_put_t codeplug_kv_remove(uint16_t key);
 // The state of an area held whole in RAM (a STORAGE_SECTOR), as a reader would find it in flash. No lock
 codeplug_kv_state_t codeplug_kv_check(const uint8_t *sector);
 // A raw write of sector (STORAGE_SECTOR bytes) at flash address addr, for every path that commits the EEPROM image's

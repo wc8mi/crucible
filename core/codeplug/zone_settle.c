@@ -16,9 +16,12 @@ static uint16_t zone_mark(void)
 	return codeplug_zones_stored() ? codeplug_zone_count() : 0;
 }
 
+static bool settle(settings_t *s);
+
 void zone_settle_begin(bool deleted, uint16_t index)
 {
 	settings_t *s = settings_begin();
+	(void)settle(s);	// one left while the zones couldn't be read goes first
 	s->zone_jrn_kind = deleted ? SETTINGS_ZONE_JRN_DELETE : SETTINGS_ZONE_JRN_ADD;
 	s->zone_jrn_index = index;
 	s->zone_jrn_count = zone_mark();
@@ -44,8 +47,8 @@ static zone_map_t map_one(bool deleted, uint16_t at, uint16_t index, uint16_t *o
 // the rules of a reload (ui.md 2.2); either way the note is cleared. True: s changed
 static bool settle(settings_t *s)
 {
-	if (s->zone_jrn_kind == SETTINGS_ZONE_JRN_NONE) {
-		return false;
+	if (s->zone_jrn_kind == SETTINGS_ZONE_JRN_NONE || !cp_good(codeplug_zones_known())) {
+		return false;	// not known what the codeplug shows: the note stays
 	}
 	bool deleted = s->zone_jrn_kind == SETTINGS_ZONE_JRN_DELETE;
 	uint16_t at = s->zone_jrn_index;

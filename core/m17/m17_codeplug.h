@@ -51,6 +51,6 @@ void m17_callsign(const char *radio_name, char out[M17_CP_CALL_LEN + 1]);
 bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out);
 // Write channel number as an M17 channel: ch's base record as the safe stand-in (DMR, receive only; the tag carries
 // transmit allowed from ch->rx_only) and c as its block. False: the codeplug refused it
-bool m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *c);
+CP_CHECK cp_put_t m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *c);
 
 #endif

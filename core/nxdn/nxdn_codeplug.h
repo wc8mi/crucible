@@ -92,9 +92,9 @@ uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id);
 #endif
 // Write ch at number as an NXDN channel (channel-modes.md 2.4): the base record in its safe stand-in shape,
 // then the tag with conv's block, transmit allowed unless ch->rx_only. A channel that is NXDN already keeps its tag's
-// system, fallback, other flags and what its block holds after conv's (codeplug_tag_rewrite), and under a base-own
+// system, fallback, other flags and what its block holds after conv's (codeplug_set_channel_tag), and under a base-own
 // tag its record's own mode; else the tag is new.
 // Where an NXDN channel is made from the radio's own settings (the VFO, a mode changed for now) or its block edited
-bool nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *conv);
+CP_CHECK cp_put_t nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *conv);
 
 #endif

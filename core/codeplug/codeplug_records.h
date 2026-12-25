@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The mode-scoped record families of the codeplug settings area (docs/spec/channel-modes.md 5): a kind's radio-wide
 // record, call targets the contact record can't hold, receive lists of them, and traffic keys. Generic: a kind's or a
 // system type's bytes are opaque here, decoded by its mode module. Readers only; the editor and sharing write them.
@@ -78,27 +79,28 @@ typedef struct {
 
 #if CODEPLUG_MODE_RECORDS
 // System n: its header in *s and the type's block into block (at most cap octets; block needs CODEPLUG_SYS_HDR more).
-// The block's stored length, -1 when there is no system n
-int codeplug_system(uint8_t n, codeplug_system_t *s, uint8_t *block, uint16_t cap);
+// The block's stored length, NOT_THERE when there is no system n
+CP_CHECK cp_got_t codeplug_system(uint8_t n, codeplug_system_t *s, uint8_t *block, uint16_t cap);
 // The next entry of system with class cls, after entry number *at (start with *at = -1): its header in *e, its body into
-// body (at most cap octets, up to 64). Its entry number, -1 at the end
-int codeplug_sys_entry_next(int *at, uint8_t system, uint8_t cls, codeplug_sys_entry_t *e, uint8_t *body,
-			    uint16_t cap);
-// System n's own secret into buf (at most cap): its length, -1 when none
-int codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap);
+// body (at most cap octets, up to 64). Its entry number, NOT_THERE at the end; UNREAD leaves *at
+CP_CHECK cp_got_t codeplug_sys_entry_next(int *at, uint8_t system, uint8_t cls, codeplug_sys_entry_t *e, uint8_t *body,
+					  uint16_t cap);
+// System n's own secret into buf (at most cap): its length, NOT_THERE when none
+CP_CHECK cp_got_t codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap);
 
-// kind's radio-wide record into buf (at most cap bytes): its stored length, -1 when absent
-int codeplug_mode_settings(uint8_t kind, uint8_t *buf, uint16_t cap);
+// kind's radio-wide record into buf (at most cap bytes): its stored length, NOT_THERE when absent
+CP_CHECK cp_got_t codeplug_mode_settings(uint8_t kind, uint8_t *buf, uint16_t cap);
 // The target ref points at, when it is still that target and of kind: its header in *h, its address into addr (at most
-// cap octets; addr needs CODEPLUG_REC_HDR octets more: the value is read whole); the address's stored length, -1 when
-// the reference doesn't resolve
-int codeplug_target(codeplug_ref_t ref, uint8_t kind, codeplug_rec_head_t *h, uint8_t *addr, uint16_t cap);
-// List ref of kind: its header in *h and up to max of its references into refs; how many it holds, -1 when it doesn't
-// resolve. Each reference resolves (or not) on its own: a list outlives a target deleted from under it
-int codeplug_target_list(codeplug_ref_t ref, uint8_t kind, codeplug_rec_head_t *h, codeplug_ref_t *refs, uint16_t max);
-// The traffic key of system with this algorithm and key id: its octets into key (at most cap); their length, -1 when
-// there is none
-int codeplug_traffic_key(uint8_t system, uint8_t alg, uint16_t key_id, uint8_t *key, uint16_t cap);
+// cap octets; addr needs CODEPLUG_REC_HDR octets more: the value is read whole); the address's stored length,
+// NOT_THERE when the reference doesn't resolve
+CP_CHECK cp_got_t codeplug_target(codeplug_ref_t ref, uint8_t kind, codeplug_rec_head_t *h, uint8_t *addr, uint16_t cap);
+// List ref of kind: its header in *h and up to max of its references into refs; how many it holds, NOT_THERE when it
+// doesn't resolve. Each reference resolves (or not) on its own: a list outlives a target deleted from under it
+CP_CHECK cp_got_t codeplug_target_list(codeplug_ref_t ref, uint8_t kind, codeplug_rec_head_t *h, codeplug_ref_t *refs,
+				       uint16_t max);
+// The traffic key of system with this algorithm and key id: its octets into key (at most cap); their length,
+// NOT_THERE when there is none
+CP_CHECK cp_got_t codeplug_traffic_key(uint8_t system, uint8_t alg, uint16_t key_id, uint8_t *key, uint16_t cap);
 // A reference from the 4 octets a record stores
 codeplug_ref_t codeplug_ref_at(const uint8_t *p);
 #endif

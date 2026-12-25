@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tables of keyed settings (codeplug_keys.h): the decoding by type, the one walk that applies a table and the batch
 // that writes a change back
 #include <string.h>
@@ -84,7 +85,7 @@ static bool decode(const codeplug_key_row_t *row, const uint8_t *v, int len, uin
 	return codeplug_keys_valid(row, *value);
 }
 
-bool codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settings)
+cp_got_t codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settings)
 {
 	uint16_t lo = 0xFFFFu, hi = 0;
 	for (uint8_t i = 0; i < n; i++) {
@@ -94,26 +95,40 @@ bool codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settin
 		}
 	}
 	if (lo > hi) {
-		return false;	// no row in the build
+		return cp_got(0);	// no row in the build
 	}
 	bool changed = false;
 	codeplug_kv_cursor_t c;
 	uint16_t key;
 	uint8_t v[CODEPLUG_KV_SCALAR];
-	int len;
+	cp_got_t g;
 	codeplug_kv_begin(&c, lo, hi);
-	while ((len = codeplug_kv_next(&c, &key, v, sizeof(v))) >= 0) {
+	while (cp_good(g = codeplug_kv_next(&c, &key, v, sizeof(v)))) {
 		const codeplug_key_row_t *row = codeplug_keys_find(rows, n, key);
 		uint32_t value;
-		if (row != NULL && decode(row, v, len, &value) && codeplug_keys_field(row, settings) != value) {
+		if (row != NULL && decode(row, v, cp_value(g), &value) && codeplug_keys_field(row, settings) != value) {
 			codeplug_keys_set_field(row, settings, value);
 			changed = true;
 		}
 	}
-	return changed;
+	return cp_is_unread(g) ? g : cp_got(changed);
 }
 
-bool codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *was, const void *now)
+// The batch written, or DONE when it couldn't be and the codeplug holds none of its keys. A key that can't be read may be
+// there, and would put the old value back at the next start
+static cp_put_t store(const codeplug_kv_op_t *ops, uint8_t count)
+{
+	cp_put_t put = codeplug_kv_write(ops, count);
+	for (uint8_t i = 0; i < count && !cp_done(put); i++) {
+		uint8_t v[1];
+		if (!cp_absent(codeplug_kv_get(ops[i].key, v, sizeof(v)))) {
+			return put;
+		}
+	}
+	return cp_put(CP_DONE);
+}
+
+cp_put_t codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *was, const void *now)
 {
 	// A value is the field's own bytes: every target is little endian, as the area is, and a C bool is 0 or 1
 	_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "a field's bytes are written as the key's value");
@@ -124,39 +139,26 @@ bool codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *
 			continue;
 		}
 		if (count == CODEPLUG_KEYS_MAX) {
-			return false;
+			return cp_put(CP_NO_ROOM);
 		}
 		ops[count++] = (codeplug_kv_op_t){ rows[i].key, rows[i].size, field(&rows[i], now) };
 	}
-	if (count == 0 || codeplug_kv_write(ops, count)) {
-		return true;
-	}
-	for (uint8_t i = 0; i < count; i++) {
-		uint8_t v[1];
-		if (codeplug_kv_get(ops[i].key, v, sizeof(v)) >= 0) {
-			return false;
-		}
-	}
-	return true;
+	return count != 0 ? store(ops, count) : cp_put(CP_DONE);
 }
 
-bool codeplug_keys_store_record(uint16_t key, const void *was, const void *now, uint16_t len)
+cp_put_t codeplug_keys_store_record(uint16_t key, const void *was, const void *now, uint16_t len)
 {
 	if (memcmp(was, now, len) == 0) {
-		return true;
+		return cp_put(CP_DONE);
 	}
 	codeplug_kv_op_t op = { key, (uint16_t)(len | CODEPLUG_KV_HEAD), now };
-	if (codeplug_kv_write(&op, 1)) {
-		return true;
-	}
-	uint8_t v[1];
-	return codeplug_kv_get(key, v, sizeof(v)) < 0;
+	return store(&op, 1);
 }
 
-bool codeplug_keys_write_record(uint16_t key, const void *was, const void *now, uint16_t len)
+cp_put_t codeplug_keys_write_record(uint16_t key, const void *was, const void *now, uint16_t len)
 {
 	if (memcmp(was, now, len) == 0) {
-		return true;
+		return cp_put(CP_DONE);
 	}
 	codeplug_kv_op_t op = { key, (uint16_t)(len | CODEPLUG_KV_HEAD), now };
 	return codeplug_kv_write(&op, 1);

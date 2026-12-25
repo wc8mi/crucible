@@ -60,6 +60,6 @@ void ysf_callsign_from_name(const char *name, char out[YSF_CP_CALL_LEN + 1]);
 bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out);
 // Write ch at number as a YSF channel (channel-modes.md 2.4): the base record as the safe stand-in, then the tag
 // with c's block, transmit allowed unless ch->rx_only; a channel that is YSF already keeps the rest of its tag
-bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c);
+CP_CHECK cp_put_t ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c);
 
 #endif

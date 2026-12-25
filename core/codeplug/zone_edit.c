@@ -5,7 +5,6 @@
 // the codeplug calls take it too). The codeplug format is unchanged: these are codeplug_set_zone / _delete_zone.
 #include <string.h>
 #include "codeplug/zone_edit.h"
-#include "codeplug/codeplug_tag.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
 
@@ -76,18 +75,38 @@ static zone_t work;
 // A channel read only to see that it is there, as work: off the storage job's stack, which runs the editor
 static channel_t probe;
 
+static zone_edit_result_t saved(cp_put_t p)
+{
+	return cp_done(p) ? ZONE_EDIT_OK : cp_code(p) == CP_UNREAD ? ZONE_EDIT_UNREAD : ZONE_EDIT_FAILED;
+}
+
 static zone_edit_result_t write_back(uint16_t zone)
 {
-	return codeplug_set_zone(zone, &work) ? ZONE_EDIT_OK : ZONE_EDIT_FAILED;
+	return saved(codeplug_set_zone(zone, &work));
+}
+
+// Whether a channel is stored at number: OK, UNREAD, or no as the caller names it
+static zone_edit_result_t channel_there(uint16_t number)
+{
+	cp_got_t g = codeplug_channel(number, &probe);
+	return cp_good(g) ? ZONE_EDIT_OK : cp_is_unread(g) ? ZONE_EDIT_UNREAD : ZONE_EDIT_NO_CHANNEL;
+}
+
+// Whether number is free for a new channel: never over one that is there, or may be
+static zone_edit_result_t number_free(uint16_t number)
+{
+	zone_edit_result_t r = number == 0 ? ZONE_EDIT_OK : channel_there(number);
+	return number == 0 || r == ZONE_EDIT_OK ? ZONE_EDIT_NO_FREE : r == ZONE_EDIT_NO_CHANNEL ? ZONE_EDIT_OK : r;
 }
 
 // Read zone into work; the caller holds the storage lock
 static zone_edit_result_t load(uint16_t zone)
 {
-	if (zone >= codeplug_zone_count() || !codeplug_zone(zone, &work)) {
-		return ZONE_EDIT_NO_ZONE;
+	cp_got_t n = codeplug_zones_known();
+	if (cp_good(n)) {
+		n = zone < cp_value(n) ? codeplug_zone(zone, &work) : cp_not_there();
 	}
-	return ZONE_EDIT_OK;
+	return cp_good(n) ? ZONE_EDIT_OK : cp_is_unread(n) ? ZONE_EDIT_UNREAD : ZONE_EDIT_NO_ZONE;
 }
 
 // Room for one more zone. Without stored zones the new one is the first: All channels is virtual and stays as it is.
@@ -98,7 +117,8 @@ static zone_edit_result_t make_room(void)
 	if (settings_held()) {
 		return ZONE_EDIT_FAILED;
 	}
-	return codeplug_zone_count() >= CODEPLUG_ZONES_MAX ? ZONE_EDIT_ZONES_FULL : ZONE_EDIT_OK;
+	cp_got_t n = codeplug_zones_known();
+	return !cp_good(n) ? ZONE_EDIT_UNREAD : cp_value(n) >= CODEPLUG_ZONES_MAX ? ZONE_EDIT_ZONES_FULL : ZONE_EDIT_OK;
 }
 
 // work, written as a new zone after make_room; logged as a shift unless it is the first zone (nothing moves)
@@ -111,8 +131,9 @@ static zone_edit_result_t create_locked(uint16_t *index)
 		return ZONE_EDIT_FULL;
 	}
 	for (uint16_t i = 0; i < work.count; i++) {
-		if (!codeplug_channel(work.channels[i], &probe)) {
-			return ZONE_EDIT_NO_CHANNEL;
+		zone_edit_result_t there = channel_there(work.channels[i]);
+		if (there != ZONE_EDIT_OK) {
+			return there;
 		}
 		for (uint16_t j = 0; j < i; j++) {
 			if (work.channels[j] == work.channels[i]) {
@@ -175,8 +196,10 @@ zone_edit_result_t zone_edit_insert(uint16_t zone, uint16_t pos, uint16_t channe
 	storage_lock();
 	zone_edit_result_t r = load(zone);
 	if (r == ZONE_EDIT_OK) {
-		r = codeplug_channel(channel, &probe) ? zone_list_insert(&work, pos, channel, codeplug_zone_capacity()) :
-						     ZONE_EDIT_NO_CHANNEL;
+		r = channel_there(channel);
+	}
+	if (r == ZONE_EDIT_OK) {
+		r = zone_list_insert(&work, pos, channel, codeplug_zone_capacity());
 	}
 	if (r == ZONE_EDIT_OK) {
 		r = write_back(zone);
@@ -213,19 +236,25 @@ zone_edit_result_t zone_edit_move(uint16_t zone, uint16_t pos, int dir)
 	return r;
 }
 
-zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch)
+// ch at number, with the tag of the channel it copies (0: of none)
+static zone_edit_result_t put_channel(uint16_t number, const channel_t *ch, uint16_t from)
+{
+	return saved(from != 0 ? codeplug_set_channel_copy(number, ch, from) : codeplug_set_channel(number, ch));
+}
+
+zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch, uint16_t from)
 {
 	storage_lock();
 	if (zone == CODEPLUG_ZONE_ALL) {
 		// All channels lists every channel by itself: the channel is written and nothing else (pos is its number's)
-		zone_edit_result_t r = number == 0 || codeplug_channel(number, &probe) ? ZONE_EDIT_NO_FREE :
-			codeplug_set_channel(number, ch) ? ZONE_EDIT_OK : ZONE_EDIT_FAILED;
+		zone_edit_result_t r = number_free(number);
+		r = r == ZONE_EDIT_OK ? put_channel(number, ch, from) : r;
 		storage_unlock();
 		return r;
 	}
 	zone_edit_result_t r = load(zone);
-	if (r == ZONE_EDIT_OK && (number == 0 || codeplug_channel(number, &probe))) {
-		r = ZONE_EDIT_NO_FREE;		// not a free number: never overwrite a channel
+	if (r == ZONE_EDIT_OK) {
+		r = number_free(number);
 	}
 	if (r == ZONE_EDIT_OK) {
 		// The zone's checks first, so a full zone leaves no channel behind (a free number is in no zone)
@@ -234,8 +263,8 @@ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t numbe
 	}
 	bool wrote = false;
 	if (r == ZONE_EDIT_OK) {
-		wrote = codeplug_set_channel(number, ch);
-		r = wrote ? ZONE_EDIT_OK : ZONE_EDIT_FAILED;
+		r = put_channel(number, ch, from);
+		wrote = r == ZONE_EDIT_OK;
 	}
 	if (r == ZONE_EDIT_OK) {
 		// Read the zone again: writing the channel can turn the built-in set into a stored codeplug, and the virtual
@@ -253,7 +282,8 @@ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t numbe
 		r = write_back(zone);
 	}
 	if (r != ZONE_EDIT_OK && wrote) {
-		codeplug_delete_channel(number);	// the zone write failed: no channel left behind in no zone
+		cp_put_t gone = codeplug_delete_channel(number);	// no channel left behind in no zone
+		(void)gone;	// and when that fails too, the answer is the zone's all the same
 	}
 	storage_unlock();
 	return r;
@@ -266,7 +296,8 @@ zone_edit_result_t zone_edit_copy(uint16_t zone, uint16_t *index)
 	zone_edit_result_t r = make_room();	// first: it can use work
 	if (r == ZONE_EDIT_OK && zone == CODEPLUG_ZONE_ALL) {
 		// All channels as a stored zone, when it fits in one (else ZONE_EDIT_FULL: no cut-short copy)
-		r = codeplug_zone(zone, &work) ? ZONE_EDIT_OK : ZONE_EDIT_NO_ZONE;
+		r = !cp_good(codeplug_channels_known()) ? ZONE_EDIT_UNREAD :
+		    cp_good(codeplug_zone(zone, &work)) ? ZONE_EDIT_OK : ZONE_EDIT_NO_ZONE;
 		uint16_t n = codeplug_all_count();
 		if (r == ZONE_EDIT_OK && (n > codeplug_zone_capacity() || n > CODEPLUG_ZONE_MAX)) {
 			r = ZONE_EDIT_FULL;
@@ -327,20 +358,20 @@ zone_edit_result_t zone_edit_delete(uint16_t zone)
 {
 	storage_lock();
 	zone_shift_busy(true);
-	zone_edit_result_t r = zone < codeplug_zone_count() && codeplug_zones_stored() ? ZONE_EDIT_OK : ZONE_EDIT_NO_ZONE;
+	cp_got_t n = codeplug_zones_known();
+	const bool noted = cp_good(n) && zone < cp_value(n) && codeplug_zones_stored();
+	zone_edit_result_t r = noted ? ZONE_EDIT_OK : cp_is_unread(n) ? ZONE_EDIT_UNREAD : ZONE_EDIT_NO_ZONE;
 	if (r == ZONE_EDIT_OK && settings_held()) {
 		r = ZONE_EDIT_FAILED;	// a detour holds the settings: the saved indexes couldn't move with the zones
 	}
 	if (r == ZONE_EDIT_OK) {
 		zone_settle_begin(true, zone);
-		if (!codeplug_delete_zone(zone)) {
-			r = ZONE_EDIT_FAILED;
-		}
+		r = saved(codeplug_delete_zone(zone));
 	}
 	if (r == ZONE_EDIT_OK) {
 		zone_shift_note(true, zone);
 	}
-	if (r != ZONE_EDIT_NO_ZONE) {
+	if (noted) {
 		zone_edit_settle();
 	}
 	zone_shift_busy(false);
@@ -357,15 +388,7 @@ static zone_edit_result_t run(const zone_op_t *op, uint16_t *index)
 	case ZONE_OP_INSERT: return zone_edit_insert(op->zone, op->pos, op->channel);
 	case ZONE_OP_REMOVE: return zone_edit_remove(op->zone, op->pos);
 	case ZONE_OP_MOVE: return zone_edit_move(op->zone, op->pos, op->dir);
-	case ZONE_OP_ADD_NEW: {
-		// A copy of a channel of a kind takes the source's tag (channel-modes.md 2.4), else it is a stand-in only
-		zone_edit_result_t r = zone_edit_add_new(op->zone, op->pos, op->channel, &op->ch);
-		if (r == ZONE_EDIT_OK && op->ch.kind != CODEPLUG_KIND_NONE && op->from != 0 &&
-		    !codeplug_tag_copy(op->from, op->channel, &op->ch)) {
-			r = ZONE_EDIT_FAILED;
-		}
-		return r;
-	}
+	case ZONE_OP_ADD_NEW: return zone_edit_add_new(op->zone, op->pos, op->channel, &op->ch, op->from);
 	case ZONE_OP_COPY: return zone_edit_copy(op->zone, index);
 	case ZONE_OP_RENAME: return zone_edit_rename(op->zone, op->name);
 	case ZONE_OP_DELETE: return zone_edit_delete(op->zone);

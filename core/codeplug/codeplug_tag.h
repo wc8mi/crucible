@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "codeplug/codeplug_result.h"
 
 // The tag's header (2.1): kind, system, name check (2), flags; with CODEPLUG_TAG_FALLBACK the fallback channel (2) and
 // its name check (2) follow; then the kind's parameter block
@@ -42,8 +43,8 @@ typedef struct {
 // FNV-1a (32 bit) over a name as a channel record stores it (16 octets, NUL padded), the halves XORed (2.2)
 uint16_t codeplug_name_check(const char *name);
 
-// The tag stored at channel number, as stored (whether live or not); false when none or too short to be one
-bool codeplug_tag_read(uint16_t number, codeplug_tag_t *t);
+// The tag stored at channel number, as stored (whether live or not); NOT_THERE when none or too short to be one
+CP_CHECK cp_got_t codeplug_tag_read(uint16_t number, codeplug_tag_t *t);
 // Whether a tag is live for a channel record of this name, mode and receive-only bit (2.3)
 bool codeplug_tag_live(const codeplug_tag_t *t, const char *name, uint8_t mode, bool rx_only);
 // Where the parameter block starts in the stored value
@@ -53,49 +54,62 @@ static inline uint16_t codeplug_tag_params_at(const codeplug_tag_t *t)
 }
 
 // A channel read by codeplug_channel (ch->kind set): its kind's parameter block into buf, at most cap bytes. The
-// block's stored length, or -1 when the channel has no live tag of that kind under that name any more. A block longer
+// block's stored length, NOT_THERE when the channel has no live tag of that kind under that name any more. A block longer
 // than cap is cut (the length says so). buf needs CODEPLUG_TAG_HEAD_MAX bytes more than cap: the value is read whole
-int codeplug_tag_params(uint16_t number, const channel_t *ch, uint8_t *buf, uint16_t cap);
+CP_CHECK cp_got_t codeplug_tag_params(uint16_t number, const channel_t *ch, uint8_t *buf, uint16_t cap);
 
-// Write channel number's tag: t's kind, system, flags and fallback, the check of name, then len bytes of params. The
-// record is the caller's to write first (the base record rule, 2.3). False when the area can't be written
-bool codeplug_tag_write(uint16_t number, const char *name, const codeplug_tag_t *t, const uint8_t *params, uint16_t len);
-// As codeplug_tag_write, over a tag of t's kind already stored at number under name (the record write let it follow,
-// 2.4): t gives the system and transmit allowed, params the first len bytes of the block. The other flags (base-own
-// with them), the fallback and what the stored block holds after len stay as stored. False when no such tag is there
-// (the caller writes a new one) or the area can't be written
-bool codeplug_tag_rewrite(uint16_t number, const char *name, const codeplug_tag_t *t, const uint8_t *params, uint16_t len);
-// A copy of a channel of a kind written at to (codeplug_set_channel: no tag follows it there, 2.4) takes from's tag:
-// the check of ch's name, ch's system and transmit allowed, the rest byte for byte. Under a tag whose base record is
-// a channel of its own (CODEPLUG_TAG_BASE_OWN) the copy's record takes the source's mode, receive-only bit and
-// bandwidth too (codeplug_base_copy), so both halves of the channel are copied. False when from has no tag of
-// ch's kind live under its name, its value is longer than this firmware writes, or the area can't be written
-bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch);
-// Remove channel number's tag; true when none is left
-bool codeplug_tag_remove(uint16_t number);
+// Write channel number's tag alone: t's kind, system, flags and fallback, the check of name, then len bytes of params.
+// For a channel record already written for it (an import, the base record rule, 2.3); a channel and its tag together
+// are codeplug_set_channel_tag
+CP_CHECK cp_put_t codeplug_tag_write(uint16_t number, const char *name, const codeplug_tag_t *t, const uint8_t *params,
+				     uint16_t len);
+// Remove channel number's tag; DONE when none is left
+CP_CHECK cp_put_t codeplug_tag_remove(uint16_t number);
 
-// Another editor's tag layout (2.5): whether this codeplug shows its signs, and how many tags gave them
-bool codeplug_tag_other_layout(uint16_t *tags);
+// Another editor's tag layout (2.5): whether this codeplug shows its signs (1 or 0), and how many tags gave them
+CP_CHECK cp_got_t codeplug_tag_other_layout(uint16_t *tags);
+
+// Store ch at number with a tag made of a mode's own fields: t's kind (ch's), system, flags and fallback, and params over
+// what the channel's tag of that kind has now (a block longer than this firmware writes keeps its later bytes)
+CP_CHECK cp_put_t codeplug_set_channel_tag(uint16_t number, const channel_t *ch, const codeplug_tag_t *t,
+					   const uint8_t *params, uint16_t len);
 
 // --- For codeplug.c, under storage_lock ---
-// A live tag applied to a channel just read (kind, system, receive only); nothing for an untagged one. A codeplug with
-// no tag at all pays one walk of the tag keys per change of codeplug_kv_serial()
+// Whether the area holds any tag at all (1 or 0), and whether it holds a value, tag or not, at number
+CP_CHECK cp_got_t codeplug_tag_any(void);
+CP_CHECK cp_got_t codeplug_tag_stored(uint16_t number);
+// A live tag applied to a channel just read (kind, system, receive only); nothing for an untagged one. When the tag
+// can't be read the channel stays as its record says, with tag_unread set. A codeplug with no tag at all pays one walk
+// of the tag keys per change of codeplug_kv_serial()
 void codeplug_tag_apply(uint16_t number, channel_t *ch);
-// At each index: whether the open-firmware image holds the other editor's AES keyring header (2.5)
-void codeplug_tag_keyring(bool found);
-// What a channel write does to the tag at its number (2.4)
+
+// Where a channel write takes its tag from, when not from the tag stored at the number: another channel (a copy: that
+// channel's whole tag), or a mode's own fields
+typedef struct {
+	uint16_t number;	// the channel copied, 0: tag and params instead
+	const char *name;	// its stored name
+	const codeplug_tag_t *tag;
+	const uint8_t *params;
+	uint16_t len;
+} codeplug_tag_from_t;
+#define CODEPLUG_TAG_VALUE_MAX	(CODEPLUG_TAG_HEAD_MAX + 64u)	// the longest value this firmware writes
 enum {
-	CODEPLUG_TAG_W_NONE,	// there is none
-	CODEPLUG_TAG_W_FOLLOW,	// it follows the channel: name check, system, transmit allowed
-	CODEPLUG_TAG_W_KEEP,	// a stale tag, kept as found
-	CODEPLUG_TAG_W_REMOVE,	// it goes
+	CODEPLUG_TAG_P_NONE,	// nothing: there is none, or a stale one kept as found
+	CODEPLUG_TAG_P_REMOVE,
+	CODEPLUG_TAG_P_WRITE,
 };
-// Before a write of ch at number (in_use: a channel is stored there, its name old_name as stored, 16 octets): the
-// action, the stored tag in *t, and in *safe_shape whether the record must be written DMR, receive only (the base
-// record rule: a channel of a tagged kind, unless its tag says the base stands on its own)
-uint8_t codeplug_tag_before_write(uint16_t number, const channel_t *ch, bool in_use, const char *old_name,
-				  codeplug_tag_t *t, bool *safe_shape);
-// After the record is written: the action carried out. False when the area couldn't be written
-bool codeplug_tag_after_write(uint16_t number, const channel_t *ch, uint8_t action, const codeplug_tag_t *t);
+typedef struct {
+	uint8_t act;
+	bool base_own;		// the record to write is a channel of its own, else it must be DMR, receive only
+	bool loses_own;		// the stored record is one, and what is planned for its tag no longer fits it
+	uint16_t len;		// of v, CODEPLUG_KV_HEAD with it
+	uint8_t v[CODEPLUG_TAG_VALUE_MAX];
+} codeplug_tag_plan_t;
+// What a write of ch at number does to the tag there (2.4), every read it needs done before anything is written.
+// old_name: the name of the channel stored there, NULL for a free number. from may be NULL. Not DONE: the write must not
+// be made (a tag that can't be read, a copy's source without a tag of ch's kind under its name)
+CP_CHECK cp_put_t codeplug_tag_plan(codeplug_tag_plan_t *p, uint16_t number, const channel_t *ch, const char *old_name,
+				    const codeplug_tag_from_t *from);
+CP_CHECK cp_put_t codeplug_tag_carry_out(const codeplug_tag_plan_t *p, uint16_t number);
 
 #endif

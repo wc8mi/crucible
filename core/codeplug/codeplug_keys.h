@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tables of settings kept as scalar keys of the codeplug's settings area (docs/spec/codeplug-settings.md 3, 5). An
 // owner of settings (the radio core's data service, a UI block) has one table: a row per key, naming a field of the
 // owner's settings struct. The owner reads its settings, applies the table and sets them back if anything changed, so
@@ -37,26 +38,27 @@ bool codeplug_keys_valid(const codeplug_key_row_t *row, uint32_t value);
 // Set a row's field in settings to value (as codeplug_keys_field gives it)
 void codeplug_keys_set_field(const codeplug_key_row_t *row, void *settings, uint32_t value);
 
-// Put every key the codeplug has into settings: true if a field changed. An absent key, and one whose value the
-// setting can't take, leaves its field as it is. One walk, so the area is checked once however many rows there are
-bool codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settings);
+// Put every key the codeplug has into settings: 1 if a field changed, 0 if none, UNREAD when the area couldn't be read
+// to its end (settings has what was). An absent key, and one whose value the setting can't take, leaves its field as
+// it is. One walk, so the area is checked once however many rows there are
+CP_CHECK cp_got_t codeplug_keys_apply(const codeplug_key_row_t *rows, uint8_t n, void *settings);
 
 // Write the key of every field that differs between was and now, in one batch (all or nothing). The rule for every
-// way the radio sets a keyed setting (docs/spec/codeplug-settings.md 5): true when the caller may go on and set now
+// way the radio sets a keyed setting (docs/spec/codeplug-settings.md 5): DONE when the caller may go on and set now
 // as the radio's own. That is when the keys were written, and also when they couldn't be (another firmware's
 // codeplug, a CPS session holding the flash) while the codeplug holds none of them, since then no key would put the
-// old value back. False when a key that is present couldn't be updated: the change must be refused
-bool codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *was, const void *now);
+// old value back. Any other answer when a key is present, or can't be read, and wasn't updated: the change must be refused
+CP_CHECK cp_put_t codeplug_keys_store(const codeplug_key_row_t *rows, uint8_t n, const void *was, const void *now);
 
 
 // A record key (docs/spec/codeplug-settings.md 3.2, 4) as codeplug_keys_store does a scalar: the first len bytes of the
-// key are set to now when they differ from was. True when the caller may go on and set now as the radio's own: the
-// key was written, or couldn't be and the codeplug holds none. False when the key is present and couldn't be updated
-bool codeplug_keys_store_record(uint16_t key, const void *was, const void *now, uint16_t len);
+// key are set to now when they differ from was. DONE when the caller may go on and set now as the radio's own: the
+// key was written, or couldn't be and the codeplug holds none. Any other answer when the key is present, or can't be read, and wasn't updated
+CP_CHECK cp_put_t codeplug_keys_store_record(uint16_t key, const void *was, const void *now, uint16_t len);
 
 // As codeplug_keys_store_record, for a record that has no copy in settings_t (the signaling tone chains): the codeplug
 // is its only home, so a write that can't be made (no settings area, another firmware's codeplug, a CPS session) is a
 // failure, not "keep it in RAM": the steps would be gone at the next restart
-bool codeplug_keys_write_record(uint16_t key, const void *was, const void *now, uint16_t len);
+CP_CHECK cp_put_t codeplug_keys_write_record(uint16_t key, const void *was, const void *now, uint16_t len);
 
 #endif

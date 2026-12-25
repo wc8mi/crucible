@@ -99,14 +99,14 @@ bool dstar_chan_load(uint16_t number, const channel_t *ch, dstar_route_t *out)
 
 	if (ch->kind != CODEPLUG_KIND_DSTAR)
 		return false;
-	len = codeplug_tag_params(number, ch, b, ROUTE_LEN);
+	len = unread_as_no_length(codeplug_tag_params(number, ch, b, ROUTE_LEN));
 	if (len < 0)
 		return false;
 	dstar_route_decode(b, len < ROUTE_LEN ? len : ROUTE_LEN, out);
 	return true;
 }
 
-bool dstar_chan_save(uint16_t number, const channel_t *ch, const dstar_route_t *route)
+cp_put_t dstar_chan_save(uint16_t number, const channel_t *ch, const dstar_route_t *route)
 {
 	uint8_t packed[ROUTE_LEN];
 	uint16_t len = route != NULL ? sizeof packed : 0u;
@@ -115,14 +115,13 @@ bool dstar_chan_save(uint16_t number, const channel_t *ch, const dstar_route_t *
 			     .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
 
 	if (route != NULL && !dstar_route_pack(route, packed))
-		return false;
+		return cp_put(CP_REFUSED);
 	c.kind = CODEPLUG_KIND_DSTAR;
 	c.system = CODEPLUG_SYSTEM_NONE;
 	c.mode = RADIO_MODE_DMR;
 	c.bw = RADIO_BW_12K5;
 	c.rx_only = true;
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, packed, len) ||
-						     codeplug_tag_write(number, c.name, &t, packed, len));
+	return codeplug_set_channel_tag(number, &c, &t, packed, len);
 }
 
 // ── The radio-wide record ──
@@ -204,25 +203,27 @@ void dstar_radio_load(dstar_radio_t *out)
 {
 	uint8_t b[DSTAR_REC_BYTES + 8];
 
-	dstar_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_DSTAR, b, sizeof b), out);
+	dstar_radio_decode(b, unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, b, sizeof b)), out);
 }
 
 // The flags byte's other bits are kept as stored: a later firmware or the editor may set them
-bool dstar_radio_save(const dstar_radio_t *r)
+cp_put_t dstar_radio_save(const dstar_radio_t *r)
 {
 	uint8_t old[DSTAR_REC_BYTES + 8], rec[DSTAR_REC_BYTES];
-	int len = codeplug_mode_settings(CODEPLUG_KIND_DSTAR, old, sizeof old);
+	cp_got_t len = codeplug_mode_settings(CODEPLUG_KIND_DSTAR, old, sizeof old);
 	uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_DSTAR);
 
+	if (cp_is_unread(len))
+		return cp_stop(len);	// the bits to keep are not known
 	dstar_radio_encode(r, rec);
-	if (len > (int)DSTAR_REC_FLAGS)
+	if (cp_good(len) && cp_value(len) > (int)DSTAR_REC_FLAGS)
 		rec[DSTAR_REC_FLAGS] |= (uint8_t)(old[DSTAR_REC_FLAGS] & ~DSTAR_REC_OURS);
 	bool blank = rec[DSTAR_REC_FLAGS] == 0u;
 	for (unsigned i = 0; i < DSTAR_REC_FLAGS && blank; i++)
 		blank = rec[i] == ' ';
 	if (blank) {
-		codeplug_kv_remove(key);	// nothing set: no record, as a new codeplug has
-		return true;
+		cp_put_t gone = codeplug_kv_remove(key);	// nothing set: no record, as a new codeplug has
+		return cp_code(gone) == CP_NOT_THERE ? cp_put(CP_DONE) : gone;
 	}
 	return codeplug_kv_set(key, rec, sizeof rec);
 }
@@ -257,7 +258,7 @@ void dstar_callsign(char out[DSTAR_CALL_CHARS + 1])
 	if (r.my[0] == '\0') {
 		// The YSF record (read whatever CONFIG_YSF says): ten characters, which MY's eight may not hold
 		uint8_t y[16];
-		int len = codeplug_mode_settings(CODEPLUG_KIND_YSF, y, sizeof y);
+		int len = unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_YSF, y, sizeof y));
 		char ysf[11];
 
 		ysf[0] = '\0';
