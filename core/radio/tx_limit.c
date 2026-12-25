@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The test TX limit (tx_limit.h; docs/spec/radio-features.md 3.1)
 #include "radio/tx_limit.h"
 #include <stddef.h>
 #if CONFIG_DEBUGLINK	// the whole file: only the debug link sets it
 
-static volatile bool block;
+// A dedicated test image (CONFIG_TX_LIMIT_TEST) is blocked from its first instruction on: the initial value is loaded
+// with the data section, before the radio task or any interrupt can key the transmitter. A restart takes the same path
+static volatile bool block = CONFIG_TX_LIMIT_TEST != 0;
 static volatile uint8_t count;
 static volatile uint32_t list[TX_LIMIT_MAX];
 static uint32_t refused, last_hz;

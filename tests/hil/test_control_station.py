@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Control station mode (docs/spec/usb-network.md 5; firmware built with CONFIG_DMR_CONTROL_STATION): the stored USB
 network settings (radio op 27), booting as the network adapter, the fixed link pair 192.168.10.1 / .2, and
 passthrough (IP data to the radio's ID goes to the PC, not to the radio's own services).
@@ -8,6 +9,7 @@ Opt-in: --allow-usb-switch for everything that re-enumerates, --allow-reboot for
 --allow-service-stop for the passthrough tests with the SDR bench (the bench sends; the radio only answers confirmed
 data with its ETSI response). Every test leaves the settings all off and the radio on its serial port. Needs the
 host to bring the adapter up with DHCP (macOS and Linux do by default)."""
+import contextlib
 import ipaddress
 import socket
 import subprocess
@@ -16,7 +18,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import DebugLink, DebugLinkError, need_radio_tx, skip
+from rfoundry_hil import need_radio_tx, network_session, skip
 from hil_config import rig
 
 pytestmark = [pytest.mark.needs_switch("DMR_IP_GATEWAY")]   # every test goes through _need
@@ -35,32 +37,17 @@ def _need(radio):
         skip("not_built", "firmware without control station mode (no net.passthrough view key)")
 
 
-def _udp_link(ip, timeout):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            link = DebugLink(f"udp:{ip}", timeout=1.0)
-            link.ping()
-            return link
-        except (DebugLinkError, OSError):
-            time.sleep(0.5)
-    return None
 
 
-def _back_to_serial(radio, ips):
-    """Settings all off and the serial personality again, over whichever UDP address answers."""
-    if not radio.serial_back(5):
-        for ip in ips:
-            again = _udp_link(ip, 15)
-            if again is not None:
-                try:
-                    again.usb_net_settings()
-                    again.usb_network(False)
-                finally:
-                    again.close()
-                break
-        assert radio.serial_back(20), "the radio didn't come back as a serial port"
-    radio.link.usb_net_settings()
+def _network(radio, ip, timeout, also=(), back_timeout=20, enter=None, **settings):
+    """The shared network_session, with the control station's settings written before the switch and cleared over
+    serial once the radio is back (the recovery never changes them over the network: that would move the address)"""
+    def prepare(r):
+        if settings:
+            r.link.usb_net_settings(**settings)
+
+    return network_session(radio, ip, timeout, back_timeout=back_timeout, also=also, prepare=prepare, enter=enter,
+                           restore=lambda r: r.link.usb_net_settings())
 
 
 def _addresses(radio):
@@ -103,26 +90,15 @@ def test_fixed_link(radio):
     """The fixed link: the host gets 192.168.10.2 by DHCP, pings 192.168.10.1, the debug link answers there."""
     _need(radio)
     _own, _host, radio_ip = _addresses(radio)
-    radio.link.usb_net_settings(fixed_link=True)
-    radio.link.usb_network(True)
-    radio.link.close()
-    udp = None
-    try:
-        udp = _udp_link(FIXED_RADIO, 40)
-        assert udp is not None, f"no debug link over UDP at {FIXED_RADIO} within 40 s (DHCP on the host's adapter?)"
+    # The serial personality comes back first and the settings are cleared after it: clearing them over UDP would move the
+    # radio off 192.168.10.1 at once, and the host keeps 192.168.10.2, which the DMR ID address doesn't take the debug link from
+    with _network(radio, FIXED_RADIO, 40, also=(radio_ip,), fixed_link=True) as udp:
         v = udp.view(["hotspot"])
         assert v["usb.net_up"] == "1" and int(v["net.radio_ip"], 16) == 0xC0A80A01, v
         assert int(v["net.host_ip"], 16) == 0xC0A80A02, v
         count = "-c" if sys.platform != "win32" else "-n"
         r = subprocess.run(["ping", count, "3", FIXED_RADIO], capture_output=True, text=True, timeout=20)
         assert r.returncode == 0, f"ping {FIXED_RADIO}: {r.stdout} {r.stderr}"
-        # Serial first: clearing the settings here would move the radio off 192.168.10.1 at once, and the host keeps
-        # 192.168.10.2, which the DMR ID address doesn't take the debug link from. _back_to_serial clears them
-        udp.usb_network(False)
-    finally:
-        if udp is not None:
-            udp.close()
-        _back_to_serial(radio, [FIXED_RADIO, radio_ip])
     assert radio.view(["hotspot"]).get("usb.network") == "0"
 
 
@@ -134,42 +110,31 @@ def test_boot_network(radio):
     cleared over UDP and the radio restarted back to serial."""
     _need(radio)
     _own, _host, radio_ip = _addresses(radio)
-    radio.link.usb_net_settings(boot_network=True)
-    time.sleep(2.5)                     # the settings store saves after 2 s without a change
-    radio.link.reboot(0, radio.link.chip()["token"])
-    radio.link.close()
-    udp = None
-    try:
-        udp = _udp_link(radio_ip, 60)
-        assert udp is not None, f"no debug link over UDP at {radio_ip} within 60 s of the restart"
+    def restart_into_network(r):
+        time.sleep(2.5)                     # the settings store saves after 2 s without a change
+        r.link.reboot(0, r.link.chip()["token"])
+        r.link.close()
+
+    # The restart takes a while: the way back waits 60 s, then tries over UDP if the radio stays a network adapter
+    with _network(radio, radio_ip, 60, back_timeout=60, enter=restart_into_network, boot_network=True) as udp:
         v = udp.view(["hotspot"])
         assert v["usb.network"] == "1" and v["usb.boot_network"] == "1", v
         udp.usb_net_settings()
         time.sleep(2.5)
         udp.reboot(0, udp.chip()["token"])
-    finally:
-        if udp is not None:
-            udp.close()
-        radio.serial_back(60)              # the restart takes a while; _back_to_serial tries UDP if it stays a network adapter
-        _back_to_serial(radio, [radio_ip])
     assert radio.view(["hotspot"]).get("usb.boot_network") == "0"
 
 
+@contextlib.contextmanager
 def _passthrough_session(radio, pytestconfig):
-    """Network mode with passthrough on, on the DMR test channel: (udp debug link, own ID, host IP, radio IP)."""
+    """Network mode with passthrough on, on the DMR test channel: yields (udp debug link, own ID, host IP, radio IP)."""
     _need(radio)
     freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
     own, host_ip, radio_ip = _addresses(radio)
-    radio.link.usb_net_settings(passthrough=True)
-    radio.link.usb_network(True)
-    radio.link.close()
-    udp = _udp_link(radio_ip, 40)
-    if udp is None:
-        _back_to_serial(radio, [radio_ip])
-        raise AssertionError(f"no debug link over UDP at {radio_ip} within 40 s")
-    return udp, own, host_ip, radio_ip
+    with _network(radio, radio_ip, 40, passthrough=True) as udp:
+        yield udp, own, host_ip, radio_ip
 
 
 BENCH_JOB_GAP_S = 2.0     # between two bench transmissions to the radio (test_passthrough_text)
@@ -211,8 +176,7 @@ def test_passthrough_text(radio, sdr_bench, pytestconfig):
     """Passthrough: an ETSI IP text and a TMS with an ACK request from the bench to the radio's ID reach the PC's
     sockets (UDP 5016, 4007) and only them: the inbox count stays, no TMS ACK goes out, data.pt_yielded counts both."""
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
-    udp, own, host_ip, radio_ip = _passthrough_session(radio, pytestconfig)
-    try:
+    with _passthrough_session(radio, pytestconfig) as (udp, own, host_ip, radio_ip):
         assert udp.view(["hotspot"])["net.passthrough_active"] == "1"
         before = _counters(udp)
         s5016, s4007 = _listen(host_ip, 5016), _listen(host_ip, 4007)
@@ -237,11 +201,6 @@ def test_passthrough_text(radio, sdr_bench, pytestconfig):
         assert after["data.sms_received"] == before["data.sms_received"], (before, after)
         assert after["data.tms_acks_sent"] == before["data.tms_acks_sent"], (before, after)
         assert after["data.pt_yielded"] >= before["data.pt_yielded"] + 2, (before, after)
-        udp.usb_net_settings()
-        udp.usb_network(False)
-    finally:
-        udp.close()
-        _back_to_serial(radio, [radio_ip])
 
 
 @pytest.mark.feature("dmr_control_station")
@@ -255,8 +214,7 @@ def test_passthrough_reply(radio, sdr_bench, pytestconfig):
     bench still gets the radio's ETSI response in passthrough."""
     need_radio_tx(radio)
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
-    udp, own, host_ip, radio_ip = _passthrough_session(radio, pytestconfig)
-    try:
+    with _passthrough_session(radio, pytestconfig) as (udp, own, host_ip, radio_ip):
         bench_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | BENCH_SRC))
         before = _counters(udp)
         with sdr_bench.lease():
@@ -274,8 +232,3 @@ def test_passthrough_reply(radio, sdr_bench, pytestconfig):
         assert any(int.from_bytes(h[2:5], "big") == BENCH_SRC and int.from_bytes(h[5:8], "big") == own
                    for h in headers), "no data header to the bench from the radio's ID heard"
         assert after["data.responses_sent"] == before["data.responses_sent"] + 1, (before, after)
-        udp.usb_net_settings()
-        udp.usb_network(False)
-    finally:
-        udp.close()
-        _back_to_serial(radio, [radio_ip])

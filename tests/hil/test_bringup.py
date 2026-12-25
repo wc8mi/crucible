@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Bring-up mode without a radio (bringup_plugin.py, tools/bringup.py): a fake radio that lacks a feature, run
 through pytest with this directory's conftest. A required test that skips on it fails the bring-up run; the same
 test only skips in a plain run; an excused skip and an optional test's skip stay skips; a run that finds no radio
@@ -35,7 +36,7 @@ class FakeRadio:
     def features(self):
         return {"FM", "DEBUGLINK"}
 
-    def tx_gate(self, may_transmit):
+    def tx_gate(self, may_transmit, confirm=False):
         return False
 
     def snapshot(self):
@@ -111,7 +112,7 @@ class FakeLink:
 class FakeRadio:
     link = FakeLink()
 
-    def tx_gate(self, may_transmit):
+    def tx_gate(self, may_transmit, confirm=False):
         return False
 
     def snapshot(self):

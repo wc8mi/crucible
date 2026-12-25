@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The radio's own services in USB network mode, or over PPP on a radio without USB (opt-in: --allow-usb-switch):
 mDNS / DNS-SD (docs/spec/mdns.md) and TFTP (docs/spec/tftp.md). Each test switches the radio to the network adapter
 (or brings PPP up), works over UDP at its address, and switches it back to serial, as test_usb_network.py does.
@@ -14,7 +15,6 @@ mDNS / DNS-SD (docs/spec/mdns.md) and TFTP (docs/spec/tftp.md). Each test switch
 
 Nothing is transmitted. Firmware with CONFIG_MDNS / CONFIG_TFTP (the features list says)."""
 import contextlib
-import ipaddress
 import os
 import re
 import shutil
@@ -26,11 +26,10 @@ import time
 
 import pytest
 
-from rfoundry_hil import as_int, host_network_kind, ppp_network, skip
+from rfoundry_hil import as_int, host_network_kind, ppp_network, skip, usb_network
 import cps_client
 import tftp_client
 
-from test_usb_network import INDIVIDUAL_NET, PERIPHERAL_NET, _udp_link
 
 QDMR = cps_client.REGIONS["qdmr"]
 IMAGE = 0xAEE60
@@ -47,28 +46,8 @@ def network_mode(radio):
         with ppp_network(radio, own_id) as (udp, _, radio_ip):
             yield udp, radio_ip, own_id
         return
-    host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | own_id)
-    radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
-    radio.link.usb_network(True)
-    radio.link.close()
-    udp = None
-    try:
-        udp = _udp_link(radio_ip, 30)
-        assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
+    with usb_network(radio, own_id) as (udp, _, radio_ip):
         yield udp, radio_ip, own_id
-    finally:
-        if udp is not None:
-            try:
-                udp.usb_network(False)
-            except Exception:
-                pass
-            udp.close()
-        if not radio.serial_back(20):
-            again = _udp_link(radio_ip, 10)
-            if again is not None:
-                again.usb_network(False)
-                again.close()
-            assert radio.serial_back(20), "the radio didn't come back as a serial port"
 
 
 def need(radio, feature):

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The host port's protocols over UDP 3334 in the USB network personality (docs/spec/usb-network.md; opt-in:
 --allow-usb-switch). One switch to the network personality for the module, back to serial at the end.
 
@@ -20,9 +21,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from rfoundry_hil import DebugLink, skip
+from rfoundry_hil import skip
 from test_split_duplex import check_rx_labels, rx_half_labels
-from test_usb_network import INDIVIDUAL_NET, PERIPHERAL_NET, _udp_link
+from rfoundry_hil import network_session
+from test_usb_network import INDIVIDUAL_NET, _udp_link
 from hil_config import rig
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -30,14 +32,15 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 
 class NetRadio:
-    def __init__(self, ip):
+    def __init__(self, radio, ip):
+        self.radio = radio          # the run's Radio: the UDP link is a link of its own (Radio.network_link)
         self.ip = ip
         self.port = f"udp:{ip}"
         self.link = None
 
     def open(self):
         if self.link is None:
-            self.link = _udp_link(self.ip, 15)
+            self.link = _udp_link(self.radio, self.ip, 15)
             assert self.link is not None, f"no debug link over UDP at {self.ip}"
         return self.link
 
@@ -57,33 +60,24 @@ class NetRadio:
 
 @pytest.fixture(scope="module")
 def net(radio):
-    # Its own debug link, not the session's `radio`: the per-test restore (conftest) needs the serial port, which is
-    # gone while the radio is a network adapter. The session's link is closed meanwhile and reopened afterwards (the
-    # port re-enumerates: a link kept open would be dead for the tests after this module)
-    with radio.released() as port:
-        serial_link = DebugLink(port, timeout=1.5)
-        feats = set(serial_link.version().get("features", "").split(","))
-        if "DMR_IP_GATEWAY" not in feats:
-            serial_link.close()
-            skip("not_built", "built without CONFIG_DMR_IP_GATEWAY")
-        own_id = int(serial_link.view(["dmr"]).get("dmr.own_id", "0"))
-        host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | own_id)
-        radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
-        serial_link.usb_network(True)
-        serial_link.close()
-        n = NetRadio(radio_ip)
-        n.features = feats
+    # Its own debug link over UDP, not the session's serial one: the per-test restore (conftest) needs the serial port,
+    # which is gone while the radio is a network adapter. The serial link is closed (its hold handed back) and brought
+    # back after, as test_usb_network does; the UDP link is a link of this run (Radio.network_link), never a bare one
+    feats = radio.features()
+    if "DMR_IP_GATEWAY" not in feats:
+        skip("not_built", "built without CONFIG_DMR_IP_GATEWAY")
+    own_id = int(radio.view(["dmr"]).get("dmr.own_id", "0"))
+    radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
+    n = NetRadio(radio, radio_ip)
+    n.features = feats
+    # The session's own link stays open and idle: it carries the switch back, which a test's protocol client must not
+    with network_session(radio, radio_ip, 15, back_timeout=30):
         try:
             n.open()
             yield n
         finally:
-            try:
-                n.open().usb_network(False)
-            except Exception:
-                pass
             n.close()
-            assert radio.serial_back(30), "the radio didn't come back as a serial port"
-            time.sleep(2.0)
+    time.sleep(2.0)
 
 
 @pytest.mark.feature("split_duplex", optional=True)

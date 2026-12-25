@@ -523,6 +523,8 @@ run: $(TESTS)
 	./mdcViewTest
 	./mdcViewTxTest
 	./mdcViewOffTest
+	./txLimitViewTest
+	./txLimitViewOffTest
 	$(PYTHON) satelliteTleTest.py
 ifneq ($(TSHARK),)
 	@# Independent check of the frames the gateway sent: no malformed packets or bad checksums
@@ -831,6 +833,33 @@ TESTS   += radioFeaturesTestNoDual
 radioFeaturesTestNoDual: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(wildcard $(CORE)/usbaudio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 \
 		-DCONFIG_NET_USRP=1 -DCONFIG_DUAL_WATCH=0 -DCONFIG_QUICK_WATCH=1 -o $@ $(RFTEST) -lm $(CRC16)
+
+# The test TX limit of a dedicated test image (CONFIG_TX_LIMIT_TEST): blocked at the start, the view's txlim.hz line, and
+# the same file built as an ordinary image
+TXLIMVIEW := txLimitViewTest.c $(CORE)/radio/tx_limit.c $(CORE)/debuglink/debuglink_view_txlim.c $(CORE)/debuglink/dl_fmt.c
+TESTS   += txLimitViewTest txLimitViewOffTest
+txLimitViewTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=1 -o $@ $(TXLIMVIEW)
+txLimitViewOffTest: $(TXLIMVIEW) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=0 -o $@ $(TXLIMVIEW)
+# run's prerequisites are expanded before the TESTS line above, so run names both binaries itself
+run: txLimitViewTest txLimitViewOffTest
+
+# The firmware's own GET_VIEW reply for the core section (tests/hil replays it through the host tools): the real core_section
+# is cut out of debuglink_view.c (its static helpers before it come along, and it ends at its closing brace), and built
+# with the real test TX limit, as a dedicated test image and as an ordinary one
+out/gen/dlCoreView.h: $(CORE)/debuglink/debuglink_view.c
+	@mkdir -p out/gen
+	awk '{ print } /^static void core_section\(/ { f = 1 } f && /^}/ { exit }' $< > $@
+	@grep -q '^static void core_section' $@
+TXLIMDUMP := txLimitGetViewDump.c $(CORE)/radio/tx_limit.c $(CORE)/debuglink/debuglink_view_txlim.c $(CORE)/debuglink/dl_fmt.c
+TESTS   += txLimitGetViewDump txLimitGetViewDumpOff
+txLimitGetViewDump: $(TXLIMDUMP) out/gen/dlCoreView.h $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wno-unused-function -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=1 -DCONFIG_SATELLITE_TLE=1 \
+		-DCONFIG_POSITION=1 -o $@ $(TXLIMDUMP)
+txLimitGetViewDumpOff: $(TXLIMDUMP) out/gen/dlCoreView.h $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/tx_limit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wno-unused-function -DCONFIG_DEBUGLINK=1 -DCONFIG_TX_LIMIT_TEST=0 -DCONFIG_SATELLITE_TLE=1 \
+		-DCONFIG_POSITION=1 -o $@ $(TXLIMDUMP)
 
 # With the radio-wide Last heard list (docs/crucible/last-heard-plan.md)
 TESTS   += radioFeaturesTestLastHeard
@@ -3119,8 +3148,8 @@ run-boards::
 
 # Every test in TESTS must be run by a group: run: $(TESTS) above expands before the later TESTS += lines, so a test
 # missing from its group's run lines is built by no rule and run by none (two were, unnoticed). HELPERS are programs
-# a test script drives, not tests of their own
-HELPERS := pppPeer cpsSim snmpPeer homeKeysTestOff
+# a test script drives, not tests of their own (txLimitGetViewDump: tests/hil replays its bytes through the host tools)
+HELPERS := pppPeer cpsSim snmpPeer homeKeysTestOff txLimitGetViewDump txLimitGetViewDumpOff
 run: check-run
 check-run:
 	@for t in $(filter-out $(HELPERS),$(TESTS)); do \

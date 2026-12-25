@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The SNMP agent over the USB network (opt-in: --allow-usb-switch; firmware built with CONFIG_SNMP): the radio
 switches to the network adapter, then tools/rfoundry_snmp.py walks the whole MIB at the radio's link address (UDP 161),
 checks values against the debug link, sets an agent setting with a write community and back, sees a SET with the
@@ -16,7 +17,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import DebugLink, DebugLinkError, skip
+from rfoundry_hil import network_session, skip
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import rfoundry_snmp  # noqa: E402
@@ -28,16 +29,6 @@ TEST_COMMUNITY = "rfoundry-hil-rw"
 TRAP_PORT = 16162
 
 
-def _udp_link(ip, timeout):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        try:
-            link = DebugLink(f"udp:{ip}", timeout=1.0)
-            link.ping()
-            return link
-        except (DebugLinkError, OSError):
-            time.sleep(0.5)
-    return None
 
 
 def _value(vbs, name):
@@ -63,17 +54,19 @@ def test_snmp_usb(radio, pytestconfig):
     if int(before.get("snmp.flags", "0"), 16) & 0x01:
         skip("state", "the agent is switched off in this radio's settings (snmp.flags)")
     had_write = before.get("snmp.write_set") == "1"
-    if not had_write:
-        radio.link.snmp_community(True, TEST_COMMUNITY)
-    radio.link.snmp_set("trap_port", TRAP_PORT)
-    host_ip = ipaddress.IPv4Address(PERIPHERAL_NET | own_id)
     radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
-    radio.link.usb_network(True)
-    radio.link.close()
-    udp = None
-    try:
-        udp = _udp_link(radio_ip, 30)
-        assert udp is not None, f"no debug link over UDP at {radio_ip} within 30 s (DHCP on the host's adapter?)"
+    def set_up(r):
+        if not had_write:
+            r.link.snmp_community(True, TEST_COMMUNITY)
+        r.link.snmp_set("trap_port", TRAP_PORT)
+
+    def put_back(r):
+        after = r.view(["snmp"])
+        if after.get("snmp.write_set") == "1" and not had_write:
+            r.link.snmp_community(True, "")        # the run ended early: don't leave the test community behind
+        r.link.snmp_set("trap_port", 0)
+
+    with network_session(radio, radio_ip, 30, prepare=set_up, restore=put_back) as udp:
         m = rfoundry_snmp.Manager(radio_ip, "public", timeout=2.0)
 
         # The whole MIB, in order (Manager.walk refuses a non-increasing answer)
@@ -132,18 +125,4 @@ def test_snmp_usb(radio, pytestconfig):
         udp.snmp_set("trap_port", 0)
         if not had_write:
             udp.snmp_community(True, "")
-        udp.usb_network(False)
-    finally:
-        if udp is not None:
-            udp.close()
-        if not radio.serial_back(20):
-            again = _udp_link(radio_ip, 10)
-            if again is not None:
-                again.usb_network(False)
-                again.close()
-            assert radio.serial_back(20), "the radio didn't come back as a serial port"
-    after = radio.view(["snmp"])
-    if after.get("snmp.write_set") == "1" and not had_write:
-        radio.link.snmp_community(True, "")        # the run ended early: don't leave the test community behind
-    radio.link.snmp_set("trap_port", 0)
     assert radio.view(["hotspot"]).get("usb.network") == "0"

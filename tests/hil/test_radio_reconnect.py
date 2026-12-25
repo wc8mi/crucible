@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """Radio.reconnect and Radio.serial_back, which tests use after a restart or a USB personality switch. No radio: these run anywhere, and
 tools/ci.sh runs them. On a bench with several radios, a reconnect that took any port found by USB ID sent the rest of
 the run (watchdog resets, a reboot, crash tests) to another session's radio."""
@@ -28,8 +29,8 @@ class FakeLink:
         return True
 
     def view(self, sections):
-        assert sections == ["link"]
-        return {}               # older firmware does not report ui.draws
+        assert sections in (["link"], ["core"])     # ["core"]: the first open asks whether the firmware has the test TX limit
+        return {"ui.draws": "1"} if sections == ["link"] else {}    # a splash that has drawn: a reconnect needs the count
 
     def chip(self):
         if self.port in FakeLink.booting:
@@ -126,6 +127,8 @@ def test_reconnect_waits_for_first_draw(bench, monkeypatch):
     draws = iter(["0", "0", "1"])
 
     def view(link, sections):
+        if sections == ["core"]:
+            return {}           # the first open's question about the test TX limit
         assert sections == ["link"]
         return {"ui.draws": next(draws)}
 
@@ -190,12 +193,19 @@ def test_another_radio_is_asked_once(bench):
     assert bench.opened.count("B") == 1, bench.opened
 
 
-def test_own_port_while_the_chip_cant_say(bench):
+def test_a_chip_that_cant_say_is_not_installed_nor_held(bench):
+    """A radio whose chip cannot say its UID (an HR_C7000 just after boot) is asked again for a few seconds, then left
+    alone: no link is installed and nothing holds the port until the chip says it is this radio's"""
     r = Radio("A")
     r.pinned = False
+    old = r.link
     bench.booting.add("A")
+    with pytest.raises(AssertionError):
+        r.reconnect(timeout=0.01)
+    assert r.link is old
+    bench.booting.discard("A")
     r.reconnect(timeout=1)
-    assert r.port == "A"
+    assert r.port == "A" and r.link is not old
     bench.booting.add("B")              # another port that can't say is never taken
     _gone(bench, "A")
     with pytest.raises(AssertionError):

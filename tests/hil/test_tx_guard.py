@@ -139,19 +139,25 @@ class GateLink:
     def __init__(self, built=True):
         self.built = built
         self.limits = []
+        self.state = ("off", 0)
+
+    def ptt(self, down, max_ms=10000):
+        return max_ms
 
     def view(self, sections):
-        assert sections == ["core"]
-        return {"txlim": "off"} if self.built else {}
+        assert sections in (["core"], ["core", "link"])      # the second: the readback that carries the uptime
+        return {"txlim": self.state[0], "txlim.n": str(self.state[1]), "txlim.refused": "0", "txlim.last_hz": "0"} if self.built else {}
 
     def tx_limit(self, block=False, mhz=()):
         self.limits.append("block" if block else tuple(mhz))
+        self.state = ("block" if block else "list" if mhz else "off", len(mhz))
 
 
 def gated(built=True):
     r = H.Radio.__new__(H.Radio)
     r.link = GateLink(built)
     r._txlim = None
+    r._writer, r._observing = True, False
     return r
 
 
@@ -190,7 +196,9 @@ def test_gate_blocks_outside_radio_tx(monkeypatch):
     r = gated()
     assert r.tx_gate(False) and r.tx_gate(True) and r.tx_gate(False)
     r.tx_gate_end()
-    assert r.link.limits == ["block", (446.05, 461.4625), "block", ()]
+    # a list is only asked for from a block read back just before it
+    # the end: the block read back fresh (and the PTT released) before the clear
+    assert r.link.limits == ["block", "block", (446.05, 461.4625), "block", "block", ()]
 
 
 def test_gate_blocks_radio_tx_without_frequencies(monkeypatch):

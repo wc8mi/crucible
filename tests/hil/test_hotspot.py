@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """MMDVM hotspot mode without transmitting: GET_VERSION and GET_STATUS answered (tools/mmdvm_probe.py's framing), the
 hotspot takes the DMR modem, the debug link still answers in hotspot mode, and hotspot mode is left through the debug
 link.
@@ -48,10 +49,12 @@ def test_debug_hold_keeps_the_port(radio):
     if not L.hold(True):
         skip("not_built", "built without LINK_HOLD")
     try:
-        for noise in (bytes([0xE0, 3, 0]), b"C\x00", bytes([0xC0, 0x00])):
+        noises = (bytes([0xE0, 3, 0]), b"C\x00", bytes([0xC0, 0x00]))
+        for noise in noises:
             time.sleep(0.02)
-            L.s.write(noise)
-            L.s.flush()
+            with L.diagnostic_raw(len(noise)):      # bytes without a start-of-frame byte, the block in force
+                L.s.write(noise)
+                L.s.flush()
             time.sleep(0.05)
             v = radio.view(["hotspot"])
             assert v.get("hostlink") == "idle", (noise, v)

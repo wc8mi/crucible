@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """The microphone path on DMR transmit without a person: a test tone through the programming cable's serial line.
 
 On some radios the programming cable's host-to-radio line (the radio's UART RX) reaches the microphone input: a byte
@@ -10,6 +11,9 @@ with idle gaps between them, switches back to 115200 and reads the voice layer's
 (`voice.tx_mic_level_db`, `voice.tx_mic_spread_db`, docs/spec/debuglink.md): the bursts must stand out from the
 gaps the way syllables do. A mic route that never reaches the vocoder (the DM-1801 Pro's DMR transmit with PTB14 low,
 2026-10-22) leaves both overs at the ADC's floor.
+
+Skipped for now, with or without the options below: no run opens the radio for this test, keys it or sends the
+pattern, until a follow-up runs it on a dedicated test image.
 
 Opt-in: `--allow-rf --mic-inject`, the radio on a local serial port (the baud switch and the burst timing don't
 survive a network serial bridge), nothing else on that port. Boards outside INJECT_BOARDS (the DM-1801 Pro, DM-32UV
@@ -22,7 +26,7 @@ import time
 import pytest
 
 from rfoundry_debug import DebugLinkError
-from rfoundry_hil import skip
+from rfoundry_hil import skip, skip_mark
 from hil_config import rig
 
 INJECT_BAUD = 6000          # 0x55 at 6000 baud: a 3 kHz square, inside the vocoder's band. The coupling grows with
@@ -97,6 +101,9 @@ def over(radio, s, inject):
     return {k: int(v.get(f"voice.tx_mic_{k}") or 0) for k in ("level_db", "spread_db", "zc", "blocks")}
 
 
+# A mark, not a fixture: the skip comes before any fixture, so the radio is not opened and neither over keys it
+@skip_mark("not_built", "the microphone cable test waits for a follow-up that runs it on a dedicated test image: "
+                        "nothing is keyed or sent")
 @pytest.mark.radio_tx
 def test_mic_uart_inject(radio, inject_port, pytestconfig):
     f = radio.view(["dmr_tx_audio"])
