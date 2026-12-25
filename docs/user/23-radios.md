@@ -300,12 +300,13 @@ layout.
 ### DM-1701 default image
 
 To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default and maximal images
-leave two things out:
+leave these out:
 
 | Left out | What you notice |
 |---|---|
 | Crash log screen | Settings > Advanced has no Crash log row, and the radio does not send a crash report. The crash log still records a fault; the debug link still shows it. |
 | Task stacks view | The debug link has no `tasks` stack section. The radio's menus are unchanged. |
+| Battery graph | Settings > Power saving has no Battery graph row, and OK on Tools > Diagnostics does not open the graph. Default image only. |
 
 The maximal image also leaves out the mic test, as the default image does.
 
@@ -515,13 +516,15 @@ to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chos
 ### MD-UV380 default image
 
 To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default, 10 W and maximal images leave
-one screen out:
+these out:
 
 | Left out | What you notice |
 |---|---|
 | Crash log screen | Settings > Advanced has no Crash log row, and the radio does not send a crash report. The crash log still records a fault; the debug link still shows it. |
+| Task stacks view | The debug link has no `tasks` stack section. The radio's menus are unchanged. |
+| Battery graph | Settings > Power saving has no Battery graph row, and OK on Tools > Diagnostics does not open the graph. |
 
-The Hotspot image keeps the screen.
+The Hotspot image keeps all three.
 
 ### MD-UV380 SNMP, split duplex and rig control
 

@@ -482,6 +482,18 @@
     "LAST_HEARD"
    ]
   },
+  "last_heard_menu": {
+   "group": "tools",
+   "needs": [
+    "LAST_HEARD"
+   ]
+  },
+  "last_heard_tuned": {
+   "group": "tools",
+   "needs": [
+    "LAST_HEARD"
+   ]
+  },
   "last_heard_empty": {
    "group": "tools",
    "needs": [

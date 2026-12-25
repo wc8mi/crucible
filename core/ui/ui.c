@@ -232,10 +232,10 @@ static void ui_task(void *arg)
 
 	uint32_t serial = radio_view_serial() - 1u;
 	uint32_t last_draw = 0;
-	bool dirty = true;
 #if CONFIG_LAST_HEARD
 	uint16_t keys_reported = 0;
 #endif
+	bool dirty = true;
 	ui_backlight_init(&bl, hal_millis());
 	bl.pct = backlight_now;
 	for (;;) {
@@ -303,7 +303,8 @@ static void ui_task(void *arg)
 		bl_in.test_hold = ui_app_backlight_hold();
 #endif
 		radio_backlight_cfg(&bl_in.dim_s, &bl_in.off_s, &bl_in.batt_level);
-		set_backlight(ui_backlight_step(&bl, &bl_in));
+		uint8_t pct = ui_backlight_step(&bl, &bl_in);
+		set_backlight(pct);
 		backlight_pump(now);
 
 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&

@@ -1628,7 +1628,7 @@ msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Zona para"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
+#: core/ui/ui_dual.c core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "HINT_OK_PICK_BACK"
 msgid "OK pick  Back"
 msgstr "OK elegir  Atrás"
@@ -1899,21 +1899,6 @@ msgid "All"
 msgstr "Todos"
 
 #: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
-msgid "Other channel"
-msgstr "Otro canal"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_BACK_FIRST"
-msgid "Press Back first"
-msgstr "Pulse Atrás primero"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_PRIVATE"
-msgid "Private call"
-msgstr "Llamada privada"
-
-#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_ALL_CALL"
 msgid "All call: no reply"
 msgstr "A todos: sin respuesta"
@@ -1929,14 +1914,19 @@ msgid "Channel changed"
 msgstr "Canal cambiado"
 
 #: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_TIMEOUT"
-msgid "Row timed out"
-msgstr "Selección caducada"
-
-#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_KEYS"
 msgid "Press PTT again"
 msgstr "Pulse PTT otra vez"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_CODE"
+msgid "Code differs"
+msgstr "Otro código"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_UNKNOWN"
+msgid "Code not heard"
+msgstr "Código no recibido"
 
 #: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c core/ui/ui_screens.c
 msgctxt "SCAN_LABEL_LAST_HEARD"
@@ -1944,9 +1934,24 @@ msgid "Last heard"
 msgstr "Última recepción"
 
 #: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_HINT_TUNE"
+msgid "OK tune  Back"
+msgstr "OK sintoniza  Atrás"
+
+#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_HINT_PICK"
 msgid "Up/Down pick  Back"
 msgstr "Arriba/Abajo elegir  Atrás"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_ROW_REPLY_PRIVATE"
+msgid "Reply privately"
+msgstr "Responder en privado"
+
+#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_SLOT"
+msgid "Pin to slot "
+msgstr "Fijar en ranura "
 
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
@@ -6509,16 +6514,6 @@ msgid "Channel"
 msgstr "Canal"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_TALK"
-msgid "Talk here"
-msgstr "Hablar aquí"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_PIN_SLOT"
-msgid "Pin to slot "
-msgstr "Fijar en ranura "
-
-#: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_CHANNEL"
 msgid "Channel"
 msgstr "Canal"
@@ -7829,9 +7824,14 @@ msgid "Direct"
 msgstr "Directo"
 
 #: core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK Ir  Atrás parar"
+msgctxt "DUAL_HINT_OPTIONS"
+msgid "# options  Back stop"
+msgstr "# opciones  Atrás parar"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN_TUNE"
+msgid "OK tune  Back stop"
+msgstr "OK sintoniza  Atrás parar"
 
 #: core/ui/ui_screens.c
 msgctxt "LASTHEARD_HINT_SCAN"
@@ -7839,9 +7839,9 @@ msgid "OK List  Back stop"
 msgstr "OK Lista  Atrás parar"
 
 #: core/ui/ui_screens.c
-msgctxt "DUAL_HINT_OPTIONS"
-msgid "# options  Back stop"
-msgstr "# opciones  Atrás parar"
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK Ir  Atrás parar"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"

@@ -46,12 +46,14 @@ CONFIG_VOICE_PROMPTS ?= n
 endif
 # The Last heard list (4.3 KB) overflowed the 720 KB app region by 364 B (737,644 B, Mac ARM GCC 15.2). The debug link's
 # task stacks section (956 B) and the crash log screen (3,680 B) leave the default image; the crash log itself stays (Dave,
-# 2026-12-22 and 2026-12-23). The maximal image leaves out the mic test too (Dave, 2026-12-23). The debuglink-dmrip
-# image leaves the list out instead (board.toml; Dave, 2026-12-24)
-# The hotspot image has the room, and a CONFIG_LAST_HEARD=n build keeps both
+# 2026-12-22 and 2026-12-23). Answering and tuning a call from the list needs the battery graph out too, in the default
+# image only (Dave, 2026-12-24). The maximal image leaves out the mic test too (Dave, 2026-12-23). The bench-diag and
+# debuglink-dmrip images leave the list out instead (board.toml; Dave, 2026-12-24)
+# The hotspot image has the room, and a CONFIG_LAST_HEARD=n build keeps all three
 ifeq ($(filter hotspot,$(VARIANT))$(filter n,$(CONFIG_LAST_HEARD)),)
 CONFIG_TASK_STACKS ?= n
 CONFIG_CRASH_SCREEN ?= n
+CONFIG_BATTERY_GRAPH ?= n
 endif
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;

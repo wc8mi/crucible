@@ -965,7 +965,7 @@ static const char *key_names(const char *text, char *out, size_t cap, bool hint)
 // ("Back", "Back keeps", ...) is pinned to the right edge, under the key, and the others run from the left. A hint may
 // hold text alternates (font.h): the longest form that fits is used. A toast is centered; one too long for the row
 // takes a second line above it, so it is never shortened
-void ui_draw_hint(const char *text, bool toast)
+int ui_draw_hint(const char *text, bool toast)
 {
 	ui_hint_draws++;
 	// The key names go into each alternate once it is picked, in buffers this function has anyway: no static (RAM is
@@ -1014,7 +1014,7 @@ void ui_draw_hint(const char *text, bool toast)
 			gfx_text_fit(f, second, w - 2, fit, sizeof fit);
 			gfx_text(f, (w - gfx_text_width(f, fit)) / 2, y + f->h, fit, fg);
 		}
-		return;
+		return top;
 	}
 	gfx_fill(0, L->hint_y, w, gfx_height() - L->hint_y, bg);
 	if (gfx_bpp() == 1)
@@ -1052,6 +1052,7 @@ void ui_draw_hint(const char *text, bool toast)
 		gfx_text_fit(f, left, w - 2 * margin - (right[0] ? rw + f->w : 0), fit, sizeof fit);
 		gfx_text(f, margin, L->hint_y, fit, fg);
 	}
+	return L->hint_y;
 }
 
 // --- boot splash ---
@@ -1612,6 +1613,29 @@ static int draw_dmon_chip(const font_t *f, int x, int y, bool on)
 }
 #endif
 
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+// After OK on an entry of Last heard, the chip shows the code PTT sends to answer that call, not the channel's
+static bool code_picked(const radio_view_t *v)
+{
+#if CONFIG_LAST_HEARD
+	return v->lh_to.owner != RADIO_OVERRIDE_NONE && v->lh_to.tx_code != RADIO_OVERRIDE_CHANNEL;
+#else
+	(void)v;
+	return false;
+#endif
+}
+
+static uint32_t code_shown(const radio_view_t *v, uint32_t code)
+{
+#if CONFIG_LAST_HEARD
+	return code_picked(v) ? v->lh_to.tx_code : code;
+#else
+	(void)v;
+	return code;
+#endif
+}
+#endif
+
 static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -1655,7 +1679,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "NAC ");
-		ui_sb_nac(&b, v->p25.rx_nac);
+		ui_sb_nac(&b, (uint16_t)code_shown(v, v->p25.rx_nac));
 		if (x + gfx_text_width(f, buf) <= w)
 			x = gfx_text(f, x, y, buf, ui_col.fg) + f->w;
 		draw_dmon_chip(f, x, y, v->dmr.hear_all_latch);
@@ -1669,8 +1693,8 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 #if CONFIG_YSF
 		sb_init(&b, buf, sizeof buf);
-		sb_str(&b, "RX DG-ID ");
-		sb_u32(&b, v->ysf.rx_dgid, 2);
+		sb_str(&b, code_picked(v) ? "DG-ID " : "RX DG-ID ");
+		sb_u32(&b, code_shown(v, v->ysf.rx_dgid), 2);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -1703,10 +1727,10 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		bool heard = (v->m17.flags & RADIO_M17_RX) != 0 && v->m17.src[0] != '\0';
 		if (heard)
 			sb_u32(&b, v->m17.can, 1);
-		else if ((v->m17.flags & RADIO_M17_ANY) != 0)
+		else if ((v->m17.flags & RADIO_M17_ANY) != 0 && !code_picked(v))
 			sb_chr(&b, '*');
 		else
-			sb_u32(&b, v->m17.run_can, 1);
+			sb_u32(&b, code_shown(v, v->m17.run_can), 1);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, heard ? ui_col.rx : ui_col.fg);
 		return;
@@ -1720,7 +1744,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_NXDN
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "RAN ");
-		sb_u32(&b, v->nxdn.tx_ran, 1);
+		sb_u32(&b, code_shown(v, v->nxdn.tx_ran), 1);
 		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_9600) != 0 ? " 9600" : " 4800");
 		if (x + gfx_text_width(f, buf) <= w)
 			x = gfx_text(f, x, y, buf, ui_col.fg) + f->w;
@@ -4473,6 +4497,10 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 	if (v->repeater_operation != RADIO_REPEATER_NORMAL)
 		return TR(HOME_HINT_REPEATER_UNDO, "Back undo");
 #endif
+#if CONFIG_LAST_HEARD
+	if (v->lh_to.owner != RADIO_OVERRIDE_NONE)	// the talk target of a call picked in Last heard
+		return TR(HOME_HINT_REPEATER_UNDO, "Back undo");
+#endif
 #if CONFIG_DMR
 	if ((v->ch.mode == RADIO_MODE_DMR && v->dmr.target_manual) || nxdn_talk_temporary(v))
 		return v->vfo ?
@@ -4531,6 +4559,19 @@ static bool large_air_dst(sbuf_t *b, const radio_view_t *v, bool name_first)
 }
 #endif
 
+#if CONFIG_LAST_HEARD
+// A contact or talkgroup PTT called for one call: it is the target until its reply window ends, not the entry's
+static bool contact_called(const radio_view_t *v)
+{
+#if CONFIG_DMR
+	return v->ch.mode == RADIO_MODE_DMR && v->dmr.one_shot;
+#else
+	(void)v;
+	return false;
+#endif
+}
+#endif
+
 static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -4553,6 +4594,14 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, s->entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
+#if CONFIG_LAST_HEARD
+	if (v->lh_to.owner != RADIO_OVERRIDE_NONE && !contact_called(v) && v->state != RS_RX) {
+		// The call picked in Last heard, with the codes PTT sends: this view has no chips
+		char to[40];
+		sb_str(&b, GLYPH_ARROW);
+		sb_str(&b, ui_lh_target(&v->lh_to, to, sizeof to));
+	} else
+#endif
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active) {
 		// The target with its name, or its short form when the whole doesn't fit even the medium font
@@ -4850,10 +4899,12 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 	unsigned n = ui_lh_count();
 	if (y + 3 * L->small->h <= L->hint_y)
 		y = call_line(L->small, y, TR(SCAN_LABEL_LAST_HEARD, "Last heard"), ui_col.dim);
-	if (n != 0)
-		ui_lh_draw_rows(y, L->hint_y, true);
-	else
+	if (n == 0)
 		call_line(L->small, y, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"), ui_col.dim);
+	const char *hint = n == 0 ? TR(DUAL_HINT_OPTIONS, "# options  Back stop") :
+		ui_lh_selected() != 0 ? TR(LASTHEARD_HINT_SCAN_TUNE, "OK tune  Back stop") :
+		TR(LASTHEARD_HINT_SCAN, "OK List  Back stop");
+	ui_lh_draw_list(y, s->locked ? home_hint(v, s) : hint);
 #else
 	unsigned n = ui_scan_heard_count(v), sel = ui_scan_heard_row(v, s->scan_sel);
 	if (n != 0) {
@@ -4868,16 +4919,10 @@ static __attribute__((noinline)) void draw_scan_last_caller(const radio_view_t *
 				draw_scan_heard_row(&e, y, i == sel);
 		}
 	}
-#endif
 	ui_draw_banner(s);
-#if CONFIG_LAST_HEARD
-	const char *hint = ui_lh_selected() != 0 ? TR(SCAN_HINT_OK_GO, "OK Go  Back stop") :
-		n != 0 ? TR(LASTHEARD_HINT_SCAN, "OK List  Back stop") :
-#else
-	const char *hint = n != 0 ? TR(SCAN_HINT_OK_GO, "OK Go  Back stop") :
-#endif
-		TR(DUAL_HINT_OPTIONS, "# options  Back stop");
+	const char *hint = n != 0 ? TR(SCAN_HINT_OK_GO, "OK Go  Back stop") : TR(DUAL_HINT_OPTIONS, "# options  Back stop");
 	ui_draw_bottom(s, s->locked ? home_hint(v, s) : hint);
+#endif
 }
 #endif
 
@@ -6032,11 +6077,11 @@ static int wrap_lines(const font_t *f, const char *t, int max_w, int max, char l
 
 // Banner: a framed box above the hint row with the title, the text and how to act on it. Title and text take a second
 // line each when they need it, so they are shown whole
-void ui_draw_banner(const ui_state_t *s)
+int ui_draw_banner(const ui_state_t *s)
 {
 	const ui_banner_t *bn = &s->banner;
 	if (bn->kind == UI_BANNER_NONE)
-		return;
+		return ui_layout.hint_y;
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->small;
 	int w = gfx_width();
@@ -6078,7 +6123,7 @@ void ui_draw_banner(const ui_state_t *s)
 			TR(BANNER_HINT_ACTIONS, "# Actions") : TR(BANNER_HINT_HIDE, "Back hide");
 	gfx_text(f, 2, ty, act, gfx_bpp() == 1 ? fg : ui_col.dim);
 	if (bn->hold)
-		return;	// no countdown: it waits for the user
+		return top;	// no countdown: it waits for the user
 	char sec[8];
 	sbuf_t b;
 	sb_init(&b, sec, sizeof sec);
@@ -6086,6 +6131,7 @@ void ui_draw_banner(const ui_state_t *s)
 	sb_u32(&b, (left + 999u) / 1000u, 1);
 	sb_chr(&b, 's');
 	gfx_text(f, w - 2 - gfx_text_width(f, sec), ty, sec, gfx_bpp() == 1 ? fg : ui_col.dim);
+	return top;
 }
 
 // --- List screens (Hub, Contacts, Find, Settings, ...): title, optional header and body, rows, hint ---

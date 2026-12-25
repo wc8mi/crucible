@@ -300,6 +300,14 @@ const char *sim_text_between(int y0, int y1)
 	return NULL;
 }
 
+bool sim_text_starts(const char *text)
+{
+	for (int i = 0; i < live_n; i++)
+		if (strncmp(live[i].s, text, strlen(text)) == 0)
+			return true;
+	return false;
+}
+
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)
 {
 	for (int i = 0; i < live_n; i++) {
@@ -2088,6 +2096,9 @@ static void load_channel(void)
 	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
 	view.squelch = 5;
 	temp_target = 0;
+#if CONFIG_LAST_HEARD
+	memset(&view.lh_to, 0, sizeof view.lh_to);
+#endif
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
 	view.dmr.hear_all = view.monitor;
 #if CONFIG_DMR_TRUNK
@@ -2334,9 +2345,9 @@ void radio_req_power(int8_t dir)
 // What the UI said the screen names (radio_req_shown)
 static radio_shown_t sim_shown;
 
-bool radio_req_shown(uint16_t number, uint32_t id)
+bool radio_req_shown(const radio_shown_t *s)
 {
-	sim_shown = (radio_shown_t){ id, number };
+	sim_shown = *s;
 	return true;
 }
 
@@ -2364,6 +2375,9 @@ void radio_req_clear_temporary(void)
 	view.squelch = 5;
 	view.temp = 0;
 	view.temporary = false;
+#if CONFIG_LAST_HEARD
+	memset(&view.lh_to, 0, sizeof view.lh_to);	// the target of a call picked in Last heard too
+#endif
 	view.split = RADIO_SPLIT_OFF;
 	view.dmr.active = view.ch.mode == RADIO_MODE_DMR;
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
@@ -2510,9 +2524,6 @@ void radio_req_reply_cancel(void) { if (refused()) return; view.dmr.reply_active
 // The Last heard list as radio_sm.c keeps it: every call the view shows, whatever channel or scan it came on
 static last_heard_t sim_lh[LAST_HEARD_MAX];
 static uint32_t sim_lh_live, sim_lh_next;	// the entry of the call received now; the serials given
-static uint32_t sim_lh_row, sim_lh_row_ms;	// the entry highlighted, when it was
-static uint32_t sim_lh_gone;			// until then a press is refused: the core ended the highlight, not the operator
-static last_heard_t sim_lh_at;			// ... as it was then
 
 bool ui_svc_last_heard(unsigned i, last_heard_t *out)
 {
@@ -2522,36 +2533,65 @@ bool ui_svc_last_heard(unsigned i, last_heard_t *out)
 	return true;
 }
 
-static uint8_t sim_lh_why(void)
+// The target of an entry's call as the radio core resolves it (lh_resolve; its codes are tested in radioFeaturesTest)
+static void sim_lh_to(const last_heard_t *e)
 {
-	const last_heard_t *e = &sim_lh_at;
-	bool wide = e->mode == RADIO_MODE_DMR;
-	if (e->flags & LAST_HEARD_PRIVATE)
-		return RADIO_PTTR_PRIVATE;
-	if ((wide || e->mode == RADIO_MODE_P25 || e->mode == RADIO_MODE_NXDN) && e->dst == (wide ? 0xFFFFFFu : 0xFFFFu))
-		return RADIO_PTTR_ALL_CALL;
-	if ((wide || e->mode == RADIO_MODE_P25) && e->dst == 0)
-		return RADIO_PTTR_NO_TARGET;
-	return (e->flags & LAST_HEARD_VFO) == 0 && !view.vfo && e->number == view.channel_number && view.scan == 0
-		       ? RADIO_PTTR_HERE : RADIO_PTTR_TUNE;
+	memset(&view.lh_to, 0, sizeof view.lh_to);
+	view.lh_to.owner = RADIO_OVERRIDE_JUMP;
+	view.lh_to.mode = e->mode;
+	view.lh_to.dst = e->dst;
+	view.lh_to.ts = e->ts;
+	view.lh_to.tx_code = view.lh_to.rx_code = e->code;
+	str_copy(view.lh_to.to, sizeof view.lh_to.to, e->to);
 }
 
-static void sim_lh_set(uint32_t row)
+// False: the entry names no group to answer
+static bool sim_lh_group(const last_heard_t *e)
 {
-	int i = row != 0 ? last_heard_find(sim_lh, row) : -1;
-	sim_lh_row = i >= 0 ? row : 0;
-	sim_lh_gone = row != 0 && i < 0 ? now_ms + RADIO_LH_GONE_MS : 0;
-	if (i >= 0)
-		sim_lh_at = sim_lh[i];
-	sim_lh_row_ms = now_ms;
-	view.lh_row = sim_lh_row;
-	view.lh_why = sim_lh_row != 0 ? sim_lh_why() : RADIO_PTTR_NONE;
+	bool wide = e->mode == RADIO_MODE_DMR;
+	if (e->mode == RADIO_MODE_FM || (e->flags & LAST_HEARD_PRIVATE))
+		return false;
+	if ((wide || e->mode == RADIO_MODE_P25 || e->mode == RADIO_MODE_NXDN) && e->dst == (wide ? 0xFFFFFFu : 0xFFFFu))
+		return false;
+	return !((wide || e->mode == RADIO_MODE_P25) && e->dst == 0);
+}
+
+// A frame drawn before the target changed no longer allows a press (radio_req_shown)
+static void sim_lh_publish(void)
+{
+	static radio_override_t to;
+	if (view.lh_to_rev != 0 && memcmp(&to, &view.lh_to, sizeof to) == 0)
+		return;
+	to = view.lh_to;
+	if (++view.lh_to_rev == 0)
+		view.lh_to_rev = 1;
 	changed();
 }
 
 static uint32_t sim_lh_slow, sim_lh_asked;	// lhslow: the radio core handles no request before then; the one waiting
-static uint8_t sim_lh_seq;
+static uint32_t sim_lh_full;			// lhfull: until then its queue has no room for one
+static uint8_t sim_lh_seq, sim_lh_kind;		// ... RADIO_LH_*
 static bool sim_lh_waits;
+static uint16_t sim_keys, sim_keys_done;	// keys pressed; radio_req_keys_done's last
+
+bool radio_req_keys_done(uint16_t count)
+{
+	if (now_ms < sim_lh_full)
+		return false;
+	sim_keys_done = count;
+	return true;
+}
+
+// The radio core's rules (key_filter, target_shown)
+static uint8_t sim_lh_refuses(void)
+{
+	if (sim_keys_done != sim_keys)
+		return RADIO_PTTR_KEYS;		// a request made before the press is still to come
+	bool contact = focus_id != 0 && view.ch.mode == RADIO_MODE_DMR;
+	return contact || sim_shown.to == view.lh_to_rev ? RADIO_PTTR_NONE : RADIO_PTTR_CHANGED;
+}
+
+static void sim_lh_tune(uint32_t entry, uint8_t kind);
 
 static void sim_lh_answer(void)
 {
@@ -2559,18 +2599,60 @@ static void sim_lh_answer(void)
 		return;
 	sim_lh_waits = false;
 	view.lh_ack = sim_lh_seq;
-	if (sim_lh_asked == 0 || view.state != RS_TX)	// no move while transmitting
-		sim_lh_set(sim_lh_asked);
+	sim_lh_tune(sim_lh_asked, sim_lh_kind);
 	changed();
 }
 
-bool radio_req_last_heard_row(uint32_t row, uint8_t seq)
+bool radio_req_last_heard_tune(uint32_t entry, uint8_t kind, uint8_t seq)
 {
-	sim_lh_asked = row;
+	if (now_ms < sim_lh_full)
+		return false;
+	sim_lh_asked = entry;
+	sim_lh_kind = kind;
 	sim_lh_seq = seq;
 	sim_lh_waits = true;
 	sim_lh_answer();
 	return true;
+}
+
+// The jump: the entry's channel, and its target until Back
+static void sim_lh_tune(uint32_t entry, uint8_t kind)
+{
+	bool privately = kind == RADIO_LH_REPLY;
+	int i = last_heard_find(sim_lh, entry);
+	if (i < 0 || view.state == RS_TX) {
+		view.ptt_refused = RADIO_PTTR_CHANGED;
+		view.ptt_refused_seq++;
+		changed();
+		return;
+	}
+	last_heard_t e = sim_lh[i];
+	if (view.scan != 0)
+		ui_svc_scan(false);
+	if ((e.flags & LAST_HEARD_VFO) == 0) {
+		retune();
+		view.vfo = false;
+		view.zone_index = e.zone;
+		view.zone_pos = e.pos;
+		load_channel();
+	}
+	memset(&view.lh_to, 0, sizeof view.lh_to);
+	if (privately || sim_lh_group(&e)) {
+		if (privately) {
+			e.dst = e.id;
+			str_copy(e.to, sizeof e.to, e.call);
+		}
+		sim_lh_to(&e);
+		view.lh_to.priv = privately;
+		view.temporary = true;		// Back at Home ends it
+		if (e.mode == RADIO_MODE_DMR) {
+			view.dmr.target_id = e.dst;
+			view.dmr.target_private = privately;
+			str_copy(view.dmr.target_name, sizeof view.dmr.target_name, contact_name(e.dst, !privately));
+		}
+	}
+	view.lh_tunes++;
+	sim_lh_publish();
 }
 
 static void sim_lh_step(void)
@@ -2654,15 +2736,7 @@ static void sim_lh_step(void)
 		view.lh_rev++;
 		changed();
 	}
-	if (sim_lh_row == 0)
-		return;
-	if (view.state == RS_TX || (view.state == RS_RX && sim_lh_live == sim_lh_row))
-		sim_lh_row_ms = now_ms;
-	if (last_heard_find(sim_lh, sim_lh_row) < 0 || now_ms - sim_lh_row_ms >= RADIO_LH_ROW_MS) {
-		sim_lh_set(LAST_HEARD_GONE);
-	} else {
-		view.lh_why = sim_lh_why();
-	}
+	sim_lh_publish();
 }
 
 // lhfill: twenty calls with the longest lines, the newest last given
@@ -2692,8 +2766,9 @@ static void ptt(bool down)
 			return;	// A6: Empty, picker, Last heard page, Missing. The key is down all the same
 #endif
 #if CONFIG_LAST_HEARD
-		if (sim_lh_row != 0 || now_ms < sim_lh_gone) {
-			view.ptt_refused = sim_lh_row != 0 ? sim_lh_why() : RADIO_PTTR_TIMEOUT;	// before anything is tuned
+		uint8_t lh_why = sim_lh_refuses();
+		if (lh_why != RADIO_PTTR_NONE) {
+			view.ptt_refused = lh_why;	// before anything is tuned
 			view.ptt_refused_seq++;
 			changed();
 			return;
@@ -2741,10 +2816,21 @@ static void ptt(bool down)
 			view.dmr.state = RDMR_TX;
 			sim_rec.tx_id = view.dmr.target_id;
 			sim_rec.tx_private = view.dmr.target_private;
+			sim_rec.tx_ts = view.dmr.ts;
+			sim_rec.tx_code = view.dmr.cc;
 		} else {
 			sim_rec.tx_id = view.ch.tx_hz;
 			sim_rec.tx_private = false;
 		}
+#if CONFIG_LAST_HEARD
+		bool contact = focus_id != 0 && view.dmr.active;
+		if (view.lh_to.owner != RADIO_OVERRIDE_NONE && view.lh_to.mode != RADIO_MODE_FM && !contact) {
+			sim_rec.tx_id = view.lh_to.dst;
+			sim_rec.tx_private = view.lh_to.priv;
+			sim_rec.tx_ts = view.lh_to.ts;
+			sim_rec.tx_code = view.lh_to.tx_code;
+		}
+#endif
 		sim_rec.tx_count++;
 	} else {
 		if (view.state == RS_TX && view.dmr.active && view.dmr.reply_active)
@@ -2880,32 +2966,6 @@ void radio_req_quickwatch(int32_t arg, uint32_t arg2)
 	case RQW_PTT_GATE:
 		sim_quickwatch.ptt_inhibit = arg2 != 0;
 		break;
-	case RQW_TALK_CH: {
-#if CONFIG_LAST_HEARD
-		int i = last_heard_find(sim_lh, arg2);
-		if (i < 0 || view.scan != SCAN_QUICK)
-			break;
-		view.vfo = false;
-		view.zone_index = sim_lh[i].zone;
-		view.zone_pos = sim_lh[i].pos;
-#else
-		uint16_t number = (uint16_t)arg2;
-		unsigned i = 0;
-		if (number == 0 || view.scan != SCAN_QUICK)
-			break;
-		while (i < RADIO_SCAN_HEARD_MAX && sim_heard[i].number != number)
-			i++;
-		if (i >= RADIO_SCAN_HEARD_MAX || sim_heard[i].number != number)
-			break;
-		view.vfo = false;
-		view.zone_index = sim_heard[i].zone;
-		view.zone_pos = sim_heard[i].pos;
-#endif
-		load_channel();
-		view.scan_phase = SCAN_PH_HOLD;
-		changed();
-		break;
-	}
 	default:
 		break;
 	}
@@ -3577,15 +3637,14 @@ bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 void ui_svc_scan_last_heard(uint32_t number)
 {
 #if CONFIG_LAST_HEARD
+	(void)number;
 	last_heard_t e;
-	unsigned i = 0;		// an entry's serial, or 0: the newest on a channel
-	while (ui_svc_last_heard(i, &e) && (number != 0 ? e.serial != number : e.number == 0))
+	unsigned i = 0;		// the newest on a channel
+	while (ui_svc_last_heard(i, &e) && e.number == 0)
 		i++;
 	if ((view.scan == SCAN_ZONE || view.scan == SCAN_QUICK) && ui_svc_last_heard(i, &e) && e.number != 0) {
 		ui_svc_scan(false);
 		radio_req_zone_pos(e.pos);
-		if (number != 0 && e.mode == RADIO_MODE_DMR && e.dst != 0 && (e.flags & LAST_HEARD_PRIVATE) == 0)
-			ui_svc_talk_to(e.dst, false, UI_TALK_TEMPORARY);
 	}
 #else
 	unsigned i = 0;
@@ -4313,6 +4372,7 @@ static bool sim_view_wakes(const radio_view_t *v)
 	}
 }
 
+// As ui.c: a light that goes out stays on until step() has told the radio core
 static void sim_backlight_step(void)
 {
 	bool w = ui_app_take_wake();
@@ -4348,14 +4408,20 @@ static void sim_backlight_step(void)
 #if CONFIG_BACKLIGHT_TEST
 	in.test_hold = ui_app_backlight_hold();
 #endif
-	(void)ui_backlight_step(&sim_bl, &in);
+	ui_backlight_step(&sim_bl, &in);
 }
+
+static uint32_t sim_draw_at;	// slowdraw: no frame is drawn before then
 
 static void sim_key_ev(const input_event_t *ev)
 {
 	sim_act_ms = now_ms;
 	if (ev->gesture != GESTURE_UP)
 		sim_act_seq++;
+#if CONFIG_LAST_HEARD
+	if (ev->action != ACT_PTT)
+		sim_keys++;
+#endif
 	bool held_by_test = false;
 #if CONFIG_BACKLIGHT_TEST
 	held_by_test = ui_app_backlight_hold() >= 0;
@@ -4363,7 +4429,7 @@ static void sim_key_ev(const input_event_t *ev)
 	if (ui_backlight_on_key(&sim_bl, ui_app_key_while_dark(ev), ev->gesture == GESTURE_UP,
 				held_by_test, false, false))
 		ui_app_key(ev);
-	sim_backlight_step();
+	(void)sim_backlight_step();
 }
 
 static void step(void)
@@ -4413,12 +4479,22 @@ static void step(void)
 	sim_lh_step();
 #endif
 	lock_view();
-	if (ui_app_tick(&view, now_ms)) {
+	bool dirty = ui_app_tick(&view, now_ms);
+	sim_backlight_step();
+	if (dirty && now_ms >= sim_draw_at) {
+		dirty = false;
 		ui_app_shown_take();
 		ui_app_draw();
-		ui_app_shown_send();
+	} else if (dirty) {
+		ui_dirty();
 	}
-	sim_backlight_step();
+	bool told = ui_app_shown_send();
+#if CONFIG_LAST_HEARD
+	if (told && !dirty && !ui_lh_pending())	// as ui.c
+		(void)radio_req_keys_done(sim_keys);
+#else
+	(void)told;
+#endif
 	if (tick_hook != NULL)
 		tick_hook(now_ms);
 }
@@ -4628,9 +4704,13 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_LAST_HEARD
 	memset(sim_lh, 0, sizeof sim_lh);
-	sim_lh_live = sim_lh_row = sim_lh_gone = sim_lh_slow = 0;
+	sim_lh_live = sim_lh_slow = sim_lh_full = 0;
+	sim_keys = sim_keys_done;	// the UI, started anew, reports only what changes
+	memset(&view.lh_to, 0, sizeof view.lh_to);
 	sim_lh_waits = false;
+	view.lh_ack = sim_lh_seq;	// the UI's statics outlive a reset
 #endif
+	sim_draw_at = 0;
 	hs_rx = false;
 	hs_src[0] = hs_dst[0] = '\0';
 	hs_net = true;
@@ -5268,10 +5348,13 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "calls") == 0) snprintf(got, sizeof got, "%u", ui_st.dual.calls);
 #endif
 #if CONFIG_LAST_HEARD
-	else if (strcmp(key, "lhrow") == 0) snprintf(got, sizeof got, "%d", last_heard_find(sim_lh, sim_lh_row) + 1);
 	else if (strcmp(key, "lhsel") == 0) snprintf(got, sizeof got, "%d", last_heard_find(sim_lh, ui_lh_selected()) + 1);
 	else if (strcmp(key, "lhcount") == 0) snprintf(got, sizeof got, "%u", last_heard_count(sim_lh));
 	else if (strcmp(key, "refused") == 0) snprintf(got, sizeof got, "%u", view.ptt_refused_seq);
+	else if (strcmp(key, "lhto") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.lh_to.dst);	// 0: the channel's
+	else if (strcmp(key, "lhown") == 0) snprintf(got, sizeof got, "%u", view.lh_to.owner);
+	else if (strcmp(key, "txts") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_ts);
+	else if (strcmp(key, "txcode") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_code);
 #endif
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
@@ -5495,6 +5578,14 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_lh_slow = now_ms + (arg != NULL ? (uint32_t)atoi(arg) : 1000u);
 		return true;
 	}
+	if (strcmp(t, "lhfull") == 0) {		// for so many ms the radio core's queue has no room for a request
+		sim_lh_full = now_ms + (arg != NULL ? (uint32_t)atoi(arg) : 1000u);
+		return true;
+	}
+	if (strcmp(t, "slowdraw") == 0) {	// for so many ms no frame is drawn
+		sim_draw_at = now_ms + (arg != NULL ? (uint32_t)atoi(arg) : 1000u);
+		return true;
+	}
 #endif
 	if (strcmp(t, "ptt") == 0) {
 		uint32_t ms = arg != NULL ? (uint32_t)atoi(arg) : 1000u;
@@ -5713,7 +5804,7 @@ static bool run_token(char *t, char *err, size_t len)
 			sim_bl_dim_s = (uint16_t)(d > 0 ? d : 0);
 			sim_bl_off_s = (uint16_t)(o > 0 ? o : 0);
 		}
-		sim_backlight_step();
+		(void)sim_backlight_step();
 		return true;
 	}
 	if (strcmp(t, "satpass") == 0 && arg != NULL) {

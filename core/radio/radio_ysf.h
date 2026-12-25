@@ -120,6 +120,7 @@ uint32_t radio_ysf_fit(void);
 bool radio_ysf_take(channel_t *ch);
 uint32_t radio_ysf_settings(radio_ysf_settings_t *out, bool saved_vfo);		// copied VFO target, or 0 for defaults
 void radio_ysf_set_settings(const radio_ysf_settings_t *s, bool save_vfo);	// radio task (RREQ_YSF_SET)
+void radio_ysf_default_settings(radio_ysf_settings_t *out);	// what a VFO without a copied target uses
 void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_settings_t *out);
 void radio_ysf_use_vfo_memory(radio_ysf_settings_t *memory, uint32_t target);
 // This radio's RID, a copy (any task; the radio task works it out at init). weak: it comes from the fallback (no

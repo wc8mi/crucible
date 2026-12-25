@@ -2163,7 +2163,7 @@ static void save_channel_job(void *ctx)
 	if (job.temp & RADIO_TEMP_TS)
 		slot_note(&job_ch);	// a slot for now beats the override; stored, it doesn't
 #endif
-	radio_req_clear_temporary();
+	radio_req_clear_saved();
 }
 
 // Whether the radio is on a stored channel (its view in ui_svc_view)
@@ -2272,7 +2272,7 @@ static void write_channel_job(void *ctx)
 		slot_note(&job.now);
 #endif
 	if (job.temp != 0) {
-		radio_req_clear_temporary();
+		radio_req_clear_saved();
 	}
 }
 

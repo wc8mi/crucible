@@ -496,6 +496,8 @@
  "screen.last_heard": "最后接收：所有信道的最新呼叫",
  "screen.last_heard_row": "最后接收：已选中一条呼叫",
  "screen.last_heard_refused": "最后接收：在选中的呼叫上按下 PTT 后",
+ "screen.last_heard_menu": "最后接收：选中呼叫的菜单",
+ "screen.last_heard_tuned": "从最后接收调到的信道，使用接收到的参数",
  "screen.last_heard_empty": "最后接收：尚无呼叫",
  "screen.zone_offer_channel": "收到的一个信道",
  "screen.banner_radio_check": "电台检查",

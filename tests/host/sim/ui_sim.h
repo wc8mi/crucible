@@ -87,12 +87,15 @@ const char *sim_color_missed_on(void);
 bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h);
 // The first text whose top is in [y0, y1): NULL when there is none
 const char *sim_text_between(int y0, int y1);
+bool sim_text_starts(const char *text);
 
 // State for checks
 typedef struct {
 	uint32_t tx_count;		// transmissions started
 	uint32_t tx_id;			// the last transmission's target
 	bool tx_private;
+	uint8_t tx_ts;			// ... its DMR timeslot, and the code sent (color code, NAC, RAN, CAN, DG-ID)
+	uint16_t tx_code;
 	uint32_t codeplug_writes;	// save to channel, make default
 	uint32_t radio_checks, call_alerts, messages_sent;
 	char last_text[48];

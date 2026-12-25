@@ -14,6 +14,7 @@
 #include "codeplug/codeplug_modes.h"
 #include "config.h"
 #include "radio/last_heard.h"
+#include "radio/radio_override.h"
 #if CONFIG_BATTERY_GRAPH
 #include "radio/battery.h"
 #endif
@@ -697,9 +698,11 @@ typedef struct {
 	uint16_t scan_peeks;	// ... looks at it from a hold elsewhere
 #if CONFIG_LAST_HEARD
 	uint16_t lh_rev;	// counts changes of the Last heard list (radio_get_last_heard)
-	uint8_t lh_why;		// what PTT does on the entry highlighted (RADIO_PTTR_*)
-	uint8_t lh_ack;		// the seq of the last radio_req_last_heard_row handled: lh_row answers it
-	uint32_t lh_row;	// the entry highlighted in the list: its serial, 0 none
+	radio_override_t lh_to;	// whom PTT calls instead of the channel's target, since OK tuned an entry of the list. owner
+				// RADIO_OVERRIDE_NONE: nobody
+	uint16_t lh_to_rev;	// changes with lh_to; 0: never set. PTT needs the present one on the screen (radio_req_shown)
+	uint8_t lh_tunes;	// counts the entries OK tuned (radio_req_last_heard_tune): the screens go Home then
+	uint8_t lh_ack;		// the seq of the last radio_req_last_heard_tune handled
 	uint8_t ptt_refused;	// why the last press was refused before anything was tuned (RADIO_PTTR_*)
 	uint8_t ptt_refused_seq;	// advances with each such refusal
 	uint16_t key_wait_max_ms;	// the longest a press waited for the keys before it since power on (debug link)
@@ -821,21 +824,17 @@ enum {
 #endif
 
 #if CONFIG_LAST_HEARD
-// Why PTT is refused before anything is tuned: the entry highlighted in the Last heard list, or the keys pressed just
-// before it. The refusal changes nothing (docs/spec/radio-features.md)
+// Why PTT is refused before anything is keyed: the screen names another call, or the keys pressed just before it. Or why
+// a Last heard entry can't be answered. The refusal changes nothing (docs/spec/radio-features.md 2.2b)
 enum {
 	RADIO_PTTR_NONE,
-	RADIO_PTTR_TUNE,	// heard on another channel
-	RADIO_PTTR_HERE,	// a group call or FM on this channel: PTT on it comes with the talkgroup override
-	RADIO_PTTR_PRIVATE,	// a call to one radio
 	RADIO_PTTR_ALL_CALL,
 	RADIO_PTTR_NO_TARGET,	// a call that names no group to answer
-	RADIO_PTTR_CHANGED,	// its channel was edited or deleted, or the VFO moved
-	RADIO_PTTR_TIMEOUT,	// the highlight ended by itself just now
+	RADIO_PTTR_CHANGED,	// not the channel or the call on the screen; the entry's channel was edited, deleted or moved
 	RADIO_PTTR_KEYS,	// the keys before it are not handled yet, or one was lost
+	RADIO_PTTR_CODE,	// heard with another code than the channel's, and what to send to that system is not known
+	RADIO_PTTR_UNKNOWN,	// the call did not give its color code or its repeater timeslot
 };
-#define RADIO_LH_ROW_MS		30000u	// a highlight ends this long after its last activity
-#define RADIO_LH_GONE_MS	1000u	// ... and refuses PTT this long after
 #define RADIO_KEY_WAIT_MS	500u	// a press waits this long for the keys before it
 #endif
 
@@ -1000,6 +999,9 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+// The temporary changes are stored with the channel now: the same, but not the operator leaving a talk target
+#define RADIO_CLEAR_SAVED	1	// RREQ_CLEAR_TEMP's arg
+void radio_req_clear_saved(void);
 #if CONFIG_REPEATER_OPERATION
 void radio_req_repeater_operation(uint8_t operation);	// temporary, for a saved repeater channel
 #endif
@@ -1130,26 +1132,29 @@ bool radio_get_last_heard(unsigned i, last_heard_t *out);
 bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out);
 #endif
 // RSCAN_LAST_HEARD: stop a zone scan or Quick Watch on a channel of view.scan_heard, with the talkgroup heard there;
-// number 0: on the newest, the channel only. Nothing is transmitted. With CONFIG_LAST_HEARD it is an entry's serial, not
-// a channel number
+// number 0: on the newest, the channel only. Nothing is transmitted. CONFIG_LAST_HEARD: always the newest
+// (radio_req_last_heard_tune picks one)
 void radio_req_scan_heard(uint32_t number);
 #if CONFIG_LAST_HEARD
-// The entry highlighted in the Last heard list (0: none), sent again with each key in the list. While there is one,
-// PTT acts on it or is refused, and it ends RADIO_LH_ROW_MS after its last activity. LAST_HEARD_GONE ends it as that
-// does. seq: any number that differs from the last one's; once view.lh_ack is it, view.lh_row is the highlight, which
-// can be another row than the one asked for (it left the list, or the radio transmits) or none. False: the queue was
-// full, and the caller sends it again before it reports its keys as done
-bool radio_req_last_heard_row(uint32_t serial, uint8_t seq);
-// The UI has handled `count` key events (input_keys_taken) and posted what they ask for. False: ask again
+// OK on an entry (RADIO_LH_GO): tunes its channel, with a temporary target that answers it. RADIO_LH_REPLY: a private
+// call to its caller. PTT then transmits as on any channel. An entry that can't be answered is only tuned; one whose
+// channel was edited, deleted or moved, or a radio that is busy, changes nothing and says so (view.ptt_refused). Nothing
+// is transmitted. seq: any number that differs from the last one's, back in view.lh_ack. False: the queue was full, and
+// the caller sends it again before it reports its keys as done
+enum { RADIO_LH_GO, RADIO_LH_REPLY };
+bool radio_req_last_heard_tune(uint32_t serial, uint8_t kind, uint8_t seq);
+// The UI has handled `count` key events (input_keys_taken), posted what they ask for and drawn the result. False: ask again
 bool radio_req_keys_done(uint16_t count);
 #endif
-// The channel PTT is for, as the screen drew it last: its number (0 the VFO) and radio_talk_id(). 0, 0: none. A press
-// transmits only on the channel this names (radio-features.md 2.2d). False: the queue was full, send it again
+// The channel PTT is for, as the screen drew it last: its number (0 the VFO) and radio_talk_id(). 0, 0: none. to: the
+// view.lh_to_rev drawn with it. A press transmits only on the channel, and to the temporary target, this names
+// (radio-features.md 2.2d). False: the queue was full, send it again
 typedef struct {
 	uint32_t id;
 	uint16_t number;
+	uint16_t to;
 } radio_shown_t;
-bool radio_req_shown(uint16_t number, uint32_t id);
+bool radio_req_shown(const radio_shown_t *shown);
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
 #if CONFIG_QUICK_WATCH
@@ -1163,8 +1168,6 @@ enum {
 	RQW_SWAP,	// exchange two filled slots: arg2 = a | (b << 8)
 	RQW_FREEZE,	// arg2 = 1: Auto does not move the marker (slot menu, picker, Last heard)
 	RQW_PTT_GATE,	// arg2 = 1: PTT does not key (Empty, picker, Last heard page, Missing)
-	RQW_TALK_CH	// arg2 = channel number (CONFIG_LAST_HEARD: an entry's serial): tune a Last heard channel that is
-			// in no slot; keep SCAN_QUICK
 };
 void radio_req_quickwatch(int32_t arg, uint32_t arg2);	// RREQ_QUICKWATCH; see radio_sm quickwatch_request
 static inline void radio_req_quickwatch_clear(void)
@@ -1230,12 +1233,6 @@ static inline void radio_req_quickwatch_freeze(bool on)
 static inline void radio_req_quickwatch_ptt_gate(bool inhibit)
 {
 	radio_req_quickwatch(RQW_PTT_GATE, inhibit ? 1u : 0u);
-}
-// Talk here on a Last heard channel that is in no slot: tune it and stay in Quick Watch. what: the
-// entry's serial with CONFIG_LAST_HEARD, else its channel number
-static inline void radio_req_quickwatch_talk(uint32_t what)
-{
-	radio_req_quickwatch(RQW_TALK_CH, what);
 }
 static inline void radio_req_quickwatch_swap(uint8_t a, uint8_t b)
 {

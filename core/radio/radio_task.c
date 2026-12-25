@@ -174,17 +174,18 @@ static bool send(const radio_req_t *req, TickType_t wait)
 	return true;
 }
 
-bool radio_req_shown(uint16_t number, uint32_t id)
+bool radio_req_shown(const radio_shown_t *shown)
 {
-	const radio_req_t req = { .type = RREQ_SHOWN, .arg = number, .arg2 = id };
+	const radio_req_t req = { .type = RREQ_SHOWN, .arg = (int32_t)(shown->number | (uint32_t)shown->to << 16),
+				  .arg2 = shown->id };
 	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI sends it again: not lost
 }
 
 #if CONFIG_LAST_HEARD
-bool radio_req_last_heard_row(uint32_t serial, uint8_t seq)
+bool radio_req_last_heard_tune(uint32_t serial, uint8_t kind, uint8_t seq)
 {
-	const radio_req_t req = { .type = RREQ_LH_ROW, .arg = seq, .arg2 = serial };
-	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI asks again: not lost
+	const radio_req_t req = { .type = RREQ_LH_TUNE, .arg = kind | (int32_t)seq << 8, .arg2 = serial };
+	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;
 }
 
 bool radio_req_keys_done(uint16_t count)
@@ -989,6 +990,7 @@ void radio_req_volume(uint8_t step) { post(RREQ_VOLUME, step, pdMS_TO_TICKS(50))
 void radio_req_volume_override(int8_t step) { post(RREQ_VOLUME_OVERRIDE, step, pdMS_TO_TICKS(50)); }
 void radio_req_volume_hold(bool hold) { post(RREQ_VOLUME_HOLD, hold, pdMS_TO_TICKS(50)); }
 void radio_req_clear_temporary(void) { post(RREQ_CLEAR_TEMP, 0, 0); }
+void radio_req_clear_saved(void) { post(RREQ_CLEAR_TEMP, RADIO_CLEAR_SAVED, 0); }
 #if CONFIG_REPEATER_OPERATION
 void radio_req_repeater_operation(uint8_t operation) { post(RREQ_REPEATER_OPERATION, operation, 0); }
 #endif
@@ -1264,7 +1266,7 @@ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 	post_pair(RREQ_DUAL, (int32_t)radio_dual_arg(&ref[0], sel == 0), radio_dual_arg(&ref[1], sel != 0), 0);
 }
 
-#if CONFIG_LAST_HEARD || CONFIG_SCAN
+#if CONFIG_SCAN && !CONFIG_LAST_HEARD
 // Seqlock on sm.heard_seq: the radio task writes the store without a second BSS snapshot.
 // Every reader must run below the radio task (UI does); otherwise the odd-seq spin can livelock.
 static void heard_copy(void *out, const void *entry, size_t len)
@@ -1291,8 +1293,18 @@ bool radio_get_last_heard(unsigned i, last_heard_t *out)
 	if (out == NULL || i >= LAST_HEARD_MAX) {
 		return false;
 	}
-	heard_copy(out, &sm.lh[i], sizeof *out);
-	return out->serial != 0;
+	for (;;) {	// as heard_copy
+		uint32_t s1 = sm.heard_seq;
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
+		if (s1 & 1u) {
+			continue;
+		}
+		*out = sm.lh[i];
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
+		if (s1 == sm.heard_seq) {
+			return out->serial != 0;
+		}
+	}
 }
 #elif CONFIG_SCAN
 bool radio_get_scan_heard(unsigned i, radio_scan_heard_t *out)

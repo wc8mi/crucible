@@ -5,11 +5,11 @@
 
 | | |
 |---|---|
-| Status | Accepted by independent review on 2026-12-23. Stage 1 is built; its measured sizes are in [section 10](#stage-1-measured). |
+| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). Talk here is left out of 0.16 and comes back later ([after the second review](#stage-2-after-its-second-review)). **On 2026-12-25 Dave decided that a highlight changes nothing about PTT.** That replaces parts of sections 3 and 6 to 8: [the behavior now](#stage-2-a-highlight-changes-nothing-about-ptt) |
 | Date | 2026-12-23 |
 | Baseline | `releases/0.16` at `f0346ba1a` |
 | Decides | One Last heard list for the whole radio, where PTT goes from it, the screens, the stages and their tests |
-| Changes | [ADR 015](adr/015-views-and-quick-watch-slots.md), A5 (Talk here) and A6 (the Last heard page row), by an Amendment 2 written in Stage 1 |
+| Changes | [ADR 015](adr/015-views-and-quick-watch-slots.md), A5 (Talk here, now left out of 0.16) and A6 (the Last heard page row), by its Amendment 2 |
 
 Each rule is marked by where it comes from:
 
@@ -92,7 +92,7 @@ firmware holds five or six copies of that structure. The UI never holds a second
 |---|---|---|
 | Home, "stations heard" (`CONFIG_HEARD_LIST`, `ui_screens.c`) | 5 stations, played digital calls | Draws the store |
 | Scan "Last caller" (`scan_heard()`, `radio_sm.c`) | 5 channels, cleared at scan start | Draws the store |
-| Quick Watch Last heard, page and Talk here (`ui_quickwatch.c`) | The scan's 5 entries | Draws the store. Talk here and Pin to a slot stay, as actions on an entry |
+| Quick Watch Last heard, page and Talk here (`ui_quickwatch.c`) | The scan's 5 entries | Draws the store. Pin to a slot stays, as an action on an entry. Talk here is left out of 0.16 |
 | `Recent` screen (`ui_app.c`) | 12 DMR and YSF calls, in and out, with GPS distance | Stays as it is. It also lists outgoing calls, so it is a call log (question Q6) |
 
 This is with the switch on. With it off, all of these stay as they are today (section 9).
@@ -131,6 +131,12 @@ DMR Tier III, P25 trunking and D-STAR are off in Crucible and are not part of th
 
 ## 3. Opening, highlighting and PTT
 
+**Replaced in part on 2026-12-25.** A highlight no longer has anything to do with PTT, so H3, H5, H8 to H10, H12 and
+H14 are withdrawn, and so is every refusal of PTT because of a highlighted row. H1, H4, H6, H7 and H13 stay. H2 and H11
+stay in one respect: only OK or Reply privately changes whom PTT calls. The rules below are the plan as it was built
+first. [The behavior now](#stage-2-a-highlight-changes-nothing-about-ptt) is in section 10. Where sections 6 to 8 give
+a highlight or a slot a target, a deadline or a line that starts with `PTT: `, the same applies.
+
 | No. | Rule | From |
 |---|---|---|
 | H1 | Opening or viewing the list changes nothing. No row is highlighted and PTT works as it did before. | Dave |
@@ -142,7 +148,7 @@ DMR Tier III, P25 trunking and D-STAR are off in Crucible and are not part of th
 | H7 | The first Up or Down highlights the newest entry. OK does nothing until an entry is highlighted. | Plan |
 | H8 | While a row is highlighted, PTT either goes to the target shown or is refused with a message. It never goes to the channel's own target instead. There is no exception. | Plan |
 | H9 | Activity is a key press in the list, the end of the operator's own transmission, or a call from the highlighted caller or to the highlighted target. Other calls do not extend it. | Plan |
-| H10 | Leaving the list ends the highlight and the override at once. When the 30 seconds end, the highlight goes away too. | Plan |
+| H10 | Leaving the list ends the highlight and the override at once, unless PTT is held or the radio transmits: a screen opened over the list then leaves them (Dave, 2026-12-25). When the 30 seconds end, the highlight goes away too. | Plan |
 | H11 | While an entry heard on another channel is highlighted, PTT never tunes or transmits on that channel. The operator must press OK first, which jumps there (section 4). | Dave |
 | H12 | A new call from the highlighted caller can change the entry's channel or code. The override and the highlighted row keep the values shown when the operator highlighted it, until the highlight moves. | Plan |
 | H13 | If the highlighted entry is dropped as the 21st, the highlight and the override end. During a transmission they end after PTT is released. | Plan |
@@ -164,6 +170,7 @@ The line for the target (section 7) shows the text before PTT is pressed, and th
 | All call (DMR 16777215, P25 and NXDN 65535) | **Refused** | `All call: no reply` | Jumps, stored target, no override |
 | No target to answer (NXDN 65520 to 65534, P25 group 0) | **Refused** | `No target to reply to` | Jumps, stored target, no override |
 | Code that this channel cannot answer (section 6, split codes) | **Refused** | `Code differs` | Jumps, stored target, no override |
+| DMR call with no color code heard, or through a repeater with no timeslot heard (section 6) | **Refused** | `Code not heard` | Jumps, stored target, no override |
 | Channel deleted, moved or edited, or the VFO changed | **Refused** | `Channel changed` | Does nothing but show the text |
 
 - The check is the first step of `ptt_down()` in the radio core, before APRS, roaming, scan, dual watch or Quick Watch
@@ -294,6 +301,15 @@ In order: an emergency, the override, a reply window, a target that the operator
 
 ### DMR color code and timeslot
 
+Corrected in Stage 2. The timeslot and color code heard are the ones to transmit on only through a repeater. PTT and OK
+use one function for this (`lh_resolve` in `core/radio/radio_sm.c`), and the PTT line on the screen comes from it too.
+
+| Channel | Target | Timeslot | Color code |
+|---|---|---|---|
+| Through a repeater | Heard | Heard. Unknown: refused | Heard. Unknown: refused |
+| Direct | Heard | The channel's | Heard. Unknown: refused |
+| Single frequency repeater user, extended range | Heard | The channel's inbound timeslot | The channel's |
+
 A change of CC or TS resets the DMR stack: it clears "repeater heard", ends data in progress and sets up the modem
 again. So a highlight changes them only at PTT, and a jump changes them once, when it tunes. The first press after that
 starts as on a channel just selected: the repeater wake-up and the polite-access check run again before any voice is
@@ -369,7 +385,7 @@ The aim of every case is that the radio transmits to what the screen shows, or d
 | S13 | Power-off or restart with an override active | A highlight leaves the saved channel as it was. After a jump, the new channel is saved without the values | Yes |
 | S14 | PTT with a highlighted entry during a scan, Quick Watch or dual watch | On the current channel, PTT acts as it does today, with the override's values: Quick Watch stays in Quick Watch (ADR 015 A1), a scan stops. On another channel, PTT is refused before anything stops or tunes | Yes, each one with a current and another channel, and with the scan moving on while the entry is highlighted |
 | S15 | PTT from VOX, Bluetooth, USB, a host, the 1750 Hz key or DTMF | The same check, the same order rule and the same target as the PTT key | Yes, each source, accepted and refused |
-| S16 | A DMR data request is waiting when the target changes | PR #603 defines this: the request ends or is cut. The override uses that path | Yes, after #603 merges |
+| S16 | A DMR data request is waiting when the target changes | PR #603 defines this: the request ends or is cut. The override uses that path. Stage 2 was built before #603 merged: a request is refused as busy while an override changes the timeslot or color code | Yes, after #603 merges |
 | S17 | No write to the codeplug or the settings | The test compares the codeplug image, the VFO memory and the settings record before and after every flow, including a copy to the VFO | Yes |
 | S18 | PTT on any row that section 3 refuses | Nothing is transmitted, no channel is tuned, no scan stops, and the text shows. PTT held while OK is pressed does not transmit after the jump: PTT must be released and pressed again | Yes, each kind of row. The test asserts no transmission and no retune |
 | S19 | The clock wraps, or the list is a day old | Ages and deadlines use the wrap-safe difference, and the age stops counting at a fixed maximum | Yes |
@@ -633,6 +649,266 @@ extra by 168. Dave approved one more drop for each. "Saves" is what that drop fr
 Stage 1 differs from this plan in these points: a satellite session records no calls, and an FM call with the squelch held
 open counts only when its tone matches.
 
+### Stage 2, measured
+
+2026-12-23, the same compilers, no warnings. "Change" is against Stage 1 and includes the new drops.
+
+| Board | Image | Stage 1 | Stage 2 | Change | Free | Drop |
+|---|---|---|---|---|---|---|
+| DM-1701 | default | 736,832 | 735,828 | -1,004 | 1,452 | Crash log screen, added |
+|  | hotspot | 565,748 | 569,004 | +3,256 | 168,276 | None |
+|  | maximal | 737,212 | 735,828 | -1,384 | 1,452 | Microphone test, added |
+|  | extra: DMR IP debug link | 736,464 | 739,220 | +2,756 | **1,940 over** | None added |
+|  | extra: bench diagnostics | 734,684 | 736,888 | +2,204 | 392 | None added |
+| MD-UV380 | default | 735,916 | 738,400 | +2,484 | **1,120 over** | None added |
+|  | 10 W | 735,956 | 738,440 | +2,484 | **1,160 over** | None added |
+|  | hotspot | 567,072 | 570,356 | +3,284 | 166,924 | None |
+|  | maximal | 735,916 | 738,400 | +2,484 | **1,120 over** | None added |
+| MD-9600 | default | 721,136 | 723,812 | +2,676 | 13,468 | None |
+|  | hotspot | 541,900 | 544,880 | +2,980 | 192,400 | None |
+|  | maximal | 714,812 | 717,732 | +2,920 | 19,548 | None |
+| DM-32UV | default | 838,084 | 840,876 | +2,792 | 60,244 | None |
+|  | hotspot | 603,488 | 606,520 | +3,032 | 294,600 | None |
+|  | maximal | 858,300 | 861,408 | +3,108 | 39,712 | None |
+| DM-36 | default | 826,800 | 829,280 | +2,480 | 71,840 | None |
+|  | hotspot | 593,724 | 597,316 | +3,592 | 303,804 | None |
+|  | maximal | 846,068 | 848,892 | +2,824 | 52,228 | None |
+| DB25-D PRO | default | 797,236 | 800,176 | +2,940 | 96,848 | None |
+|  | hotspot | 549,368 | 552,760 | +3,392 | 344,264 | None |
+|  | maximal | 826,296 | 828,968 | +2,672 | 68,056 | None |
+
+Drops, approved by Dave on 2026-12-23: the crash log screen in the DM-1701 default image (the crash log stays) and the
+microphone test in its maximal image. The default image has no microphone test already. With these drops both images
+have the same size.
+
+**Four images do not fit**, and nothing else was dropped: the MD-UV380 default, 10 W and maximal images, and the
+DM-1701 DMR IP debug link extra, which users do not get. The table shows what was measured for a decision. None of it is in
+the build.
+
+| Image | Left out as well | Flash | Free |
+|---|---|---|---|
+| MD-UV380 default and maximal | Task stacks view | 737,436 | **156 over** |
+| MD-UV380 10 W | Task stacks view | 737,464 | **184 over** |
+|  | Tone search | 737,172 | 108 |
+|  | RSSI graph | 736,876 | 404 |
+|  | Task stacks view and zone priority | 736,528 | 752 |
+| DM-1701 DMR IP extra | Tone search | 737,800 | **520 over** |
+|  | Tone search and zone priority | 736,844 | 436 |
+
+A size moves by up to about 230 bytes with the version name and the build machine, so an image with less than that to
+spare is not certain to fit everywhere.
+
+On the MD-9600 default image the whole feature is 5,732 bytes, measured with the switch on and off.
+
+Stage 2 differs from this plan in these points:
+
+- **Timeslot and color code**: the table in [section 6](#dmr-color-code-and-timeslot). The plan used the values heard on every
+  channel, which is wrong on a direct channel and for a single frequency repeater.
+- **One target for each press.** The target is fixed when PTT is pressed. In the modes that set up again after the permit
+  tone, a press whose channel or target changed in between is refused. DMR sends to the target shown at the press.
+- PTT pressed again while an ended target is still on the air is refused for that moment.
+- A PTT on a highlighted row replaces the target of an earlier jump, because there is one record. When the highlight
+  ends, the channel's own target is used.
+- A request of the operator during a transmission ends the override after the transmission.
+- A WIRES-X request ends a jump, and is refused on every highlighted row.
+- A row heard on a trunked channel only tunes.
+- An emergency that starts during a transmission to a temporary target begins when that transmission ends.
+- Talk here is left out ([after the second review](#stage-2-after-its-second-review)).
+
+### Stage 2, after its first review
+
+The review found ways for PTT to call a target that the screen did not show. The rule is now in one place,
+`lh_ptt_why()` in the radio core: with an entry highlighted, a press is taken only when the last frame on the display
+showed the target as it is now ([radio-features.md](../spec/radio-features.md) 2.2b). A screen that does not draw the
+target line is refused without any code of its own. J1, J2 and J4 stay: after a jump, Home keeps the heard values.
+
+| # | What the operator sees | Where to change it |
+|---|---|---|
+| 1 | PTT in the actions of an entry is refused with `Press Back first` | `lh_ptt_why()`, the case of no line shown |
+| 2 | The target line and Home after a jump show the timeslot and the code that are sent, `TG 91 TS2 CC1` | `ui_lh_target()` |
+| 3 | The scan's list has the target line in place of its key hint while an entry is highlighted | `ui_lh_draw_list()` |
+| 4 | A message on a list with an entry highlighted is drawn above the target line | `ui_lh_draw_list()` |
+| 5 | OK and Reply privately clear a talkgroup that the operator dialed before. A highlight does not | `lh_tune()` |
+| 6 | After a jump, Home's NAC, RAN, CAN or DG-ID is the one that PTT sends, not the channel's | `code_shown()` in `ui_screens.c` |
+| 7 | After a jump, PTT inside an ordinary menu calls the target that Home showed, as it does for a stored channel | `lh_ptt_why()`: it checks the screen only while an entry is highlighted |
+| 8 | With the backlight fully off and an entry highlighted, the first PTT is refused and lights the display. A dimmed display counts as shown | `ui_lh_report()`, its `dark` argument |
+
+A newer call of the highlighted entry no longer changes the row (H12). Only the NACs F7E and F7F mean any code; they are
+never sent. A P25 radio with the ID 65535 can be called with Reply privately.
+
+#### Sizes after the first review
+
+2026-12-24, the same compilers, no warnings, and every task's stack fits in the images that link. "Change" is against
+the table of [Stage 2, measured](#stage-2-measured). No drop was added.
+
+| Board | Image | Flash | Change | Free |
+|---|---|---|---|---|
+| DM-1701 | default | 736,904 | +1,076 | 376 |
+|  | hotspot | 570,108 | +1,104 | 167,172 |
+|  | maximal | 736,904 | +1,076 | 376 |
+|  | extra: DMR IP debug link | 740,388 | +1,168 | **3,108 over** |
+|  | extra: bench diagnostics | 738,076 | +1,188 | **796 over** |
+| MD-UV380 | default | 739,436 | +1,036 | **2,156 over** |
+|  | 10 W | 739,480 | +1,040 | **2,200 over** |
+|  | hotspot | 571,432 | +1,076 | 165,848 |
+|  | maximal | 739,436 | +1,036 | **2,156 over** |
+| MD-9600 | default | 724,936 | +1,124 | 12,344 |
+|  | hotspot | 545,884 | +1,004 | 191,396 |
+|  | maximal | 718,832 | +1,100 | 18,448 |
+| DM-32UV | default | 841,972 | +1,096 | 59,148 |
+|  | hotspot | 607,584 | +1,064 | 293,536 |
+|  | maximal | 862,576 | +1,168 | 38,544 |
+| DM-36 | default | 830,280 | +1,000 | 70,840 |
+|  | hotspot | 598,396 | +1,080 | 302,724 |
+|  | maximal | 850,060 | +1,168 | 51,060 |
+| DB25-D PRO | default | 801,272 | +1,096 | 95,752 |
+|  | hotspot | 554,064 | +1,304 | 342,960 |
+|  | maximal | 830,020 | +1,052 | 67,004 |
+
+**Five images do not fit**: the MD-UV380 default, 10 W and maximal images, and both DM-1701 debug extras, which users do
+not get. The bench diagnostics extra fitted before. The DM-1701 default and maximal images have 376 bytes free, close to
+the 230 bytes that a size moves with the version name and the build machine.
+
+No single drop is enough for the MD-UV380 now. Measured for a decision, none of it in the build:
+
+| Image | Left out as well | Free |
+|---|---|---|
+| MD-UV380 default | Task stacks view | **1,216 over** |
+|  | Tone search | **720 over** |
+|  | RSSI graph | **628 over** |
+|  | Task stacks view and zone priority | **296 over** |
+|  | Task stacks view and tone search | 236 |
+|  | Task stacks view and RSSI graph | 336 (10 W: 292) |
+|  | RSSI graph and tone search | 824 |
+|  | Last heard | 1,920 |
+| DM-1701 bench diagnostics extra | Task stacks view | 84 |
+|  | RSSI graph | 636 |
+| DM-1701 DMR IP extra | Tone search and zone priority | **768 over** |
+|  | Last heard | 4,324 |
+
+### Stage 2, after its second review
+
+The review found that Talk here in Quick Watch could transmit with less than the call had, or on a channel that the
+screen did not name. Checking every path to PTT found the same fault in two older places. Dave decided on 2026-12-24:
+
+| Decision | Where |
+|---|---|
+| Talk here is left out of 0.16 on every radio and comes back in a later release. A highlighted call with PTT, OK to tune its channel, Reply privately and Pin to a slot stay in Quick Watch | [ADR 015](adr/015-views-and-quick-watch-slots.md), Amendment 2, item 6 |
+| The MD-UV380 default, 10 W and maximal images leave out the task stacks view and the battery graph. The crash log stays | `boards/mduv380/config.mk` |
+| The two DM-1701 debug extras leave Last heard out, and get their crash log screen back (the DMR IP one lost it again, [below](#stage-2-with-the-channel-lock-of-612)) | `boards/dm1701/board.toml` |
+
+The other changes:
+
+| # | What the operator sees | Where to change it |
+|---|---|---|
+| 1 | Dual watch and Quick Watch: when the selected channel or the marked slot can't be tuned, PTT is refused. Before, it transmitted on the channel the receiver was on. A WIRES-X request follows the same rule | `ptt_untuned()` |
+| 2 | The backlight goes off only after the radio core knows that the target line can't be read, so the first PTT in the dark never calls anyone | `ui.c`, `ui_lh_report()` |
+| 3 | OK on an entry while a PA level is stored, or while the P25 parrot or the microphone test runs, is refused with a message and no tone. Before, the keys and PTT stayed blocked | The top of `key_filter()` |
+| 4 | An entry heard on a VFO is answered with that VFO's own codes, not those of the channel in use | `lh_resolve()` |
+
+#### Sizes after the second review
+
+2026-12-24, the same compilers, no warnings, and every task's stack fits. "Change" is against
+[the first review](#sizes-after-the-first-review), and includes the drops above. **Every image fits.**
+
+| Board | Image | Flash | Change | Free |
+|---|---|---|---|---|
+| DM-1701 | default | 737,152 | +248 | 128 |
+|  | hotspot | 570,356 | +248 | 166,924 |
+|  | maximal | 737,112 | +208 | 168 |
+|  | extra: DMR IP debug link, without Last heard | 736,820 | -3,568 | 460 |
+|  | extra: bench diagnostics, without Last heard | 733,980 | -4,096 | 3,300 |
+| MD-UV380 | default | 736,040 | -3,396 | 1,240 |
+|  | 10 W | 736,084 | -3,396 | 1,196 |
+|  | hotspot | 571,680 | +248 | 165,600 |
+|  | maximal | 736,044 | -3,392 | 1,236 |
+| MD-9600 | default | 725,144 | +208 | 12,136 |
+|  | hotspot | 546,500 | +616 | 190,780 |
+|  | maximal | 718,912 | +80 | 18,368 |
+| DM-32UV | default | 842,016 | +44 | 59,104 |
+|  | hotspot | 607,808 | +224 | 293,312 |
+|  | maximal | 862,600 | +24 | 38,520 |
+| DM-36 | default | 830,340 | +60 | 70,780 |
+|  | hotspot | 598,616 | +220 | 302,504 |
+|  | maximal | 850,080 | +20 | 51,040 |
+| DB25-D PRO | default | 801,416 | +144 | 95,608 |
+|  | hotspot | 554,300 | +236 | 342,724 |
+|  | maximal | 830,152 | +132 | 66,872 |
+
+The DM-1701 has almost nothing left. Built with a release version name and the packaging tool's settings, its default image
+is 737,204 bytes: **76 bytes free**. Another machine can add more than that, and the next change to shared code probably
+needs a drop first. The MD-UV380 10 W image has 1,120 bytes free with the same settings.
+
+### Stage 2, with the channel lock of #612
+
+Merged with `releases/0.16` at `deb4d404a` on 2026-12-25. [Radio features 2.2c](../spec/radio-features.md) now also
+covers the highlighted entry:
+
+| Case | Result |
+|---|---|
+| OK, the entry's menu or Reply privately while PTT is held or the radio transmits | Refused with "Release PTT first" or "Transmitting, try again". The channel, the highlight and the target stay |
+| A request that the lock refuses | It ends neither the highlight nor a temporary target |
+| A WIRES-X request while locked | Refused; the temporary target stays |
+| A codeplug change that is still waiting at the PTT press, and that changes the entry's channel or ends a jump's target | The press is refused with "Channel changed". Before, the channel was read after the target was checked |
+
+**What ends the temporary target (Dave, 2026-12-25).** The rule is turned around. What it said about the highlight was
+replaced later the same day (the next section). In plain words:
+
+- The highlighted entry, or the target after OK, ends when the operator chooses another channel, talkgroup or contact,
+  or something that takes over the channel, such as a scan. Nothing the radio does by itself ends it, apart from the 30
+  seconds, a dropped entry and an edited codeplug.
+- While PTT is held or the radio transmits, no request ends it. The operator can open Contacts, Talkgroups, Recent or Find
+  meanwhile; Back shows the entry again, and the next press calls it.
+- PTT with a contact or talkgroup focused on one of those screens calls that one, since that is what the screen shows.
+  The entry ends with that press.
+- On any other screen over the list PTT is refused with "Press Back first".
+
+The two lists, what ends it and what does not, are in [radio features 2.2b](../spec/radio-features.md). A request type
+added later ends nothing until it is marked `RQ_ENDS_TARGET`. Before, it was the other way: a settings save, a codeplug
+reload, a privacy change or Quick Watch's Hold during a transmission ended the entry, and so did opening Contacts.
+
+`ptt_untuned()` is gone: `talk_here()` refuses such a press for every kind of scan.
+
+No firmware was built for this merge, so **no size below the second review's table is current**. To settle at
+test-release time:
+
+| Image | Drops now | Question |
+|---|---|---|
+| DM-1701 default | Crash log screen, task stacks view, battery graph | Does it fit? It had 128 bytes free with the battery graph in and without #612 |
+| DM-1701 maximal | Crash log screen, task stacks view, mic test | It had 168 bytes free without #612, so it may not fit. Leaving its battery graph out is not decided |
+| DM-1701 debug extras | Last heard; the DMR IP one also the crash log screen | Do they fit? The DMR IP one was over by 44 bytes with that screen in |
+| MD-UV380 default, 10 W, maximal | Crash log screen, task stacks view, battery graph | Do they fit? They had 1,196 to 1,240 bytes free without #612 |
+
+### Stage 2: a highlight changes nothing about PTT
+
+Dave, 2026-12-25: highlighting a row changes nothing about PTT. OK jumps to that channel or talkgroup, and then PTT
+works as usual. The expected behavior:
+
+| No. | The operator | PTT |
+|---|---|---|
+| B1 | Opens the list, moves the highlight, waits, opens the entry's menu, or leaves the list | As without the list: the channel and the target of the view the list was opened from |
+| B2 | Presses OK on an entry that has a target | Calls that target on that channel, with the code and timeslot heard, once Home names them. No time limit |
+| B3 | Presses OK on an entry without one (a private or all call, a code that is not known) | Calls the channel's own target, which Home names |
+| B4 | Presses PTT before the screen has drawn a target that was set or has ended | Refused with "Channel changed". The next press, after the frame, calls what the screen names |
+| B5 | Focuses a DMR contact or talkgroup and presses PTT | Calls that one, if PTT talks on a DMR channel. After its reply window the target of OK is back |
+| B6 | Presses OK while PTT is held, the radio transmits, or the end of a timed-out call is still on air | OK is refused, and nothing changes |
+
+Three failures of the design before, each with a host test for the failure and for the next valid action:
+
+| Failure | Why it can't happen now | Test (`radioFeaturesTest.c`, `uiFlowTest.c`) |
+|---|---|---|
+| PTT on a focused DMR contact could transmit on the channel's talkgroup. The target of the highlight ended in that press, and the one-time target was compared with the view's old target | The target is asked from the DMR stack at the press (`dmr_call_tx_target()`), not from the view | `test_last_heard_focus_ended`: the press calls the contact, and so does the next one; then the channel's own target is back |
+| Under dual watch, Quick Watch or a scan, the mode of the channel being received decided whether a focused contact counts, not the mode of the talk channel | `target_shown()` runs after `talk_here()` has loaded the talk channel | `test_last_heard_focus_watch`: both directions under each of the three |
+| After the operator left the list during a transmission, the next PTT was refused with "Row timed out" | There is no time limit, no row in the radio core and no such refusal | The flows `LH Back while transmitting, and the next press transmits` and `LH Contacts opened while transmitting, Back after the call, and PTT` |
+
+Deleted: the highlight's request and record in the radio core, its 30 seconds and the one-second refusal after it, the
+check of the drawn line, the report of the dark display, the `PTT: ` line with its texts, and the four refusals that only
+a highlight had (`HERE`, `TUNE`, `PRIVATE`, `TIMEOUT`). One check is left for whom PTT calls: the screen reports the
+channel and the temporary target it drew, and the radio core compares both right before it keys
+([radio features 2.2b and 2.2d](../spec/radio-features.md)).
+
+No firmware was built, so the sizes to settle are those of the table above.
+
 ## 11. Stages
 
 Each stage is one pull request to `releases/0.16`. The next stage starts when the one before it is accepted. A
@@ -648,7 +924,7 @@ Contents: the store, the switch, the full page, the menu row and key function, H
 store, Pin on an entry, **the key order and the PTT check of section 3**, and ADR 015 Amendment 2.
 
 There is no override and no jump yet. With no row highlighted, PTT already works as H1 says. With any row highlighted,
-PTT is refused, so no build shows a highlight that PTT ignores. OK does nothing, and Talk here works as it does today.
+PTT is refused, so no build shows a highlight that PTT ignores. OK does nothing, and Talk here works as it did before.
 No release is made between Stage 1 and Stage 2, because this state does not meet H3.
 
 | Host test | Checks |
@@ -696,11 +972,12 @@ or missing slot.
 
 1. Receive calls on two talkgroups of one channel, and one call on another channel. Open Last heard and press PTT
    without touching Up or Down. The call goes to the channel's own talkgroup.
-2. Highlight the entry with the other talkgroup on this channel and press PTT. The call goes to that talkgroup.
-3. Press Down and PTT as fast as you can, several times. The call always goes to the row shown, or is refused.
-4. Wait 30 seconds. The highlight goes away, and PTT uses the channel's own talkgroup.
-5. Highlight the entry from the other channel and press PTT. The radio does not transmit and says to press OK.
-6. Press OK, then PTT. The call goes to the heard talkgroup on that channel.
+2. Highlight the entry with the other talkgroup on this channel and press PTT. The call still goes to the channel's own
+   talkgroup.
+3. Press OK on that entry. Home shows its talkgroup. Press PTT: the call goes there.
+4. Press OK on the entry from the other channel, then PTT. The call goes to the heard talkgroup on that channel.
+5. Press OK and PTT as fast as you can, several times. The call always goes to what Home shows, or is refused.
+6. Leave the list while you transmit, then press PTT again. The radio transmits.
 7. Change channel and come back. The stored talkgroup is there.
 
 ## 12. RadioFoundry and work in progress

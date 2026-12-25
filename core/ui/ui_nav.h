@@ -104,11 +104,14 @@ typedef enum {
 	SCR_QUICKWATCH_MENU,		// OK on a slot: Hold / Set / Add / Move / Clear
 	SCR_QUICKWATCH_ZONE,		// Add/Set channel: pick zone (last row = VFO)
 	SCR_QUICKWATCH_CH,		// Add/Set channel: pick channel in that zone
-	SCR_QUICKWATCH_LH,		// OK on a Last heard entry: Talk here / Pin to slot
+#if !CONFIG_LAST_HEARD
+	SCR_QUICKWATCH_LH,		// OK on a Last heard entry: Pin to slot
+#endif
 	SCR_VIEW,			// View pick list: Channel, Quick Watch, Satellite
 #endif
 #if CONFIG_LAST_HEARD
 	SCR_LAST_HEARD,			// the calls heard on every channel (ui_last_heard.c)
+	SCR_LAST_HEARD_MENU,		// ... and what can be done with one: Reply privately, Pin to slot
 #endif
 #if CONFIG_BATTERY_GRAPH
 	SCR_BATT_GRAPH,			// Battery voltage graph since power-on (ui_battery.c)
@@ -313,7 +316,7 @@ extern const ui_scr_def_t ui_quickwatch_live_screen;
 extern const ui_scr_def_t ui_quickwatch_menu_screen;
 extern const ui_scr_def_t ui_quickwatch_zone_screen;
 extern const ui_scr_def_t ui_quickwatch_ch_screen;
-#if CONFIG_LAST_HEARD || GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
+#if !CONFIG_LAST_HEARD && (GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64)
 extern const ui_scr_def_t ui_quickwatch_lh_screen;
 #endif
 extern const ui_scr_def_t ui_view_screen;

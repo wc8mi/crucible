@@ -51,7 +51,7 @@ slot name, a live bar, and the slot strip. Flash measured 2026-12-20 (azimuth GC
 822,880 B / 78,240 B free in the 880 KB app region). Spec: [radio-features.md](radio-features.md) 2.2a.
 
 The radio-wide Last heard list (`CONFIG_LAST_HEARD`, [radio-features.md](radio-features.md) 2.2b) is on in every image.
-Measured 2026-12-23, C-SKY GCC 15.2: default 826,800 B / 74,320 B free, hotspot 593,724 B / 307,396 B free.
+Measured 2026-12-24, C-SKY GCC 15.2: default 830,280 B / 70,840 B free, hotspot 598,396 B / 302,724 B free.
 Host-tested; untested on a radio.
 
 ## 8. Radio

@@ -9,6 +9,7 @@
 #include "board.h"
 #include "hal_time.h"
 #include "radio/radio_ysf.h"
+#include "radio/radio_override.h"
 #include "radio/radio_bands.h"
 #include "ysf/ysf_engine.h"
 #include "ysf/ysf_codeplug.h"
@@ -212,12 +213,17 @@ void radio_ysf_channel(uint16_t number)
 }
 
 // The stored channel's DG-IDs, voice mode and deviation, including its quick overrides.
+void radio_ysf_default_settings(radio_ysf_settings_t *out)
+{
+	*out = (radio_ysf_settings_t){ .rx_dgid = set.rx_dgid, .tx_dgid = set.tx_dgid,
+				       .voice = set.voice, .narrow = set.narrow };
+}
+
 void radio_ysf_memory_settings(const channel_t *ch, uint16_t number, radio_ysf_settings_t *p)
 {
 	ysf_chan_t yc;
 
-	*p = (radio_ysf_settings_t){ .rx_dgid = set.rx_dgid, .tx_dgid = set.tx_dgid,
-				      .voice = set.voice, .narrow = set.narrow };
+	radio_ysf_default_settings(p);
 	if (ysf_chan_load(number, ch, &yc))
 		*p = (radio_ysf_settings_t){ .rx_dgid = yc.rx_dgid, .tx_dgid = yc.tx_dgid,
 					      .voice = yc.voice, .narrow = yc.narrow };
@@ -249,6 +255,11 @@ static void params(const channel_t *ch, uint16_t number, const char *radio_name,
 #endif
 	c->rx_dgid = p.rx_dgid;
 	c->tx.dgid = p.tx_dgid;
+	const radio_override_t *o = radio_override_for(ch, number);
+	if (o != NULL) {	// the call being answered
+		c->rx_dgid = (uint8_t)o->rx_code;
+		c->tx.dgid = (uint8_t)o->tx_code;
+	}
 	c->voice = p.voice;
 	c->narrow = p.narrow;
 #if CONFIG_YSF_VW

@@ -1831,7 +1831,7 @@ static bool scan_list_key(const input_event_t *ev)
 	uint32_t sel = ui_lh_selected();
 	if (sel != 0) {
 		if (!ui_locked())
-			ui_svc_scan_last_heard(sel);
+			ui_lh_tune(sel, RADIO_LH_GO);
 	} else if (ui_lh_count() != 0)
 		ui_push(SCR_LAST_HEARD, 0);
 	else
@@ -4482,8 +4482,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	use_tick(v);
 	ui_svc_mic_auto_poll(v->state == RS_TX);	// a step Mic input Auto learned, saved after the transmission
 #if CONFIG_LAST_HEARD
-	if (ui_lh_tick(v))
-		dirty = true;
+	ui_lh_tick(v);
 #elif CONFIG_SCAN
 	scan_sel_tick(v);
 #endif
@@ -4536,8 +4535,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	return d;
 }
 
-// The channel PTT is for on the frame drawn next. The last one stays while the screen names none: a menu is open, or the
-// radio looks for a call (a search, a look at the priority channel, a roaming search)
+// The channel PTT is for on the frame drawn next, and the temporary target Home names (view.lh_to). The last ones stay
+// while a menu is open, the channel also while the radio looks for a call (a search, a look at the priority channel, a
+// roaming search): the screen names none
 void ui_app_shown_take(void)
 {
 #if CONFIG_DUAL_WATCH
@@ -4547,10 +4547,14 @@ void ui_app_shown_take(void)
 #endif
 	if (v == NULL || (!ui_resting() && !(v->sat_session && stack[sp].scr == SCR_SATELLITE)))
 		return;
+#if CONFIG_LAST_HEARD
+	shown.to = v->lh_to_rev;
+#endif
 #if CONFIG_DUAL_WATCH
 	if (ui_st.dual.on && !v->sat_session) {
 		const ui_dual_pane_t *p = &ui_st.dual.pane[ui_st.dual.sel];
-		shown = (radio_shown_t){ p->id, p->number };
+		shown.id = p->id;
+		shown.number = p->number;
 		return;
 	}
 #endif
@@ -4567,14 +4571,15 @@ void ui_app_shown_take(void)
 	if (v->roam.state == RROAM_STATE_SEARCH)
 		return;
 #endif
-	shown = (radio_shown_t){ radio_talk_id(v), v->channel_number };
+	shown.id = radio_talk_id(v);
+	shown.number = v->channel_number;
 }
 
 bool ui_app_shown_send(void)
 {
-	if (shown.id == told.id && shown.number == told.number)
+	if (shown.id == told.id && shown.number == told.number && shown.to == told.to)
 		return true;
-	if (!radio_req_shown(shown.number, shown.id))
+	if (!radio_req_shown(&shown))
 		return false;
 	told = shown;
 	return true;

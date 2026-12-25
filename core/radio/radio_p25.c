@@ -10,6 +10,7 @@
 #include "board.h"
 #include "radio/voice_gain.h"
 #include "radio/radio_p25.h"
+#include "radio/radio_override.h"
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "storage/storage.h"
@@ -450,6 +451,15 @@ static void params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_en
 void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25_engine_cfg_t *cfg)
 {
 	params(ch, number, own_id, cfg);
+	const radio_override_t *o = radio_override_for(ch, number);
+	if (o != NULL) {	// the call being answered
+		cfg->rx_nac = o->rx_code;
+		if (!p25_nac_wild(o->tx_code))
+			cfg->tx_nac = o->tx_code;
+		talk_lc(&cfg->tx_lc, o->priv, o->dst);
+		if (cfg->rx_tgid != 0)
+			cfg->rx_tgid = o->priv ? (uint16_t)P25_TGID_EVERYONE : (uint16_t)o->dst;
+	}
 	monitored(cfg);
 }
 

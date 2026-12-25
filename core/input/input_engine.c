@@ -60,8 +60,9 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 	uint32_t long_ms = e->long_ms != 0 ? e->long_ms : INPUT_LONG_MS;
 	uint32_t repeat_ms = e->repeat_ms != 0 ? e->repeat_ms : INPUT_REPEAT_MS;
 
-	// PTT goes last of the scan's events: what the operator did just before it is counted when it is stamped
-	bool ptt = false;
+	// The keys that transmit go last of the scan's events: what the operator did just before is counted when they are
+	// stamped
+	bool ptt = false, burst = false;
 	if (enc != 0) {
 		send(emit, ctx, ACT_ENC_STEP, GESTURE_DOWN, enc);
 	}
@@ -78,6 +79,8 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 			k->dtmf = digit != 0 && e->dtmf(digit, true, e->dtmf_ctx);
 			if (m->raw_edges && m->short_action == ACT_PTT) {
 				ptt = true;
+			} else if (m->raw_edges && m->short_action == ACT_TONE_BURST) {
+				burst = true;
 			} else if (m->raw_edges) {
 				send(emit, ctx, m->short_action, GESTURE_DOWN, 0);
 			}
@@ -117,6 +120,9 @@ void input_engine_step(input_engine_t *e, uint32_t raw, int8_t enc, uint32_t now
 		}
 	}
 
+	if (burst) {
+		send(emit, ctx, ACT_TONE_BURST, GESTURE_DOWN, 0);
+	}
 	if (ptt) {
 		send(emit, ctx, ACT_PTT, GESTURE_DOWN, 0);
 	}

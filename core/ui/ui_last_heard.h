@@ -13,29 +13,37 @@
 #include "radio/last_heard.h"
 
 extern const ui_scr_def_t ui_last_heard_screen;
+extern const ui_scr_def_t ui_last_heard_menu_screen;
 
 unsigned ui_lh_count(void);
 
 // The entry with this serial (0: the newest). False: not in the list
 bool ui_lh_entry(uint32_t serial, last_heard_t *out);
 
-// The entry highlighted on the view in front: its serial, 0 none
+// The entry highlighted on the view in front, for OK and its menu: its serial, 0 none. PTT doesn't follow it
 uint32_t ui_lh_selected(void);
 
-// A highlight change the radio core's queue had no room for is still to be sent. The keys are not reported as handled
-// until it is, so no PTT press is judged on the highlight before it
+// OK (RADIO_LH_GO) or Reply privately on an entry (radio_req_last_heard_tune), sent again until the radio core has it
+void ui_lh_tune(uint32_t serial, uint8_t kind);
+
+// A request of ui_lh_tune the radio core hasn't handled yet: what PTT does next may still change
 bool ui_lh_pending(void);
 
-// Once per pass: sends what is pending, follows highlights the radio core ended, and ends the highlight when no view
-// shows it. True: something changed on the display
-bool ui_lh_tick(const radio_view_t *v);
+// Once per pass: sends what is pending, goes Home when an entry was tuned, and ends the highlight when its view closes
+void ui_lh_tick(const radio_view_t *v);
 
 // Up, Down and the knob on a view that shows the list. True: used
 bool ui_lh_key(const input_event_t *ev);
 
 // The list between y and bottom, newest first, scrolled to the highlight. Two lines an entry where four lines of text
-// fit, else one. all false: only whole entries that fit from the newest, no scroll bar
-void ui_lh_draw_rows(int y, int bottom, bool all);
+// fit, else one. all false: only whole entries that fit from the newest, no scroll bar. False: no room for any
+bool ui_lh_draw_rows(int y, int bottom, bool all);
+
+// The rest of a screen of the list from y down: banner, rows and the bottom line
+void ui_lh_draw_list(int y, const char *hint);
+
+// "TG 91 TS2 CC1": whom a target calls and with which codes. Returns the text, in out
+const char *ui_lh_target(const radio_override_t *o, char *out, size_t cap);
 
 // "N0CALL": who an entry heard, for one line of text
 void ui_lh_who(const last_heard_t *e, char *out, size_t cap);
@@ -43,7 +51,14 @@ void ui_lh_who(const last_heard_t *e, char *out, size_t cap);
 // "TG 9" or the mode's name
 void ui_lh_group(const last_heard_t *e, char *out, size_t cap);
 
-// Why PTT is refused on the entry highlighted, or was refused (RADIO_PTTR_*). NULL: it is not
+// Why PTT was refused (RADIO_PTTR_*). NULL: it was not
 const char *ui_lh_why_text(uint8_t why);
+
+#if CONFIG_QUICK_WATCH
+// ui_quickwatch.c: what Quick Watch does with an entry
+void ui_quickwatch_left(void);		// the radio core left it to tune an entry
+int ui_quickwatch_free(void);		// the lowest free slot, -1 none
+void ui_quickwatch_pin(const last_heard_t *e);
+#endif
 #endif
 #endif

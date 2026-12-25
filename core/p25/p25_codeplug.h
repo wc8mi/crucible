@@ -20,6 +20,11 @@
 #ifndef P25_NAC_REPEAT_ANY
 #define P25_NAC_REPEAT_ANY	0xF7F	// a repeater's value: never a radio's
 #endif
+// Those two are for receivers alone, never sent
+static inline bool p25_nac_wild(uint16_t nac)
+{
+	return nac == P25_NAC_ANY || nac == P25_NAC_REPEAT_ANY;
+}
 #define P25_CP_NAC_SET		0x8000u	// a stored NAC field holds a value (clear: the default)
 #define P25_CP_TG_DEFAULT	1u	// the talk group of a channel with no contact
 #define P25_CP_TG_ALL		0xFFFFu	// the all-call contact's talk group

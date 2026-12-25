@@ -1630,7 +1630,7 @@ msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "区域为"
 
-#: core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
+#: core/ui/ui_dual.c core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c
 msgctxt "HINT_OK_PICK_BACK"
 msgid "OK pick  Back"
 msgstr "OK 选  返回"
@@ -1901,21 +1901,6 @@ msgid "All"
 msgstr "全部"
 
 #: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
-msgid "Other channel"
-msgstr "其他信道"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_BACK_FIRST"
-msgid "Press Back first"
-msgstr "先按返回"
-
-#: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_PRIVATE"
-msgid "Private call"
-msgstr "个呼"
-
-#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_ALL_CALL"
 msgid "All call: no reply"
 msgstr "全呼：不能回复"
@@ -1931,14 +1916,19 @@ msgid "Channel changed"
 msgstr "信道已更改"
 
 #: core/ui/ui_last_heard.c
-msgctxt "LASTHEARD_PTT_TIMEOUT"
-msgid "Row timed out"
-msgstr "选择已超时"
-
-#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_PTT_KEYS"
 msgid "Press PTT again"
 msgstr "请再按 PTT"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_CODE"
+msgid "Code differs"
+msgstr "编码不同"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_UNKNOWN"
+msgid "Code not heard"
+msgstr "未收到编码"
 
 #: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c core/ui/ui_screens.c
 msgctxt "SCAN_LABEL_LAST_HEARD"
@@ -1946,9 +1936,24 @@ msgid "Last heard"
 msgstr "最后接收"
 
 #: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_HINT_TUNE"
+msgid "OK tune  Back"
+msgstr "OK 调谐  返回"
+
+#: core/ui/ui_last_heard.c
 msgctxt "LASTHEARD_HINT_PICK"
 msgid "Up/Down pick  Back"
 msgstr "上/下 选  返回"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_ROW_REPLY_PRIVATE"
+msgid "Reply privately"
+msgstr "个呼回复"
+
+#: core/ui/ui_last_heard.c core/ui/ui_quickwatch.c
+msgctxt "QUICKWATCH_ROW_PIN_SLOT"
+msgid "Pin to slot "
+msgstr "Pin to slot "
 
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
@@ -6511,16 +6516,6 @@ msgid "Channel"
 msgstr "信道"
 
 #: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_TALK"
-msgid "Talk here"
-msgstr "Talk here"
-
-#: core/ui/ui_quickwatch.c
-msgctxt "QUICKWATCH_ROW_PIN_SLOT"
-msgid "Pin to slot "
-msgstr "Pin to slot "
-
-#: core/ui/ui_quickwatch.c
 msgctxt "VIEW_ROW_CHANNEL"
 msgid "Channel"
 msgstr "信道"
@@ -7831,9 +7826,14 @@ msgid "Direct"
 msgstr "直接"
 
 #: core/ui/ui_screens.c
-msgctxt "SCAN_HINT_OK_GO"
-msgid "OK Go  Back stop"
-msgstr "OK 前往  返回 停止"
+msgctxt "DUAL_HINT_OPTIONS"
+msgid "# options  Back stop"
+msgstr "# 选项  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN_TUNE"
+msgid "OK tune  Back stop"
+msgstr "OK 调谐  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "LASTHEARD_HINT_SCAN"
@@ -7841,9 +7841,9 @@ msgid "OK List  Back stop"
 msgstr "OK 列表  返回 停止"
 
 #: core/ui/ui_screens.c
-msgctxt "DUAL_HINT_OPTIONS"
-msgid "# options  Back stop"
-msgstr "# 选项  返回 停止"
+msgctxt "SCAN_HINT_OK_GO"
+msgid "OK Go  Back stop"
+msgstr "OK 前往  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"

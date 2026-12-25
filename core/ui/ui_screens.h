@@ -294,11 +294,12 @@ extern uint32_t ui_strip_draws;
 extern uint32_t ui_hint_draws;
 int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name);
 void ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix, const char *name, color_t c);
-void ui_draw_hint(const char *text, bool toast);
+// ... Returns the row it starts at
+int ui_draw_hint(const char *text, bool toast);
 // The bottom row: the toast if there is one, else the hint (unless hints are off)
 void ui_draw_bottom(const ui_state_t *s, const char *hint);
-// The banner, if one is up, over the lower part of the screen
-void ui_draw_banner(const ui_state_t *s);
+// The banner, if one is up, over the lower part of the screen. Returns the row it starts at, the hint's without one
+int ui_draw_banner(const ui_state_t *s);
 
 // One row of a list screen
 #define UI_ITEM_DIM	0x01u	// not available here (shown, explained on SELECT)

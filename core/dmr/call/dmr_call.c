@@ -2758,6 +2758,11 @@ const dmr_call_view_t *dmr_call_view(void)
 	return &s.view;
 }
 
+dmr_target_t dmr_call_tx_target(void)
+{
+	return effective_target(s.now);
+}
+
 bool dmr_call_channel_clear(uint32_t now_ms)
 {
 	if (transmitting() || s.rx != RXC_NONE)

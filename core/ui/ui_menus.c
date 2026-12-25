@@ -12270,13 +12270,14 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_QUICKWATCH_MENU] = &ui_quickwatch_menu_screen,
 	[SCR_QUICKWATCH_ZONE] = &ui_quickwatch_zone_screen,
 	[SCR_QUICKWATCH_CH] = &ui_quickwatch_ch_screen,
-#if CONFIG_LAST_HEARD || GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64
+#if !CONFIG_LAST_HEARD && (GFX_MAX_ROWS >= 200 || GFX_MAX_ROWS <= 64)
 	[SCR_QUICKWATCH_LH] = &ui_quickwatch_lh_screen,
 #endif
 	[SCR_VIEW] = &ui_view_screen,
 #endif
 #if CONFIG_LAST_HEARD
 	[SCR_LAST_HEARD] = &ui_last_heard_screen,
+	[SCR_LAST_HEARD_MENU] = &ui_last_heard_menu_screen,
 #endif
 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
 	[SCR_APRS_STATION] = &ui_aprs_station_screen,

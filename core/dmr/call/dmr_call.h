@@ -310,6 +310,8 @@ void dmr_call_key_listening(void);
 void dmr_call_key_refused(void);
 
 const dmr_call_view_t *dmr_call_view(void);
+// Whom PTT calls now: a reply window's target, else the configured one. The view's tx_target follows at the next poll
+dmr_target_t dmr_call_tx_target(void);
 
 // Diagnostics counters (the debug link's GET_DIAG / RESET_COUNTERS; wrap freely)
 typedef struct {

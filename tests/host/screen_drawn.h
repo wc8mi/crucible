@@ -10,6 +10,12 @@
 #include "codeplug/codeplug.h"
 #include "radio/radio_sm.h"
 
+#if CONFIG_LAST_HEARD
+#define LH_TO_REV(v)	((v).lh_to_rev)
+#else
+#define LH_TO_REV(v)	0
+#endif
+
 static bool screen_auto = true;
 static unsigned *screen_reads;	// a test's count of channel reads: the screen's own aren't the radio's
 
@@ -18,7 +24,8 @@ static void screen_record(uint16_t number, radio_shown_t *s)
 	channel_t ch;
 	const unsigned reads = screen_reads != NULL ? *screen_reads : 0;
 	if (number != 0 && codeplug_channel(number, &ch)) {
-		*s = (radio_shown_t){ codeplug_channel_id(&ch), number };
+		s->id = codeplug_channel_id(&ch);
+		s->number = number;
 	}
 	if (screen_reads != NULL) {
 		*screen_reads = reads;
@@ -30,7 +37,7 @@ static void screen_drawn(radio_sm_t *sm, uint32_t now)
 	static radio_view_t v;
 	v = sm->view;
 	radio_sm_shown_view(sm, &v);
-	radio_shown_t s = { 0 };
+	radio_shown_t s = { .to = LH_TO_REV(v) };
 #if CONFIG_SCAN
 #if CONFIG_DUAL_WATCH
 	if (sm->scan.kind == SCAN_DUAL && !v.sat_session) {
@@ -61,18 +68,21 @@ static void screen_drawn(radio_sm_t *sm, uint32_t now)
 	} else
 #endif
 	if (scan_on(&sm->scan) && sm->scan.phase != SCAN_PH_HOLD && sm->scan.phase != SCAN_PH_RESUME) {
-		return;
+		s = sm->shown;		// names no channel
+		s.to = LH_TO_REV(v);
 	} else
 #endif
 #if CONFIG_DMR_ROAMING
 	if (v.roam.state == RROAM_STATE_SEARCH) {
-		return;
+		s = sm->shown;
+		s.to = LH_TO_REV(v);
 	} else
 #endif
 	{
-		s = (radio_shown_t){ radio_talk_id(&v), v.channel_number };
+		s.id = radio_talk_id(&v);
+		s.number = v.channel_number;
 	}
-	const radio_req_t r = { .type = RREQ_SHOWN, .arg = s.number, .arg2 = s.id };
+	const radio_req_t r = { .type = RREQ_SHOWN, .arg = (int32_t)(s.number | (uint32_t)s.to << 16), .arg2 = s.id };
 	radio_sm_request(sm, &r, now);
 }
 
