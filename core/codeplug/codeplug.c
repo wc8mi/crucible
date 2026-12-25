@@ -1790,9 +1790,10 @@ static cp_put_t plan_zone_key(zone_key_t *k, uint8_t slot, const zone_t *z, cons
 {
 	memset(k, 0, sizeof(*k));
 #if CONFIG_ZONE_PRIORITY
-	if (z->prio_unread && old != NULL) {
-		// z was read without it. An edit of the rest leaves the key alone: what it names is shown while it is a member
-		return cp_put(z->priority != 0 ? CP_UNREAD : CP_DONE);
+	if (z->prio_unread) {
+		// z was read without it. An edit of the rest leaves the key alone: what it names is shown while it is a member.
+		// A new zone made from z would be without it
+		return cp_put(z->priority != 0 || old == NULL ? CP_UNREAD : CP_DONE);
 	}
 	cp_got_t now = slot_priority(slot);
 	if (!cp_good(now)) {
@@ -1838,6 +1839,7 @@ cp_put_t codeplug_set_zone(uint16_t index, const zone_t *z)
 	storage_lock();
 	cp_put_t p = materialize();
 	if (cp_done(p)) {
+		look_at_banks();	// members_ok asks for the banks of the stored members too; before the count, it can index again
 		cp_got_t known = codeplug_zones_known();
 		p = !cp_good(known) ? cp_put(CP_UNREAD) : index > zone_count ? cp_put(CP_REFUSED) : members_ok(index, z, old);
 	}

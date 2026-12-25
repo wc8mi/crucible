@@ -285,8 +285,8 @@ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t numbe
 		r = write_back(zone);
 	}
 	if (r != ZONE_EDIT_OK && wrote) {
-		cp_put_t gone = codeplug_delete_channel(number);	// no channel left behind in no zone
-		(void)gone;	// and when that fails too, the answer is the zone's all the same
+		// No channel left behind in no zone. When that fails too it is in All channels: something did change
+		r = cp_done(codeplug_delete_channel(number)) ? r : ZONE_EDIT_FAILED;
 	}
 	storage_unlock();
 	return r;
@@ -346,6 +346,9 @@ zone_edit_result_t zone_edit_priority(uint16_t zone, uint16_t channel, bool on)
 	zone_edit_result_t r = load(zone);
 	if (r == ZONE_EDIT_OK && zone_list_find(&work, channel) < 0) {
 		r = ZONE_EDIT_NO_CHANNEL;
+	}
+	if (r == ZONE_EDIT_OK && work.prio_unread) {
+		r = ZONE_EDIT_UNREAD;	// not known whether the mark is this channel's
 	}
 	// Clear only the channel's own mark: a clear queued behind another channel's set leaves that one
 	if (r == ZONE_EDIT_OK && (on || work.priority == channel)) {

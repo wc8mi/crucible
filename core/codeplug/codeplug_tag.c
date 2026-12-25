@@ -205,8 +205,7 @@ cp_got_t codeplug_tag_any(void)
 cp_got_t codeplug_tag_stored(uint16_t number)
 {
 	uint8_t b;
-	cp_got_t any = any_tag();
-	return !cp_good(any) ? any : cp_value(any) == 0 ? cp_not_there() : codeplug_kv_get(tag_key(number), &b, 1);
+	return codeplug_kv_get(tag_key(number), &b, 1);
 }
 
 // Whether the codeplug shows that editor's signs. One sign found is enough, whatever else couldn't be read

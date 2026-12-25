@@ -77,7 +77,7 @@ CP_CHECK cp_put_t codeplug_set_channel_tag(uint16_t number, const channel_t *ch,
 // --- For codeplug.c, under storage_lock ---
 // Whether the area holds any tag at all, and whether it holds a value, tag or not, at number
 CP_CHECK cp_got_t codeplug_tag_any(void);	// 1 or 0
-CP_CHECK cp_got_t codeplug_tag_stored(uint16_t number);	// 1 or 0
+CP_CHECK cp_got_t codeplug_tag_stored(uint16_t number);	// its length
 // A live tag applied to a channel just read (kind, system, receive only); nothing for an untagged one. When the tag
 // can't be read the channel stays as its record says, with tag_unread set. A codeplug with no tag at all pays one walk
 // of the tag keys per change of codeplug_kv_serial()
