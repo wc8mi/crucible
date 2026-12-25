@@ -333,7 +333,8 @@ and stayed there. Cause: the TX and RX timeslot handlers each cleared both reque
 close together the first handler dropped the second one's request. The engine sends at every second TX timeslot
 interrupt it handles, so one lost interrupt moves every later burst. Rule: a handler clears only its own request
 (`modem-hrc7000.md` 3.3). Measured by RadioFoundry #1898 through a duplex hotspot: the 7th call moved before the
-change, none of 20 after it. Radios: the HR_C7000 boards. The HR_C6000 and HR_C5000 raise one timeslot interrupt.
+change, none of 20 with an earlier revision of it that also recovered lost interrupts. Radios: the HR_C7000 boards.
+The HR_C6000 and HR_C5000 raise one timeslot interrupt.
 
 ## 3. TX/RX state and PA handling
 
