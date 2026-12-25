@@ -539,7 +539,8 @@ terminator) and the engine ends by itself. It is sent on the channel PTT would t
 | Dual watch | The selected channel; the watch goes on |
 | Zone or VFO scan | The held channel, or the start channel while searching; the scan ends |
 
-A refused command is dropped, never sent with a later PTT. A channel that isn't YSF refuses it too.
+A refused command is dropped, never sent with a later PTT. A command is refused, as a PTT press is, when the channel
+it would go out on is not the one the screen last drew for PTT ([radio-features.md](radio-features.md) 2.2d). A channel that isn't YSF refuses it too.
 
 ### 9.2 Commands
 

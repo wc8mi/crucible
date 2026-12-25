@@ -24,6 +24,11 @@ bool ui_app_key_while_dark(const input_event_t *ev);
 bool ui_app_tick(const radio_view_t *v, uint32_t now_ms);
 // Draw the current screen into the frame buffer (no flush)
 void ui_app_draw(void);
+// Tell the radio which channel the screen names for PTT (radio_req_shown): a press transmits on no other.
+// ui_app_shown_take reads it before the draw, ui_app_shown_send sends it once the frame is on the panel. In
+// that order a write between them leaves an old id with the radio, and the press is refused until the next frame
+void ui_app_shown_take(void);
+bool ui_app_shown_send(void);	// false: the request queue was full, call it again
 // Backlight percent the user chose (Quick settings / Settings > Display); the dim and off times are the radio's
 // settings (ui_svc_apply)
 uint8_t ui_app_brightness(void);

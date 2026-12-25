@@ -22,20 +22,30 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 - **PTT during a scan, Quick Watch or dual watch.** PTT transmits on the channel the screen names for it, or the radio
   beeps and does not transmit. Before, a press right after a codeplug change or a slot change could go out on another
   channel. The same check now runs when PTT is pressed again during the roger beep, the ID or the tail, over VOX or a
-  tone burst, and before a start tone or talk permit has ended. A channel edited over USB is read at the press, so PTT
-  sends without a wait. A WIRES-X room command in Quick Watch now goes to the marked slot instead of the channel the
-  receiver was on. Host-tested; untested on a radio.
+  tone burst, and before a start tone or talk permit has ended. A channel whose settings were edited over USB is read
+  at the press, so PTT sends without a wait. A new name, frequency or mode is shown first (see below). A WIRES-X room
+  command in Quick Watch now goes to the marked slot instead of the channel the receiver was on. Host-tested; untested
+  on a radio.
 - **A codeplug change applies when the transmission ends.** While you transmit, the radio stays on the channel it
   shows, with the settings it has. If you press PTT again before the transmission has ended, you go on talking there.
   The next press uses the new settings, or is refused if the channel is gone. Before, in P25, NXDN, YSF and M17, a call
   could start with the new talkgroup or code under the old channel name. Quick Watch also keeps the name of the channel
   on the air until the transmission ends. Host-tested; untested on a radio.
 - **PTT right after a codeplug change, on any channel.** If the channel was edited while you talked, the first press
-  after the transmission now uses the whole edited channel: its name, frequency, talkgroup and code. Before, a quick
-  press after a transmit timeout or a release could go out with the old settings, or with the new code on the old
-  frequency. The radio beeps and does not transmit if the channel was deleted or moved, or while a zone is being saved.
+  after the transmission now uses the whole edited channel: its name, frequency, talkgroup and code. If the name,
+  frequency or mode changed, press PTT after the screen shows the change (see below). Before, a quick press after a transmit
+  timeout or a release could go out with the old settings, or with the new code on the old frequency. The radio beeps and does not transmit if the channel was deleted or moved, or while a zone is being saved.
   In P25, NXDN, YSF and M17, if you press PTT again while a timed-out call is still ending, the radio transmits when
   that call is done, if you still hold PTT. Host-tested; untested on a radio.
+- **PTT never transmits on a channel the screen has not shown.** If a codeplug change gives a channel's number to
+  another channel, or deletes the channel, the first press before the screen shows the change does not transmit. The
+  radio beeps, and the screen shows the channel now stored. The next press transmits on that channel. The same check
+  runs before every transmission, however the radio came to the channel: on the channel screen, in a scan, Quick Watch
+  and dual watch, for VOX and for WIRES-X room commands. If you press PTT while a scan searches again after it held on a
+  call, the radio goes back to the start channel, and the next press transmits there. If a computer changes the channel
+  while a menu is open, go back to the channel screen before you press PTT. If only the talkgroup, code,
+  tone or power changed, the first press transmits with the new settings. Host-tested; untested on a radio
+  ([radio-features.md](../spec/radio-features.md) 2.2d).
 - **No channel change while you transmit.** While PTT is held or the radio transmits, the channel and the talk target
   stay as they are. This includes the start tone, the roger beep and the tail. Before, **Back**, the VFO swap, the dual
   watch side and the Quick Watch marker could still change, so the screen could show another channel than the one in

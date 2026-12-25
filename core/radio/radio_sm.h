@@ -306,6 +306,7 @@ typedef enum {
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted (its serial), 0 none; arg = the answer's view.lh_ack
 	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h)
+	RREQ_SHOWN,		// radio_req_shown: arg = channel number, arg2 = its radio_talk_id()
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -374,6 +375,7 @@ typedef struct {
 // home channel's while a detour runs
 typedef struct {
 	bool valid;
+	uint32_t ch_id;			// view.ch_id then: another record keeps nothing
 	bool temp_power, temp_squelch;
 	uint8_t power, squelch, temp_ts;
 	uint8_t bw, mode, color_code, timeslot;
@@ -423,6 +425,10 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
+	radio_shown_t shown;		// radio_req_shown: the talk channel the screen last drew (talk_shown)
+#if CONFIG_LAST_HEARD || CONFIG_VOX
+	bool vox_refused;		// VOX was refused: not again before the voice stops
+#endif
 #if CONFIG_LAST_HEARD
 	last_heard_t lh[LAST_HEARD_MAX];	// the Last heard list, newest first (last_heard.h)
 	volatile uint32_t heard_seq;	// seqlock for radio_get_last_heard (even = stable)
@@ -444,7 +450,6 @@ typedef struct {
 	uint32_t key_wait_reply;
 #endif
 	bool key_refused;		// the PTT held now was refused
-	bool vox_refused;		// VOX was refused: not again before the voice stops
 #elif CONFIG_SCAN
 	radio_scan_heard_t heard[RADIO_SCAN_HEARD_MAX];	// view.scan_heard's entries, in its order
 	volatile uint32_t heard_seq;	// seqlock for radio_get_scan_heard (even = stable); avoids a second BSS copy
@@ -868,6 +873,7 @@ typedef struct {
 	bool roam_shown;		// a survey round is away: the screens keep showing the site it left
 	channel_t roam_shown_ch;	// ... that site's channel
 	uint16_t roam_shown_pos, roam_shown_number;
+	uint32_t roam_shown_id;
 #endif
 #if CONFIG_DMR_EMERGENCY
 	bool em_keyed;			// the emergency hot mic keyed the transmitter (not PTT)

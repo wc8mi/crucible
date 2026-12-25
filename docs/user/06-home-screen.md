@@ -105,8 +105,9 @@ Release **PTT**, then press the key again. While the radio finishes a transmissi
 "Transmitting, try again".
 
 If you edit a channel while the radio transmits on that channel, the next press of **PTT** uses the new settings. If the
-channel was deleted, or a zone is being saved, the radio beeps and does not transmit. Release **PTT**, check the channel
-on the screen, and press **PTT** again.
+channel was deleted or replaced by another channel, or a zone is being saved, the radio beeps and does not transmit.
+Release **PTT**, check the channel on the screen, and press **PTT** again. The radio never transmits on a channel that the
+screen has not shown yet. If a computer changes the channel while a menu is open, go back to the Home screen first.
 
 The radio also transmits without PTT on DMR: registration (ARS), text messages, positions, call alerts and their
 answers, and packet data from a computer on USB or serial. While it does, the status line shows TX, the red LED

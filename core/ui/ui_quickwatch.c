@@ -331,6 +331,31 @@ static __attribute__((noinline)) bool qw_slot_channel(const quickwatch_pin_t *p,
 	return p->number != 0 && codeplug_channel(p->number, ch);
 }
 
+static uint8_t qw_marker_slot(void);
+
+void ui_quickwatch_shown(radio_shown_t *s)
+{
+	const radio_view_t *v = ui_view();
+	qw_refresh();
+	const quickwatch_pin_t *p = &qw.pin[qw_marker_slot()];
+	channel_t ch;
+	*s = (radio_shown_t){ 0 };
+	if (p->kind == QUICKWATCH_VFO) {
+		s->id = codeplug_vfo_id(p->rx_hz, p->rx_hz, p->mode);
+	} else if (p->kind == QUICKWATCH_CHANNEL) {
+		s->number = p->number;
+		if (!v->vfo && p->number == v->channel_number) {
+			// The bars name the record, the strip and a call the channel loaded: with two different ones the
+			// screen names neither, and the press only loads the record (id 0)
+			if (v->locked != RADIO_LOCK_NONE ||
+			    (codeplug_channel(p->number, &ch) && codeplug_channel_id(&ch) == v->ch_id))
+				s->id = v->ch_id;
+		} else if (codeplug_channel(p->number, &ch)) {
+			s->id = codeplug_channel_id(&ch);
+		}
+	}
+}
+
 static void qw_pin_name(const quickwatch_pin_t *p, char *out, size_t cap)
 {
 	sbuf_t b;

@@ -390,6 +390,7 @@ static const flow_t flows[] = {
 	  "screen=satellite shows=ISS shows=RX shows=144.9988 shows=435.0036 shows=5W hides=TLE_age hides=Path hides=Doppler hides=Predicting_passes hides=Calculating hides=Below_horizon", 13, false },
 	// The TX row carries the power level, the board's top one from the start of the session (u75), and a key set to
 	// power (Settings > Keys) steps it here too with a toast of the new level (Regula u68)
+	{ "Satellite is the talk channel drawn", "", MK_SATELLITE " ok wait:500", "screen=satellite shownid=1", 13, false },
 	{ "Satellite detail shows the TX power level", "", MK_SATELLITE " ok", "screen=satellite shows=5W", 13, false },
 	{ "A power key on the satellite screen: the next level and a toast", MK_SATELLITE " ok", "powerkey",
 	  "screen=satellite toast=Power_50mW shows=50mW", 1, false },
@@ -1544,6 +1545,16 @@ static const flow_t flows[] = {
 #if CONFIG_SCAN
 	{ "11 Scan display defaults to Traditional", "", MK_DISPLAY " " DISP_SCAN,
 	  "screen=group focus=Scan_display shows=Traditional scan_display=0", 6, false },
+	// The channel PTT is for, as the radio core is told it was drawn (radio-features.md 2.2d)
+	{ "11 talk channel drawn: the channel", "", "down", "shownch=2 drawn=now shownid=1", 1, false },
+	{ "11 talk channel drawn: a menu names none, the last one stays", "ok", "dlpos:4 wait:500", "shownch=3 shownid=0", 0,
+	  false },
+	{ "11 talk channel drawn: ... until the channel is back on the screen", "ok dlpos:4 wait:500", "back wait:500",
+	  "screen=home pos=4 shownch=4 drawn=now", 1, false },
+	{ "11 talk channel drawn: a search names none, the last one stays", MK_SCAN " wait:2500", "scanhop:4 wait:200",
+	  "scanning=1 pos=4 shownch=3 drawn=now shownid=0", 0, false },
+	{ "11 talk channel drawn: held on a call", MK_SCAN " wait:2500", "scanhop:4 fmrx wait:200",
+	  "scanning=1 pos=4 shownch=4 drawn=now shownid=1", 0, false },
 	{ "11 Scan display switches to Last caller", MK_DISPLAY " " DISP_SCAN, "ok",
 	  "focus=Scan_display shows=Last_caller scan_display=1", 1, false },
 	{ "11 Traditional follows the tuned channel", MK_SCAN " wait:2500", "scanhop:4",
@@ -1956,6 +1967,19 @@ static const flow_t flows[] = {
 	  "dual=1 sel=A apos=3 bpos=5", 0, false },
 	{ "11 dual watch: a codeplug write", "quick 7 ctx 3 5 ok", "cpwrite wait:1000", "dual=1 sel=A apos=4 bpos=6 pos=4", 0,
 	  false },
+	// Channel 3's number given to another channel while the receiver is on B: A shows its name and its frequency, and
+	// the radio core is told what is drawn (radio_req_shown). Then the frequency alone, read when the radio loads it
+	{ "11 dual watch: A replaced under the receiver on B", "quick 7 ctx 3 5 ok tune:b", "chhz:3,146700000 cpname:3,NEW wait:1000",
+	  "dual=1 sel=A shows=NEW shows=146.7 hides=COUNTY drawn=now", 0, false },
+	{ "11 dual watch: A replaced, then tuned", "quick 7 ctx 3 5 ok tune:b chhz:3,146700000", "tune:a wait:1000",
+	  "dual=1 sel=A shows=146.7 drawn=now", 0, false },
+	{ "11 dual watch: the talk channel drawn is the selected one", "quick 7 ctx 3 5 ok", "tune:b wait:500",
+	  "dual=1 sel=A shownch=3 drawn=now", 0, false },
+	{ "11 dual watch: ... B's once selected", "quick 7 ctx 3 5 ok", "ctx 1 tune:a wait:500",
+	  "dual=1 sel=B shownch=5 drawn=now", 2, false },
+	{ "11 dual watch: ... a VFO", "quick 7 ctx 3 5 ok vfokey", "tune:a wait:500",
+	  "dual=1 sel=A avfo=1 drawn=vfo shownid=1", 0, false },
+	{ "11 a channel renamed under the radio: drawn as loaded", "", "cpname:3,NEW wait:1000", "shows=COUNTY drawn=old", 0, false },
 	{ "11 dual watch: B deleted", "quick 7 ctx 3 5 ok", "cpdel:5 wait:1000", "dual=0 pos=3 toast=Dual_watch_off:_on_COUNTY",
 	  0, false },
 	// It comes back at power on, as it was
@@ -3244,6 +3268,9 @@ static const flow_t flows[] = {
 	  "screen=quickwatch-live shows=Missing hides=COUNTY", 0, false },
 	{ "L PTT went down first: Quick Watch marker goes back", MK_QW_TWO, "pttrace down wait:100 expect:qwat=0 down",
 	  "screen=quickwatch-live qwat=1", 2, false },
+	{ "L Quick Watch: the talk channel drawn is the marked slot's", MK_QW_TWO, "wait:500", "qwat=0 shownch=3 drawn=now", 0,
+	  false },
+	{ "L Quick Watch: ... and moves with the marker", MK_QW_TWO, "down wait:500", "qwat=1 shownch=4 drawn=now", 1, false },
 	{ "L a received call leaves the Quick Watch marker free", MK_QW_TWO " rx:9991234,91,g", "down",
 	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
 #endif

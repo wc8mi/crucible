@@ -174,6 +174,12 @@ static bool send(const radio_req_t *req, TickType_t wait)
 	return true;
 }
 
+bool radio_req_shown(uint16_t number, uint32_t id)
+{
+	const radio_req_t req = { .type = RREQ_SHOWN, .arg = number, .arg2 = id };
+	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI sends it again: not lost
+}
+
 #if CONFIG_LAST_HEARD
 bool radio_req_last_heard_row(uint32_t serial, uint8_t seq)
 {

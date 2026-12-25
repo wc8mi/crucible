@@ -23,6 +23,10 @@ The radio has space for 1024 channels.
 
 You cannot change the channel or the talk target while you hold **PTT** or while the radio transmits. The radio shows
 **Release PTT first** or **Transmitting, try again**. Release **PTT**, then push the key again.
+
+If a computer replaces or deletes the channel on the screen, the radio beeps at the first push of **PTT** and does not
+transmit. Release **PTT**, read the channel on the screen, then push **PTT** again. If a menu is open, return to the
+Home screen first.
 <!-- spec: docs/spec/radio-features.md -->
 
 ## The channel editor

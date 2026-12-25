@@ -333,6 +333,7 @@ static bool quickwatch_here(const radio_sm_t *sm, uint8_t i);
 static void quickwatch_where(radio_sm_t *sm);
 #endif
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt);
+static bool talk_shown(const radio_sm_t *sm);
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 
 #if CONFIG_DMR_TRUNK
@@ -948,6 +949,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 {
 	const channel_t *ch = &sm->view.ch;
 	k->valid = true;
+	k->ch_id = sm->view.ch_id;
 	k->temp_power = sm->temp_power;
 	k->power = sm->view.power;
 	k->temp_squelch = sm->temp_squelch;
@@ -983,7 +985,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 // ... and back on it (the channel or the VFO just loaded, not tuned yet)
 static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, const radio_dual_keep_t *k)
 {
-	if (!k->valid) {
+	if (!k->valid || k->ch_id != sm->view.ch_id) {
 #if CONFIG_DMR
 		// Nothing kept for this side: no talk target or hear all latch. A retune between two air channels keeps
 		// them (tune), so without this one side's latch would carry to the other
@@ -2144,6 +2146,7 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone_ch = codeplug_zone_at(&sm->zone, pos);
+	sm->view.ch_id = codeplug_channel_id(ch);
 #if CONFIG_MDC1200_RX
 	// Another channel: the MDC-1200 IDs heard were the last one's
 	sm->view.mdc.source = sm->view.mdc.last_source = 0;
@@ -2231,6 +2234,7 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	ysf_took(sm, 0);
 	sm->view.channel_number = 0;
+	sm->view.ch_id = 0;
 #if CONFIG_YSF
 	radio_ysf_channel(0);
 #endif
@@ -5712,6 +5716,7 @@ static void t3_to_fallback(radio_sm_t *sm, uint32_t now_ms)
 	sm->t3_fb = 1;
 	radio_t3v.fallback = 1;
 	load_channel(sm, &sm->t3_fb_ch);
+	sm->view.ch_id = codeplug_channel_id(&sm->t3_fb_ch);
 	tune(sm, now_ms);
 	sm->t3_probe_ms = now_ms + RADIO_T3_PROBE_MS;
 	changed(sm);
@@ -5751,6 +5756,7 @@ static void t3_stop(radio_sm_t *sm, uint32_t now_ms)
 		sm->view.ch = sm->vfo_ch;
 	} else if (sm->have_channels && codeplug_channel(sm->view.channel_number, &ch)) {
 		sm->view.ch = ch;
+		sm->view.ch_id = codeplug_channel_id(&ch);
 	}
 	tune(sm, now_ms);
 }
@@ -6073,6 +6079,7 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		channel_t ch;
 		if (codeplug_channel(sm->view.channel_number, &ch)) {
 			load_channel(sm, &ch);
+			sm->view.ch_id = codeplug_channel_id(&ch);
 		}
 		sm->t3_fb = 0;
 		radio_t3v.fallback = 0;
@@ -7617,7 +7624,7 @@ static bool dual_talk(radio_sm_t *sm, uint32_t now_ms)
 	if (dual_number(&sm->dual[sm->dual_sel]) != sm->dual_ch[sm->dual_sel]) {
 		return false;
 	}
-	if (!dual_here(sm, sm->dual_sel) && !dual_tune(sm, sm->dual_sel, now_ms)) {
+	if (!(dual_here(sm, sm->dual_sel) && talk_shown(sm)) && !dual_tune(sm, sm->dual_sel, now_ms)) {
 		scan_stop(sm, false, now_ms);
 		return false;
 	}
@@ -8491,6 +8498,7 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v)
 	v->ch = sm->roam_shown_ch;
 	v->zone_pos = sm->roam_shown_pos;
 	v->channel_number = sm->roam_shown_number;
+	v->ch_id = sm->roam_shown_id;
 }
 
 // The wake probe: one BS_Dwn_Act CSBK through the stack's data path, which wakes the repeater first (its own
@@ -8606,6 +8614,7 @@ static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 			sm->roam_shown_ch = sm->view.ch;
 			sm->roam_shown_pos = sm->view.zone_pos;
 			sm->roam_shown_number = sm->view.channel_number;
+			sm->roam_shown_id = sm->view.ch_id;
 		}
 		if (roam_tune(sm, r->visit, false, now_ms)) {
 			roam_tuned(r, now_ms);
@@ -10786,6 +10795,17 @@ static bool vox_waits(radio_sm_t *sm)
 #endif
 #endif
 
+// The rule for every key (docs/spec/radio-features.md 2.2d): what is loaded now is the talk channel the screen last drew
+// (radio_req_shown). Asked once, after everything that can load a channel and right before the transmitter keys
+// (talk_here), so it does not matter which path loaded it. Nothing drawn yet matches nothing
+static bool talk_shown(const radio_sm_t *sm)
+{
+	if (HOT_MIC() || sm->hotspot || BENCH_HELD(sm)) {
+		return true;	// an emergency goes out as loaded, ptt_key refuses the others with their own reason
+	}
+	return sm->shown.number == sm->view.channel_number && sm->shown.id == radio_talk_id(&sm->view);
+}
+
 #if CONFIG_SCAN
 #if CONFIG_QUICK_WATCH
 // quickwatch.at follows the tuned channel when the slots or the codeplug change without a tune
@@ -10838,7 +10858,8 @@ static bool talk_find(radio_sm_t *sm, bool held, uint32_t now_ms)
 			sm->quickwatch.ptt_at = mark;
 		}
 		// Checked again after the tune: a VFO slot in a mode the radio doesn't take is tuned in another one
-		if (!quickwatch_here(sm, mark) && (!quickwatch_tune(sm, mark, now_ms) || !quickwatch_here(sm, mark))) {
+		if (!(quickwatch_here(sm, mark) && talk_shown(sm)) &&
+		    (!quickwatch_tune(sm, mark, now_ms) || !quickwatch_here(sm, mark))) {
 			return false;
 		}
 		sm->quickwatch.at = mark;
@@ -10847,7 +10868,7 @@ static bool talk_find(radio_sm_t *sm, bool held, uint32_t now_ms)
 		return true;
 	}
 #endif
-	// Held: on the channel shown (tx_settle). Still searching: back to the start channel
+	// Held: on that channel. Still searching: back to the start channel
 	return scan_stop(sm, !held, now_ms);
 }
 
@@ -10876,31 +10897,18 @@ static bool talk_same(const radio_sm_t *sm)
 
 // The one point where a pending change applies to a transmission: before a press keys, never after (ptt_key runs again
 // for a held press). A changed codeplug is read, the channel, its codes and the engine together, whatever ran since it
-// changed. False: it can't be read now, or the channel shown is no longer the one there
+// changed. False: it can't be read now
 static bool tx_settle(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->view.state == RS_TX || HOT_MIC() || sm->hotspot || BENCH_HELD(sm)) {
 		return true;	// on air or an emergency: as loaded. ptt_key refuses the others with their own reason
 	}
+	roam_cancel(sm, now_ms);	// a key that is not PTT too: from the site the screen shows, not the one visited
 	if (codeplug_changed(sm)) {
-		bool vfo = sm->view.vfo;
-		uint16_t number = sm->view.channel_number;
-#if CONFIG_SCAN
-		// Searching, or on a list of its own: talk_find looks the channel up. A search the reload ended has none
-		bool find = scan_on(&sm->scan) && (sm->scan.kind != SCAN_ZONE || !scan_held(sm));
-#endif
 #if CONFIG_DMR
 		dmr_unkey(sm);	// still armed after a time-out: the press keys on the frequency read here
 #endif
-		if (!codeplug_follow(sm, now_ms)) {
-			return false;
-		}
-#if CONFIG_SCAN
-		if (find) {
-			return scan_on(&sm->scan);
-		}
-#endif
-		return sm->view.vfo == vfo && (vfo || sm->view.channel_number == number);
+		return codeplug_follow(sm, now_ms);
 	}
 #if CONFIG_AIR
 	if (sm->air_apply_due) {
@@ -10910,14 +10918,20 @@ static bool tx_settle(radio_sm_t *sm, uint32_t now_ms)
 	return true;
 }
 
-// Before anything the operator keys: the channel as it is stored, the receiver on the one the screen names, else the
-// press is refused (LED, and a beep for a press of the radio's own PTT: VOX would hear it and key again)
+// Before anything the operator keys: the channel as it is stored, the receiver on the one PTT is for, and that one is
+// what the screen last drew (talk_shown), else the press is refused (LED, and a beep for a press of the radio's own
+// PTT: VOX would hear it and key again). The screen draws what is loaded next, and the next press is for that
 static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 {
 #if CONFIG_SCAN
-	bool on = scan_on(&sm->scan), held = scan_held(sm);
+#if CONFIG_ZONE_PRIORITY
+	if (sm->scan.kind == SCAN_ZONE && sm->scan.peek_from != SCAN_NO_PEEK && sm->view.state != RS_TX && !HOT_MIC()) {
+		scan_step(sm, now_ms);	// during a look at the priority channel: back on the held one, which PTT is for
+	}
+#endif
+	bool held = scan_held(sm);
 	if (sm->view.state == RS_TX ? talk_same(sm) :
-	    tx_settle(sm, now_ms) && (!on || talk_find(sm, held, now_ms))) {
+	    tx_settle(sm, now_ms) && (!scan_on(&sm->scan) || talk_find(sm, held, now_ms)) && talk_shown(sm)) {
 		return true;
 	}
 	if (HOT_MIC()) {
@@ -10933,10 +10947,14 @@ static bool talk_here(radio_sm_t *sm, uint32_t now_ms, bool operator_ptt)
 		return true;
 	}
 #else
-	if (tx_settle(sm, now_ms)) {
+	if (tx_settle(sm, now_ms) && (sm->view.state == RS_TX || talk_shown(sm))) {
 		return true;
 	}
 #endif
+#if CONFIG_VOX
+	sm->vox_refused = true;		// the voice that was refused must not key the channel the screen draws next
+#endif
+	changed(sm);
 	if (sm->view.state != RS_RX) {
 		deny_led_start(sm);
 		if (operator_ptt) {
@@ -15095,6 +15113,10 @@ static void lock_view(radio_sm_t *sm)
 
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+	if (req->type == RREQ_SHOWN) {	// taken whatever runs: the UI sends each change once
+		sm->shown = (radio_shown_t){ .id = req->arg2, .number = (uint16_t)req->arg };
+		return;
+	}
 	sm->led_now = now_ms;
 	if (req->type == RREQ_PTT && req->arg2 != RADIO_PTT_CAL_KEY) {	// that edge comes besides the ordinary one
 		sm->key_down = req->arg != 0;
@@ -16087,13 +16109,15 @@ static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 		uint8_t level = board.power->mic_level();
 		if (rx_audio || level < 100u - 8u * sm->set.vox_level) {
 			sm->vox_count = 0;
-#if CONFIG_LAST_HEARD
 			sm->vox_refused = false;
-#endif
 			return;
 		}
 #if CONFIG_LAST_HEARD
 		if (sm->vox_count + 1u >= RADIO_VOX_ATTACK_POLLS && vox_waits(sm)) {
+			return;
+		}
+#else
+		if (sm->vox_refused) {
 			return;
 		}
 #endif

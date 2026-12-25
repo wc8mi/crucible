@@ -117,7 +117,7 @@ open the scan actions and select **Go to last heard channel**.
 
 | Key | Does |
 |---|---|
-| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits. If the starting channel is no longer in the codeplug, the radio beeps and does not transmit |
+| **PTT** | While the scan holds on a signal or waits to resume, talks on that channel. During search, returns to the starting channel or restores both starting VFO frequencies before it transmits. If the scan has held on another channel since it started, the first press only returns to the start, and the next press transmits. If the starting channel is no longer in the codeplug, the radio beeps and does not transmit |
 | **#** or **P2** (as shown) | Opens the scan actions |
 | **Back** | Stops the scan |
 | Changing channel, zone or VFO yourself | Ends the scan where you put it |

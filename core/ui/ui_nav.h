@@ -307,6 +307,7 @@ void ui_quickwatch_draw_pips(int x, int y, int max_w);	// caller strip; PTT slot
 void ui_quickwatch_remember_sat(void);		// before entering Satellite: which view to restore
 void ui_quickwatch_enter_sat(void);		// leave Quick Watch, stop the scan, remember the view
 void ui_quickwatch_leave_sat(void);		// leaving Satellite: restore Channel or Quick Watch
+void ui_quickwatch_shown(radio_shown_t *s);	// the channel the marked slot names, for ui_app_shown_take
 bool ui_quickwatch_ptt_ok(void);		// false when A6 says PTT does not key
 extern const ui_scr_def_t ui_quickwatch_live_screen;
 extern const ui_scr_def_t ui_quickwatch_menu_screen;
