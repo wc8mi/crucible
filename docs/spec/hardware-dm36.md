@@ -36,6 +36,20 @@ The top channel encoder uses PTB7 and PTB6, with two transitions per detent. The
 
 The keypad shares pins with the display. The two side keys have their own active-low inputs. The board pin definitions give the matrix ordering and GPIO assignments. [Board pins](../../boards/dm36/pins.h)
 
+**Open check (RadioFoundry #2094).** RadioFoundry reports the two side-key pins reversed on a DM-36: SK1 pulling PTB5
+(0x25) low and SK2 pulling PTB9 (0x29) low, while `pins.h` has SK1 on PTB9 and SK2 on PTB5. No Crucible DM-36 has
+been checked, so the pins are unchanged. Before any swap, read both pins over the debug link with a key held:
+
+| Step | Command and result |
+|---|---|
+| Idle | `rfoundry_debug.py pin PTB5` and `pin PTB9` both read high |
+| Hold the key under PTT | Note which pin reads low (no `--dangerous`, so the pin is only read) |
+| Hold the key above it | Note which pin reads low |
+| Record | The pin each physical key pulls low, the radio's label for it and the firmware's `KEY_SK1`/`KEY_SK2` action |
+
+The swap in `pins.h` follows only when the key the radio's bootloader hold calls SK1 (the bottom side key,
+`boards/dm36/board.toml`) pulls PTB5 low.
+
 ## 6. Module power
 
 Firmware drives PTB16 low during board initialization to disable the fitted module. The board uses the programming cable for host traffic.
@@ -86,8 +100,12 @@ the receive copy starts ([modem-hrc7000.md](modem-hrc7000.md) 10.5). FM uses the
 stays the same.
 
 The debug link's `board.p25_rx_word` shows the word a P25 Phase 1 receive selects on the RF set-up in use: 0x3028 on
-set-up B, 0 where P25 keeps the DMR word. Bench check, receive only, with `rfoundry_debug.py reg` (chip 0, register 0x43)
-or `boards/dm36/hil/test_dm36_p25_filter.py`:
+set-up B, 0 where P25 keeps the DMR word.
+
+Bench check, receive only: choose each channel with the radio's own keys and read register 0x43 with
+`rfoundry_debug.py reg` (chip 0). The check only reads. Any HIL test of this filter must only observe too: the operator
+chooses the channel, and the test sends no key, BACK or mode request. The changes between modes are the host test's job
+(`boards/dm36/tests/receiveControlTest.c`).
 
 | Channel | Expect 0x43 on set-up B |
 |---|---|
@@ -95,6 +113,8 @@ or `boards/dm36/hil/test_dm36_p25_filter.py`:
 | P25 Phase 1 | 0x3028 |
 | DMR again | 0x3048 |
 | NXDN | 0x3048 |
+
+Not checked on a Crucible DM-36.
 
 DMR sets the TX DC filter to 120 Hz (0x7E = 0xB027), as on the DM-32UV ([hardware-dm32.md](hardware-dm32.md) 8.2), not
 measured on a DM-36. A P25 or NXDN session sets it to 15 Hz (0xB03F), with which 10.2 was measured. The AF bias in DMR
