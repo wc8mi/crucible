@@ -2518,7 +2518,7 @@ settingsFwPosTest: settingsFwTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -DCONFIG_AUDIO_AGC_ON_UPDATE=0 -DRFOUNDRY_GIT_ID=0x12abcdefu -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -o $@ settingsFwTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest settingsPaLevelTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest settingsPaLevelTest settingsPowerBytesTest settingsFwTest settingsFwPosTest digitalAgcTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest flashSettledTest nandBlocksTest
 	./settingsTest
 	./settingsPaLevelTest
 	./settingsPowerBytesTest
@@ -2529,6 +2529,7 @@ run-settings: settingsTest settingsPaLevelTest settingsPowerBytesTest settingsFw
 	./spiNandTest
 	./spiNandLutTest
 	./nandSectorsTest
+	./flashSettledTest
 	./nandBlocksTest
 .PHONY: run-settings
 
@@ -2614,6 +2615,14 @@ TESTS   += nandSectorsTest
 nandSectorsTest: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
                  $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
+
+# Every kind of save above the flash in a start whose flash is not settled (hal_flash_t.settled)
+FSETT   := $(filter-out %/nand_sectors.c,$(NSECT)) $(CORE)/storage/record_sector.c $(CORE)/codeplug/codeplug_keys.c
+TESTS   += flashSettledTest
+
+flashSettledTest: flashSettledTest.c $(FSETT) $(ROOT)/hal/hal_flash.h \
+                  $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/codeplug/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ flashSettledTest.c $(FSETT)
 
 # The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
 # writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)
