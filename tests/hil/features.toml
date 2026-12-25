@@ -674,6 +674,11 @@ spec = "docs/spec/cps-protocol.md"
 switch = "CPS_FAST"
 spec = "docs/spec/cps-fast.md"
 
+[feature.codeplug_banks]
+switch = "CODEPLUG_BANKS"
+spec = "docs/spec/settings-store.md"
+source = ["core/storage"]
+
 [feature.stub_entry]
 switch = "STUB_ENTRY"
 spec = "docs/spec/stub-stm32f4.md"
