@@ -4532,6 +4532,37 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	return d;
 }
 
+static radio_shown_t shown[RADIO_SHOWN_MAX], told[RADIO_SHOWN_MAX];
+
+void ui_app_shown_take(void)
+{
+#if CONFIG_DUAL_WATCH
+	const radio_view_t *v = radio_view;
+#else
+	const radio_view_t *v = view;
+#endif
+	if (v == NULL)
+		return;
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_active())
+		ui_quickwatch_shown(&shown[1]);
+#endif
+#if CONFIG_DUAL_WATCH
+	for (uint8_t i = 0; ui_st.dual.on && i < 2; i++)
+		shown[1u + i] = (radio_shown_t){ ui_st.dual.pane[i].id, ui_st.dual.pane[i].number };
+#endif
+	if (v->scan != SCAN_DUAL && v->scan != SCAN_QUICK)	// those two hop between channels, and use the places above
+		shown[0] = (radio_shown_t){ v->ch_id, v->channel_number };
+}
+
+void ui_app_shown_send(void)
+{
+	for (uint8_t i = 0; i < RADIO_SHOWN_MAX; i++)
+		if ((shown[i].id != told[i].id || shown[i].number != told[i].number) &&
+		    radio_req_shown(i, shown[i].number, shown[i].id))
+			told[i] = shown[i];
+}
+
 static bool strip_ok, volbar_top;
 
 static void draw_screen(void);

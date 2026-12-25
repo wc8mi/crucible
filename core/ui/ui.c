@@ -314,11 +314,15 @@ static void ui_task(void *arg)
 		    (!input_pending() || now - last_draw >= FRAME_DEFER_MS)) {
 			dirty = false;
 			last_draw = now;
+			ui_app_shown_take();
 			gfx_frame_begin();
 			ui_app_draw();
 			gfx_flush();
+			ui_app_shown_send();
 		} else if (!have_fb) {
 			dirty = false;
+			ui_app_shown_take();
+			ui_app_shown_send();
 		}
 		ui_app_status(&status);
 	}

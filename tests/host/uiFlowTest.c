@@ -1956,6 +1956,13 @@ static const flow_t flows[] = {
 	  "dual=1 sel=A apos=3 bpos=5", 0, false },
 	{ "11 dual watch: a codeplug write", "quick 7 ctx 3 5 ok", "cpwrite wait:1000", "dual=1 sel=A apos=4 bpos=6 pos=4", 0,
 	  false },
+	// Channel 3's number given to another channel while the receiver is on B: A shows its name and its frequency, and
+	// the radio core is told what is drawn (radio_req_shown). Then the frequency alone, read when the radio loads it
+	{ "11 dual watch: A replaced under the receiver on B", "quick 7 ctx 3 5 ok tune:b", "chhz:3,146700000 cpname:3,NEW wait:1000",
+	  "dual=1 sel=A shows=NEW shows=146.7 hides=COUNTY drawn=now", 0, false },
+	{ "11 dual watch: A replaced, then tuned", "quick 7 ctx 3 5 ok tune:b chhz:3,146700000", "tune:a wait:1000",
+	  "dual=1 sel=A shows=146.7 drawn=now", 0, false },
+	{ "11 a channel renamed under the radio: drawn as loaded", "", "cpname:3,NEW wait:1000", "shows=COUNTY drawn=old", 0, false },
 	{ "11 dual watch: B deleted", "quick 7 ctx 3 5 ok", "cpdel:5 wait:1000", "dual=0 pos=3 toast=Dual_watch_off:_on_COUNTY",
 	  0, false },
 	// It comes back at power on, as it was

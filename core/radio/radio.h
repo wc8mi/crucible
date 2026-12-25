@@ -610,6 +610,7 @@ typedef struct {
 	uint16_t zone_pos;	// position in the zone, 0-based
 	uint16_t zone_size;
 	uint16_t channel_number;	// codeplug channel number, 0 in VFO
+	uint32_t ch_id;		// codeplug_channel_id() of the record loaded from it, 0 in VFO
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;		// what the radio is set to now (VFO: the VFO settings, with ch.name "VFO")
 	uint8_t power;		// effective board power level index
@@ -1132,6 +1133,21 @@ bool radio_req_last_heard_row(uint32_t serial, uint8_t seq);
 // The UI has handled `count` key events (input_keys_taken) and posted what they ask for. False: ask again
 bool radio_req_keys_done(uint16_t count);
 #endif
+// The channel the screen shows now in place i: its number and codeplug_channel_id() (0, 0: the VFO or none; id 0 with a
+// number: never the one loaded). A press on another record than the one shown is refused (radio-features.md 2.2d). Place
+// 0: the channel in use; 1..: the dual watch panes, or the Quick Watch slots. False: the queue was full, send it again
+#if CONFIG_QUICK_WATCH
+#define RADIO_SHOWN_MAX		(1u + QUICKWATCH_MAX)
+#elif CONFIG_DUAL_WATCH
+#define RADIO_SHOWN_MAX		3u
+#else
+#define RADIO_SHOWN_MAX		1u
+#endif
+typedef struct {
+	uint32_t id;
+	uint16_t number;
+} radio_shown_t;
+bool radio_req_shown(uint8_t i, uint16_t number, uint32_t id);
 void radio_req_scan_vfo(uint32_t lo_hz, uint32_t hi_hz);
 void radio_req_scan_dual(uint16_t pos);		// the current channel (selected) and zone position pos
 #if CONFIG_QUICK_WATCH

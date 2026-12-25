@@ -17043,6 +17043,9 @@ static void test_ysf_ptt_ending_codeplug(void)
 					req(RREQ_DUAL, 0);
 				}
 				hz = chans[2].tx_hz;
+				// The screen shows the channel the reload went to
+				radio_req_t shown = { .type = RREQ_SHOWN, .arg = sm.view.channel_number, .arg2 = sm.view.ch_id };
+				radio_sm_request(&sm, &shown, now);
 			}
 			tx = hw.tx_calls;
 			req(RREQ_PTT, 1);
@@ -23569,6 +23572,113 @@ static void test_mic_test(void)
 }
 #endif
 
+#if CONFIG_YSF && CONFIG_DUAL_WATCH
+// Dual watch and PTT or a WIRES-X request on the selected pane after a codeplug write the screen has not drawn: every
+// pane, the receiver on it or on the other one, the write read before the press or by it. A press never keys anything
+// but the channel shown, and the one after the redraw keys what is then shown
+static void shown_talk(bool wx)
+{
+	if (wx) {
+		radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	} else {
+		req(RREQ_PTT, 1);
+	}
+}
+
+static void shown_talk_end(bool wx)
+{
+	if (!wx) {
+		req(RREQ_PTT, 0);
+	}
+	run(2000);
+}
+
+static void shown_send(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
+#if CONFIG_LAST_HEARD
+	r.keys = key_order_now();
+#endif
+	radio_sm_request(&sm, &r, now);
+}
+
+static void shown_pane(uint8_t pane, uint16_t number)
+{
+	shown_send(RREQ_SHOWN, (int32_t)((1u + pane) << 16 | number), codeplug_channel_id(&chans[number]));
+}
+
+static void test_shown_dual(void)
+{
+	enum { SAME, REORDERED, SLOT_REPLACED, NUMBER_REUSED, DELETED, SETTINGS, EDITS };
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 2 };
+	for (unsigned c = 0; c < 16u * EDITS; c++) {
+		const uint8_t sel = c & 1;
+		const bool wx = c & 2, tuned = c & 4, polled = c & 8;
+		const unsigned edit = c / 16;
+		setup_codeplug();
+		add(1, "Screen", 446100000, RADIO_MODE_DMR, false, 2);
+		add(3, "Other", 446200000, RADIO_MODE_DMR, false, 2);
+		chans[1].kind = chans[3].kind = CODEPLUG_KIND_YSF;
+		chans[1].system = chans[3].system = 0xFF;
+		stored_ysf[1] = stored_ysf[3] = (ysf_chan_t){ 0 };
+		air_nofit = false;
+		codec_present = true;
+		memset(fair, 0, sizeof(fair));
+		start();
+		if (!tuned) {
+			req(RREQ_ZONE_POS, 2);
+		}
+		shown_send(RREQ_DUAL, (int32_t)radio_dual_arg(sel ? &b : &a, !sel), radio_dual_arg(sel ? &a : &b, sel));
+		CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == (tuned ? 1 : 3) && sm.view.ch.mode == RADIO_MODE_YSF);
+		shown_pane(sel, 1);
+		shown_pane(!sel, 3);
+		switch (edit) {
+		case REORDERED: zones[0].channels[0] = 2; zones[0].channels[1] = 1; break;
+		case SLOT_REPLACED: zones[0].channels[0] = 4; break;
+		case NUMBER_REUSED:
+			strcpy(chans[1].name, "Replacement");
+			chans[1].rx_hz = chans[1].tx_hz = 446300000;
+			break;
+		case DELETED: used[1] = false; break;
+		case SETTINGS: chans[1].power = 1; stored_ysf[1].tx_dgid = 5; break;
+		default: break;
+		}
+		if (edit != SAME) {
+			cp_serial++;
+		}
+		if (polled) {
+			poll_for(RADIO_POLL_MS);
+		}
+		const bool keys = edit == SAME || edit == SETTINGS;
+		int before = hw.tx_calls;
+		shown_talk(wx);
+		CHECK(hw.tx_calls == before + keys);
+		CHECK(!keys || (hw.tx_hz == 446100000 && strcmp(sm.view.ch.name, "Screen") == 0));
+		CHECK(edit != SETTINGS || sm.view.ch.power == 1);
+		shown_talk_end(wx);
+		CHECK(sm.view.state != RS_TX && hw.tx_calls == before + keys);
+		if (edit == NUMBER_REUSED) {
+			// Drawn again: the same pane and the same key go out on the channel now shown
+			shown_pane(sel, 1);
+			before = hw.tx_calls;
+			shown_talk(wx);
+			CHECK(hw.tx_calls == before + 1 && hw.tx_hz == 446300000 && strcmp(sm.view.ch.name, "Replacement") == 0);
+			CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == sel);
+			shown_talk_end(wx);
+		}
+		// The other channel, which nothing changed: selected, it sends at once
+		shown_send(RREQ_DUAL, 0, 0);
+		req(RREQ_ZONE_POS, 2);
+		poll_for(RADIO_POLL_MS);
+		before = hw.tx_calls;
+		shown_talk(wx);
+		CHECK(hw.tx_calls == before + 1 && hw.tx_hz == 446200000 && strcmp(sm.view.ch.name, "Other") == 0);
+		shown_talk_end(wx);
+		stored_ysf[1] = (ysf_chan_t){ 0 };
+	}
+}
+#endif
+
 int main(void)
 {
 #if FAKE_MODEM_VOICE
@@ -23846,6 +23956,7 @@ int main(void)
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_dual();
+	test_shown_dual();
 #endif
 #endif
 #if CONFIG_M17

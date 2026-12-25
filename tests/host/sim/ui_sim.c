@@ -2071,6 +2071,7 @@ static void load_channel(void)
 	view.channel_number = codeplug_zone_at(&z, view.zone_pos);
 	codeplug_channel(view.channel_number, &ch_saved);
 	view.ch = ch_saved;
+	view.ch_id = codeplug_channel_id(&ch_saved);
 #if CONFIG_REPEATER_OPERATION
 	view.repeater_operation = RADIO_REPEATER_NORMAL;
 #endif
@@ -2192,6 +2193,7 @@ static void sim_vfo(bool on)
 		view.dmr.cc = view.dmr.rx_cc = vfo_cc;
 		view.dmr.ts = vfo_ts;
 		view.channel_number = 0;
+		view.ch_id = 0;
 		view.temp = 0;		// the VFO has no temporary changes
 		view.temporary = false;
 		view.split = RADIO_SPLIT_OFF;
@@ -2329,6 +2331,15 @@ void radio_req_power(int8_t dir)
 		set_temp(RADIO_TEMP_POWER);
 	changed();
 }
+// What the UI said the screen names (radio_req_shown)
+static radio_shown_t sim_shown[RADIO_SHOWN_MAX];
+
+bool radio_req_shown(uint8_t i, uint16_t number, uint32_t id)
+{
+	sim_shown[i] = (radio_shown_t){ id, number };
+	return true;
+}
+
 void radio_req_squelch(int8_t dir)
 {
 	to_selected();
@@ -3677,7 +3688,7 @@ static void sim_tune(int pane)
 		view.zone_pos = r->pos;
 		load_channel();
 	}
-	if (sim_keep_ok[pane]) {
+	if (sim_keep_ok[pane] && sim_keep[pane].ch_id == view.ch_id) {	// as the radio core: not kept for another record
 		const radio_view_t *k = &sim_keep[pane];
 		view.ch = k->ch;
 		view.power = k->power;
@@ -4402,8 +4413,11 @@ static void step(void)
 	sim_lh_step();
 #endif
 	lock_view();
-	if (ui_app_tick(&view, now_ms))
+	if (ui_app_tick(&view, now_ms)) {
+		ui_app_shown_take();
 		ui_app_draw();
+		ui_app_shown_send();
+	}
 	sim_backlight_step();
 	if (tick_hook != NULL)
 		tick_hook(now_ms);
@@ -5233,6 +5247,15 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
+	else if (strcmp(key, "drawn") == 0) {	// the channel PTT is for, as the UI reported it drawn: "now" as stored
+#if CONFIG_DUAL_WATCH
+		const radio_shown_t *d = &sim_shown[view.scan == SCAN_DUAL ? 1u + view.dual_sel : 0u];
+#else
+		const radio_shown_t *d = &sim_shown[0];
+#endif
+		channel_t c;
+		strcpy(got, codeplug_channel(d->number, &c) && codeplug_channel_id(&c) == d->id ? "now" : "old");
+	}
 	else if (strcmp(key, "avfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].vfo);
 	else if (strcmp(key, "bfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_st.dual.pane[1].rx_hz);
 	// What the UI works from (ui_view): in dual watch, the selected channel wherever the receiver is

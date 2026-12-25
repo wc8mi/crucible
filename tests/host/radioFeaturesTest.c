@@ -4535,6 +4535,17 @@ static void qw_end(void)
 }
 #endif
 
+// The screen redrawn, as the UI reports it (radio_req_shown): the channel loaded on the main screen ...
+static void drawn(void) { req2(RREQ_SHOWN, sm.view.channel_number, sm.view.ch_id); }
+
+// ... and the stored record of a pane or a slot
+#if CONFIG_DUAL_WATCH || CONFIG_QUICK_WATCH
+static void drawn_place(uint8_t place, uint16_t number)
+{
+	req2(RREQ_SHOWN, (int32_t)((uint32_t)place << 16 | number), used[number] ? codeplug_channel_id(&chans[number]) : 0);
+}
+#endif
+
 // A press and its release: keyed on this transmit frequency (0: refused, with the deny light)
 static bool ptt_sends(uint32_t hz)
 {
@@ -9890,7 +9901,220 @@ static void test_scan_ptt_ending_codeplug(void)
 #endif
 		CHECK(sm.view.state != RS_TX && sm.codeplug_serial == cp_serial);
 		CHECK((sm.view.channel_number == 5) == (what != EDIT_GONE));
+		if (what == EDIT_GONE) {
+			CHECK(ptt_sends(0));	// the reload chose another channel, which the screen has yet to draw
+			drawn();
+		}
 		CHECK(ptt_sends(chans[sm.view.channel_number].tx_hz));
+	}
+}
+#endif
+
+// The talk gate against what the screen shows (docs/spec/radio-features.md 2.2d): a press goes out only on the channel
+// drawn. After a codeplug write gave its number to another one the first press sends nothing, and the press after the
+// redraw goes out on what is then shown
+static void shown_replace(uint16_t number)
+{
+	strcpy(chans[number].name, "New");
+	chans[number].rx_hz = chans[number].tx_hz = NEW_HZ;
+}
+
+enum { KEY_PTT, KEY_HOST, KEY_BURST, KEY_VOX, KEY_WAYS };
+
+static void shown_key(int way, bool on)
+{
+	switch (way) {
+	case KEY_PTT: req(RREQ_PTT, on); break;
+	case KEY_HOST: req2(RREQ_PTT, on, RADIO_PTT_REMOTE); break;
+	case KEY_BURST: req(RREQ_TONE_BURST_KEY, on); break;
+	default: hw.mic = on ? 90 : 0; break;
+	}
+}
+
+static void test_shown_plain(void)
+{
+	for (int way = 0; way < KEY_WAYS; way++) {
+#if !CONFIG_VOX
+		if (way == KEY_VOX) {
+			continue;
+		}
+#endif
+		for (int polled = 0; polled < 2; polled++) {
+			plain_start(1);
+			drawn();
+			if (way == KEY_VOX) {
+				settings(set_vox_all);
+			}
+			shown_replace(1);
+			cp_serial++;
+			if (polled) {
+				run(60);
+			}
+			int tx = hw.tx_calls;
+			shown_key(way, true);
+			run(300);
+			CHECK(hw.tx_calls == tx && sm.view.state != RS_TX);
+			// Drawn while the key is still down (or the voice goes on): not keyed until it is let go
+			CHECK(sm.view.channel_number == 1 && strcmp(sm.view.ch.name, "New") == 0);
+			drawn();
+			run(1000);
+			CHECK(hw.tx_calls == tx && sm.view.state != RS_TX);
+			shown_key(way, false);
+			run(500);
+			shown_key(way, true);
+			run(300);
+			CHECK(hw.tx_calls == tx + 1 && sm.view.state == RS_TX && hw.tx_hz == NEW_HZ);
+			shown_key(way, false);
+			run(3000);
+			CHECK(sm.view.state != RS_TX);
+			settings(set_vox_off);
+		}
+	}
+	// The record changed, the serial not yet (a write from the computer): the channel loaded is still the one shown
+	plain_start(1);
+	drawn();
+	shown_replace(1);
+	CHECK(ptt_sends(146520000));
+	cp_serial++;
+	CHECK(ptt_sends(0));
+	drawn();
+	CHECK(ptt_sends(NEW_HZ));
+	// Deleted: the reload goes to another channel, and no press sends there until the screen shows it
+	for (int polled = 0; polled < 2; polled++) {
+		plain_start(1);
+		drawn();
+		used[1] = false;
+		cp_serial++;
+		if (polled) {
+			run(60);
+		}
+		CHECK(ptt_sends(0) && ptt_sends(0) && sm.view.channel_number != 1);
+		drawn();
+		CHECK(ptt_sends(chans[sm.view.channel_number].tx_hz));
+	}
+}
+
+// What stays as it was: the same channel, one with other settings, the user's own change, a transmission still ending
+static void test_shown_same(void)
+{
+	plain_start(1);
+	drawn();
+	cp_serial++;
+	CHECK(ptt_sends(146520000));		// written again, the same
+	chans[1].power = 1;
+	chans[1].tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
+	chans[1].tot_s = 45;
+	cp_serial++;
+	CHECK(ptt_sends(146520000) && sm.view.ch.tx_tone.value == 1000 && sm.view.ch.tot_s == 45 && sm.view.ch.power == 1);
+	req(RREQ_ZONE_POS, 1);			// the knob, then PTT before the screen shows it
+	CHECK(ptt_sends(146940000));
+	drawn();
+	req(RREQ_ZONE_POS, 0);
+	cp_serial++;				// ... with a write that keeps it
+	CHECK(ptt_sends(146520000));
+	// A digital channel: talkgroup, color code and slot
+	plain_start(6);
+	drawn();
+	chans[6].contact = 2;
+	chans[6].color_code = 7;
+	chans[6].timeslot = 2;
+	cp_serial++;
+	CHECK(ptt_sends(438500000) && sm.view.ch.contact == 2 && sm.view.ch.color_code == 7 && sm.view.ch.timeslot == 2);
+	// The tail: pressed again the transmission goes on as loaded. The next one is refused, then follows the screen
+	plain_start(1);
+	drawn();
+	ending_set(END_TAIL);
+	int tx = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(500);
+	ending_reach(END_TAIL);
+	shown_replace(1);
+	cp_serial++;
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hw.tx_hz == 146520000);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(ptt_sends(0));
+	drawn();
+	CHECK(ptt_sends(NEW_HZ));
+}
+
+#if CONFIG_SCAN
+// A zone scan held on a call
+static void test_shown_scan(void)
+{
+	start();
+	signal_on(0, 145500000, 30, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && !(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(10);
+	}
+	CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
+	drawn();
+	hw.sig[0].hz = 0;
+	shown_replace(5);
+	cp_serial++;
+	CHECK(ptt_sends(0) && sm.view.channel_number == 5);
+	drawn();
+	CHECK(ptt_sends(NEW_HZ) && sm.view.channel_number == 5);
+}
+#endif
+
+#if CONFIG_QUICK_WATCH
+// The marked slot, the receiver on it or on the other one, before and after the serial moved
+static void test_shown_quickwatch(void)
+{
+	for (int tuned = 0; tuned < 2; tuned++) {
+		for (int serial = 0; serial < 2; serial++) {
+			qw_start(1, 5);
+			drawn_place(1, 1);
+			drawn_place(2, 5);
+			if (!tuned) {
+				for (int i = 0; i < 1000 && sm.view.channel_number != 5; i++) {
+					run(10);
+				}
+			}
+			CHECK(sm.view.channel_number == (tuned ? 1 : 5) && sm.quickwatch.ptt_at == 0);
+			shown_replace(1);
+			cp_serial += serial;
+			if (tuned && !serial) {
+				CHECK(ptt_sends(146520000));	// still loaded as shown
+				cp_serial++;
+			}
+			CHECK(ptt_sends(0) && sm.view.scan == SCAN_QUICK);
+			drawn_place(1, 1);
+			CHECK(ptt_sends(NEW_HZ) && sm.view.scan == SCAN_QUICK && strcmp(sm.view.ch.name, "New") == 0);
+			// The other slot, unchanged, sends at once
+			qw_mark(1, false);
+			CHECK(ptt_sends(145500000));
+			qw_end();
+		}
+	}
+}
+#endif
+
+#if CONFIG_DUAL_WATCH
+// The selected pane, the receiver on the other one: tuned at the press, which reads the record even before the serial
+// moved
+static void test_shown_dual(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+	for (int serial = 0; serial < 2; serial++) {
+		start();
+		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
+		drawn_place(1, 1);
+		drawn_place(2, 5);
+		for (int i = 0; i < 400 && sm.view.channel_number != 5; i++) {
+			run(10);
+		}
+		CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 5 && sm.dual_sel == 0);
+		shown_replace(1);
+		cp_serial += serial;
+		CHECK(ptt_sends(0) && sm.view.scan == SCAN_DUAL);
+		drawn_place(1, 1);
+		CHECK(ptt_sends(NEW_HZ) && sm.view.scan == SCAN_DUAL);
+		req2(RREQ_DUAL, 0, 0);
 	}
 }
 #endif
@@ -10870,6 +11094,7 @@ static const lock_case_t lock_cases[RREQ_COUNT] = {
 	[RREQ_YSF_WX] = { LOCK_TAKEN, 0, 0, 0 },
 	[RREQ_LH_ROW] = { LOCK_TAKEN, 0, 0, 0 },		// the highlight only: test_last_heard_held
 	[RREQ_KEYS_DONE] = { LOCK_TAKEN, 0, 0, 0 },
+	[RREQ_SHOWN] = { LOCK_TAKEN, 0, 0, 0 },
 	[RREQ_P25_PARROT] = { LOCK_TAKEN, 0, 0, 0 },
 	[RREQ_MIC_TEST] = { LOCK_TAKEN, 0, 0, 0 },
 	[RREQ_T3] = { LOCK_TAKEN, 0, -1, 0 },		// a start or a stop is refused
@@ -11340,6 +11565,15 @@ int main(void)
 	test_plain_ptt_codeplug_changed();
 	test_plain_ptt_ending();
 	test_plain_ptt_refused();
+	test_shown_plain();
+	test_shown_same();
+#endif
+	test_shown_scan();
+#if CONFIG_QUICK_WATCH
+	test_shown_quickwatch();
+#endif
+#if CONFIG_DUAL_WATCH
+	test_shown_dual();
 #endif
 	test_scan_ptt_origin_gone();
 	test_scan_ptt_ending_codeplug();
