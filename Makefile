@@ -384,6 +384,7 @@ else ifneq ($(RELEASE),)
 RFOUNDRY_RELEASE := $(shell python3 tools/release_version.py check '$(RELEASE)' && echo '$(RELEASE)')
 $(if $(RFOUNDRY_RELEASE),,$(error RELEASE=$(RELEASE) is not a release name: vYY.M, vYY.M.N, either with bN (docs/dev/release.md)))
 endif
+$(if $(and $(call feature_on,FLASH_REWRITE_TEST),$(strip $(RFOUNDRY_RELEASE))),$(error CONFIG_FLASH_REWRITE_TEST=y is a bench build and never a release ($(RFOUNDRY_RELEASE))))
 # Where the build came from (tools/build_source.py; docs/spec/support-info.md 1): official (our CI: the images the web
 # site installs), service, pr, local, fork or unknown, and the repository it names. About and the debug link show them.
 # BUILD_SOURCE= and BUILD_SOURCE_REPO= set them (the build service passes BUILD_SOURCE=service)
