@@ -28,8 +28,14 @@ void storage_quick_unlock(void) {}
 
 #define FLASH_SIZE	0x40000u
 
+#ifdef JOURNAL_SWEEP
+#define RING_SIZE	0x2000u		// each of the sweep's restarts reads it
+#else
+#define RING_SIZE	0x8000u
+#endif
+
 static const hal_flash_map_t map = {
-	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.settings_addr = 0x11000u, .settings_size = RING_SIZE, .journal_addr = 0x19000u,
 	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = FLASH_SIZE,
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
 };
@@ -187,16 +193,23 @@ static uint8_t img_a[STORAGE_SECTOR], img_b[STORAGE_SECTOR], img_c[STORAGE_SECTO
 // Three sectors with content of their own, and the images they hold
 static void journal_setup(void)
 {
-	sim_flash_torn_erase(NULL);
+	static uint8_t made[FLASH_SIZE];	// the sweeps come here for each point
+	static bool have;
+
 	sim_flash_create(FLASH_SIZE, &map);
-	sim_flash_bad_range(0, 0);
-	sim_flash_bad_read(0, 0);
-	CHECK(storage_init());
 	fill(img_a, 11);
 	fill(img_b, 77);
 	fill(img_c, 140);
 	fill(img_n, 201);
+	if (have) {
+		memcpy(sim_flash_data, made, FLASH_SIZE);
+		CHECK(storage_init());
+		return;
+	}
+	CHECK(storage_init());
 	CHECK(storage_sector_write(SEC_A, img_a) && storage_sector_write(SEC_B, img_b) && storage_sector_write(SEC_C, img_c));
+	memcpy(made, sim_flash_data, FLASH_SIZE);
+	have = true;
 }
 
 static bool holds(uint32_t addr, const uint8_t *img)
@@ -332,6 +345,7 @@ static bool save(unsigned kind)
 	}
 }
 
+#ifdef JOURNAL_SWEEP
 // Both sectors old, or both new
 static bool whole(void)
 {
@@ -340,21 +354,21 @@ static bool whole(void)
 
 // One fault (sim_flash_fault) at each call of a save, then one at each call of the replay after it, then a save
 // elsewhere, a restart and one more: nothing is ever half old, half new, and nothing lands in another sector
-static void test_journal_faults(void)
+static void test_journal_faults(unsigned kind)
 {
 	unsigned n = 0, bad = 0;
 
-	for (unsigned kind = 0; kind < SAVE_KINDS; kind++) {
-		for (sim_fault_t f = SIM_FAIL; f <= SIM_CUT; f++) {
+	// at_once: the next save comes before the restart (never after a cut)
+	for (unsigned at_once = 0; at_once < 2; at_once++) {
+		for (sim_fault_t f = SIM_FAIL; f <= (at_once ? SIM_SILENT : SIM_CUT); f++) {
 			for (uint32_t i = 0;; i++) {
 				bool fired = true;
 				// j 0: no fault in the replay. A silent fault is met on its own only
-				for (uint32_t j = 0; fired && (j == 0 || f != SIM_SILENT); j += j < 40 ? 1 : 7) {
+				for (uint32_t j = 0; fired && (j == 0 || f != SIM_SILENT); j++) {
 					journal_setup();
 					sim_flash_fault(f, i);
 					bool ok = save(kind);
 					fired = sim_flash_faulted();
-					bool at_once = f != SIM_CUT && (i & 1u);	// or the next save comes first
 					sim_flash_power_on();
 					sim_flash_fault(j != 0 ? f : SIM_NO_FAULT, j - 1u);
 					bool other = at_once && storage_sector_write(SEC_C, img_n);
@@ -364,16 +378,16 @@ static void test_journal_faults(void)
 					sim_flash_fault(SIM_NO_FAULT, 0);
 					boot();
 					n++;
-					bool good = whole() && (!ok || holds(SEC_A, want_a)) &&
-						    holds(SEC_C, other ? img_n : img_c);
-					if (at_once && !other && holds(SEC_C, img_n)) {
-						good = whole();		// refused by its own fault, then finished
-					}
+					// A save elsewhere refused by its own fault may be finished later
+					bool good = whole() && (!ok || (holds(SEC_A, want_a) && holds(SEC_B, want_b))) &&
+						    (holds(SEC_C, other ? img_n : img_c) || (at_once && holds(SEC_C, img_n)));
 					good = good && storage_sector_write(SEC_C, img_b) && holds(SEC_C, img_b);
 					boot();
 					good = good && whole() && holds(SEC_C, img_b);
+					good = good && (f == SIM_SILENT || sim_flash_violations() == 0);
 					if (!good && bad++ < 5) {
-						printf("FAIL save %u, fault %u at call %u, then at %u\n", kind, f, i, j);
+						printf("FAIL save %u, fault %u at call %u, then at %u, at once %u\n", kind, f, i, j,
+						       at_once);
 					}
 					if (!again) {
 						break;
@@ -389,6 +403,65 @@ static void test_journal_faults(void)
 	printf("journal faults: %u runs, %u wrong\n", n, bad);
 	CHECK(n > 1000);
 }
+
+// Two cuts, one at each write or erase of a save and one at each of the start after it and another save, with cells
+// left weak: what they read as is drawn at each start, so a mark or a header may be there once and not the next time.
+// After them each sector is whole, nothing is held, and each stays whole whatever the weak cells left read as
+static void test_journal_weak(unsigned kind)
+{
+	unsigned n = 0, bad = 0, held = 0, seed = 0;
+	bool fired = true;
+
+	for (uint32_t i = 0; fired; i++) {
+		for (unsigned d = 0; d < SIM_DRAWS * SIM_DRAWS; d++) {
+			bool again = true;
+			for (uint32_t j = 0; fired && again; j++) {
+				journal_setup();
+				sim_flash_sure();
+				sim_flash_draw(d % SIM_DRAWS, ++seed);
+				sim_flash_fault(SIM_WEAK, i);
+				bool ok = save(kind);
+				fired = sim_flash_faulted();
+				sim_flash_power_on();
+				sim_flash_fault(SIM_WEAK, j);
+				storage_init();
+				storage_job_poll();
+				bool other = storage_sector_write(SEC_C, img_n);
+				again = sim_flash_faulted();
+				sim_flash_draw(d / SIM_DRAWS, seed);
+				sim_flash_power_on();
+				sim_flash_fault(SIM_NO_FAULT, 0);
+				storage_init();
+				storage_stats_t st;
+				storage_get_stats(&st);
+				bool good = whole() && (!ok || holds(SEC_A, want_a)) && holds(SEC_C, other ? img_n : holds(SEC_C, img_n) ? img_n : img_c);
+				bool is_new = holds(SEC_A, want_a), saved = seed % 2u != 0;
+				held += st.pending;
+				if (saved) {
+					good = good && storage_sector_write(SEC_C, img_b);
+				}
+				// The cells still weak: a save cut at its commit may still turn up, whole, but not after another
+				for (unsigned k = 0; k < SIM_DRAWS; k++) {
+					sim_flash_draw(k, seed + k);
+					sim_flash_power_on();
+					storage_init();
+					good = good && whole() && (!saved || (holds(SEC_A, is_new ? want_a : img_a) && holds(SEC_C, img_b))) &&
+					       (saved || holds(SEC_C, img_c) || holds(SEC_C, img_n));
+				}
+				n++;
+				if (!good && bad++ < 6) {
+					printf("FAIL kind %u: cut at %u, then %u, draws %u: A %d%d B %d%d C %d%d pending %d\n", kind, i, j, d,
+					       holds(SEC_A, img_a), holds(SEC_A, want_a), holds(SEC_B, img_b), holds(SEC_B, want_b),
+					       holds(SEC_C, img_c), holds(SEC_C, img_n), st.pending);
+				}
+			}
+		}
+	}
+	failures += bad != 0 || held != 0;
+	printf("journal weak cells: %u runs, %u wrong, %u held\n", n, bad, held);
+	CHECK(n > 500);
+}
+#endif
 
 // A sector that takes no data: the save fails, every other save is refused and changes nothing, and three failed
 // starts later the next save drops the entry
@@ -576,6 +649,189 @@ static void test_journal_stale_data(void)
 	storage_buffer_release();
 }
 
+// The refusal covers every sector the repaired entry rewrote, wherever the next write is in it, and only once
+static void test_journal_overlap(void)
+{
+	static const uint8_t d[4] = { 0xD1, 0xD2, 0xD3, 0xD4 };
+	storage_stats_t st;
+
+	for (unsigned kind = 0; kind < SAVE_KINDS; kind++) {
+		for (unsigned sec = 0; sec < (kind == SAVE_TWO ? 2u : 1u); sec++) {
+			for (unsigned at = 0; at < 4; at++) {
+				static const uint32_t off[4] = { 0, 0x800, STORAGE_SECTOR - 4u, 0x3E };
+				uint32_t addr = (sec ? SEC_B : SEC_A) + off[at];
+				journal_setup();
+				sim_flash_bad_range(SEC_A, 2u * STORAGE_SECTOR);
+				CHECK(!save(kind));
+				sim_flash_bad_range(0, 0);
+				CHECK(!storage_write(addr, d, sizeof(d)));
+				CHECK(holds(SEC_A, want_a) && holds(SEC_B, want_b));
+				CHECK(storage_write(addr, d, sizeof(d)));
+				memcpy((sec ? want_b : want_a) + off[at], d, sizeof(d));
+				CHECK(holds(SEC_A, want_a) && holds(SEC_B, want_b));
+				CHECK(sim_flash_violations() == 0);
+			}
+		}
+		// The sectors beside it, and a write of nothing, which only finishes the entry
+		for (unsigned i = 0; i < 3; i++) {
+			journal_setup();
+			sim_flash_bad_range(SEC_A, 2u * STORAGE_SECTOR);
+			CHECK(!save(kind));
+			CHECK(!storage_write(SEC_A + 0x40u, NULL, 0));
+			sim_flash_bad_range(0, 0);
+			CHECK(i == 0 ? storage_write(SEC_A - 4u, d, 4) : i == 1 ? storage_write(SEC_B + STORAGE_SECTOR, d, 4) :
+							     storage_write(SEC_A + 0x40u, NULL, 0));
+			storage_get_stats(&st);
+			CHECK(!st.pending && holds(SEC_A, want_a) && holds(SEC_B, want_b));
+		}
+	}
+}
+
+// The shared buffer may hold a sector read before the entry was finished: a write that can't have the buffer finishes
+// nothing, so the holder's own write is still the one that is refused
+static void test_journal_buffer_order(void)
+{
+	storage_stats_t st;
+
+	journal_setup();
+	sim_flash_bad_range(SEC_A, STORAGE_SECTOR);
+	CHECK(!save(SAVE_SMALL));
+	sim_flash_bad_range(0, 0);
+	uint8_t *b = storage_buffer_acquire();
+	memcpy(b, &sim_flash_data[SEC_A], STORAGE_SECTOR);
+	b[0] = 7;
+	CHECK(!storage_write(SEC_C + 8u, "abcd", 4));
+	storage_get_stats(&st);
+	CHECK(st.pending);
+	CHECK(!storage_sector_write(SEC_A, b) && holds(SEC_A, want_a));
+	memcpy(b, &sim_flash_data[SEC_A], STORAGE_SECTOR);
+	b[0] = want_a[0] = 7;
+	CHECK(storage_sector_write(SEC_A, b) && holds(SEC_A, want_a));
+	storage_buffer_release();
+	CHECK(storage_write(SEC_C + 8u, "abcd", 4));
+}
+
+// A finished entry of the firmware before the retirement that can't be retired at start-up: not a failed start, and
+// still pending, so the next save retires it before it touches J1. A cut of that save's erase of J0 doesn't revive it
+static void old_patch(uint32_t addr, const uint8_t *data, uint32_t len, unsigned marks);
+static void test_journal_retire_fails(void)
+{
+	static const uint8_t old_e[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	storage_stats_t st;
+	unsigned bad = 0, n = 0;
+
+	for (unsigned t = 0; t < TORN; t++) {
+		for (uint32_t cut = 0;; cut += cut < 80 || (cut > 4030 && cut < 4190) || cut > 8190 ? 1 : 61) {
+			journal_setup();
+			old_patch(SEC_A + 0x40u, old_e, sizeof(old_e), 0x1F);
+			sim_flash_bad_range(J0 + 4u, 13);	// the retirement's bytes; the count's could be written
+			CHECK(storage_init());
+			storage_get_stats(&st);
+			CHECK(st.pending && sim_flash_data[J0 + 21] == 0xFF && holds(SEC_A, img_a));
+			storage_job_poll();
+			CHECK(!storage_sector_write(SEC_C, img_n) && holds(SEC_C, img_c) && sim_flash_data[J1] == img_c[0]);
+			sim_flash_bad_range(0, 0);
+			sim_flash_torn_erase(torn[t]);
+			sim_flash_cut_next();
+			if (cut != 0) {
+				sim_flash_cut_after(cut);
+			}
+			bool ok = storage_sector_write(SEC_C, img_n);
+			boot();
+			n++;
+			storage_get_stats(&st);
+			bool good = !st.pending && holds(SEC_A, img_a) &&
+				    (holds(SEC_C, img_n) || (!ok && holds(SEC_C, img_c)));
+			if (!(good && storage_sector_write(SEC_B, img_n) && holds(SEC_B, img_n)) && bad++ < 3) {
+				printf("FAIL retirement at start: torn erase %u, cut %u: A %d, pending %d\n", t, cut,
+				       holds(SEC_A, img_a), st.pending);
+			}
+			if (ok) {
+				break;
+			}
+		}
+	}
+	failures += bad != 0;
+	printf("failed retirement at start, then a save: %u cut points, %u wrong\n", n, bad);
+}
+
+// An edit whose binding CRC-32 is 0xFFFFFFFF, the value that means none: still finished after a cut in the sector's
+// erase. The CRC is affine in the sector's content, so 32 bits of it are solved for
+static void test_journal_binding_value(void)
+{
+	static const uint8_t e[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+	uint8_t h[17];
+
+	put(&h[0], 0x324E4A4Fu);
+	put(&h[4], SEC_A + 0x40u);
+	put(&h[8], sizeof(e));
+	put(&h[12], storage_crc32(storage_crc32(0, h, 12), e, sizeof(e)));
+	h[16] = 0;
+	journal_setup();
+	memcpy(img_a + 0x40, e, sizeof(e));
+	memset(img_a + 0x800, 0, 4);
+	uint32_t c0 = storage_crc32(0, h, 17), rows[32], picks[32], want = 0xFFFFFFFFu, x = 0;
+	uint32_t base = storage_crc32(c0, img_a, STORAGE_SECTOR);
+	want ^= base;
+	unsigned rank = 0;
+	for (unsigned i = 0; i < 32; i++) {
+		put(img_a + 0x800, 1u << i);
+		uint32_t v = storage_crc32(c0, img_a, STORAGE_SECTOR) ^ base, p = 1u << i;
+		for (unsigned k = 0; k < rank; k++) {
+			if ((v ^ rows[k]) < v) {
+				v ^= rows[k];
+				p ^= picks[k];
+			}
+		}
+		if (v != 0) {
+			rows[rank] = v;
+			picks[rank++] = p;
+			for (unsigned k = rank - 1u; k > 0 && rows[k] > rows[k - 1u]; k--) {	// highest first
+				uint32_t r = rows[k], q = picks[k];
+				rows[k] = rows[k - 1u];
+				picks[k] = picks[k - 1u];
+				rows[k - 1u] = r;
+				picks[k - 1u] = q;
+			}
+		}
+	}
+	for (unsigned k = 0; k < rank; k++) {
+		if ((want ^ rows[k]) < want) {
+			want ^= rows[k];
+			x ^= picks[k];
+		}
+	}
+	put(img_a + 0x800, x);
+	CHECK(rank == 32 && want == 0 && storage_crc32(c0, img_a, STORAGE_SECTOR) == 0xFFFFFFFFu);
+	uint8_t old[STORAGE_SECTOR];
+	memcpy(old, img_a, sizeof(old));
+	memset(old + 0x40, 0, sizeof(e));
+	CHECK(storage_sector_write(SEC_A, old));
+	sim_flash_bad_range(SEC_A, STORAGE_SECTOR);	// erased, then nothing programmed
+	CHECK(!storage_write(SEC_A + 0x40u, e, sizeof(e)) && !holds(SEC_A, old));
+	sim_flash_bad_range(0, 0);
+	boot();
+	CHECK(holds(SEC_A, img_a));
+}
+
+// Another firmware's flash whose journal header can't be read: the header read before it says nothing about it
+static void test_journal_stale_header(void)
+{
+	static const uint8_t e[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+
+	journal_setup();
+	CHECK(storage_write(SEC_A + 0x40u, e, sizeof(e)));
+	sim_flash_create(FLASH_SIZE, &map);
+	for (uint32_t i = 0; i < map.settings_size; i++) {
+		sim_flash_data[map.settings_addr + i] = (uint8_t)(i * 13u + 5u);
+	}
+	memcpy(&sim_flash_data[J0 + 24], e, sizeof(e));
+	sim_flash_bad_read(J0, 8);
+	CHECK(!storage_init() && storage_region() == STORAGE_REGION_FOREIGN);
+	CHECK(sim_flash_units() == 0);
+	sim_flash_bad_read(0, 0);
+}
+
 // Journal entries as the firmware before the binding wrote them
 static void old_patch(uint32_t addr, const uint8_t *data, uint32_t len, unsigned marks)
 {
@@ -636,13 +892,15 @@ static void test_journal_old_entries(void)
 		if (step >= 7) {
 			memcpy(&sim_flash_data[SEC_B], b, STORAGE_SECTOR);
 		}
+		// Nothing staged yet: dropped, as the entry's own write may have been cut. Neither sector was touched
+		const uint8_t *wa = step < 2 ? img_a : a, *wb = step < 2 ? img_b : b;
 		boot();
-		CHECK(holds(SEC_A, a) && holds(SEC_B, b) && holds(SEC_C, img_c));
+		CHECK(holds(SEC_A, wa) && holds(SEC_B, wb) && holds(SEC_C, img_c));
 		storage_get_stats(&st);
 		CHECK(!st.pending);
 		CHECK(storage_sector_write(SEC_C, img_n));
 		boot();
-		CHECK(holds(SEC_A, a) && holds(SEC_B, b) && holds(SEC_C, img_n));
+		CHECK(holds(SEC_A, wa) && holds(SEC_B, wb) && holds(SEC_C, img_n));
 	}
 	// Staged, and the sector torn: nothing proves whose copy J1 is, so it is held. J1 is left as it is
 	for (unsigned other = 0; other < 2; other++) {
@@ -671,13 +929,30 @@ static void test_journal_old_entries(void)
 	memcpy(a, &sim_flash_data[SEC_A], sizeof(a));
 	boot();
 	CHECK(holds(SEC_A, a));
-	// The longest entry it wrote has no room for the binding
-	journal_setup();
+	// The longest entry with room for the binding is finished once staged. A longer one never comes from a released
+	// firmware, and its J1 couldn't be proved after a cut: no sector is erased for it, it is retired, and the next save
+	// erases J0
 	memset(big, 0x66, sizeof(big));
-	old_patch(SEC_A + 8u, big, sizeof(big), 0);
-	boot();
-	CHECK(memcmp(&sim_flash_data[SEC_A + 8u], big, sizeof(big)) == 0 && memcmp(&sim_flash_data[SEC_A], img_a, 8) == 0);
-	CHECK(storage_sector_write(SEC_C, img_n));
+	for (uint32_t len = 4064; len <= 4072; len++) {
+		for (unsigned staged = 0; staged < 2; staged++) {
+			journal_setup();
+			old_patch(SEC_A + 8u, big, len, staged);
+			memcpy(&sim_flash_data[J1], img_a, STORAGE_SECTOR);
+			memcpy(&sim_flash_data[J1 + 8u], big, len);
+			uint32_t erases = sim_flash_erases(SEC_A), j0 = sim_flash_erases(J0);
+			boot();
+			storage_get_stats(&st);
+			CHECK(!st.pending && sim_flash_data[J0 + 4] == 0 && sim_flash_data[J0 + 12] == 0);
+			CHECK(sim_flash_erases(J0) == j0);
+			if (len == 4064 && staged) {
+				CHECK(memcmp(&sim_flash_data[SEC_A + 8u], big, len) == 0);
+				CHECK(memcmp(&sim_flash_data[SEC_A], img_a, 8) == 0);
+			} else {
+				CHECK(holds(SEC_A, img_a) && sim_flash_erases(SEC_A) == erases);
+			}
+			CHECK(storage_sector_write(SEC_C, img_n) && holds(SEC_C, img_n) && sim_flash_erases(J0) == j0 + 1u);
+		}
+	}
 	// A whole-sector entry with the sector erased, and with it done; finished ones are left alone and retired
 	for (unsigned done = 0; done < 2; done++) {
 		journal_setup();
@@ -3540,6 +3815,13 @@ static void test_lcd_clock_choice(void)
 
 int main(void)
 {
+#ifdef JOURNAL_SWEEP
+	if (JOURNAL_SWEEP < SAVE_KINDS) {
+		test_journal_faults(JOURNAL_SWEEP);
+	} else {
+		test_journal_weak(JOURNAL_SWEEP - SAVE_KINDS);
+	}
+#else
 	#if CONFIG_PA_LEVEL_GUIDE
 	test_pa_presets();
 	#endif
@@ -3551,10 +3833,14 @@ int main(void)
 	test_cut_after_small_edit();
 	test_cut_after_two_sector_edit();
 	test_save_after_failed_write();
-	test_journal_faults();
 	test_journal_hold();
 	test_journal_count();
 	test_journal_stale_data();
+	test_journal_overlap();
+	test_journal_buffer_order();
+	test_journal_retire_fails();
+	test_journal_binding_value();
+	test_journal_stale_header();
 	test_journal_old_entries();
 	test_settings_basic();
 	test_settings_receive_agc();
@@ -3603,6 +3889,7 @@ int main(void)
 	test_settings_bad_records();
 	test_settings_worn_sector();
 	test_write_across_sectors();
+#endif
 	sim_flash_free();
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;

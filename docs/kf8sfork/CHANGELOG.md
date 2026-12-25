@@ -56,7 +56,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   new. Before, a badly timed power loss, or a failed save followed by another one, could put an older save's data in the
   wrong place or lose channels. A save that the radio cannot finish now blocks further codeplug saves ("Couldn't
   write the codeplug: not saved") until the radio finishes it. After three failed starts, the next save gives it up.
-  Host-tested; untested on a radio ([settings-store.md](../spec/settings-store.md) 4).
+  An edit cut off before the radio had prepared it, which was never reported as saved, is dropped at the next start.
+  When the radio finishes an old save late, it reads the codeplug again and asks for your edit once more: that save
+  shows the same message. Rare cases remain when flash cut off mid-write reads differently at later starts: one on any
+  radio ([settings-store.md](../spec/settings-store.md) 4) and one on a radio with NAND flash
+  ([nand-sectors.md](../spec/nand-sectors.md) 7). Host-tested; untested on a radio.
 
 ## v0.14.0, December 13, 2026
 

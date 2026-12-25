@@ -6,6 +6,8 @@
 #include <string.h>
 #include "sim_flash.h"
 
+#define PAGE	256u
+
 uint8_t *sim_flash_data;
 static uint32_t *erase_count;
 static uint32_t budget;		// units left before the cut, 0 = not armed
@@ -17,6 +19,10 @@ static bool faulted;
 static uint32_t units, violations, reads;
 static uint32_t bad_addr, bad_len;
 static uint32_t unread_addr, unread_len;
+static uint8_t *weak, *weak_old, *weak_new;	// per byte: the bits an interrupted call left weak, and what they were on
+						// their way from and to. NULL until the first SIM_WEAK
+static sim_draw_t draw;
+static uint32_t noise = 1;
 
 static bool sim_init(void) { return true; }
 
@@ -49,7 +55,7 @@ static bool fault_now(bool reading)
 		return false;
 	}
 	faulted = true;
-	cut = fault == SIM_CUT;
+	cut = fault == SIM_CUT || fault == SIM_WEAK;
 	return true;
 }
 
@@ -78,6 +84,59 @@ static bool sim_read(uint32_t addr, void *buf, uint32_t len)
 	return true;
 }
 
+static uint32_t rnd(void)
+{
+	noise ^= noise << 13;
+	noise ^= noise >> 17;
+	noise ^= noise << 5;
+	return noise;
+}
+
+static void program(uint32_t addr, uint8_t v)
+{
+	violations += (v & ~sim_flash_data[addr]) != 0;
+	sim_flash_data[addr] &= v;
+	if (weak != NULL) {
+		weak[addr] &= v;	// a bit programmed to the end is sure again
+	}
+}
+
+// What the weak bits read as until the next power on
+static void redraw(void)
+{
+	for (uint32_t i = 0; weak != NULL && i < sim_flash.size; i++) {
+		if (weak[i] != 0) {
+			uint8_t v = draw == SIM_READ_OLD ? weak_old[i] : draw == SIM_READ_NEW ? weak_new[i] : (uint8_t)(rnd() >> 11);
+			sim_flash_data[i] = (uint8_t)((sim_flash_data[i] & ~weak[i]) | (v & weak[i]));
+		}
+	}
+}
+
+static void weaken(uint32_t addr, uint8_t to, uint8_t bits)
+{
+	weak_old[addr] = sim_flash_data[addr];
+	weak_new[addr] = to;
+	weak[addr] |= bits;
+}
+
+void sim_flash_draw(sim_draw_t d, uint32_t seed)
+{
+	draw = d;
+	noise = seed * 2654435761u | 1u;
+	if (weak == NULL) {
+		weak = calloc(sim_flash.size, 1);
+		weak_old = calloc(sim_flash.size, 1);
+		weak_new = calloc(sim_flash.size, 1);
+	}
+}
+
+void sim_flash_sure(void)
+{
+	if (weak != NULL) {
+		memset(weak, 0, sim_flash.size);
+	}
+}
+
 static bool sim_write(uint32_t addr, const void *buf, uint32_t len)
 {
 	const uint8_t *p = buf;
@@ -88,8 +147,25 @@ static bool sim_write(uint32_t addr, const void *buf, uint32_t len)
 		return false;
 	}
 	if (fault_now(false)) {
+		if (fault == SIM_WEAK) {
+			// Any bit of the write may be weak. Half the time only those of one page, with the ones before complete
+			// and the ones after untouched
+			uint32_t pages = (addr % PAGE + len + PAGE - 1u) / PAGE, at = rnd() % (2u * pages);
+			for (uint32_t i = 0; i < len; i++) {
+				uint32_t page = (addr % PAGE + i) / PAGE;
+				if (at < pages && page < at) {
+					program(addr + i, p[i]);
+				} else if (at >= pages || page == at) {
+					weaken(addr + i, sim_flash_data[addr + i] & p[i], sim_flash_data[addr + i] & (uint8_t)~p[i]);
+				}
+			}
+			return false;
+		}
 		for (uint32_t i = 0; i < len / 2; i++) {
-			sim_flash_data[addr + i] &= p[i];
+			program(addr + i, p[i]);
+		}
+		if (len == 1) {
+			program(addr, p[0] | 0x0F);
 		}
 		return fault == SIM_SILENT;
 	}
@@ -97,10 +173,7 @@ static bool sim_write(uint32_t addr, const void *buf, uint32_t len)
 		if (!spend()) {
 			return false;
 		}
-		if ((p[i] & ~sim_flash_data[addr + i]) != 0) {
-			violations++;
-		}
-		sim_flash_data[addr + i] &= p[i];
+		program(addr + i, p[i]);
 	}
 	return true;
 }
@@ -112,6 +185,12 @@ static bool sim_erase(uint32_t addr)
 		return false;
 	}
 	if (fault_now(false)) {
+		if (fault == SIM_WEAK) {
+			for (uint32_t i = 0; i < SIM_FLASH_SECTOR; i++) {
+				weaken(base + i, 0xFF, 0xFF);
+			}
+			return false;
+		}
 		if (torn_erase != NULL) {
 			torn_erase(&sim_flash_data[base]);
 		} else {
@@ -135,6 +214,9 @@ static bool sim_erase(uint32_t addr)
 		return false;
 	}
 	memset(&sim_flash_data[base], 0xFF, SIM_FLASH_SECTOR);
+	if (weak != NULL) {
+		memset(&weak[base], 0, SIM_FLASH_SECTOR);
+	}
 	erase_count[base / SIM_FLASH_SECTOR]++;
 	return true;
 }
@@ -152,8 +234,9 @@ void sim_flash_create(uint32_t size, const hal_flash_map_t *map)
 	memset(sim_flash_data, 0xFF, size);
 	sim_flash.size = size;
 	sim_flash.map = map;
-	armed = cut = false;
-	units = violations = 0;
+	armed = cut = cut_erase = false;
+	units = violations = reads = 0;
+	torn_erase = NULL;
 	bad_len = 0;
 	unread_len = 0;
 	sim_flash_fault(SIM_NO_FAULT, 0);
@@ -163,6 +246,10 @@ void sim_flash_free(void)
 {
 	free(sim_flash_data);
 	free(erase_count);
+	free(weak);
+	free(weak_old);
+	free(weak_new);
+	weak = weak_old = weak_new = NULL;
 	sim_flash_data = NULL;
 	erase_count = NULL;
 }
@@ -188,6 +275,7 @@ void sim_flash_power_on(void)
 {
 	cut = false;
 	armed = false;
+	redraw();
 }
 
 uint32_t sim_flash_units(void) { return units; }

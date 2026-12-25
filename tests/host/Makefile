@@ -2499,6 +2499,25 @@ TESTS   += settingsTest settingsPowerBytesTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
+# settingsTest's fault at every flash call of a save and of the repair after it (0-2, a kind of save each), and two
+# cuts that leave weak cells (3-5): only that, in programs of their own, as they are long
+JOURNAL_SWEEPS := journalSweep0Test journalSweep1Test journalSweep2Test journalSweep3Test journalSweep4Test journalSweep5Test
+TESTS   += $(JOURNAL_SWEEPS)
+$(JOURNAL_SWEEPS): journalSweep%Test: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -I. -Wno-unused-function -DCONFIG_RADIO_DETOUR=1 -DJOURNAL_SWEEP=$* -o $@ settingsTest.c $(STORE)
+
+# Two groups, so make -j runs the longest one next to the others
+run: run-journal-sweeps run-journal-sweep-two
+run-journal-sweeps: $(filter-out journalSweep2Test,$(JOURNAL_SWEEPS))
+	$(call summary,journalSweep0Test)
+	$(call summary,journalSweep1Test)
+	$(call summary,journalSweep3Test)
+	$(call summary,journalSweep4Test)
+	$(call summary,journalSweep5Test)
+run-journal-sweep-two: journalSweep2Test
+	$(call summary,journalSweep2Test)
+.PHONY: run-journal-sweeps run-journal-sweep-two
+
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ settingsTest.c $(STORE)
@@ -2614,6 +2633,16 @@ TESTS   += nandSectorsTest
 nandSectorsTest: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
                  $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
+
+# Two cuts that leave weak pages, a kind of save each. Not in TESTS: the layer doesn't pass them yet
+# (docs/spec/nand-sectors.md 7). make nand-weak runs them all, about a minute on 8 cores
+NAND_WEAKS := nandWeak0Test nandWeak1Test nandWeak2Test nandWeak3Test
+$(NAND_WEAKS): nandWeak%Test: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
+                              $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
+	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -Wshadow -Wno-unused-function -DNAND_WEAK=$* -o $@ nandSectorsTest.c $(NSECT)
+.PHONY: nand-weak
+nand-weak: $(NAND_WEAKS)
+	@for t in $(NAND_WEAKS); do for p in 0 1 2 3 4 5; do echo $$t $$p; done; done | xargs -P 8 -L 1 sh -c './$$0 $$1'
 
 # The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
 # writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)

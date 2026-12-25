@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # NOR-like sectors over NAND
 
@@ -114,6 +115,16 @@ spare area and its data matches the CRCs. A block is erased only when nothing cu
 | A block erase | That block held nothing current; whatever is left of it is older than its copies |
 | The mount's clean-up | Same as above: it only erases blocks without current records and writes records |
 
+**Known gap: a page that reads differently at each start.** The table holds when a cut page reads the same from then on.
+A page whose program was cut may instead read whole at one start and fail its ECC or CRC at a later one. The mount takes
+a record that reads whole as current and doesn't program it again, so:
+
+- The sector can go back to its old content at a later start, after other saves.
+- When the old record was the last current one in its block, the mount erases that block. If the new record then fails,
+  both copies are gone.
+
+`make -C tests/host nand-weak` shows it. Those tests don't pass yet, so they aren't part of the host tests.
+
 ## 8. Cost
 
 | Item | Size |
@@ -130,4 +141,5 @@ spare area and its data matches the CRCs. A block is erased only when nothing cu
 | Test | What |
 |---|---|
 | `tests/host/nandSectorsTest.c` | On a simulated NAND (one program per page, in order; programs only clear bits; internal data move; factory bad blocks; worn blocks; a page that reads back wrong): writes, erases, the NOR rules, remounts; thousands of rewrites with garbage collection and wear leveling (every block erased a similar number of times); a full device; foreign data (a block whose first page, last page or whole content someone else wrote, of three kinds, alone or among our blocks: the mount refuses and the chip is unchanged byte for byte; our blocks with a foreign-looking page; a torn first page; foreign data the mount missed found before the erase; a first page the chip fails to program, then a power cut); a power cut at every operation of a sector write, a small write, an erase, and the same with garbage collection, under two random histories, each in three ways (a half-programmed page ECC can't read, a page whose spare area made it but not all its data, a page left blank) and a torn erase. After each cut: every sector old or new, never mixed, others unchanged, a torn page dealt with once, and more writes and a remount still consistent. Then the open-firmware CPS on top (`core/cps`, `core/codeplug`) through `replace`: a whole codeplug written twice (the second time every byte changes, so every sector needs 0 to 1 bits), read back before and after a power cycle, the protected areas refused, the page programs per sector counted against the journaled path, a power cut at every operation of a CPS sector commit (six sectors, three tear kinds, with garbage collection running) with the sector old or new and everything else unchanged each time, and a channel written by the CPS showing up in `core/codeplug` after the session closes. Then `core/storage` and `core/settings` on top: saves loaded after reboots, the ring and garbage collection, a journaled sector rewrite, a cut at every operation of a save |
+| `make -C tests/host nand-weak` | Two power cuts that leave pages reading differently at each start (fixed seeds): `nandWeak0Test` a small edit, `nandWeak1Test` a sector replace, `nandWeak2Test` an edit across two sectors, `nandWeak3Test` the layer alone in a nearly full region. Not in the host tests: they show the known gap in section 7 |
 | `tests/host/spiNandTest.c` | The SPI NAND driver's write side at the bus |

@@ -30,6 +30,8 @@ void storage_quick_unlock(void);
 bool storage_init(void);
 // Flash usable and the region ours: writes allowed
 bool storage_ready(void);
+// An earlier save isn't finished: the sectors it covers may hold anything, and saves are refused until it is
+bool storage_pending(void);
 
 // --- Foreign region guard (docs/spec/settings-store.md 5) ---
 // A flash that held another firmware may have its own data where our settings ring and journal go. When the region
@@ -73,12 +75,14 @@ storage_slot_t storage_slot_check(const uint8_t slot[STORAGE_SLOT_SIZE]);
 
 // Rewrite the erase unit at addr (aligned) with data (STORAGE_SECTOR bytes), through the journal. Skipped when the
 // flash already holds exactly that. False, with nothing written, while an earlier save that failed can't be finished:
-// each call tries to finish it first (docs/spec/settings-store.md 4). Also false when finishing it changed the sector to
-// anything but data, as data may be made from its old content: read it again and retry. Both hold for storage_write too
+// each call tries to finish it first (docs/spec/settings-store.md 4). Also false when finishing it rewrote the sector
+// and it doesn't hold data now, as data may be made from its old content: read it again and retry. Both hold for
+// storage_write too, for every sector the range touches
 bool storage_sector_write(uint32_t addr, const uint8_t *data);
 
 // Write any range: each sector it touches is read into the shared buffer, merged and rewritten as above. False if
-// the shared buffer is taken (a CPS write in progress) or the flash fails. buf NULL erases the range (all 0xFF)
+// the shared buffer is taken (a CPS write in progress) or the flash fails. buf NULL erases the range (all 0xFF),
+// and len 0 writes nothing but tries to finish an earlier save (storage_pending)
 bool storage_write(uint32_t addr, const void *buf, uint32_t len);
 // Finish writes the flash keeps pending (hal_flash_t.sync); true when there was nothing to finish
 bool storage_sync(void);
