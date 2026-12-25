@@ -40,7 +40,7 @@ what each level is for and where a new test goes.
 | `stubs/` | Stand-ins for services a test doesn't exercise |
 
 The Makefile groups the tests into `run-*` targets (`run-core`, `run-ui`, `run-call`, `run-mmdvm`, `run-settings`,
-`run-cps`, ...); `make -C tests/host` runs them all. Each test compiles the firmware's own sources with the host
+`run-cps`, ...); `make -C tests/host` runs them all, and `-jN` runs them [in parallel](#running-the-tests-in-parallel). Each test compiles the firmware's own sources with the host
 compiler, so a test exercises the code that ships. Test vectors come from the standards or are recorded from real
 radios and the stock codec, never from other firmware.
 
@@ -56,6 +56,32 @@ every `boards/*/tests/host.mk`; a fragment names its own files through `HERE := 
 in its prerequisites, and its recipes use `$<` and `$^`, since `HERE` changes with the next fragment. The binaries are built in `tests/host/` like the rest.
 The firmware build only compiles the `*.c` directly in a board's directory, so these never reach an image. A driver
 or platform test stays in `tests/host/`, named by what it tests, even when one radio needed it first.
+
+### Running the tests in parallel
+
+`make -C tests/host -j8` runs up to 8 compiles and `run-*` targets at once. It is make's own parallel mode, so the
+result is make's:
+
+| Expected | How |
+|---|---|
+| The same tests run as without `-j` | The recipes are the same. `check-run` fails when a test in `TESTS` is in no recipe |
+| A failing test fails the run | Its target fails, make starts nothing new, waits for the targets that are running and ends with an error. Without `-j` it stops at once. `-k` runs everything else too, as without `-j` |
+| The next run works, also after a failure or Ctrl-C | The `run-*` targets are phony, so each one runs every time. Only finished binaries are kept: make deletes a target it was building when interrupted, and a compiler that fails leaves none |
+
+Rules for a recipe, since targets run side by side and in any order:
+
+- Only one target writes a given file. A test that reads another's file, or writes the same one, goes after it in the
+  same recipe, which make runs line by line (`gfxTest` and `gfxTestZh`, a test and the `tshark` check of its pcap).
+- A port or a temporary directory is unique to the process (`snmp_peer_check.sh`, Python's `tempfile`).
+- A test with real-time limits allows for a busy machine. The one that can't, `stubtool_frame_check.py`, is a
+  second step of `run`: the `run-*` targets run in a make of their own first, so nothing runs beside it. By itself:
+  `make -C tests/host run-stubtool-frame`.
+- A new target goes above the Makefile's last `endif`. `run_order_check.py` fails when one is below it. It also checks
+  what runs with `-j`, in which order, and the status, after a failure and with `-k`, without running a test.
+- A test that takes 30 seconds or more gets a target of its own.
+
+GNU make 4 prints each target's output in one piece when the target ends (`--output-sync=target`, set in the Makefile).
+The make 3.81 of macOS can't, so there the output of targets that run together is mixed; the result is the same.
 
 ## The UI simulator and the gallery
 

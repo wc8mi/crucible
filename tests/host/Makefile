@@ -6,6 +6,7 @@
 ## Host unit tests for the hardware independent parts of the firmware
 ##
 ##   make -C tests/host
+##   make -C tests/host -j8            the same, 8 compiles and run-* targets at once (docs/dev/testing.md)
 ##   make -C tests/host COVERAGE=1     instrumented for line coverage (tools/coverage.sh makes the report)
 ##   make -C tests/host SANITIZE=1     under AddressSanitizer and UndefinedBehaviorSanitizer (any report fails the test)
 
@@ -42,7 +43,31 @@ TSHARK  ?= $(firstword $(wildcard /Applications/Wireshark*.app/Contents/MacOS/ts
 TESTS   := digitalAgcTest dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
            ipGatewayTest ipGatewayTest16 ipGatewayTestShared ipGatewayTestAir440 spkAuxTest spkAuxTestMux
 
+# make -jN runs the targets in any order and side by side. So a file that a run-* target writes belongs to that target
+# alone, and a test that reads another's file is run after it in the same recipe.
 all: run
+
+# With -j, print what a target wrote in one piece when it ends, where make can (GNU make 4; not macOS's 3.81)
+ifneq ($(filter output-sync,$(.FEATURES)),)
+MAKEFLAGS += --output-sync=target
+endif
+
+# stub/stubtool.py's frame body read: a slow link completes, a stalled one fails within the inactivity time. It has
+# real-time limits, so nothing may run beside it.
+.PHONY: all run clean run-suites run-stubtool-frame
+run-stubtool-frame:
+	python3 stubtool_frame_check.py
+
+# all and run are two steps, one after the other also with -j: every run-* target in a make of its own, which has the
+# jobs, then the check above. Steps of a make, not of a recipe, so -k takes the second one also when the first failed.
+GOALS := $(filter-out run-stubtool-frame,$(or $(MAKECMDGOALS),all))
+ifneq ($(if $(HOST_SUITES),,$(filter all run,$(GOALS))),)
+.NOTPARALLEL:
+$(GOALS): run-suites run-stubtool-frame
+run-suites:
+	$(MAKE) $(addprefix -f ,$(MAKEFILE_LIST)) HOST_SUITES=1 $(GOALS)
+else
+# Everything from here to the end of the file is the make of the first step, and of any other goal
 
 # A board can size each CDC FIFO independently in serial and network builds.
 run: run-usb-cdc-config
@@ -450,7 +475,10 @@ run: run-maidenhead
 run-maidenhead: maidenheadTest
 	./maidenheadTest
 
-run: $(TESTS)
+# The tests above, in groups that make -j runs side by side
+run: run-dmr run-mbe run-air run-ysf-dstar-m17 run-p25 run-share-ip
+.PHONY: run-dmr run-mbe run-air run-ysf-dstar-m17 run-p25 run-share-ip
+run-dmr: $(TESTS)
 	./spkAuxTest
 	./spkAuxTestMux
 	./dmrFecTest
@@ -466,12 +494,14 @@ run: $(TESTS)
 	./airQueueTest
 	$(call summary,fecTest)
 	./airFramerTest
+run-mbe: $(TESTS)
 	./p25Test
 	./fxpTest
 	$(call summary,mbeTest)
 	$(call summary,imbeEncTest)
 	$(call summary,mbe2400Test)
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
+run-air: $(TESTS)
 	$(call summary,airSoftmodemTest)
 	$(call summary,airSoftmodemTxTest)
 	$(call summary,airTapTest)
@@ -479,6 +509,7 @@ run: $(TESTS)
 	$(call summary,nxdnTest)
 	$(call summary,nxdnEngineTest)
 	$(call summary,nxdnEngineTestNxdnRx)
+run-ysf-dstar-m17: $(TESTS)
 	$(call summary,ysfTest)
 	$(call summary,dstarTest)
 	$(call summary,dstarEngineTest)
@@ -491,6 +522,7 @@ run: $(TESTS)
 	$(call summary,m17VoiceAgc2Test)
 	$(call summary,m17VoiceAgc2NoDeessTest)
 	$(call summary,codec2RefTest)
+run-p25: $(TESTS)
 	./p25TrunkTest
 	./p25p2Test
 	./imbeVoiceTest
@@ -509,6 +541,7 @@ run: $(TESTS)
 	./sharedCodeTest
 	./sharedCodeTestNoMbe
 	./hrc6000AirTest
+run-share-ip: $(TESTS)
 	./radioKeysTest
 	./zoneShareTest
 	./zoneShareModesTest
@@ -1443,8 +1476,12 @@ theme-preview: uiSim
 ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
+# UI_LONG: each takes 30 s or more, so each is a target of its own for make -j, the longest first
+UI_LONG := run-ui-layout run-ui-voice run-uiFlowTestSatellite run-uiFlowTestNoSignalMeter run-uiFlowTest run-uiFlowTestNoPowerMenu \
+           run-uiFlowTestMdc run-uiFlowTestPlainHome run-uiFlowTestP25NoAgc run-uiFlowTestNoCallerLookup run-uiFlowTestNoColor
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestVoiceMono uiFlowTestSatellite uiFlowTestSatelliteQw uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome homeKeysTest uiSim beepReel
+run-ui: $(UI_LONG) run-ui-short
+run-ui-short: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTestSatelliteQw uiFlowTestTsq homeKeysTest uiSim beepReel
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -1452,26 +1489,37 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters 
 	./i18nTestNoLang
 	./i18nTestLetters
 	./i18nTestDefault
-	./uiFlowTest
-	./uiFlowTestNoCallerLookup
-	./uiFlowTestP25NoAgc
-	./uiFlowTestNoColor
-	./uiFlowTestMdc
+	./homeKeysTest
+	./uiFlowTestSatelliteQw --qw-sat
+	./uiFlowTestTsq
+	./uiSim --theme-check
+	./beepReel --out out/beep-reel --no-frames > /dev/null	# checks every beep has a scene and the scenes still run
+run-ui-voice: uiFlowTestVoice uiFlowTestVoiceMono
 	@# with the English pack's hashes, the top-level menu categories (voice-prompts.md 10.2)
 	@if command -v python3 > /dev/null; then python3 $(ROOT)/tools/voice_pack.py tr-fixture out/voice-tr-all.txt ALL && \
 		./uiFlowTestVoice out/voice-tr-all.txt && ./uiFlowTestVoiceMono --voice-only out/voice-tr-all.txt; \
 	else ./uiFlowTestVoice && ./uiFlowTestVoiceMono --voice-only; echo "# menu sentences: skipped (no python3)"; fi
-	./uiFlowTestNoPowerMenu
-	./uiFlowTestNoSignalMeter
-	./uiFlowTestPlainHome
-	./homeKeysTest
-	./uiFlowTestSatellite
-	./uiFlowTestSatelliteQw --qw-sat
-	./uiFlowTestTsq
+run-ui-layout: uiSim
 	./uiSim --layout
-	./uiSim --theme-check
-	./beepReel --out out/beep-reel --no-frames > /dev/null	# checks every beep has a scene and the scenes still run
-.PHONY: run-ui ui-gallery ui-sheets theme-preview
+run-uiFlowTest: uiFlowTest
+	./uiFlowTest
+run-uiFlowTestNoCallerLookup: uiFlowTestNoCallerLookup
+	./uiFlowTestNoCallerLookup
+run-uiFlowTestP25NoAgc: uiFlowTestP25NoAgc
+	./uiFlowTestP25NoAgc
+run-uiFlowTestNoColor: uiFlowTestNoColor
+	./uiFlowTestNoColor
+run-uiFlowTestMdc: uiFlowTestMdc
+	./uiFlowTestMdc
+run-uiFlowTestNoPowerMenu: uiFlowTestNoPowerMenu
+	./uiFlowTestNoPowerMenu
+run-uiFlowTestNoSignalMeter: uiFlowTestNoSignalMeter
+	./uiFlowTestNoSignalMeter
+run-uiFlowTestPlainHome: uiFlowTestPlainHome
+	./uiFlowTestPlainHome
+run-uiFlowTestSatellite: uiFlowTestSatellite
+	./uiFlowTestSatellite
+.PHONY: run-ui $(UI_LONG) run-ui-short ui-gallery ui-sheets theme-preview
 
 # AMBE+2 3600x2450 air frame FEC and interleaving (core/dmr/ambe), with vectors from the stock DM-1701 codec's FEC
 # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)
@@ -2148,11 +2196,6 @@ run-f4stub: f4stubTest f4stubSim
 	python3 f4stub_wire_check.py ./f4stubSim
 .PHONY: run-f4stub
 
-# stub/stubtool.py's frame body read: a slow link completes, a stalled one fails within the inactivity time
-run: run-stubtool-frame
-run-stubtool-frame:
-	python3 stubtool_frame_check.py
-.PHONY: run-stubtool-frame
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
 GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
 GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
@@ -3223,3 +3266,13 @@ run: run-dtmf-tx-spectrum
 run-dtmf-tx-spectrum: dtmfTxSpectrumTest
 	./dtmfTxSpectrumTest
 .PHONY: run-dtmf-tx-spectrum
+
+# With -j, -k and a failing test: what runs, in which order, and the next run. On this Makefile, with no test run
+run: run-order
+# by another name, since make runs a line with $(MAKE) also with -n
+ORDER_MAKE := $(MAKE)
+run-order:
+	python3 run_order_check.py $(ORDER_MAKE)
+.PHONY: run-order
+
+endif	# the last line: a target after it would be in both steps
