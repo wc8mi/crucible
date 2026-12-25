@@ -787,6 +787,9 @@ radioCoreTestAprsDmr: $(RCAPRSD) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
                       $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS_AFSK=0 -o $@ $(RCAPRSD) -lm $(CRC16)
 
+# radioCoreTest.c includes the SCT3258 key/listen rules, in every build of it
+$(filter radioCore%,$(TESTS)) radioMonitorScenarioTest: $(ROOT)/drivers/modem/sct/sct_key_listen.h
+
 # The everyday features (scan, beeps, battery, TOT warning, BCL, roger beep, 1750 Hz burst, VOX, battery saving)
 TESTS   += quickwatchTest
 quickwatchTest: quickwatchTest.c $(CORE)/radio/quickwatch.c $(CORE)/radio/quickwatch.h
@@ -1702,7 +1705,7 @@ CALL    := dmrCallTest.c sim/dmr_sim_modem.c $(CORE)/dmr/call/dmr_call.c $(RXSEE
            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/ambe/ambeFec.c
 TESTS   += dmrCallTest
 
-dmrCallTest: $(CALL) $(wildcard $(CORE)/dmr/call/*.h sim/*.h)
+dmrCallTest: $(CALL) $(wildcard $(CORE)/dmr/call/*.h sim/*.h) $(ROOT)/drivers/modem/sct/sct_key_listen.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DHAS_SFR -DDMR_RX_TRACE=0 -o $@ $(CALL) $(CRC16)
 
 run: run-call
