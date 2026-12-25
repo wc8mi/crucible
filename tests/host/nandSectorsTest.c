@@ -672,13 +672,14 @@ static void test_foreign(void)
 	CHECK(rewrite_both(0, 1));
 	uint16_t late = (uint16_t)((ns.open + 3u) % 8u);
 	foreign_page(late * 16u, 0);
+	uint32_t erased = nand.erases[late];	// by the session's first save, when the block was still blank
 	uint8_t keep[RAW];
 	memcpy(keep, nand.data[late * 16u], RAW);
 	for (uint32_t i = 0; i < 200; i++) {
 		CHECK(rewrite_both(rnd() % 12, i + 900));
 	}
 	nand_sectors_get_stats(&ns, &st);
-	CHECK(st.foreign == 1 && st.foreign_block == late && nand.erases[late] == 0);
+	CHECK(st.foreign == 1 && st.foreign_block == late && nand.erases[late] == erased);
 	CHECK(memcmp(keep, nand.data[late * 16u], RAW) == 0 && matches_model());
 	CHECK(nand.violations == 0);
 

@@ -62,6 +62,10 @@ static uint32_t ops, cut_at, cuts, programs, erases, violations;
 static bool stuck;		// the chip takes no program and no erase, without a failure of its own
 static bool off, worn_program[MAX_BLOCKS], worn_erase[MAX_BLOCKS];
 static uint32_t bad_marks;
+// A fault without a power cut, from program number fault_at on: the next fault_pages pages (with fault_half only second
+// halves of a record) read back wrong now and may read right at a later start, or the next fault_blocks blocks wear out
+static uint32_t fault_at, fault_pages, fault_blocks;
+static bool fault_half;
 static bool saving, tight;	// tight: a run at the known limit (last_block, last_seal)
 static uint32_t last_opened;	// how often a save opened the last free block
 
@@ -191,6 +195,18 @@ static nand_result_t sim_program(void *ctx, uint32_t page, uint32_t src, const n
 	if (torn) {
 		memcpy(weaken(page)->will, buf, RAW);
 		return NAND_ERROR;
+	}
+	if (fault_pages != 0 && programs >= fault_at && !(fault_half && page % 2 == 0)) {
+		fault_pages--;
+		memcpy(weaken(page)->will, buf, RAW);
+		memcpy(nand.data[page], buf, RAW);
+		nand.data[page][PAGE / 2] ^= 0x10;
+		nand.data[page][PAGE + 8u] ^= 0x10;	// in the tag, for a page without data
+		return NAND_OK;
+	}
+	if (fault_blocks != 0 && programs >= fault_at && !worn_program[b]) {
+		fault_blocks--;
+		worn_program[b] = true;
 	}
 	if (worn_program[b]) {
 		memset(nand.data[page], 0x0F, 700);
@@ -1143,6 +1159,138 @@ static void no_free_block(const region_t *g, uint32_t seed)
 	printf("  no free block, %s: %u starts not settled, old or new read, no save\n", g->name, (unsigned)unsettled);
 }
 
+// --- A page or a block that fails without a power cut ---
+
+typedef struct { uint32_t pages, blocks; bool half; } fault_t;
+
+static void arm(const fault_t *f, uint32_t at)
+{
+	fault_at = programs + 1u + at;
+	fault_pages = f->pages;
+	fault_blocks = f->blocks;
+	fault_half = f->half;
+}
+
+// Did the faults leave too few blocks? None is free, or only the last one, which can hold the only finished copy of a
+// sector whose newest record is a cut one: it isn't erased then, all reads and saves are refused
+static bool worn_out(const fault_t *f)
+{
+	nand_sectors_stats_t st;
+	layer->stats(&st);
+	return f->blocks != 0 && st.blocks_free <= 1;
+}
+
+// Later starts, with a save after the first that finishes: the region holds the old or the new content for good, and it
+// saves again. A start that met bad blocks in all its attempts stays open, reads old or new and retires them: the next
+// one finishes, unless they were the last ones
+static outcome_t goes_on(const step_t *steps, unsigned n, const fault_t *f)
+{
+	outcome_t o = GOOD;
+	bool sure = false;
+	for (unsigned k = 0; k < 6 && o == GOOD; k++) {
+		power_on((draw_t)(rnd() % DRAWS));
+		o = !start() ? NO_START : !follow(steps, sure ? 0 : n) ? (sure ? CHANGED : MIXED) : GOOD;
+		if (o == GOOD && !layer->settled()) {
+			CHECK(f->blocks != 0 && (k == 0 || worn_out(f)));
+			if (n != 0) {
+				memcpy(model, model_kept, sectors * SECTOR);
+			}
+		} else if (o == GOOD && !sure) {
+			sure = true;
+			step_t next = any_step();
+			o = save(&next) ? GOOD : NO_SAVE;
+		}
+	}
+	return o;
+}
+
+// One save, with the fault at each of its programs, its garbage collection's copies included. One or two failures: a
+// retry gets past them, and saves go on. Three or more: the save fails, the session reads the old content and saves
+// nothing more, and the next start settles it. The same faults then in the start step after a cut save
+static void faults(const region_t *g, op_t op, uint32_t seed, unsigned rounds, unsigned every)
+{
+	const fault_t all[] = {
+		{ 1, 0, false }, { 1, 0, true }, { 2, 0, true }, { 0, 1, false },	// a retry gets past these
+		{ 3, 0, false }, { 3, 0, true }, { 1000, 0, true }, { 0, 3, false },
+	};
+	char name[64];
+	step_t steps[2];
+	uint32_t n_ops, before, given_up = 0, passed = 0, start_passed = 0, start_open = 0, few = 0;
+	snprintf(name, sizeof(name), "%s, bad pages and blocks, %s", op_name[op], g->name);
+	tally_t t = { .name = name };
+	unsigned n = set_up(g, op, seed, steps, &n_ops);
+	before = programs;
+	CHECK(n == 0 || save(&steps[0]));
+	uint32_t n_programs = programs - before;
+	for (uint32_t i = 0; n != 0 && i < n_programs * 8u * rounds; i += every) {
+		const fault_t *f = &all[i % 8];
+		if (f->blocks > 1 && g->blocks < 32) {
+			continue;		// the small regions haven't that many blocks to lose
+		}
+		put_back();
+		violations = 0;
+		arm(f, i / 8 % n_programs);
+		bool ok = save(&steps[0]);
+		bool hit = fault_pages != f->pages || fault_blocks != f->blocks;
+		fault_pages = fault_blocks = 0;
+		outcome_t o = matches() ? GOOD : MIXED;
+		CHECK(ok || i % 8 >= 4);
+		CHECK(layer != &layer_tree || layer->settled() == ok);
+		for (unsigned k = 0; k < 12 && o == GOOD; k++) {
+			step_t next = any_step();
+			bool saved = save(&next);
+			o = saved != ok && layer == &layer_tree ? NO_SAVE : !matches() ? MIXED : GOOD;
+		}
+		given_up += !ok;
+		passed += ok && hit;
+		if (o == GOOD) {
+			o = goes_on(steps, ok ? 0 : n, f);
+		}
+		if (o == NO_SAVE && worn_out(f)) {
+			few++;		// the last free blocks went bad (nand-sectors.md 7, known limits): all content reads
+			o = GOOD;
+		}
+		count(&t, o == GOOD && violations != 0 ? WRONG_ORDER : o);
+		memset(worn_program, 0, sizeof(worn_program));
+
+		// In the start step
+		put_back();
+		violations = 0;
+		cut_at = ops + 1u + rnd() % n_ops;
+		save(&steps[0]);
+		power_on((draw_t)(rnd() % DRAWS));
+		arm(f, rnd() % 8u);
+		o = !start() ? NO_START : !follow(steps, n) ? MIXED : GOOD;
+		hit = fault_pages != f->pages || fault_blocks != f->blocks;
+		fault_pages = fault_blocks = 0;
+		CHECK(i % 8 >= 3 || layer->settled());	// a bad block can take the last free one: the next start then
+		if (layer->settled()) {
+			start_passed += hit;
+			step_t next = any_step();
+			o = o != GOOD ? o : save(&next) ? goes_on(steps, 0, f) : NO_SAVE;
+		} else {
+			start_open++;
+			step_t next = any_step();
+			CHECK(!save(&next));
+			memcpy(model, model_kept, sectors * SECTOR);
+			o = o != GOOD ? o : goes_on(steps, n, f);
+		}
+		if (o == NO_SAVE && worn_out(f)) {
+			few++;		// the last free blocks went bad (nand-sectors.md 7, known limits): all content reads
+			o = GOOD;
+		}
+		count(&t, o == GOOD && violations != 0 ? WRONG_ORDER : o);
+		memset(worn_program, 0, sizeof(worn_program));
+	}
+	report(&t, "6 starts");
+	printf("    a retry got past %u faults in a save and %u in a start; %u saves and %u starts were given up\n",
+	       (unsigned)passed, (unsigned)start_passed, (unsigned)given_up, (unsigned)start_open);
+	if (few != 0) {
+		printf("    %u runs ended with a refused save, all data readable: the bad blocks were the last free ones\n",
+		       (unsigned)few);
+	}
+}
+
 // --- A start with nothing to do ---
 
 static void quiet_start(const region_t *g, uint32_t seed)
@@ -1261,6 +1409,20 @@ int main(int argc, char **argv)
 		no_free_block(&small, 14300);
 		no_free_block(&spare3, 14400);
 		no_free_block(&radio, 14500);
+	}
+	const op_t fault_ops[] = { OP_EDIT, OP_REPLACE, OP_ERASE, OP_GC, OP_LEVEL };
+	for (unsigned i = 0; i < 5; i++) {	// collection and leveling have many more operations
+		const char *name = i < 3 ? "faults1" : i == 3 ? "faults2" : "faults3";
+		if (all || strncmp(part, name, strlen(part)) == 0) {
+			unsigned rounds = scale == 0 ? (i < 3 ? 3 : 1) : (i < 3 ? 60 : 2) * scale;
+			unsigned every = scale == 0 && i >= 3 ? 9 : 1;
+			faults(&small, fault_ops[i], 15000 + i, rounds, every);
+			faults(&spare3, fault_ops[i], 15100 + i, rounds, every);
+			if (i < 3 || (i == 3 && scale != 0)) {
+				faults(&radio, fault_ops[i], 15200 + i, i == 3 ? 1 : scale == 0 ? 1 : 12 * scale,
+				       i == 3 ? 5 : 1);
+			}
+		}
 	}
 	if (all || strcmp(part, "quiet") == 0) {
 		quiet_start(&small, 12000);

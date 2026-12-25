@@ -38,7 +38,7 @@ marks. Firmware from before the start step skips them, as it skips every sector 
 
 | Mark | Sector | Meaning |
 |---|---|---|
-| START | 0xFFFE | First page of a block the start step fills. The data CRC field holds the first sequence number of the oldest start block this one replaces, or its own number |
+| START | 0xFFFE | First page of a block the start step fills. The data CRC field holds a sequence number: this block replaces every earlier block from that number on |
 | SEAL | 0xFFFD | The start step's copies are complete. There are two, because one that reads right may itself be the page a cut stopped |
 
 An earlier release wrote erase records of one page (the erased kind, half 0). They read as before and get their second
@@ -69,24 +69,35 @@ foreign data (section 4) to the next mount.
 | Torn records | For a torn record the start step didn't replace, the content the scan fell back to is written again (or an erase record), so the torn one is never the newest again. These writes collect garbage first like any write |
 | Next | Sequence numbers go on after the highest seen. Writes go on after the start step's seals, or in a fresh block |
 
-The mount erases no block because nothing current is in it. Such blocks, and those with nothing of ours, are erased when
-they are next used.
+The mount erases no block only because nothing current is in it. Such a block is erased when it is next used. The
+exception is a free block that shows no record of ours: its erase or its first page may have been cut, and at a later
+start it may show an old record with a sequence number that was given out again since. So before the first sequence
+number of a session, in the start step or else in the first save, every such block is erased. The start step erases the
+free ones among the blocks it gives up as well. A start after a session without saves writes and erases nothing.
 
 **The start step** runs when something was written since the last one. It opens one free block and writes, in order: a
-START mark, a new copy of each sector whose record may be unfinished (the new content if it reads whole now, else the
-old), the current records of the emptiest blocks if 2 or fewer blocks would be free otherwise and they fit, and two
-SEALs. A block that may hold the last finished record of a sector is not erased before the second seal. What may be
-unfinished is:
+START mark, the copies, the current records of the emptiest blocks if 2 or fewer blocks would be free otherwise and
+they fit, and two SEALs. A block that may hold the last finished record of a sector is not erased before the second
+seal.
 
-| Region | Listed |
-|---|---|
-| With a start block | Everything in the newest start block that shows a seal, if nothing was saved after it. Without one, the last record of the newest block that isn't a start block. If the newest start block shows both seals and nothing was written after it, nothing is listed and nothing is written |
-| Without one (an earlier release wrote it, or its start blocks have been collected) | The last record of every block. The step then costs up to one copy per block, once |
+One decision covers both what the step gives up and what it copies. It takes the newest block that isn't an unsealed
+start block, the **source**:
+
+| Source | Given up | Copied |
+|---|---|---|
+| A start block with both seals, nothing saved after it, no block after it | Nothing | Nothing is written |
+| A start block with one seal | It, all that its own mark replaces, and every later block | Every current record in those blocks |
+| Any other block | Every later block | Its last record, and every current record in those blocks |
+| No start block in the region (an earlier release wrote it, or its start blocks have been collected) | As above | The last record of every block as well. The step then costs up to one copy per block, once |
+
+A current record is the one the map has at this start: the new content if it reads whole now, else the old. Because the
+copies follow from the map and from the blocks given up, no block is given up with a record that wasn't copied.
 
 A start block without a seal is ignored by the next mount, which does the step again from the same records. With one
-seal it holds everything the start blocks it replaces do. A start block with both seals is finished: a later one neither
-copies nor replaces it, also if both show the same sequence number (a cut first page can hide its number from the start
-that gives it out again). The mark of a start block that was itself replaced no longer counts.
+seal it holds everything the blocks it replaces do. One seal counts only if every page before it reads whole: a cut
+erase can leave the seal and take copies. A block whose first page doesn't read and that shows no later save is taken
+for a start block whose mark was cut. A start block with both seals is finished: a later one neither copies nor
+replaces it. The mark of a start block that was itself replaced no longer counts.
 
 Before it opens a block, the step counts the copies. If they and the marks don't fit in one block, it writes no START
 mark and no seal and erases nothing. The count can only fail in a region without a start block. The step then lists
@@ -99,8 +110,9 @@ the newest block's last record alone, as in a region with a start block. In all 
 | Every block (no start block yet), 32 blocks of 64 pages, 2 of them free | At most 1 + 2 x 30 + 2 = 63 | 64 |
 
 When cuts in a row of starts have used up the free blocks, a start block that a later one replaced is given up first.
-Otherwise the newest block is, but only if the region holds the same content for each of its records without it. If no
-block can be found the region is still readable and saves are refused until the next start.
+Otherwise the newest block is, but only if the region holds the same content for each of its records without it. Both
+rest on what a cut page reads at this start, so a sector can be lost here (section 7, known limits). If no block can
+be found the region is still readable and saves are refused until the next start.
 
 ## 4. Foreign data
 
@@ -113,8 +125,8 @@ layout. The layer never erases it. Every block it hasn't proved its own is class
 | Ours | A valid record on page 0 or page 1 (the layer erases a block itself before programming page 0, so the whole block is ours; page 0 may be one of ours that read back wrong) | Mounted |
 | Foreign | Page 0 or the last page reads back without an ECC error, isn't erased throughout (data and spare area), and has no valid record | The mount fails; nothing touched |
 | Ours | Otherwise, a valid record on the last page | Mounted |
-| Torn | Page 0 or the last page is unreadable (ECC fails), the other unreadable or erased: what a power cut leaves of ours (a half-programmed page, a torn erase). Firmware that writes with the chip's ECC on leaves pages that read clean | Erased when it is next used |
-| Blank | Both pages erased throughout | Erased when it is next used |
+| Torn | Page 0 or the last page is unreadable (ECC fails), the other unreadable or erased: what a power cut leaves of ours (a half-programmed page, a torn erase). Firmware that writes with the chip's ECC on leaves pages that read clean | Erased before a session writes its first record (section 3) |
+| Blank | Both pages erased throughout | The same |
 
 The check runs again just before any block not known to be ours is erased, so a read error at the mount can't lose
 a block: one found foreign then is set aside (counted in the stats) and the layer goes on in the other blocks.
@@ -132,7 +144,12 @@ region that holds foreign data is the owner's decision, made outside the layer.
 | Replace | The whole sector takes new content of any bits (`nand_sectors_replace`): the same two pages as a write, without the NOR rule, and no erase record before it. One record, so a power cut leaves the old or the new sector. An old page that can't be read doesn't stop it. `hal_flash_t.replace` offers it to `core/storage`, which rewrites a codeplug sector with it instead of its journal (the journal, the erase and the program add up to 11 page programs) |
 | Erase | An erase record (two page programs), unless the sector is unwritten or erased already |
 
-A failed attempt goes again on the next pages, up to 3 times.
+A failed attempt goes again on the next pages, up to 3 times. When a save, or a garbage collection copy, fails in all of
+them, the session saves nothing more (section 7).
+
+The first save of a session may erase free blocks first (section 3), at most every free block of the region. The layer
+calls the board's `busy` between two erases, as in garbage collection, so tasks that don't use the NAND go on. In a
+region in use it is about one block a session. In a new one it is every block not used yet, one fewer each session.
 
 ## 6. Space, wear and bad blocks
 
@@ -174,21 +191,23 @@ one whose own write was cut may read whole once and fail later.
 **The promise to callers.** Once a start has finished its start step, every sector reads at all later starts what it
 read at that one, until it is written again. This holds as well for a sector whose write, erase or replace was cut
 before that start, and when several starts were cut before it. A caller that reads a record after a start can rely on
-it from then on. The exceptions are:
+it from then on, except in a region with almost no free block left (known limits). The exceptions are:
 
 | Case | What a caller sees |
 |---|---|
 | The start step couldn't finish: no free block, or the chip took no program in any attempt | `nand_sectors_mount` is true and every sector reads. A sector whose save was cut reads old or new, and may read the other way at a later start. Every write, replace and erase returns false in that session, also one that changes nothing, and no older copy is given up. `settled` is false. The next start tries again |
-| 3 or fewer good blocks beyond the data, with a cut at an erase after garbage collection used the last free block, or cuts in a row of starts | See the known limits |
+| 2 or fewer good blocks beyond the data, or few and small blocks (up to 10 of 8 or 16 pages), and many cuts | A sector can change or be lost although `settled` was true: the known limits |
 | A chip error that is not a power cut (a page that no longer reads) | Reads fail or give the record before it |
-| A save that returns false because no attempt read back right, without a power cut | The old content for the rest of the session. The page that read back wrong may read right at a later start, and the sector can then change |
+| A save, or a garbage collection copy, that fails in all its attempts without a power cut | The old content for the rest of the session, in which every later save returns false and `settled` is false. The next start step settles the sector to the old or the new content and saves work again. One bad page or block that a retry gets past changes nothing |
 | The mount fails (foreign data, unusable geometry) | Nothing reads |
 
 So a write, replace or erase that returns true stays, also when the content was there already.
 
-`hal_flash_t.settled` (`nand_sectors_settled`) tells a caller whether the start step finished. It is optional: a
-missing one, or false, means that a sector may still change by itself. It says nothing about the range that
-[nand_blocks](nand-blocks.md) keeps in the same chip, which has its own commit and does not follow this promise.
+`hal_flash_t.settled` (`nand_sectors_settled`) tells a caller whether the start step finished and no save has failed
+since. It can go from true to false within a session, and not back before the next start. At the known limit it can be
+true and a sector still change. It is optional: a missing one, or false, means that a sector may still change by
+itself. It says nothing about the range that [nand_blocks](nand-blocks.md) keeps in the same chip, which has its own
+commit and does not follow this promise.
 
 Several cuts can follow each other. Each one inside the start step can hold back one more block until a start finishes.
 
@@ -196,10 +215,10 @@ Every place that gives up an old copy:
 
 | Place | What proves the new copy complete | Known in this session because | The next start, if the power fails there |
 |---|---|---|---|
-| A save opens a free block and erases it | Every record that replaced something in it is finished | This session wrote and read back the later ones, and the start step sealed the earlier ones | Nothing current was in the block. A half-erased one holds only records with later replacements |
+| A save opens a free block and erases it, or erases one that shows no record | Every record that replaced something in it is finished | This session wrote and read back the later ones, and the start step sealed the earlier ones | Nothing current was in the block. A half-erased one holds only records with later replacements |
 | Garbage collection and wear leveling erase the block they emptied | Each copy | It was read back | The last copy is unfinished and written again. **With no other free block, see the known limits** |
 | The start step opens a block | The block holds no current record and no last finished one | The scan without the unfinished records | The step runs again from the same records |
-| A START mark replaces the start blocks before it | Their records are in the new block, or a later one of them holds them | The step counts them before it begins, and seals only when all are written and read back | Without a seal the mark counts for nothing |
+| A START mark replaces the blocks before it | Every current record in them is copied | The map names them and the step counts them before it begins. It seals only when all are written and read back | Without a seal the mark counts for nothing |
 | The second seal frees the blocks held for the step | The first seal, and so all copies before it | Both seals were written and read back | With one seal showing the step runs again. The blocks it needs in case that seal fails are held again |
 | A start block with both seals ends what is listed | The second seal was begun after the first had worked | It doesn't rest on this session: whatever the second seal reads as later, the first stays | The same |
 | A start block without a seal is ignored | No erase follows a step before its seals | Not needed: nothing is given up | The same |
@@ -208,18 +227,22 @@ Every place that gives up an old copy:
 | A torn record is set aside | The older record is used, and written again before a save | It is read whole | The same |
 | A failed block is retired | As for the erase it stands for: its current records are moved and read back first | The same | A cut bad-block mark: the block is tried again |
 | A block whose first page failed is erased | Only that page is in it | The page is the block's first | The same |
-| A save that fails without a cut | None: the old record stays current | The map moves only after the read-back | A page that read back wrong and reads right later counts as saved. That is a chip error, not a power cut |
+| A save that fails without a cut | None: the old record stays current, and nothing is saved or erased after it | The map moves only after the read-back | The start step settles it like a cut save |
 
 Known limits:
 
-- With one free block left, garbage collection has to copy into it. If the power fails while the emptied block is
-  erased, the start has no block for its step. A second and a third cut at certain points can then lose copied records.
-  The same can happen when cuts in a row of starts use up the last free blocks: a sealed start block is given up for one
-  whose own seal was cut and fails later. A seal written into the block of copies at the next start would not prove
-  more: after a start no page of an earlier block can be programmed safely (section 2), as a cut page may read blank.
-  A region has this limit when it has 3 or fewer good blocks beyond the data. A full region of 32 blocks of 64
-  pages gets there with 11 bad blocks. With 10, no save in 6,000 opened the last free block. With 12, saves are refused
-  and everything stays readable.
+- **Almost no free block, and many cuts.** When cuts in a row leave no free block, one has to be given up on the word of
+  a seal, and that seal can itself be the page a cut stopped. If it fails later, copied records are lost, also after
+  `settled` was true. A region of 32 blocks of 64 pages, full (608 sectors), gets there with 11 bad blocks, which leaves
+  2 good blocks beyond the data. In the tests, 2 of 1,000 lives of about 22 cuts each lost sectors there (4 sectors),
+  and none of 4,000 lives of 1 to 3 cuts. With 10 bad blocks or fewer no life lost any. With 12, saves are refused and
+  everything stays readable. Regions of 6 to 10 blocks of 8 or 16 pages, as in the tests, reach the limit sooner, also
+  with 4 good blocks beyond the data: 4 of 112,000 lives of about 26 cuts lost a sector, and
+  23 more after a save had opened the last free block.
+  Refusing instead would leave such a region without saves for good, far more often (147 of the 4,000 lives).
+- **The last free block can be needed.** After several blocks go bad at once in a full region, the last free one can hold
+  the only finished copy of a sector whose newest record is a cut one. It is not erased then: everything reads, and
+  saves are refused at every start.
 - With an earlier release's flash in a region whose blocks are too small for one copy each (section 3), only the newest
   block's last record is written again at the first start.
 - A block's first page that was cut, reads without an ECC error and has no valid spare area looks like foreign data
@@ -238,7 +261,7 @@ Known limits:
 | RAM, per sector | 2 bytes (the map) |
 | RAM, per block | 6 bytes (current pages, flags, first sequence number) |
 | RAM, fixed | About 244 bytes, 128 of them the read buffer. No page buffer: rewrites move pages inside the chip, reads go straight to the caller |
-| Mount | One spare-area read per programmed page, plus a 2 KB read for every page of current data, plus two full page reads for each block that isn't ours (the foreign-data check). After a session with writes, the spare areas a second time and the start step: START, two pages per listed record, two seals, and the erase of the block they go to unless it is erased. When few blocks are free the step collects garbage too, so it can fill that block |
+| Mount | One spare-area read per programmed page, plus a 2 KB read for every page of current data, plus two full page reads for each block that isn't ours (the foreign-data check). After a session with writes, the spare areas a second time and the start step: START, two pages per listed record, two seals, and the erase of the block they go to unless it is erased. The free blocks that show no record are erased first, 2 ms each as a rule and 7 ms at most on the chips in use: about one per session in a region in use, up to all free blocks in a new one. When few blocks are free the step collects garbage too, so it can fill that block |
 | A write | Two page programs and reads, plus a read of the old pages to work out the CRCs |
 | A replace | The same: two page programs (a CPS commit; a whole 1.06 MB codeplug takes 542 programs and 8 to 10 block erases) |
 
@@ -247,5 +270,6 @@ Known limits:
 | Test | What |
 |---|---|
 | `tests/host/nandSectorsTest.c` | On a simulated NAND (one program per page, in order; programs only clear bits; internal data move; factory bad blocks; worn blocks; a page that reads back wrong): writes, erases, the NOR rules, remounts; thousands of rewrites with garbage collection and wear leveling (every block erased a similar number of times); a full device; foreign data (a block whose first page, last page or whole content someone else wrote, of three kinds, alone or among our blocks: the mount refuses and the chip is unchanged byte for byte; our blocks with a foreign-looking page; a torn first page; foreign data the mount missed found before the erase; a first page the chip fails to program, then a power cut); a power cut at every operation of a sector write, a small write, an erase, and the same with garbage collection, under two random histories, each in three ways (a half-programmed page ECC can't read, a page whose spare area made it but not all its data, a page left blank) and a torn erase. After each cut: every sector old or new, never mixed, others unchanged, a torn page dealt with once, and more writes and a remount still consistent. Then the open-firmware CPS on top (`core/cps`, `core/codeplug`) through `replace`: a whole codeplug written twice (the second time every byte changes, so every sector needs 0 to 1 bits), read back before and after a power cycle, the protected areas refused, the page programs per sector counted against the journaled path, a power cut at every operation of a CPS sector commit (six sectors, three tear kinds, with garbage collection running) with the sector old or new and everything else unchanged each time, and a channel written by the CPS showing up in `core/codeplug` after the session closes. Then `core/storage` and `core/settings` on top: saves loaded after reboots, the ring and garbage collection, a journaled sector rewrite, a cut at every operation of a save |
-| `tests/host/nandPowerTest.c` | The fault model of section 7 on a simulated NAND: a cut at every point of a small edit, a sector replace, a two-sector edit, an erase record, garbage collection, wear leveling and the start after each, in regions with 5 and 3 spare blocks; random chains of 2 to 8 cuts, a full and a nearly full region of 32 blocks, two and three cuts aimed at the start step (the first at every operation of the saves right after a start and of those that collect garbage, the second at every operation of the next start, or one in several) in a full region with 3 spare blocks and with 1 or 2 of them gone bad, long lives with many cuts, blocks that go bad until saves stop, flash passed between this layer and the release before the start step (built from git), starts that write nothing, and the promise to callers: a write, replace, erase, garbage collection or wear leveling cut at each operation, then six clean starts and no save, also with a start between them in which the chip takes no program, and regions with no block left to write to; `settled` is checked at each. After each: several starts, every sector compared, more saves. A loss counts as the known limit of section 7 only if a save had opened the last free block, or a start erased a sealed start block with no other free and only cut seals after it. The host tests do a quick run; `make -C tests/host -j6 nand-power` does the complete sets |
+| `tests/host/nandPowerTest.c` | The fault model of section 7 on a simulated NAND: a cut at every point of a small edit, a sector replace, a two-sector edit, an erase record, garbage collection, wear leveling and the start after each, in regions with 5 and 3 spare blocks; random chains of 2 to 8 cuts, a full and a nearly full region of 32 blocks, two and three cuts aimed at the start step (the first at every operation of the saves right after a start and of those that collect garbage, the second at every operation of the next start, or one in several) in a full region with 3 spare blocks and with 1 or 2 of them gone bad, long lives with many cuts, blocks that go bad until saves stop, flash passed between this layer and the release before the start step (built from git), starts that write nothing, and the promise to callers: a write, replace, erase, garbage collection or wear leveling cut at each operation, then six clean starts and no save, also with a start between them in which the chip takes no program, and regions with no block left to write to; `settled` is checked at each. After each: several starts, every sector compared, more saves. Faults without a cut: one that a retry gets past, and a save or a copy that fails in all its attempts. A loss counts as the known limit of section 7 only if a save had opened the last free block, or a start erased a sealed start block with no other free and only cut seals after it. The host tests do a quick run; `make -C tests/host -j6 nand-power` does the complete sets |
+| `tests/host/nandLivesTest.c` | Whole lives of a region: 40 starts with about 26 cuts, in the start step or a save, where every page or block of an earlier cut is read anew at each start (old, new, half or unreadable). After each start every sector is compared; after a settled one it must stay that way, no save may be refused, and at the end the region must save. One fixed life for each cause of a loss an earlier form of the start step had. Another task that reads and saves in the pauses between the erases of a session's first save, with and without a cut. Regions from 6 to 32 blocks, new and long used, full, with bad blocks, with small pages for speed. The host tests do a quick run; `make -C tests/host nand-lives` does over 100,000 lives, and `NAND_LIVES_AT=<commit>` runs the layer of another commit |
 | `tests/host/spiNandTest.c` | The SPI NAND driver's write side at the bus |

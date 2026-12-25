@@ -1,0 +1,683 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 David Behnke
+// Whole lives of a NAND region under drivers/flash/nand_sectors: many starts, most of them cut, in the start step or in
+// a save. A page or block whose write or erase was cut is drawn again at EVERY later start, until its block is erased:
+// old, new, half programmed or unreadable. nandPowerTest cuts each place of an operation; this one finds what takes
+// several cuts in a row, with a page of an earlier cut changing its reading while a later start step is cut.
+//
+// After each start that isn't cut, every sector is compared: it holds what it held after the last settled start, or the
+// save that was cut since. After a settled start it stays that way. Three saves in four rounds are cut, a life ends with
+// three clean rounds, and then the region must take saves again.
+//
+// The layer is built with 64-byte pages (Makefile), so the radio's 32 blocks of 64 pages run in a reasonable time.
+//   nandLivesTest                                                   the quick set (tools/ci.sh)
+//   nandLivesTest lives <n> <seed> <blocks> <pages> <sectors> <bad> [life]    a new region, about 26 cuts in 40 starts
+//   nandLivesTest radio <n> <seed> <filled> <bad> <hard|mild>       32x64 with 608 sectors, used for a long time first
+// Life 7919 of a seed is life 0 of the next one: seeds next to each other share lives.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "flash/nand_sectors/nand_sectors.h"
+
+#define PAGE		NAND_SECTORS_PAGE
+#define SECTOR		NAND_SECTORS_SECTOR
+#define RAW		(PAGE + 64u)
+#define MAX_BLOCKS	32u
+#define MAX_PAGES	(32u * 64u)
+#define MAX_SECTORS	608u
+#define ERASED		0xFFFFFFFFu
+
+static int failures;
+#define CHECK(cond) do { \
+	if (!(cond)) { \
+		printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		failures++; \
+	} \
+} while (0)
+
+// --- The NAND ---
+
+typedef enum { SURE, CUT_PROGRAM, CUT_ERASE } weak_t;
+
+typedef struct {
+	uint8_t now[RAW];		// what this start reads
+	uint8_t was[RAW], will[RAW];	// what the cut write or erase found, and what it was writing
+	bool error, was_error;
+	uint8_t weak;
+} page_t;
+
+static page_t nand[MAX_PAGES], nand_kept[MAX_PAGES];
+static bool bad[MAX_BLOCKS], bad_kept[MAX_BLOCKS];
+static uint32_t blocks, pages, sectors;
+static bool off;			// the power is cut
+static long cut_in;			// operations before the cut, below 0: none
+static bool eager;			// the cut comes early at a seal, a first page or an erase
+static bool in_save, last_free_used;
+static uint32_t erases, cuts;
+static void (*on_busy)(void);
+
+static nand_sectors_t ns;
+static uint16_t map[MAX_SECTORS];
+static uint8_t live[MAX_BLOCKS], flags[MAX_BLOCKS];
+static uint32_t order[MAX_BLOCKS];
+
+static uint32_t rng;
+
+static uint32_t rnd(uint32_t n)
+{
+	rng ^= rng << 13;
+	rng ^= rng >> 17;
+	rng ^= rng << 5;
+	return rng % n;
+}
+
+// How a page that was cut reads at this start
+static void draw(page_t *p)
+{
+	uint32_t k;
+	if (p->weak == CUT_ERASE) {
+		k = rnd(4);
+		if (k & 1u) {
+			memset(p->now, 0xFF, RAW);
+			p->error = false;
+		} else {
+			memcpy(p->now, p->was, RAW);
+			p->error = p->was_error || (k == 2 && rnd(4) == 0);
+		}
+		return;
+	}
+	k = rnd(5);
+	p->error = k == 2;
+	memcpy(p->now, p->will, RAW);
+	if (k == 0) {
+		memset(p->now, 0xFF, RAW);
+	} else if (k == 3) {
+		memset(p->now + PAGE / 2, 0xFF, PAGE / 2);
+	}
+}
+
+typedef enum { AT_OTHER, AT_SEAL, AT_FIRST } place_t;
+
+static bool cut_now(place_t at)
+{
+	if (cut_in < 0) {
+		return false;
+	}
+	if (cut_in == 0) {
+		return true;
+	}
+	cut_in--;
+	return eager && ((at == AT_SEAL && rnd(3) == 0) || (at == AT_FIRST && rnd(5) == 0));
+}
+
+static bool dev_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len)
+{
+	(void)ctx;
+	if (off || page >= blocks * pages || nand[page].error) {
+		return false;
+	}
+	memcpy(buf, nand[page].now + column, len);
+	return true;
+}
+
+static nand_result_t dev_program(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n)
+{
+	(void)ctx;
+	uint8_t t[RAW];
+	if (off) {
+		return NAND_ERROR;
+	}
+	if (src == NAND_SECTORS_NO_PAGE) {
+		memset(t, 0xFF, RAW);
+	} else {
+		memcpy(t, nand[src].now, RAW);
+	}
+	for (unsigned i = 0; i < n; i++) {
+		memcpy(t + chunks[i].column, chunks[i].data, chunks[i].len);
+	}
+	if (in_save && page % pages == 0) {
+		nand_sectors_stats_t st;
+		nand_sectors_get_stats(&ns, &st);
+		last_free_used = last_free_used || st.blocks_free == 0;
+	}
+	const uint8_t *tag = t + PAGE + 8;
+	bool seal = tag[4] == 0xFD && tag[5] == 0xFF;		// MARK_SEAL
+	page_t *p = &nand[page];
+	if (cut_now(seal ? AT_SEAL : page % pages == 0 ? AT_FIRST : AT_OTHER)) {
+		off = true;
+		cuts++;
+		memcpy(p->was, p->now, RAW);
+		memcpy(p->will, t, RAW);
+		p->weak = CUT_PROGRAM;
+		draw(p);
+		return NAND_ERROR;
+	}
+	memcpy(p->now, t, RAW);
+	p->error = false;
+	return NAND_OK;
+}
+
+static nand_result_t dev_erase(void *ctx, uint16_t block)
+{
+	(void)ctx;
+	if (off) {
+		return NAND_ERROR;
+	}
+	bool cut = cut_now(AT_FIRST);
+	erases++;
+	for (page_t *p = &nand[block * pages]; p < &nand[(block + 1u) * pages]; p++) {
+		if (cut) {
+			if (p->weak != SURE) {
+				draw(p);
+			}
+			if (p->weak != CUT_ERASE) {
+				memcpy(p->was, p->now, RAW);
+				p->was_error = p->error;
+			}
+			p->weak = CUT_ERASE;
+			draw(p);
+		} else {
+			memset(p->now, 0xFF, RAW);
+			p->error = false;
+			p->weak = SURE;
+		}
+	}
+	off = cut;
+	cuts += cut;
+	return cut ? NAND_ERROR : NAND_OK;
+}
+
+static bool dev_block_bad(void *ctx, uint16_t block, bool *is_bad)
+{
+	(void)ctx;
+	*is_bad = bad[block];
+	return !off;
+}
+
+static void dev_mark_bad(void *ctx, uint16_t block)
+{
+	(void)ctx;
+	bad[block] = true;
+}
+
+static void dev_busy(void *ctx)
+{
+	(void)ctx;
+	if (on_busy != NULL) {
+		on_busy();
+	}
+}
+
+static nand_dev_t dev = {
+	.spare_size = 64, .read = dev_read, .program = dev_program, .erase = dev_erase, .block_bad = dev_block_bad,
+	.mark_bad = dev_mark_bad, .busy = dev_busy,
+};
+
+static void region(uint32_t b, uint32_t p, uint32_t s)
+{
+	blocks = b;
+	pages = p;
+	sectors = s;
+	dev.blocks = (uint16_t)b;
+	dev.pages_per_block = (uint16_t)p;
+	memset(bad, 0, sizeof(bad));
+}
+
+static void blank(void)
+{
+	for (uint32_t p = 0; p < blocks * pages; p++) {
+		memset(nand[p].now, 0xFF, RAW);
+		nand[p].error = false;
+		nand[p].weak = SURE;
+	}
+}
+
+// Power on, and a cut after so many programs and erases
+static bool start(long cut)
+{
+	off = false;
+	cut_in = cut;
+	for (uint32_t p = 0; p < blocks * pages; p++) {
+		if (nand[p].weak != SURE) {
+			draw(&nand[p]);
+		}
+	}
+	memset(&ns, 0, sizeof(ns));
+	ns.dev = &dev;
+	ns.sectors = (uint16_t)sectors;
+	ns.map = map;
+	ns.live = live;
+	ns.flags = flags;
+	ns.order = order;
+	in_save = false;
+	bool ok = nand_sectors_mount(&ns);
+	in_save = true;
+	return ok;
+}
+
+// --- The content: every sector is filled with one number ---
+
+static uint32_t cur[MAX_SECTORS], alt[MAX_SECTORS];	// what a sector holds, and what a cut save was writing (or cur)
+static uint32_t cur_kept[MAX_SECTORS], next_id;
+
+static bool value(uint32_t s, uint32_t *v)
+{
+	uint32_t b[SECTOR / 4];
+	if (!nand_sectors_read(&ns, s * SECTOR, b, SECTOR)) {
+		return false;
+	}
+	for (uint32_t i = 1; i < SECTOR / 4; i++) {
+		if (b[i] != b[0]) {
+			return false;
+		}
+	}
+	*v = b[0];
+	return true;
+}
+
+static bool save(uint32_t s, uint32_t v)
+{
+	uint32_t b[SECTOR / 4];
+	for (uint32_t i = 0; i < SECTOR / 4; i++) {
+		b[i] = v;
+	}
+	return v == ERASED ? nand_sectors_erase(&ns, s * SECTOR) : nand_sectors_replace(&ns, s * SECTOR, b);
+}
+
+// Sectors that hold neither. After a settled start what they read is what they have to hold from now on
+static uint32_t wrong_sectors(void)
+{
+	uint32_t wrong = 0;
+	bool settled = nand_sectors_settled(&ns);
+	for (uint32_t s = 0; s < sectors; s++) {
+		uint32_t v = 0;
+		if (!value(s, &v) || (v != cur[s] && v != alt[s])) {
+			wrong++;
+		} else if (settled) {
+			cur[s] = alt[s] = v;
+		}
+	}
+	return wrong;
+}
+
+// Does the region take saves again? A start may meet a bad reading and leave it to the next
+static bool saves_again(void)
+{
+	for (unsigned i = 0; i < 20; i++) {
+		if (start(-1) && nand_sectors_settled(&ns)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+typedef enum { FINE, LOST, REFUSED, STUCK } end_t;
+
+static struct {
+	uint32_t lives, lost, lost_sectors, refused, stuck, limit, saves, cuts;
+} sum;
+
+static void count(end_t e)
+{
+	sum.lives++;
+	sum.lost += e == LOST;
+	sum.refused += e == REFUSED;
+	sum.stuck += e == STUCK;
+}
+
+// --- Lives of a small region, from its first save ---
+
+static end_t small_life(uint32_t seed, uint32_t life, uint32_t bad_blocks)
+{
+	const unsigned rounds = 40;
+	rng = ((seed * 7919u + life) * 2654435761u) | 1u;
+	for (unsigned i = 0; i < 9; i++) {
+		rnd(2);
+	}
+	memset(bad, 0, sizeof(bad));
+	for (uint32_t i = 0; i < bad_blocks; i++) {
+		bad[rnd(blocks)] = true;
+	}
+	blank();
+	for (uint32_t s = 0; s < sectors; s++) {
+		cur[s] = alt[s] = ERASED;
+	}
+	next_id = 1;
+	last_free_used = false;
+	for (unsigned r = 0; r < rounds; r++) {
+		bool clean = r + 3 >= rounds || rnd(4) == 0;
+		eager = rnd(2) != 0;
+		long cut = clean ? -1 : (long)rnd(rnd(2) ? 6 : rnd(2) ? 20 : 4 * pages);
+		bool ok = start(cut);
+		if (off) {
+			continue;
+		}
+		uint32_t wrong = ok ? wrong_sectors() : sectors;
+		if (wrong != 0) {
+			sum.lost_sectors += last_free_used ? 0 : wrong;
+			return LOST;
+		}
+		bool settled = nand_sectors_settled(&ns);
+		if (settled && clean) {
+			last_free_used = false;
+		}
+		for (uint32_t n = clean ? rnd(8) : 1 + rnd(12); n > 0; n--) {
+			uint32_t s = rnd(2) ? rnd(sectors) : rnd(4);
+			uint32_t v = rnd(5) == 0 ? ERASED : next_id++;
+			if (v == cur[s]) {
+				continue;
+			}
+			bool done = save(s, v);
+			if (off) {
+				CHECK(!done);
+				alt[s] = v;
+				break;
+			}
+			CHECK(!done || settled);
+			if (!done) {
+				if (settled) {
+					return REFUSED;
+				}
+				break;
+			}
+			cur[s] = alt[s] = v;
+			sum.saves++;
+		}
+	}
+	return saves_again() ? FINE : STUCK;
+}
+
+// only: this life alone, or -1. A loss after a save took the last free block is counted apart (nand-sectors.md 7, known
+// limits): with this few blocks, garbage collection can leave none
+static void small_lives(uint32_t n, uint32_t seed, uint32_t b, uint32_t p, uint32_t s, uint32_t bad_blocks, long only)
+{
+	region(b, p, s);
+	memset(&sum, 0, sizeof(sum));
+	cuts = 0;
+	for (uint32_t i = only < 0 ? 0 : (uint32_t)only; i < n; i++) {
+		end_t e = small_life(seed, i, bad_blocks);
+		if (e == LOST && last_free_used) {
+			sum.limit++;
+			e = FINE;
+		} else if (e != FINE && n > 1) {
+			printf("    life %u: %s\n", (unsigned)i, e == LOST ? "lost" : e == STUCK ? "no saves" : "refused");
+		}
+		count(e);
+		if (only >= 0) {
+			break;
+		}
+	}
+	printf("  %ux%u, %u sectors, %u bad, seed %u: %u lives, %u cuts, %u saves: %u lost, %u refused a save, %u take none"
+	       " again (%u at the limit)\n", (unsigned)b, (unsigned)p, (unsigned)s, (unsigned)bad_blocks, (unsigned)seed,
+	       (unsigned)sum.lives, (unsigned)cuts, (unsigned)sum.saves, (unsigned)sum.lost, (unsigned)sum.refused,
+	       (unsigned)sum.stuck, (unsigned)sum.limit);
+}
+
+// --- Lives of the radio's region, after long use ---
+
+// Most settings are saved again and again, the rest now and then
+static uint32_t pick(uint32_t filled)
+{
+	return rnd(2) ? rnd(filled) : rnd(12);
+}
+
+static void age(uint32_t filled, uint32_t bad_blocks)
+{
+	region(32, 64, MAX_SECTORS);
+	blank();
+	rng = filled * 77u + bad_blocks * 991u + 5u;
+	while (bad_blocks > 0) {
+		uint32_t b = rnd(blocks);
+		bad_blocks -= !bad[b];
+		bad[b] = true;
+	}
+	for (uint32_t s = 0; s < sectors; s++) {
+		cur[s] = ERASED;
+	}
+	next_id = 1;
+	CHECK(start(-1));
+	for (uint32_t i = 0; i < filled + 4000u; i++) {
+		uint32_t s = i < filled ? i : pick(filled);
+		if (i > filled && i % 7 == 0) {
+			start(-1);
+		}
+		if (save(s, next_id)) {
+			cur[s] = next_id;
+		}
+		next_id++;
+	}
+	memcpy(nand_kept, nand, sizeof(nand));
+	memcpy(bad_kept, bad, sizeof(bad));
+	memcpy(cur_kept, cur, sizeof(cur));
+}
+
+static end_t radio_life(uint32_t filled, bool mild)
+{
+	unsigned rounds = mild ? 10 : 40, left = mild ? 1 + rnd(3) : rounds;
+	bool in_a_row = rnd(2) != 0;
+	end_t end = FINE;
+	for (unsigned r = 0; r < rounds; r++) {
+		bool clean = mild ? left == 0 || (!in_a_row && rnd(3) == 0) || r == 0 : r + 3 >= rounds || rnd(4) == 0;
+		eager = rnd(2) != 0;
+		uint32_t k = clean ? 0 : rnd(3);
+		bool ok = start(clean ? -1 : (long)rnd(k == 0 ? 7 : k == 1 ? 30 : 4 * pages));
+		if (off) {
+			left -= left > 0;
+			continue;
+		}
+		uint32_t wrong = ok ? wrong_sectors() : sectors;
+		if (wrong != 0) {
+			sum.lost_sectors += wrong;
+			return LOST;
+		}
+		bool settled = nand_sectors_settled(&ns);
+		for (uint32_t n = r == 0 && mild ? rnd(40) : clean ? 1 + rnd(8) : 1 + rnd(12); n > 0; n--) {
+			uint32_t s = pick(filled), v = rnd(8) == 0 ? ERASED : next_id++;
+			if (v == cur[s]) {
+				continue;
+			}
+			bool done = save(s, v);
+			if (off) {
+				CHECK(!done);
+				left -= left > 0;
+				alt[s] = v;
+				break;
+			}
+			CHECK(!done || settled);
+			if (!done) {
+				end = settled ? REFUSED : end;
+				alt[s] = settled ? v : alt[s];
+				break;
+			}
+			cur[s] = alt[s] = v;
+			sum.saves++;
+		}
+	}
+	return end != FINE || saves_again() ? end : STUCK;
+}
+
+static void radio_lives(uint32_t n, uint32_t seed, uint32_t filled, uint32_t bad_blocks, bool mild)
+{
+	age(filled, bad_blocks);
+	uint32_t id = next_id;
+	memset(&sum, 0, sizeof(sum));
+	cuts = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		rng = ((seed * 7919u + i) * 2654435761u) | 1u;
+		for (unsigned k = 0; k < 9; k++) {
+			rnd(2);
+		}
+		memcpy(nand, nand_kept, sizeof(nand));
+		memcpy(bad, bad_kept, sizeof(bad));
+		memcpy(cur, cur_kept, sizeof(cur));
+		memcpy(alt, cur_kept, sizeof(alt));
+		next_id = id;
+		count(radio_life(filled, mild));
+	}
+	printf("  32x64, %u of 608 sectors, %u bad, %s, seed %u: %u lives, %u cuts, %u saves: %u lost (%u sectors), %u refused a"
+	       " save, %u take none again\n", (unsigned)filled, (unsigned)bad_blocks, mild ? "1 to 3 cuts" : "about 22 cuts",
+	       (unsigned)seed, (unsigned)sum.lives, (unsigned)cuts, (unsigned)sum.saves, (unsigned)sum.lost,
+	       (unsigned)sum.lost_sectors, (unsigned)sum.refused, (unsigned)sum.stuck);
+}
+
+// --- The erases before the first save of a session ---
+
+static uint32_t pause_erases, pauses, longest_run, second_at;
+static bool second_done;
+
+// What another task can do between two of them: read, and save another sector. A board's lock makes it wait until the
+// save is done, so this asks more of the layer than a radio does
+static void other_task(void)
+{
+	uint32_t run = erases - pause_erases;
+	pause_erases = erases;
+	longest_run = run > longest_run ? run : longest_run;
+	if (!ns.mounted || off) {
+		return;
+	}
+	pauses++;
+	void (*self)(void) = on_busy;
+	on_busy = NULL;
+	for (uint32_t s = 0; s < sectors; s++) {
+		uint32_t v = 0;
+		CHECK(value(s, &v) && (v == cur[s] || v == alt[s]));
+	}
+	if (pauses == second_at) {
+		uint32_t s = 5;
+		second_done = save(s, 5000);
+		CHECK(second_done || off);
+		alt[s] = 5000;
+		if (second_done) {
+			cur[s] = 5000;
+		}
+	}
+	on_busy = self;
+}
+
+static void pause_test(void)
+{
+	uint32_t most = 0, places = 0;
+	longest_run = 0;
+	for (second_at = 1; second_at < 24; second_at++) {
+		for (long cut = -1; cut < 34; cut++) {
+			region(24, 16, 40);
+			blank();
+			for (uint32_t s = 0; s < sectors; s++) {
+				cur[s] = alt[s] = ERASED;
+			}
+			rng = 77u + second_at * 100u + (uint32_t)(cut + 1);
+			eager = false;
+			CHECK(start(-1));
+			for (uint32_t s = 0; s < 12; s++) {
+				CHECK(save(s, 100 + s));
+				cur[s] = alt[s] = 100 + s;
+			}
+			CHECK(start(-1) && wrong_sectors() == 0);	// finishes the last save
+			// The next session's first save, as on a new region: many blocks were never erased, or show nothing
+			for (uint32_t p = 0; p < blocks * pages; p++) {
+				nand[p].weak = nand[p].now[PAGE + 8] == 0xFF ? CUT_ERASE : SURE;
+				memset(nand[p].was, 0xFF, RAW);
+				nand[p].was_error = false;
+			}
+			CHECK(start(-1) && wrong_sectors() == 0);
+			cut_in = cut;
+			pauses = 0;
+			second_done = false;
+			pause_erases = erases;
+			on_busy = other_task;
+			alt[3] = 3000;
+			bool done = save(3, 3000);
+			on_busy = NULL;
+			cut_in = -1;
+			CHECK(done == !off);
+			most = pauses > most ? pauses : most;
+			places++;
+			if (done) {
+				cur[3] = 3000;
+				CHECK(wrong_sectors() == 0);
+				CHECK(save(5, 6000) && save(3, 6001));		// what waited for the lock
+				cur[5] = alt[5] = 6000;
+				cur[3] = alt[3] = 6001;
+			}
+			for (unsigned k = 0; k < 3; k++) {
+				CHECK(start(-1) && nand_sectors_settled(&ns) && wrong_sectors() == 0);
+			}
+			CHECK(save(7, 7000));
+			cur[7] = alt[7] = 7000;
+			CHECK(start(-1) && wrong_sectors() == 0);
+		}
+	}
+	CHECK(most > 10 && longest_run <= 1);
+	printf("  a session's first save, another task reading and saving in its pauses: %u places, up to %u pauses, at most %u"
+	       " erase between two\n", (unsigned)places, (unsigned)most, (unsigned)longest_run);
+}
+
+// --- The quick set ---
+
+// One life for each cause of a loss this layer had. All five lose a sector on 887f4d64a (make nandLivesTest-887f4d64a
+// NAND_LIVES_AT=887f4d64a), and none of the other causes is at work in the first three and the last. In the fourth the
+// loss is gone once a lone seal alone is judged as today
+static void fixed_lives(void)
+{
+	static const struct {
+		const char *cause;
+		uint32_t blocks, pages, sectors, bad, seed, life;
+	} fixed[] = {
+		{ "the blocks a start gives up and the records it copies, decided apart", 8, 8, 6, 0, 1, 8400 },
+		{ "a sequence number given out twice", 10, 8, 10, 1, 1, 180 },
+		{ "a start block without its START page taken for another", 6, 8, 6, 0, 3, 3468 },
+		{ "a seal left in a block whose erase was cut", 10, 8, 10, 1, 4, 2379 },
+		{ "the newest block gives way for a seal read once", 10, 8, 10, 1, 16, 13473 },
+	};
+	for (unsigned i = 0; i < sizeof(fixed) / sizeof(fixed[0]); i++) {
+		region(fixed[i].blocks, fixed[i].pages, fixed[i].sectors);
+		end_t e = small_life(fixed[i].seed, fixed[i].life, fixed[i].bad);
+		printf("  %s, %ux%u, life %u: %s\n", fixed[i].cause, (unsigned)blocks, (unsigned)pages, (unsigned)fixed[i].life,
+		       e == FINE ? "fine" : e == LOST ? "LOST" : "SAVES REFUSED");
+		CHECK(e == FINE);
+	}
+}
+
+static void no_loss(void)
+{
+	CHECK(sum.lost == 0 && sum.refused == 0 && sum.stuck == 0);
+}
+
+int main(int argc, char **argv)
+{
+	uint32_t a[8] = { 0 };
+	for (int i = 2; i < argc && i < 10; i++) {
+		a[i - 2] = (uint32_t)strtoul(argv[i], NULL, 10);
+	}
+	if (argc >= 8 && strcmp(argv[1], "lives") == 0) {
+		small_lives(a[0], a[1], a[2], a[3], a[4], a[5], argc > 8 ? (long)a[6] : -1);
+		// Small blocks: a few start steps cut in a row use up the free ones, and one gives way (nand-sectors.md 7,
+		// known limits). Every loss found so far was that: with give_way taken out, the same sets lost none
+		CHECK(sum.refused == 0 && sum.stuck == 0 && sum.lost <= (a[3] <= 16 ? a[0] / 1000u : 0));
+	} else if (argc >= 7 && strcmp(argv[1], "radio") == 0) {
+		radio_lives(a[0], a[1], a[2], a[3], strcmp(argv[6], "mild") == 0);
+		no_loss();
+	} else if (argc == 1) {
+		fixed_lives();
+		pause_test();
+		small_lives(1500, 2, 8, 8, 6, 0, -1);
+		no_loss();
+		small_lives(1500, 2, 10, 8, 10, 1, -1);
+		no_loss();
+		small_lives(1500, 2, 8, 16, 20, 0, -1);
+		no_loss();
+		small_lives(1000, 2, 10, 16, 40, 0, -1);
+		no_loss();
+		radio_lives(60, 2, 300, 4, false);
+		no_loss();
+		radio_lives(60, 2, MAX_SECTORS, 10, false);
+		no_loss();
+		radio_lives(100, 2, MAX_SECTORS, 0, true);
+		no_loss();
+	} else {
+		printf("usage: see the top of nandLivesTest.c\n");
+		return 2;
+	}
+	printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
+	return failures != 0;
+}

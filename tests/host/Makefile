@@ -538,7 +538,7 @@ clean:
 	rm -f $(TESTS) *.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
 		ipGatewayTest.expert
 	rm -rf *.dSYM out
-	rm -f *.gcda *.gcno
+	rm -f *.gcda *.gcno nandLivesTest-*
 
 .PHONY: all run clean
 
@@ -2630,7 +2630,8 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
 # shows what the released layer loses. The parts are the operations (cut0 to cut5, in three regions each) and sets
 NAND_RELEASED   := f0346ba1a3ddc69e26768c919d74211f2ffc3df6
 NAND_POWER_CUTS := $(foreach n,0 1 2 3 4 5,cut$(n)a cut$(n)b cut$(n)c)
-NAND_POWER_PART := $(NAND_POWER_CUTS) chain2 chain8a chain8b chain8c aim1 aim2 aim3 aim4 radio life bad versions promise quiet
+NAND_POWER_PART := $(NAND_POWER_CUTS) chain2 chain8a chain8b chain8c aim1 aim2 aim3 aim4 radio life bad versions promise \
+                   faults1 faults2 faults3 quiet
 NAND_POWER_ARGS ?= 1
 # The firmware's section attributes aren't in these files, and glibc needs __attribute__ when it optimizes
 NAND_POWER_CC   := $(CC) $(filter-out '-D__attribute__%,$(CFLAGS)) $(if $(filter 1,$(COVERAGE)),,-O2) -Wshadow -I.
@@ -2658,6 +2659,42 @@ nand-power: $(NAND_POWER_PART:%=nand-power-%)
 $(NAND_POWER_PART:%=nand-power-%): nand-power-%: nandPowerTest
 	./nandPowerTest $* $(NAND_POWER_ARGS)
 .PHONY: run-nand-power nand-power $(NAND_POWER_PART:%=nand-power-%)
+
+# Whole lives of a region, many cuts in a row (nandLivesTest.c), with the layer's pages cut down to 64 bytes for speed.
+# The host tests do the quick set. make nand-lives runs the long one by hand, one region after another (-j for more at
+# once). NAND_LIVES_AT=<commit> builds nandLivesTest with the layer of that commit, to show what it lost
+NAND_LIVES_AT   ?=
+NAND_LIVES_DIR  := out/nand-lives$(NAND_LIVES_AT:%=-%)
+NAND_LIVES_BIN  := nandLivesTest$(NAND_LIVES_AT:%=-%)
+NAND_LIVES_LAYER := $(foreach e,c h,$(NAND_LIVES_DIR)/flash/nand_sectors/nand_sectors.$(e))
+# <lives> <seed> <blocks> <pages> <sectors> <bad>, and for the radio's region <lives> <seed> <filled> <bad> <cuts>
+NAND_LIVES_SETS := lives_20000_101_6_8_12_0 lives_20000_102_7_8_9_0 lives_20000_103_8_8_16_0 lives_20000_104_10_8_10_1 \
+                   lives_12000_105_8_16_20_0 lives_12000_106_9_16_30_1 lives_8000_107_10_16_40_0 \
+                   lives_4000_108_12_32_96_1 radio_1500_109_300_4_hard radio_1500_110_608_0_hard \
+                   radio_1500_111_608_10_hard radio_4000_112_608_4_mild radio_4000_113_300_0_mild
+TESTS   += nandLivesTest
+
+$(NAND_LIVES_DIR)/flash/nand_sectors/nand_sectors.%: $(if $(NAND_LIVES_AT),,$(ROOT)/drivers/flash/nand_sectors/nand_sectors.%)
+	@mkdir -p $(@D)
+	@$(if $(NAND_LIVES_AT),git show $(NAND_LIVES_AT):drivers/flash/nand_sectors/$(@F),cat $<) > $@.tmp
+	@sed -e 's/^\(#define NAND_SECTORS_SECTOR\).*/\1 128u/' -e 's/^\(#define NAND_SECTORS_CHUNK\).*/\1 64u/' \
+		-e 's/^\(#define NAND_SECTORS_PAGE\).*/\1 64u/' $@.tmp > $@
+	@rm -f $@.tmp
+
+# A commit before nand_sectors_settled() has the field it reads, or (the released layer) no such state
+$(NAND_LIVES_BIN): nandLivesTest.c $(NAND_LIVES_LAYER)
+	$(NAND_POWER_CC:-I$(ROOT)/drivers=-I$(NAND_LIVES_DIR)) $(if $(NAND_LIVES_AT),$$(grep -q nand_sectors_settled \
+		$(NAND_LIVES_DIR)/flash/nand_sectors/nand_sectors.h || { grep -q unsettled \
+		$(NAND_LIVES_DIR)/flash/nand_sectors/nand_sectors.h && echo '-Dnand_sectors_settled(n)=(!(n)->unsettled)' || \
+		echo '-Dnand_sectors_settled(n)=true'; })) -o $@ $< $(NAND_LIVES_DIR)/flash/nand_sectors/nand_sectors.c
+
+run: run-nand-lives
+run-nand-lives: nandLivesTest
+	./nandLivesTest
+nand-lives: $(NAND_LIVES_SETS:%=nand-lives-%)
+$(NAND_LIVES_SETS:%=nand-lives-%): nand-lives-%: $(NAND_LIVES_BIN)
+	nice ./$< $(subst _, ,$*)
+.PHONY: run-nand-lives nand-lives $(NAND_LIVES_SETS:%=nand-lives-%)
 
 # Codeplug editing: the open-firmware record encoder, the built-in set made a stored codeplug, zones / contacts / lists,
 # the round trip read -> write -> read, power cuts during an edit

@@ -47,8 +47,9 @@ typedef struct {
 	nand_result_t (*erase)(void *ctx, uint16_t block);
 	bool (*block_bad)(void *ctx, uint16_t block, bool *bad);	// the factory (or a retired block's) mark
 	void (*mark_bad)(void *ctx, uint16_t block);			// retire a block for good
-	// Optional (NULL: none): called once per block or sector in the long loops (the mount, garbage collection), so
-	// the board can feed its watchdog while the layer keeps the CPU (docs/spec/watchdog.md 4)
+	// Optional (NULL: none): called once per block or sector in the long loops (the mount, garbage collection, the
+	// erases before a session's first save), so the board can feed its watchdog and let other tasks run while the
+	// layer works (docs/spec/watchdog.md 4)
 	void (*busy)(void *ctx);
 	// Optional (NULL: none): a mark a factory block test leaves at the start of a page, the rest of the page and its
 	// spare area erased. Such a page counts as blank, so the block is the layer's to erase like an empty one
@@ -96,7 +97,8 @@ typedef struct {
 	uint32_t *order;		// per block: the first sequence number in it
 	// The layer's state
 	bool mounted;
-	bool unsettled;			// the mount found no block to finish an earlier write in: saves are refused
+	bool unsettled;			// a write is not finished (cut, or given up): saves are refused until a mount settles it
+	bool numbered;			// this session has given out a sequence number: the free blocks are checked before
 	uint16_t open;			// the block being filled, 0xFFFF for none
 	uint16_t next;			// its next free page
 	uint16_t rotor;			// the block allocated last (wear goes round the region)
@@ -112,9 +114,10 @@ typedef struct {
 
 // Scan the region and rebuild the map: every block's spare areas, then the data of each sector's current record
 // (a record torn by a power cut is set aside and the one before it used). What the last session's writes may have left
-// unfinished is written again before any block is erased; after a session without writes nothing is. From then on every
-// sector reads the same at each later start until it is written again. If no block could be written for that, the mount
-// is true and reads work, but every write, replace and erase returns false until a later mount can.
+// unfinished is written again before any older copy is erased; after a session without writes nothing is. From then on
+// every sector reads the same at each later start until it is written again, except at the limit of a region that has
+// almost no free block left (nand-sectors.md 7, known limits). If no block could be written for that, the mount is true
+// and reads work, but every write, replace and erase returns false until a later mount can.
 // False if the geometry is unusable, or if any block holds data the layer didn't write (its first or last page
 // programmed, readable and without the layer's spare area): then nothing at all is programmed or erased, and the stats
 // say which block
@@ -124,7 +127,8 @@ bool nand_sectors_mount(nand_sectors_t *ns);
 uint32_t nand_sectors_crc(uint32_t crc, const void *buf, uint32_t len);
 uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len);
 uint32_t nand_sectors_size(const nand_sectors_t *ns);
-// Did the mount finish the start step (nand-sectors.md 7)? hal_flash_t.settled
+// Did the mount finish the start step (nand-sectors.md 7), and no save fail since? It can go from true to false in a
+// session, never back. At that limit it can be true and a sector still change. hal_flash_t.settled
 bool nand_sectors_settled(const nand_sectors_t *ns);
 bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t len);
 // NOR semantics: only erased bits may be programmed (a byte may go from 1 to 0 bits, never back). A write that would
