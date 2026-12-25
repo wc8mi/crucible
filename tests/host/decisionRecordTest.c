@@ -889,6 +889,31 @@ static void half_wiped(void)
 	}
 }
 
+// The word that an older factory reset looked for at the start of this area (bytes 4F 44 52 4E), with nothing else: no
+// decision, and the first sync works, cut or not
+static void leftover_word(void)
+{
+	static const uint8_t word[4] = { 0x4F, 0x44, 0x52, 0x4E };
+	bool done = false;
+	for (long at = -1; !done; at++) {
+		blank_flash();
+		memcpy(before, word, 4);
+		memcpy(after, word, 4);
+		check(start(0, -1) == NONE, "the word counts as something");
+		if (at < 0) {
+			sync_works(1);
+			stays(1);
+			recovers();
+			continue;
+		}
+		done = sync_cut(1, at);
+		int r = start(0, -1);
+		check(done ? r == 1 : r == NONE || r == UNKNOWN || r == 1, "an answer that is not allowed");
+		check(start(1, -1) == r, "the result changes at a later start");
+		recovers();
+	}
+}
+
 static void order_of_calls(void)
 {
 	const uint8_t id[DECISION_ID_LEN] = { 1 };
@@ -934,7 +959,7 @@ static const struct { const char *name; void (*run)(void); } tests[] = {
 	{ "replace_lies", replace_lies },
 	{ "both_lists_full", both_lists_full }, { "last_number", last_number }, { "strange_content", strange_content },
 	{ "unsettled_sector", unsettled_sector }, { "ended_entry", ended_entry }, { "half_wiped", half_wiped },
-	{ "order_of_calls", order_of_calls }, { "bad_place", bad_place },
+	{ "leftover_word", leftover_word }, { "order_of_calls", order_of_calls }, { "bad_place", bad_place },
 };
 
 int main(int argc, char **argv)

@@ -318,9 +318,9 @@ has. It takes the storage lock for each step, not from start to end, so that the
 
 **The sector** is the last but one of the native codeplug area. The command takes it from the board's flash map
 (`native_addr + native_size - 8192`), never from a typed address: 0xFFE000 where the area ends at 0x1000000. The last sector
-of the chip is left alone. Released firmware writes nothing to this area; only a factory reset erases it. The test never
-touches 0x71E000 or 0x71F000 on any radio. On a radio whose manufacturer's firmware may have used the area, the blank check in
-step 1 decides, not the map. A radio that has a converted codeplug is not used for the test.
+of the chip is left alone. Released firmware writes nothing to this area; a factory reset of
+releases before 0.17 erases it when its first word is 0x4E52444F. The test never touches 0x71E000 or 0x71F000 on any radio.
+On a radio whose manufacturer's firmware may have used the area, the blank check in step 1 decides, not the map. A radio that has a converted codeplug is not used for the test.
 
 1. Read the JEDEC ID and write it down. Read the sector twice: all 4,096 bytes must be FF, and the first word of the
    native area must not be 0x4E52444F. If the sector starts with the test's own marker, an earlier run was cut: erase the

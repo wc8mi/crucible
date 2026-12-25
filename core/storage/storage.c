@@ -25,7 +25,8 @@
 // half way can't bring it back when J1 already holds something else.
 // An entry that can't be finished is held: J0 and J1 stay as they are and every save is refused, because the next one
 // would erase the only good copy. Each start and each save tries to finish it. J_TRIES failed starts, counted in J0,
-// let the next save release it (journal_release).
+// let the next save release it (journal_release). In the banks' journal a sector that can't be read isn't a failed start:
+// the entry stays until the sector reads again or a sync erases the journal.
 #include <stddef.h>
 #include <string.h>
 #include "config.h"
@@ -95,6 +96,7 @@ const hal_flash_map_t *storage_map(void)
 #if CONFIG_CODEPLUG_BANKS
 static storage_place_t place;		// of the codeplug in use: which journal is, and which bank may be written
 static bool banks;			// storage_banks, looked up when the flash is mounted
+static bool unread;			// a read failed since finish() began
 
 static uint32_t j0_addr(void)
 {
@@ -107,12 +109,21 @@ static bool journal_known(void)
 {
 	return place != STORAGE_PLACE_NONE;
 }
+
+// Whether finish() stopped at a failed read, in the banks' journal: that says nothing about the sector, so it never
+// counts and nothing is erased for it. An entry of the open-firmware images is given up after three such starts, or a
+// sector that never reads again would refuse every save for good: they have no sync that erases their journal
+static bool read_failed(void)
+{
+	return place > STORAGE_PLACE_A && unread;
+}
 #else
 static uint32_t j0_addr(void)
 {
 	return storage_map()->journal_addr;
 }
 #define journal_known()	true
+#define read_failed()	false
 #endif
 
 static uint32_t j1_addr(void)
@@ -201,7 +212,13 @@ static bool fail(void)
 
 static bool rd(uint32_t addr, void *buf, uint32_t len)
 {
-	return board.flash->read(addr, buf, len) || fail();
+	if (board.flash->read(addr, buf, len)) {
+		return true;
+	}
+#if CONFIG_CODEPLUG_BANKS
+	unread = true;
+#endif
+	return fail();
 }
 
 static bool wr(uint32_t addr, const void *buf, uint32_t len)
@@ -358,8 +375,14 @@ typedef enum {
 	REPLAY_IDLE,		// nothing pending
 	REPLAY_DONE,		// the entry in head was finished
 	REPLAY_FAILED,		// a sector of the entry couldn't be finished
-	REPLAY_BLOCKED,		// J0 or J1 can't be read, or the entry can't be retired: not a failed repair
+	REPLAY_BLOCKED,		// J0 or J1 can't be read (in the banks' journal: the sector neither), or the entry can't be
+				// retired: not a failed repair
 } replay_t;
+
+static replay_t not_finished(void)
+{
+	return read_failed() ? REPLAY_BLOCKED : REPLAY_FAILED;
+}
 
 // Finish the sectors of the entry in J0: each one staged into J1 unless it was (the sector is still intact then), J1
 // proved to be the copy for this entry and this sector, the sector rewritten from it. REPLAY_DONE only when each sector
@@ -370,6 +393,9 @@ static replay_t finish(void)
 	uint32_t mark = j0_addr() + P_MARK;
 	uint8_t half = 0;
 
+#if CONFIG_CODEPLUG_BANKS
+	unread = false;
+#endif
 	for (sector = head[1] & ~(STORAGE_SECTOR - 1u); sector < head[1] + span();
 	     sector += STORAGE_SECTOR, half++, mark += 2u) {
 		source = j1_addr();
@@ -384,7 +410,7 @@ static replay_t finish(void)
 					break;
 				}
 				if (!ok || source == sector) {
-					return source == sector ? REPLAY_FAILED : REPLAY_BLOCKED;
+					return source == sector ? not_finished() : REPLAY_BLOCKED;
 				}
 			}
 		} else if (HEAD_BYTE(P_MARK + 2u * half + 1u) == 0) {
@@ -400,23 +426,23 @@ static replay_t finish(void)
 			// at the next start, so J1 isn't staged again
 			if (!staged && ((bind != crc && (!er(j1_addr()) || !merged(true, true) || !bound_crc(half, &crc))) ||
 					!put(at, (const uint8_t *)&crc, 4) || !clear(mark, 1))) {
-				return REPLAY_FAILED;
+				return not_finished();
 			}
 			// Not this sector's copy. Without a binding (older firmware) J1 is proved only when it is what the
 			// sector merged with the data gives now: the sector not erased yet, or already rewritten
 			if (staged && bind != crc && (bind != 0xFFFFFFFFu || !merged(true, false))) {
-				return REPLAY_FAILED;
+				return not_finished();
 			}
 		}
 		// A sector that reads right already is programmed again without an erase: its write may have been cut (bits
 		// that read right only now), or it is whole and the mark after it was cut (that mark may read as set at the
 		// next start, so the sector must not be erased any more)
-		if ((!merged(false, false) && (source == sector || !er(sector))) || !merged(false, true)) {
-			return REPLAY_FAILED;
+		if ((!merged(false, false) && (source == sector || read_failed() || !er(sector))) || !merged(false, true)) {
+			return not_finished();
 		}
 		stats.sector_writes++;
 		if (patch() && !clear(mark + 1u, 1)) {
-			return REPLAY_FAILED;
+			return not_finished();
 		}
 	}
 	return REPLAY_DONE;
@@ -887,49 +913,6 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 	}
 	storage_unlock();
 	return ok;
-}
-
-storage_native_t storage_native_erase(void)
-{
-	const hal_flash_map_t *m = storage_map();
-	if (!storage_ready() || (m->native_addr | m->native_size) % STORAGE_SECTOR != 0 ||
-	    m->native_addr + m->native_size > board.flash->size) {
-		return STORAGE_NATIVE_FAILED;
-	}
-	// The native codeplug: behind the reserved part, which stays, where the area has room for that
-	uint32_t from = m->native_addr, size = m->native_size;
-	if (size >= STORAGE_NATIVE_PLAN) {
-		from += STORAGE_NATIVE_PLAN;
-		size -= STORAGE_NATIVE_PLAN;
-	}
-	// a map without a native area (a small chip's): nothing there to empty, so a factory reset goes on
-	if (size == 0) {
-		return STORAGE_NATIVE_BLANK;
-	}
-	storage_native_t r = STORAGE_NATIVE_FAILED;
-	uint8_t h[4];
-	storage_lock();
-	bool mine = storage_buffer_acquire() != NULL;	// as in storage_write
-	if (!mine || (journal_known() && !journal_ready(0, NULL, 0)) || !rd(from, h, sizeof(h))) {
-		goto out;
-	}
-	if (get32(h) != STORAGE_NATIVE_MAGIC) {
-		r = blank(from, size) ? STORAGE_NATIVE_BLANK : STORAGE_NATIVE_FOREIGN;
-		goto out;
-	}
-	for (uint32_t a = from + size; a > from; ) {
-		a -= STORAGE_SECTOR;		// from the end: the header sector last
-		if (!blank(a, STORAGE_SECTOR) && !er(a)) {
-			goto out;
-		}
-	}
-	r = blank(from, STORAGE_SECTOR) ? STORAGE_NATIVE_ERASED : STORAGE_NATIVE_FAILED;
-out:
-	if (mine) {
-		storage_buffer_release();
-	}
-	storage_unlock();
-	return r;
 }
 
 static storage_job_fn volatile job_fn;	// set last by the poster, cleared by the housekeeping task when done

@@ -8179,11 +8179,6 @@ msgid "Reset: the settings couldn't be saved"
 msgstr "Reset: erreur sauv"
 
 #: core/ui/ui_svc_storage.c
-msgctxt "STORE_ERR_RESET_ERASE"
-msgid "Reset: native area couldn't be erased"
-msgstr "Reset: erreur effac."
-
-#: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_KEYS_NOT_SAVED"
 msgid "Couldn't save the keys: for now only"
 msgstr "Erreur sauv. clés"

@@ -45,7 +45,7 @@ bool storage_init(void);
 // region as above and leaves both journals as they are, storage_start finishes what a power cut interrupted in the
 // journal of that place. storage_init is both, for the open-firmware images
 typedef enum {
-	STORAGE_PLACE_NONE,		// not known (the state after storage_mount): no journal is read or written, and
+	STORAGE_PLACE_NONE,		// not known (the state after storage_mount): no journal is replayed or written, and
 					// every write but the settings' is refused
 	STORAGE_PLACE_A,		// the open-firmware images, with the journal at journal_addr
 	STORAGE_PLACE_P,		// a bank, with the banks' own journal
@@ -140,22 +140,6 @@ uint32_t storage_staging_size(void);
 uint32_t storage_voice_size(void);
 // The theme area's size (one sector), 0 if the board has none or it isn't clear of every other area
 uint32_t storage_theme_size(void);
-
-// --- The native codeplug area (docs/spec/codeplug-native.md 4) ---
-// Its header sector, at STORAGE_NATIVE_PLAN (in an area smaller than that, at its start), starts with this magic (bytes
-// 4F 44 52 4E, little endian). Nothing writes it yet; the magic is what tells our data from another firmware's there
-#define STORAGE_NATIVE_MAGIC	0x4E52444Fu
-typedef enum {
-	STORAGE_NATIVE_BLANK,		// nothing there (or no native area in the map): nothing to do
-	STORAGE_NATIVE_ERASED,		// our native data was there and is erased now
-	STORAGE_NATIVE_FOREIGN,		// something that isn't ours (no magic in the header sector): left alone
-	STORAGE_NATIVE_FAILED,		// no flash or map, the region isn't ours, or an erase failed
-} storage_native_t;
-// Empty the native area from its header sector on (factory reset): only when that part holds our data (the magic) or
-// nothing. What is in front of it stays: the decision record, the banks' journal and the banks. The data sectors go
-// first and the header sector last, so a cut in between leaves the magic and the reset can run again. Slow: one
-// erase per sector that isn't blank (a 1 MB area: up to 256)
-storage_native_t storage_native_erase(void);
 
 // --- Deferred flash work: a task that must not wait for the flash (the UI) hands a job to the housekeeping task,
 // which runs it from its loop (storage_job_poll, every 100 ms). One job at a time, posted from one task ---

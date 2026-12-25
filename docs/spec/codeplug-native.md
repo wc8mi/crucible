@@ -144,12 +144,10 @@ until the native format exists every channel uses the radio-wide slot.
   | 0x64000 | the rest | the native codeplug, from its header sector on |
 - **Layout.** A header sector (magic, format version, table offsets, CRC) then fixed-size tables (channels, zones,
   contacts, lists) with a used bitmap each, sector-aligned so an edit rewrites one sector through the journal.
-  The magic is the header's first word, `STORAGE_NATIVE_MAGIC` 0x4E52444F (bytes 4F 44 52 4E in memory order), already fixed
-  because factory reset keys on it.
-- **Factory reset (built).** `storage_native_erase()` erases the native codeplug only when it starts with the magic
-  (non-blank sectors from the end, the header sector last, so a power cut leaves the magic in place and the next
-  reset finishes the job), reports it blank when it is all 0xFF, and otherwise leaves it alone as
-  foreign (another firmware's data). It never touches the reserved start, the open-firmware image, the calibration or a foreign-guarded region.
+  The magic is the header's first word. It must not be 0x4E52444F (bytes 4F 44 52 4E in memory order): the factory reset of
+  older firmware erases an area that starts with that word.
+- **Factory reset.** It puts the settings back and leaves this area alone ([settings-store.md](settings-store.md) 3). When a
+  native codeplug exists, its reset is a new decision.
 - **Switching.** `codeplug_init()` prefers a valid native header and otherwise uses the open-firmware image. A one-way
   "convert" (UI or CPS) writes the native area from the open-firmware image. The open-firmware image is left as it was, so a
   firmware downgrade still finds it.

@@ -11100,8 +11100,8 @@ static void test_error_paths(void)
 	settings_end(now);
 }
 
-// Factory reset on a flash: the defaults saved at once, the native area emptied when ours, a toast when either
-// fails (the settings can't be written; the native area won't erase), never the open-firmware codeplug or calibration
+// Factory reset on a flash: the defaults saved at once, a toast when the settings can't be written, and nothing outside
+// the settings ring read, written or erased
 static const hal_flash_map_t reset_map = {
 	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
 	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
@@ -11110,6 +11110,109 @@ static const hal_flash_map_t reset_map = {
 };
 
 #define AES_TEST_RESERVATION	0x01050403u
+
+// The flash as the reset sees it: each call outside the settings ring counts, a read too
+static const hal_flash_map_t reset_banks_map = {
+	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+	.native_addr = 0x30000u, .native_size = STORAGE_NATIVE_PLAN + 0x4000u,
+};
+static hal_flash_t reset_flash;
+static unsigned reset_inside, reset_outside;
+
+static void reset_saw(uint32_t addr, uint32_t len)
+{
+	const hal_flash_map_t *m = &reset_banks_map;
+	bool in = addr >= m->settings_addr && addr + len <= m->settings_addr + m->settings_size;
+	*(in ? &reset_inside : &reset_outside) += 1;
+}
+static bool reset_read(uint32_t addr, void *buf, uint32_t len)
+{
+	reset_saw(addr, len);
+	return reset_flash.read(addr, buf, len);
+}
+static bool reset_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	reset_saw(addr, len);
+	return reset_flash.write(addr, buf, len);
+}
+static bool reset_erase(uint32_t addr)
+{
+	reset_saw(addr, sim_flash.erase_size);
+	return reset_flash.erase(addr);
+}
+
+// A start with the codeplug of place in use, 0 for none
+static void reset_boot(unsigned place)
+{
+#if CONFIG_CODEPLUG_BANKS
+	static const storage_place_t places[] = { STORAGE_PLACE_NONE, STORAGE_PLACE_A, STORAGE_PLACE_P, STORAGE_PLACE_Q };
+	CHECK(storage_mount() && (place == 0 || storage_start(places[place])));
+#else
+	CHECK(place == 1 && storage_init());
+#endif
+	settings_init();
+}
+
+// A factory reset leaves the codeplugs, both journals with an unfinished save in them and the decision record alone, on
+// every place a codeplug can be. A word that an older reset looked for at the start of the native area does nothing
+static void test_factory_reset_calls(void)
+{
+	static const uint8_t word[4] = { 0x4F, 0x44, 0x52, 0x4E }, edit[4] = { 1, 2, 3, 4 };
+	const hal_flash_map_t *m = &reset_banks_map;
+	const uint32_t target[] = { m->openfw_flash, m->openfw_flash, m->native_addr + STORAGE_BANK_P_AT,
+				    m->native_addr + STORAGE_BANK_Q_AT };
+	const uint32_t size = m->native_addr + m->native_size;
+	uint8_t *before = malloc(size);
+	settings_t sv;
+
+	for (unsigned place = CONFIG_CODEPLUG_BANKS ? 0 : 1; place < (CONFIG_CODEPLUG_BANKS ? 4u : 2u); place++) {
+		sim_flash_create(size, m);
+		CHECK(sim_flash.write(m->native_addr, word, 4));
+		CHECK(sim_flash.write(m->native_addr + STORAGE_NATIVE_PLAN, word, 4));
+		CHECK(sim_flash.write(m->native_addr + STORAGE_NATIVE_PLAN + 0x2000u, word, 4));
+		// An unfinished save in the journal of A, then in the banks' when one is in use: the sector doesn't program
+		for (unsigned p = 1; p <= (place > 1 ? place : 1u); p += place > 1 ? place - 1u : 1u) {
+			reset_boot(p);
+			sim_flash_bad_range(target[p], STORAGE_SECTOR);
+			CHECK(!storage_write(target[p] + 8u, edit, 4) && storage_pending());
+		}
+		reset_boot(place);			// the sector is still bad: the save stays unfinished
+		CHECK(storage_pending() == (place != 0));
+		sim_flash_bad_range(0, 0);
+		settings_begin()->squelch = 2;
+		settings_end(now);
+		CHECK(settings_flush());
+		memcpy(before, sim_flash_data, size);
+
+		reset_flash = sim_flash;
+		sim_flash.read = reset_read;
+		sim_flash.write = reset_write;
+		sim_flash.erase = reset_erase;
+		reset_inside = reset_outside = n_ev = 0;
+		CHECK(ui_svc_factory_reset());
+		storage_job_poll();
+		sim_flash = reset_flash;
+		CHECK(n_ev == 0 && reset_inside != 0 && reset_outside == 0);
+		CHECK(memcmp(before, sim_flash_data, m->settings_addr) == 0);
+		CHECK(memcmp(&before[m->journal_addr], &sim_flash_data[m->journal_addr], size - m->journal_addr) == 0);
+
+		// The next start finishes the save, and the next edit works
+		reset_boot(place);
+		settings_read(&sv);
+		CHECK(sv.squelch == SETTINGS_UNSET8 && !storage_pending());
+		if (place != 0) {
+			CHECK(memcmp(&sim_flash_data[target[place] + 8u], edit, 4) == 0);
+			CHECK(storage_write(target[place] + 32u, edit, 4) && !storage_pending());
+		}
+	}
+	free(before);
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
 
 static void test_factory_reset(void)
 {
@@ -11120,8 +11223,6 @@ static void test_factory_reset(void)
 	dmr_start(true);
 	memset(&sim_flash_data[0x20000u], 0x42, 64);		// an open-firmware codeplug byte or two
 	memset(&sim_flash_data[0x10000u], 0x24, 64);		// the calibration copy
-	static const uint8_t magic[4] = { 0x4F, 0x44, 0x52, 0x4E };
-	CHECK(sim_flash.write(reset_map.native_addr, magic, 4));
 	settings_t *st = settings_begin();
 	st->squelch = 2;
 	st->aes_mi_res = AES_TEST_RESERVATION;
@@ -11132,7 +11233,7 @@ static void test_factory_reset(void)
 	CHECK(ui_svc_factory_reset());
 	storage_job_poll();
 	settings_read(&sv);
-	CHECK(n_ev == 0 && sv.squelch == SETTINGS_UNSET8 && sim_flash_data[reset_map.native_addr] == 0xFF);
+	CHECK(n_ev == 0 && sv.squelch == SETTINGS_UNSET8);
 	CHECK(sv.aes_mi_res == AES_TEST_RESERVATION && sv.aes_migration == SETTINGS_AES_REKEY);
 	CHECK(sim_flash_data[0x20000u] == 0x42 && sim_flash_data[0x10000u] == 0x24);
 	settings_init();				// what the next boot finds
@@ -11148,19 +11249,6 @@ static void test_factory_reset(void)
 	storage_job_poll();
 	CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED && strstr(tr_en(last_ev.why), "settings") != NULL);
 	sim_flash_bad_range(0, 0);
-	// The native area won't erase (ours, then the flash cut out under it)
-	CHECK(sim_flash.write(reset_map.native_addr, magic, 4));
-	CHECK(sim_flash.write(reset_map.native_addr + 0x2000u, magic, 4));
-	settings_begin()->squelch = 5;
-	settings_end(now);
-	CHECK(settings_flush());
-	n_ev = 0;
-	CHECK(ui_svc_factory_reset());
-	// The reset writes two settings pages, then the native erase fails.
-	sim_flash_cut_after(2u * (SETTINGS_PAGE_BYTES + STORAGE_SLOT_HDR + 8u));
-	storage_job_poll();
-	sim_flash_power_on();
-	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
 	sim_flash.map = NULL;
 	storage_init();			// back to no flash for anything after
 	settings_init();
@@ -23035,6 +23123,7 @@ int main(void)
 #endif
 	test_dmr_data_glue();	// (last: the data service's state carries over)
 	test_factory_reset();
+	test_factory_reset_calls();
 #if CONFIG_UI_SETTINGS && CONFIG_DMR_AES
 	test_aes_recovery_job();
 #endif
