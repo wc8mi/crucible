@@ -200,8 +200,15 @@ color_t gfx_blend(color_t from, color_t toward, unsigned num, unsigned den)
 	return (color_t)((r << 11) | (g << 5) | b);
 }
 
+#ifdef FONTS_PACKED
+void fonts_unpack(void);
+#endif
+
 bool gfx_init(const hal_display_t *disp)
 {
+#ifdef FONTS_PACKED
+	fonts_unpack();
+#endif
 	display = disp;
 	pw = width = disp->width;
 	ph = height = disp->height;

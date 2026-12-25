@@ -8,8 +8,9 @@
 // catalogs themselves.
 #include "font.h"
 
+#define BITS(n) n##_bits
 #define FONT(var, n, N, bpp) \
-	const font_t var = { N##_W, N##_H, N##_ASCENT, N##_MISSING, bpp, FONT_LATIN1 && N##_LATIN1, n##_bits, n##_index }
+	const font_t var = { N##_W, N##_H, N##_ASCENT, N##_MISSING, bpp, FONT_LATIN1 && N##_LATIN1, BITS(n), n##_index }
 
 #include "fonts/spleen_5x8.inc"
 FONT(font_5x8, spleen_5x8, SPLEEN_5X8, 1);
@@ -48,6 +49,21 @@ FONT(AA(16x32), jbmono_16x32, JBMONO_16X32, JBMONO_16X32_BPP);
 #include "fonts/spleen_6x12.inc"
 #include "fonts/spleen_8x16.inc"
 #include "fonts/spleen_12x24.inc"
+#ifdef FONTS_PACKED
+#include "cps/cps_lz4.h"
+#include "fonts/spleen_packed.inc"
+static uint8_t unpacked[PACKED_LEN];
+#define spleen_6x12_bits	&unpacked[PACKED_6X12]
+#define spleen_8x16_bits	&unpacked[PACKED_8X16]
+#define spleen_12x24_bits	&unpacked[PACKED_12X24]
+
+void fonts_unpack(void)
+{
+	cps_lz4_dec_t d;
+	cps_lz4_dec_init(&d, unpacked, sizeof(unpacked));
+	cps_lz4_dec_feed(&d, packed, sizeof(packed));
+}
+#endif
 FONT(font_6x12, spleen_6x12, SPLEEN_6X12, 1);
 FONT(font_8x16, spleen_8x16, SPLEEN_8X16, 1);
 FONT(font_12x24, spleen_12x24, SPLEEN_12X24, 1);
