@@ -514,7 +514,11 @@ class Radio:
         self.claims = {}                # id(link) -> (link, port, "block"/"list"): what this run may have set there and no read has settled
         self.unsettled = {}             # port -> a hold the radio may still have for a link that is gone (evidence: only a confirmed handback clears it)
         self.uid = None
-        self.link, self.uid = self._open(port, self._read_uid)
+        try:
+            self.link, self.uid = self._open(port, self._read_uid)
+        except BaseException as e:
+            e.handbacks = self.handbacks_owed()     # no Radio comes out of this: the record goes on with the error
+            raise
         try:
             self.port = self.link.port
             # A port given by name (--radio-port) is the only one the radio is ever reopened on: on a bench with
@@ -622,8 +626,8 @@ class Radio:
         UID that check read. check(link) pings and reads the chip and raises unless this is the radio wanted
         (ForeignRadio for another chip, DebugLinkError for one that does not say). A reader's link is read-only (over the
         air only with --allow-rf). A writer's candidate is opened read-only too, with no hold, and runs check before
-        anything else is sent: only then does it hold the port, and it is returned only once the radio confirmed that, or
-        answered "unknown command" (a build without LINK_HOLD: the link goes on unheld, as it always did). After
+        anything else is sent, then a ping on the first open: only then does it hold the port, and it is returned only once
+        the radio confirmed that, or answered "unknown command" (a build without LINK_HOLD: the link goes on unheld, as it always did). After
         HOLD_TRIES asks the hold is let go of and DebugLinkError raised. A candidate that fails is closed, and a handback
         the radio did not confirm stays on record (unsettled), never lost with the link. until is a time.monotonic()
         value (a reconnect's attempt end or its caller's deadline, the earlier): once the chip's UID has been read at or
@@ -666,6 +670,9 @@ class Radio:
             elif until is not None and time.monotonic() >= until:
                 raise DebugLinkError(f"the wait is over: nothing is held or written on {port}")
             elif probe:
+                if self.uid is None:
+                    link.ping()     # the first open: it answers before a hold with a link watch is left on it
+                                    # (a reconnect's check has pinged already)
                 if hasattr(link, "gate"):
                     link.gate(True, uid=uid or self.uid)    # nothing but the PTT release and the block until the owner secures it
                 self._acquire(link, until, new_until)
@@ -677,7 +684,7 @@ class Radio:
                         raise DebugLinkError("the link has no chip identity to pin: no hold is taken on an unidentified endpoint")
                 self._acquire(link, until, new_until)
         except BaseException:
-            self._discard(link, port)
+            self._discard(link, port or getattr(link, "port", None))
             raise
         link.exchange_until = link.retry_until = None
         return link, uid
@@ -704,8 +711,14 @@ class Radio:
 
     def _note_handback(self, link, where):
         if getattr(link, "handback_unsettled", None) is True:
+            self.__dict__.setdefault("_owed_by", {})[str(where)] = getattr(link, "_pin_uid", None)
             self.unsettled[str(where)] = (f"the hold taken on {where} was not confirmed let go of: the radio may still "
                                           "hold its port and watch for a link")
+
+    def handbacks_owed(self):
+        """Each unconfirmed handback on record as (the chip's UID or None, port, text), for whoever outlives this Radio"""
+        chips = self.__dict__.get("_owed_by", {})
+        return [(chips.get(where), where, text) for where, text in sorted(self.unsettled.items())]
 
     def _read_uid(self, link):
         """The first open: the chip's UID (None when it does not say), read on the read-only link before any hold"""

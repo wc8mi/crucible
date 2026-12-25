@@ -83,10 +83,10 @@ def test_line_noise_no_ptt(radio, pytestconfig):
     for _ in range(NOISE_RUNS):
         core = radio.core()
         assert core.get("txlim") == "block" and core.get("state") == "idle", core
-        time.sleep(0.1)                 # wait past the quiet gate after the last debug request
         s = radio.link.local_serial()
         baud = s.baudrate
         with radio.link.diagnostic_raw(len(burst)):     # the explicit, bounded mode: no start-of-frame byte, the block read now
+            time.sleep(0.1)             # past the quiet gate after the last request, the mode's own reads and renewal included
             try:
                 s.baudrate = NOISE_BAUD
                 s.write(burst)

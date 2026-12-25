@@ -157,8 +157,11 @@ def test_a_writer_never_sends_a_frame_before_the_hold_is_confirmed(strict, answe
     with pytest.raises(Skipped, match="not reachable"):
         radio()
     s = strict[0]
-    # the chip's UID is read first, read-only; then nothing but LINK_HOLD (no PING, no RADIO)
-    assert s.closed and set(s.cmds()) == {D.INFO_CHIP, D.GET_VIEW, D.LINK_HOLD} and s.cmds()[0] == D.INFO_CHIP, s.sent
+    # the chip's UID is read first and the link pinged, both read-only; from the first LINK_HOLD on, nothing but the
+    # hold and its chip reads (no PING, no RADIO)
+    first = s.cmds().index(D.LINK_HOLD)
+    assert s.closed and s.cmds()[:3] == [D.INFO_CHIP, D.GET_VIEW, D.PING] and D.RADIO not in s.cmds(), s.sent
+    assert set(s.cmds()[first:]) <= {D.INFO_CHIP, D.GET_VIEW, D.LINK_HOLD}, s.sent
 
 
 @pytest.mark.parametrize("answers", [[D.ST_BUSY], ["lost"], [D.ST_BAD_ARG, D.ST_BUSY]])

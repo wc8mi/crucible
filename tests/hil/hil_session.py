@@ -359,6 +359,13 @@ class TxSession:
             pytest.fail(f"TX protection is {self.state}: no write is authorized", pytrace=False)
 
     # ── the end of the run ──
+    def _add_owed(self, left):
+        """What a start-up that never registered its Radio left unconfirmed (hil_plugin._keep_handbacks), said once"""
+        for _, _, text in getattr(self.config, "_rfoundry_handbacks", []):
+            if text not in "; ".join(left):
+                left.append(text)
+        self.config._rfoundry_handbacks = []
+
     def end(self):
         """The run's one end of the link. PTT is released first when anything is unresolved; the test TX limit this run set
         is cleared only when the PTT is confirmed released (an unresolved key keeps the block, which is then confirmed
@@ -371,6 +378,9 @@ class TxSession:
         self.ceded = None               # no module owns a link of a run that is over
         if r is None:
             self.state, self.why = ABSENT, None
+            self._add_owed(left)
+            if left:
+                print("rfoundry-hil: the run ended with its TX state unresolved: " + "; ".join(left))
             return "; ".join(left) or None
         cfg._rfoundry_radio = None
         cfg._rfoundry_radio_started = False
@@ -415,6 +425,7 @@ class TxSession:
             for where, text in sorted((getattr(r, "unsettled", None) or {}).items()):
                 if text not in "; ".join(left):
                     left.append(text)       # a candidate or an earlier link that was let go of without the radio's word
+            self._add_owed(left)
             self.state, self.why = ABSENT, None
         if left:
             print("rfoundry-hil: the run ended with its TX state unresolved: " + "; ".join(left))

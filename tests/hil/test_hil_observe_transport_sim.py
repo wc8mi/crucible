@@ -175,9 +175,9 @@ def test_the_radio_session_still_holds_with_its_link_watch_and_lets_go(wired):
     g, r = start(H.radio, cfg)
     s = wired[0]
     # the chip is read first, read-only (the radio it holds is known before it is held), then whether the firmware has the
-    # test TX limit (a read: a firmware without it is never held or written), then the hold with its link watch, the chip
-    # read again directly before it (every hold attempt goes to the chip it was pinned for)
-    assert [c for c, _ in s.sent[:4]] == [D.INFO_CHIP, D.GET_VIEW, D.INFO_CHIP, D.LINK_HOLD] and s.sent[3][1] == bytes([1]) + struct.pack("<H", 120), s.sent
+    # test TX limit (a read: a firmware without it is never held or written), then a ping, then the hold with its link
+    # watch, the chip read again directly before it (every hold attempt goes to the chip it was pinned for)
+    assert [c for c, _ in s.sent[:5]] == [D.INFO_CHIP, D.GET_VIEW, D.PING, D.INFO_CHIP, D.LINK_HOLD] and s.sent[4][1] == bytes([1]) + struct.pack("<H", 120), s.sent
     assert r.link._held
     end(g)
     assert s.sent[-1] == (D.LINK_HOLD, bytes([0])) and s.closed, s.sent
@@ -393,8 +393,19 @@ def test_a_ping_that_raises_oserror_closes_the_port_and_is_no_radio(wired, monke
     assert s.closed, "the port is left open"
     if observe:
         assert D.LINK_HOLD not in s.cmds(), s.sent
-    else:       # the writer's hold taken at open is let go of
-        assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_OFF], s.sent
+    else:       # the ping comes before the writer's hold, so none was taken
+        assert D.LINK_HOLD not in s.cmds(), s.sent
+    assert getattr(cfg, "_rfoundry_radio", None) is None
+
+
+def test_a_ping_that_raises_oserror_after_the_hold_lets_go_of_it(wired, monkeypatch):
+    serial_with(monkeypatch, wired, {D.PING: [D.ST_OK, "oserror"]})
+    cfg = Config()
+    with pytest.raises(Skipped, match="bench.*port gone"):
+        next(plain(H.radio)(cfg))
+    s = wired[0]
+    assert s.closed, "the port is left open"
+    assert [p for c, p in s.sent if c == D.LINK_HOLD] == [HOLD_ON, HOLD_OFF], s.sent
     assert getattr(cfg, "_rfoundry_radio", None) is None
 
 

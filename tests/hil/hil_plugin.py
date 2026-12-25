@@ -73,6 +73,27 @@ def pytest_runtest_makereport(item, call):
 LINK_LOST = (DebugLinkError, OSError) + ((termios.error,) if termios else ())
 
 
+def _keep_handbacks(pytestconfig, handbacks):
+    """A hold that a failed start-up could not confirm let go of outlives its Radio: kept for the end of the run to
+    report (TxSession.end). Returns it as text to add to the start-up's own outcome."""
+    if not handbacks:
+        return ""
+    pytestconfig._rfoundry_handbacks = getattr(pytestconfig, "_rfoundry_handbacks", []) + handbacks
+    return "".join(f"; {text}" for _, _, text in handbacks)
+
+
+def _take_over_handbacks(pytestconfig, r):
+    """A later Radio of the same chip on the same port takes the record over: Radio.close clears it only when the radio
+    confirms a handback. Another chip's answer says nothing about it, so that record stays."""
+    left = []
+    for uid, where, text in getattr(pytestconfig, "_rfoundry_handbacks", []):
+        if uid is not None and uid == getattr(r, "uid", None) and where == str(r.port):
+            r.unsettled[where] = text
+        else:
+            left.append((uid, where, text))
+    pytestconfig._rfoundry_handbacks = left
+
+
 def _radio_object(pytestconfig, observe=False):
     """The run's one Radio on the debug link, opened once (the radio and radio_observer fixtures share it, so the port is
     never opened twice). Opening and ping only: with observe, not even a LINK_HOLD."""
@@ -86,8 +107,11 @@ def _radio_object(pytestconfig, observe=False):
                                             "(DMR audio not checked either)")
     try:
         r = Radio(port, observe=True) if observe else Radio(port)
-    except LINK_LOST as e:
-        bringup_plugin.no_radio(pytestconfig, f"radio not reachable: {e}")
+    except BaseException as e:
+        owed = _keep_handbacks(pytestconfig, getattr(e, "handbacks", None))
+        if not isinstance(e, LINK_LOST):
+            raise
+        bringup_plugin.no_radio(pytestconfig, f"radio not reachable: {e}{owed}")
     try:
         r.ping()
     except BaseException as e:
@@ -95,10 +119,12 @@ def _radio_object(pytestconfig, observe=False):
             r.close()       # the port and any hold go back; a failure of the close never hides the error
         except Exception:
             pass
+        owed = _keep_handbacks(pytestconfig, getattr(r, "handbacks_owed", list)())
         if not isinstance(e, LINK_LOST):
             raise
         bringup_plugin.no_radio(pytestconfig, f"the radio doesn't answer the debug link (firmware without "
-                                              f"CONFIG_DEBUGLINK?): {e}")
+                                              f"CONFIG_DEBUGLINK?): {e}{owed}")
+    _take_over_handbacks(pytestconfig, r)
     pytestconfig._rfoundry_radio = r
     return r
 
