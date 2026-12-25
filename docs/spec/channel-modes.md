@@ -96,8 +96,13 @@ rule applies across tables in a single CSV ZIP import, until a row supplies a us
 
 ### 2.4 Writes
 
-A writer stores the base record first, then the tag, so a cut between the two leaves a harmless record. When a channel
-at a number is written, the tag there:
+A writer reads everything the write depends on first: the record, the tag, and the source of a copy. If one of them
+cannot be read, nothing is written. Then the radio writes the tag, the record, and last the in-use bit that makes a new
+number a channel. After a cut between the tag and the record, the tag's name check does not fit the record, so the tag
+is not used. The next write of that channel takes the tag as its own when the names fit again. Deleting a channel
+clears the in-use bit first, then removes the tag.
+
+When a channel at a number is written, the tag there:
 
 | Case | Tag |
 |---|---|
@@ -108,17 +113,29 @@ at a number is written, the tag there:
 
 A channel of a kind is always written in its safe stand-in shape unless its tag has flag bit 1, also where no tag
 follows it (a copy to another number is a receive-only DMR channel). A copy made on the radio (the channel editor's
-Save as new, Copy here) then takes the source's tag: the copy's name check, system and flag bit 0, the fallback and
-the parameter block byte for byte (`codeplug_tag_copy`). Where the source's tag has flag bit 1, the copy's record
-first takes the source record's mode, receive-only bit and bandwidth (`codeplug_base_copy`), so the copy is the same
-channel on both sides; if that write fails, the copy's tag gets flag bit 1 clear, which is what its record then is.
-Deleting a channel removes its tag.
+Save as new, Copy here) takes the source's tag: the copy's name check, system and flag bit 0, the fallback and the
+parameter block byte for byte (`codeplug_set_channel_copy`). Where the source's tag has flag bit 1, the copy's record
+takes the source record's mode, receive-only bit and bandwidth, so the copy is the same channel on both sides. A copy
+whose source tag is missing or cannot be read is refused.
 
 Where the tag that follows has flag bit 1, the base record is a channel of its own and the radio shows the kind's
 mode, receive-only bit and bandwidth in place of the record's: a write from the radio keeps those three as stored.
 
-A kind's module that changes a channel's block on the radio writes the record, lets the tag follow, then sets the
-front of the block in place (`codeplug_tag_rewrite`): the system and flag bit 0 from the writer; the fallback, the
+Such a record may transmit as a plain channel, in clear, as soon as its tag does not fit it. So when a write makes the
+stored tag stop fitting for a moment (a new name, another kind, a plain channel, another channel written over it) and
+the record may transmit, the radio takes three steps, whether or not the channel has a key:
+
+1. The old record with its receive-only bit set. The tag still fits.
+2. The tag: for the new name, or removed.
+3. The new record, with its own receive-only bit.
+
+After a cut or a failed write at step 1 or 2, the channel is receive only as a plain one, and never transmits in clear.
+The same edit can be made again. The base record then stays receive only, because the radio no longer knows whether it
+could transmit; the channel's kind still transmits if its tag allows it. If step 2 ends with nothing changed, the radio
+puts the old bit back. A delete needs no such step, because the number is no channel before its tag goes.
+
+A kind's module that changes a channel's block on the radio writes both in one call (`codeplug_set_channel_tag`), and
+sets only the front of the block: the system and flag bit 0 from the writer; the fallback, the
 other flags and the block's bytes after the ones written stay as stored. With no tag of the kind there, it writes a
 new one.
 

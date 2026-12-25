@@ -1517,6 +1517,11 @@ cp_got_t codeplug_free_channel(void)
 	return g;
 }
 
+static cp_put_t write_flag4(uint16_t number, uint8_t flag4)
+{
+	return flash_write(channel_addr(number) + CH_FLAG4, &flag4, 1);
+}
+
 // ch written at number, with its tag (docs/spec/channel-modes.md 2.4): from its own, or from what from says. Everything
 // the write depends on is read before the first byte is written
 static cp_put_t set_channel(uint16_t number, const channel_t *ch, const codeplug_tag_from_t *from)
@@ -1563,6 +1568,7 @@ static cp_put_t set_channel(uint16_t number, const channel_t *ch, const codeplug
 			blank_channel(r);	// a free slot's bytes aren't ours to keep (another firmware's, or deleted)
 		}
 		const uint8_t own = FLAG4_RX_ONLY | FLAG4_25K;
+		const uint8_t old_flag4 = r[CH_FLAG4];
 		uint8_t base_mode = copied ? src[CH_MODE] : r[CH_MODE], base_flag4 = copied ? src[CH_FLAG4] : r[CH_FLAG4];
 		codeplug_openfw_encode(ch, r);
 		if (ch->kind != CODEPLUG_KIND_NONE && plan.base_own && (old || copied)) {
@@ -1574,9 +1580,20 @@ static cp_put_t set_channel(uint16_t number, const channel_t *ch, const codeplug
 			r[CH_MODE] = 1;		// the safe base: a radio that doesn't know the kind receives DMR
 			r[CH_FLAG4] |= FLAG4_RX_ONLY;
 		}
+		// A record that is a channel of its own transmits as a plain one as soon as its tag doesn't fit it. So it is
+		// receive only before the tag changes, until the last write
+		const bool hold = plan.loses_own && (old_flag4 & FLAG4_RX_ONLY) == 0;
+		if (hold) {
+			p = write_flag4(number, old_flag4 | FLAG4_RX_ONLY);
+		}
 		// The tag first: a cut after it leaves a tag whose name doesn't fit the record, which isn't used. Then the
 		// record, and last the in-use bit that makes a new one a channel
-		p = codeplug_tag_carry_out(&plan, number);
+		if (cp_done(p)) {
+			p = codeplug_tag_carry_out(&plan, number);
+			if (hold && !cp_done(p) && cp_code(p) != CP_NOT_SAVED && !cp_done(write_flag4(number, old_flag4))) {
+				p = cp_put(CP_NOT_SAVED);	// the tag is as it was, the record isn't
+			}
+		}
 		if (cp_done(p)) {
 			p = flash_write(channel_addr(number), r, sizeof(r));
 		}

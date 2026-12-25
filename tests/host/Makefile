@@ -2834,10 +2834,16 @@ UNFINISHED := $(CORE)/codeplug/codeplug_talk.c $(ZEDIT) $(CORE)/codeplug/codeplu
 unfinishedSaveTest: unfinishedSaveTest.c $(UNFINISHED) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -o $@ unfinishedSaveTest.c $(UNFINISHED)
 
+# A channel with a key never transmits in clear after a cut or a failed save: a third of the faults, "./baseOwnTest all" for each
+TESTS   += baseOwnTest
+baseOwnTest: baseOwnTest.c $(UNFINISHED) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -o $@ baseOwnTest.c $(UNFINISHED)
+
 run: run-cpunread
-run-cpunread: codeplugUnreadCasesTest unfinishedSaveTest
+run-cpunread: codeplugUnreadCasesTest unfinishedSaveTest baseOwnTest
 	./codeplugUnreadCasesTest
 	./unfinishedSaveTest
+	./baseOwnTest
 .PHONY: run-cpunread
 
 run: run-zimport
