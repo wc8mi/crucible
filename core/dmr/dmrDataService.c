@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service, see dmrDataService.h. Single task (the host's, the radio task in the firmware), except the
  * dmr_data_api.h calls at the end, which only touch the mailbox and copies under the lock.
@@ -272,6 +273,11 @@ static void post(uint8_t kind, uint32_t id)
 static bool canTransmit(void)
 {
 	return channel.canTransmit && (channel.ownId != 0);
+}
+
+static bool canSendAlarm(void)
+{
+	return (channel.canTransmit || channel.emergencyOnly) && (channel.ownId != 0);
 }
 
 bool dmrDataServiceIsBusy(void)
@@ -1459,7 +1465,7 @@ bool dmrDataServiceEmergencyAlarm(uint32_t dst, bool group, uint8_t fid, uint8_t
 	emg.waiting = false;
 	emg.due = now;
 	emg.active = true;
-	if (!canTransmit())
+	if (!canSendAlarm())
 	{
 		emergencyFinish(false);
 		return false;
@@ -1484,7 +1490,7 @@ static void emergencyTick(void)
 	{
 		return;
 	}
-	if (!canTransmit())
+	if (!canSendAlarm())
 	{
 		emergencyFinish(false);
 		return;
@@ -2210,7 +2216,8 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	{
 		// Replies go at once: the sender waits for them, and they follow its packet, not ours
 		bool guarded = !txIsReply && txEnded && ((now - txEndedAt) < txGuardMs);
-		bool clear = !guarded && canTransmit() && (env.channelClear == NULL || env.channelClear(now, env.ctx));
+		bool clear = !guarded && ((txKind == TXK_EMERGENCY) ? canSendAlarm() : canTransmit()) &&
+					 (env.channelClear == NULL || env.channelClear(now, env.ctx));
 
 		if (guarded && !txGuardCounted)
 		{

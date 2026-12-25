@@ -142,6 +142,9 @@ static void startup_task(void *arg)
 #if CONFIG_CRASH_LOG
 	radio_core_safe_start(crash_safe_start());	// a crash at start-up doesn't repeat at every start
 #endif
+	// On the factory's or older settings the operator didn't choose: nothing is transmitted before they know
+	// (settings-store.md 4.1)
+	radio_core_tx_hold(settings_unread() ? RADIO_HOLD_SETTINGS : 0u);
 	radio_core_start();
 	input_start();
 	ui_start();

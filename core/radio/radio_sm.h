@@ -301,6 +301,7 @@ typedef enum {
 	RREQ_PA_TRIAL, // exact Hz in arg2, token, pulse flag, level and drive in arg
 	RREQ_PA_KEEPALIVE,
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
+	RREQ_TX_RELEASE,	// arg: RADIO_HOLD_*, the message for them was confirmed
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -835,6 +836,7 @@ typedef struct {
 #endif
 #if CONFIG_DMR_EMERGENCY
 	bool em_keyed;			// the emergency hot mic keyed the transmitter (not PTT)
+	bool em_data;			// what is being checked or keyed now is the emergency's own: tx_hold lets it out
 	uint32_t em_cfg_serial;		// dmr_emergency_config_serial() the call stack was configured with
 #endif
 #if CONFIG_APRS

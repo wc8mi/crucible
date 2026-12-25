@@ -830,7 +830,7 @@ static inline void settings_ysf_position_set(settings_t *s, bool on)
 settings_load_t settings_init(void);
 // Whether that load was SETTINGS_UNREAD: the area can't be read, or a slot of it that may hold the newest set (or a part
 // of the set taken). The radio then saves nothing by itself, and doesn't transmit until the operator has confirmed the
-// message about it (radio_core_settings_hold). With an older set in force, a change by the operator is saved and gives
+// message about it (radio_core_tx_hold). With an older set in force, a change by the operator is saved and gives
 // the unread one up. Without any, changes stay in RAM until the next start, but for a factory reset
 bool settings_unread(void);
 // The power level count the loaded record was saved under (0: a record from before the count was stored); the board's

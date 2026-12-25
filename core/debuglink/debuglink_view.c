@@ -100,9 +100,9 @@ static const char *deny_key(uint8_t d)
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
 					     "data_encrypted", "aes_migration", "encrypted", "modem_fault", "modem_version", "no_pa_cal",
-					     "unlocked", "no_callsign" };
+					     "unlocked", "no_callsign", "start_hold" };
 	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both
-	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_NO_CALLSIGN + 1, "a name for each tx_deny_t");
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_START_HOLD + 1, "a name for each tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -234,8 +234,8 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
 		(unsigned)v->last_tx_ms, v->tx_auto, radio_view_wakes(v));
-	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nvfo_profile=%u\nsafe_start=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop,
-		v->vfo_profile, v->safe_start);
+	dl_text(t, "vfo_step_hz=%u\nvfo_drop=%u\nvfo_profile=%u\nsafe_start=%u\ntx_hold=%u\n", (unsigned)v->vfo_step_hz, v->vfo_drop,
+		v->vfo_profile, v->safe_start, v->tx_hold);
 	dl_text(t, "codeplug=%s\n", v->source < 3 ? sources[v->source] : "?");
 	dl_text(t, "hotspot=%u\n", v->hotspot);
 	if (v->hotspot) {
@@ -627,8 +627,8 @@ _Static_assert(offsetof(settings_stats_t, failures) - offsetof(settings_stats_t,
 
 static void storage_section(dl_text_t *t)
 {
-	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign" };
-	static const char *const regions[] = { "none", "ours", "foreign" };
+	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign", "unread" };
+	static const char *const regions[] = { "none", "ours", "foreign", "unreadable" };
 	static const char *const sources[] = { "none", "builtin", "open-firmware" };
 	settings_stats_t ss;
 	storage_stats_t st;
@@ -639,7 +639,7 @@ static void storage_section(dl_text_t *t)
 #if CONFIG_DMR
 	iddb_section(t);
 #endif
-	dl_text(t, "settings.load=%s\nsettings.dirty=%u\n", ss.load < 5 ? loads[ss.load] : "?", ss.dirty);
+	dl_text(t, "settings.load=%s\nsettings.dirty=%u\n", ss.load < sizeof(loads) / sizeof(loads[0]) ? loads[ss.load] : "?", ss.dirty);
 	numbers(t, "settings", "seq\0saves\0erases\0failures\0",
 		(const uint32_t *)&ss + offsetof(settings_stats_t, seq) / sizeof(uint32_t));
 	dl_text(t, "settings.sector=%u\nsettings.slot=%u\nsettings.skipped=%u\n", ss.sector, ss.slot, ss.skipped);
@@ -684,8 +684,8 @@ static void storage_section(dl_text_t *t)
 	};
 	numbers(t, "storage", "job_busy\0sector_writes\0sector_skips\0replays\0errors\0pending\0dropped\0", journal);
 	storage_region_t rg = storage_region();
-	dl_text(t, "storage.region=%s\nstorage.journal=%s\n", (unsigned)rg < 3 ? regions[rg] : "?",
-		rg == STORAGE_REGION_FOREIGN ? "foreign" : (rg == STORAGE_REGION_OURS ? "ok" : "none"));
+	dl_text(t, "storage.region=%s\nstorage.journal=%s\n", (unsigned)rg < sizeof(regions) / sizeof(regions[0]) ? regions[rg] : "?",
+		rg == STORAGE_REGION_FOREIGN ? "foreign" : rg == STORAGE_REGION_UNREADABLE ? "unreadable" : (rg == STORAGE_REGION_OURS ? "ok" : "none"));
 	dl_text(t, "storage.foreign_slots=%u\nstorage.foreign_refusals=%u\nstorage.claim_pending=%u\n",
 		st.foreign_slots, (unsigned)st.foreign_refusals, st.claim_pending);
 	dl_text(t, "storage.range_foreign=%u\n", st.range_foreign);

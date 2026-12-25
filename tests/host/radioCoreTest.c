@@ -7,6 +7,9 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
 // The caps change at run time here (the status LED's colors): defined writable, the core sees it const
 #define board board_as_declared
 #include "board.h"
@@ -83,7 +86,12 @@ void sim_theme_pack_set(const theme_pack_entry_t *e, uint8_t n);	// sim/theme_pa
 
 static int failures;
 static int checks;
-#define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+// Every test here runs twice more in a process of its own (main): with the radio held at start by a message not
+// confirmed yet, where nothing may key it but an emergency, and let go right after each start, where nothing differs
+static enum { HOLD_NONE, HOLD_KEPT, HOLD_RELEASED } hold_pass;
+static int key_ups;		// tx() calls that keyed, over the whole run
+static int held_key_ups;	// those of HOLD_KEPT that no emergency asked for
+#define CHECK(c) do { checks++; if (!(c)) { failures++; if (hold_pass != HOLD_KEPT) printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 // ---- fake radio ----
 static struct {
@@ -161,6 +169,15 @@ static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 		rekeys++;
 	}
 	hw.rx_since_tx = false;
+	key_ups++;
+#if CONFIG_DMR_EMERGENCY
+	bool emergency = dmr_emergency_in_progress();
+#else
+	bool emergency = false;
+#endif
+	if (hold_pass == HOLD_KEPT && !emergency) {
+		held_key_ups++;
+	}
 	hw.tx_calls++;
 	hw.tx_hz = hz;
 	hw.tx_bw = bw;
@@ -1199,6 +1216,20 @@ static void setup_codeplug(void)
 }
 
 static radio_sm_t sm;
+
+// A start of the radio (hold_pass)
+static void hold_sm_init(radio_sm_t *m, uint32_t now_ms)
+{
+	if (hold_pass != HOLD_NONE) {
+		radio_core_tx_hold(RADIO_HOLD_SETTINGS);
+	}
+	radio_sm_init(m, now_ms);
+	if (hold_pass == HOLD_RELEASED) {
+		radio_req_t r = { .type = RREQ_TX_RELEASE, .arg = RADIO_HOLD_SETTINGS };
+		radio_sm_request(m, &r, now_ms);
+	}
+}
+#define radio_sm_init hold_sm_init
 
 static void req(uint8_t type, int32_t arg)
 {
@@ -4810,7 +4841,7 @@ static void test_dmr_tx(void)
 		}
 	}
 	CHECK(!early && sm.view.state == RS_IDLE && hw.tx_off_calls == 1 && !sim.tx_active && !hw.led[LED_RED]);
-	CHECK(sim.air[sim.air_count - 1].kind == DMR_BURST_TERMINATOR_LC);
+	CHECK(sim.air_count != 0 && sim.air[sim.air_count - 1].kind == DMR_BURST_TERMINATOR_LC);
 	run(100);
 	CHECK(hw.tx_off_calls == 1);
 
@@ -7201,7 +7232,7 @@ static void test_dmr_emergency(void)
 	run(1600);	// the 2 s run out: released
 	CHECK(dmr_emergency_state() == DMR_EMERGENCY_ACTIVE && !sm.em_keyed);
 	run(1000);
-	CHECK(sm.view.state == RS_IDLE && sim.air[sim.air_count - 1].kind == DMR_BURST_TERMINATOR_LC);
+	CHECK(sm.view.state == RS_IDLE && sim.air_count != 0 && sim.air[sim.air_count - 1].kind == DMR_BURST_TERMINATOR_LC);
 
 	// Still in emergency: the user's own call carries the option
 	first = sim.air_count;
@@ -22747,7 +22778,7 @@ static void test_mic_test(void)
 }
 #endif
 
-int main(void)
+static int run_tests(void)
 {
 #if FAKE_MODEM_VOICE
 	test_modem_voice();
@@ -23055,4 +23086,53 @@ int main(void)
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next
 	printf("# radioCoreTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
+}
+
+// One pass of all tests in a child. False when it crashed, hung or keyed as it must not
+static bool hold_child(int pass, int *ups)
+{
+	int fd[2];
+	fflush(stdout);
+	if (pipe(fd) != 0) {
+		return false;
+	}
+	pid_t pid = fork();
+	if (pid == 0) {
+		hold_pass = pass;
+		alarm(120);
+		if (pass != HOLD_RELEASED && freopen("/dev/null", "w", stdout) == NULL) {
+			_exit(3);
+		}
+		int bad = run_tests();
+		fflush(stdout);
+		int out[2] = { key_ups, pass == HOLD_KEPT ? held_key_ups : bad };
+		_exit(write(fd[1], out, sizeof(out)) == sizeof(out) ? 0 : 3);
+	}
+	close(fd[1]);
+	int in[2] = { 0, -1 };
+	bool got = read(fd[0], in, sizeof(in)) == sizeof(in);
+	close(fd[0]);
+	int st = 0;
+	waitpid(pid, &st, 0);
+	*ups = in[0];
+	if (!got || !WIFEXITED(st) || WEXITSTATUS(st) != 0 || in[1] != 0) {
+		printf("FAIL hold pass %d: ended %d, status 0x%x, bad %d\n", pass, got, (unsigned)st, in[1]);
+		return false;
+	}
+	return true;
+}
+
+int main(void)
+{
+	int free_ups, held_ups, released_ups;
+	bool ok = hold_child(HOLD_NONE, &free_ups);
+	ok = hold_child(HOLD_KEPT, &held_ups) && ok;
+	ok = hold_child(HOLD_RELEASED, &released_ups) && ok;
+	if (released_ups != free_ups) {
+		printf("FAIL keyed %d times, after the release %d\n", free_ups, released_ups);
+		ok = false;
+	}
+	printf("# start hold: keyed %d times without it, %d held (emergencies), %d after the release\n", free_ups, held_ups,
+	       released_ups);
+	return run_tests() != 0 || !ok;
 }

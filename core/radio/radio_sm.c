@@ -266,6 +266,14 @@ void radio_core_safe_start(bool on)
 	safe_start = on;
 }
 
+// radio_core_tx_hold: RADIO_HOLD_*. Not in radio_sm_t: a detour's return sets that up again, and must not let go of it
+static uint8_t tx_hold;
+
+void radio_core_tx_hold(uint8_t reasons)
+{
+	tx_hold = reasons;
+}
+
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
 
 // Used ahead of their definitions by the emergency and trunking code
@@ -2549,13 +2557,29 @@ static bool sfr_repeats_now(void)
 }
 #endif
 
+// What the operator has not confirmed yet holds everything but an emergency call: its alarm, its hot mic and the
+// operator's own PTT while it lasts. Never a hotspot, whose keying stays armed for whatever the host sends
+static bool start_held(const radio_sm_t *sm)
+{
+	if (sm->view.tx_hold == 0) {
+		return false;
+	}
+#if CONFIG_DMR_EMERGENCY
+	if (!sm->hotspot && sm->view.ch.mode == RADIO_MODE_DMR &&
+	    (sm->em_data || (sm->ptt && dmr_emergency_in_progress()))) {
+		return false;
+	}
+#endif
+	return true;
+}
+
 // Every keying of the transmitter goes through here. What holds for the whole radio, whatever keys it (PTT, a reply,
 // trunking, the hotspot, a CW ID, a beacon), is checked here and not only by each path: TX inhibit, a hardware option
-// still pending, a critical battery. The test TX limit (tx_limit.h) refuses what it doesn't allow, as a board that
-// can't key there would
+// still pending, a critical battery, a message at start not confirmed yet. The test TX limit (tx_limit.h) refuses what
+// it doesn't allow, as a board that can't key there would. A new reason goes in tx_check too, which names it
 static bool tx_held(const radio_sm_t *sm)
 {
-	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
+	return start_held(sm) || sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
 #if CONFIG_PA_LEVEL_GUIDE
@@ -2749,6 +2773,9 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_RX_ONLY;	// a listen-only satellite: tracking tuned no uplink, whatever the channel holds
 	}
 #endif
+	if (start_held(sm)) {
+		return TXDENY_START_HOLD;	// before the settings' own reasons: they may not be the operator's
+	}
 	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(ch->tx_hz))) {
 		return TXDENY_INHIBIT;		// the test TX limit denies PTT as the inhibit does
 	}
@@ -2944,6 +2971,9 @@ static bool level_uncalibrated(uint32_t hz, uint8_t power)
 // gives no drive at this frequency while another level has one, or its own refusal, never the band
 static uint8_t board_refusal(const radio_sm_t *sm, uint32_t hz)
 {
+	if (start_held(sm)) {
+		return TXDENY_START_HOLD;
+	}
 	if (board_hwopt_pending() != NULL) {
 		return TXDENY_HWOPT;
 	}
@@ -4487,9 +4517,8 @@ static void data_t3_tick(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-static bool data_tx_start(const dmrBurst_t *bursts, int count, void *ctx)
+static bool data_start(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 {
-	radio_sm_t *sm = ctx;
 	if (!data_can_send(sm) || sm->ptt || count <= 0) {
 		return false;
 	}
@@ -4499,6 +4528,19 @@ static bool data_tx_start(const dmrBurst_t *bursts, int count, void *ctx)
 	}
 #endif
 	return data_send(sm, bursts, count);
+}
+
+static bool data_tx_start(const dmrBurst_t *bursts, int count, void *ctx)
+{
+	radio_sm_t *sm = ctx;
+#if CONFIG_DMR_EMERGENCY
+	sm->em_data = strcmp(dmrDataServiceTxStartingName(), "emergency") == 0;
+#endif
+	bool started = data_start(sm, bursts, count);
+#if CONFIG_DMR_EMERGENCY
+	sm->em_data = false;
+#endif
+	return started;
 }
 
 static bool data_channel_clear(uint32_t now_ms, void *ctx)
@@ -4654,8 +4696,11 @@ static uint32_t t3_base_talk_id(bool *group);
 
 static void emergency_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+	sm->em_data = true;	// asked for the emergency: a message at start doesn't hold it
+	bool can = data_can_send(sm);
+	sm->em_data = false;
 	dmr_emergency_channel_t c = {
-		.can_transmit = data_can_send(sm),
+		.can_transmit = can,
 		.talk_id = sm->manual ? sm->manual_id : sm->talk_id,
 		.talk_private = sm->manual ? sm->manual_private : sm->talk_private,
 	};
@@ -4788,6 +4833,7 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 		.talkGroup = sm->talk_private ? 0 : sm->talk_id,
 		.rmo = sm->view.dmr.rmo,
 		.canTransmit = deny == TXDENY_NONE,
+		.emergencyOnly = deny == TXDENY_START_HOLD,
 	};
 	uint32_t h = 2166136261u;	// FNV-1a of what a registration is for
 	uint32_t vals[] = { ch->rx_hz, ch->tx_hz, sm->view.dmr.ts, sm->view.dmr.cc };
@@ -4990,7 +5036,14 @@ static void t3_send(radio_sm_t *sm, const t3_act_t *a, uint32_t now_ms)
 	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
-		if (!key_tx(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none, false)) {
+#if CONFIG_DMR_EMERGENCY
+		sm->em_data = dmr_emergency_in_progress();	// its alarm and its call are asked for here
+#endif
+		bool keyed = key_tx(sm, sm->view.ch.tx_hz, (radio_bw_t)sm->view.ch.bw, sm->view.power, &none, false);
+#if CONFIG_DMR_EMERGENCY
+		sm->em_data = false;
+#endif
+		if (!keyed) {
 			t3_send_refused(tx_held(sm) ? &radio_t3v.send_inhibit
 				      : tx_limit_allows(sm->view.ch.tx_hz) ? &radio_t3v.send_key : &radio_t3v.send_limit, now_ms);
 			return;
@@ -8550,7 +8603,7 @@ static bool aprs_can_start(const radio_sm_t *sm)
 		return false;
 	}
 	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
-	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
+	    sm->view.monitor || sm->power_off_req || tx_held(sm) || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL || (board.afsk->tx_ready != NULL && !board.afsk->tx_ready())) {
 		return false;
 	}
@@ -10091,8 +10144,7 @@ static void p25t_burst(radio_sm_t *sm, uint32_t hz)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
 
-	if (sm->set.tx_inhibit || !p25t_tx_ok(hz) || board_hwopt_pending() != NULL || sm->batt.level == BATT_CRITICAL ||
-	    sm->view.ch.rx_only) {
+	if (tx_held(sm) || !p25t_tx_ok(hz) || sm->view.ch.rx_only) {
 		radio_p25_trunk_burst_drop();
 		return;
 	}
@@ -12464,6 +12516,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->hs_rf_level = RADIO_HS_RF_OWN;
 #endif
 	sm->view.safe_start = safe_start;
+	sm->view.tx_hold = tx_hold;
 	// After a crash, a channel of an air mode gives way to the VFO (FM, restore_vfo): the user goes back to it
 	bool air_ch = safe_start && sm->have_channels && air_mode(sm->view.ch.mode);
 	if (!sm->have_channels || (st.vfo && VFO_AVAILABLE) || (air_ch && VFO_AVAILABLE)) {
@@ -12611,6 +12664,24 @@ static int req_steps(const radio_req_t *req)
 {
 	// (RREQ_DUAL packs a channel into arg, RADIO_DUAL_VFO in bit 31: INT32_MIN can't be negated, and isn't a step)
 	return req->arg > 0 ? req->arg : req->arg != INT32_MIN ? -req->arg : INT32_MAX;
+}
+
+// The operator confirmed a message at start. The hotspot arms its keying once and not again by itself; everything else
+// asks tx_held or tx_check each time
+static void tx_release(radio_sm_t *sm, uint8_t reasons)
+{
+	uint8_t left = tx_hold & (uint8_t)~reasons;
+	if (left == tx_hold) {
+		return;
+	}
+	tx_hold = left;
+	sm->view.tx_hold = left;
+#if CONFIG_DMR
+	if (left == 0) {
+		hotspot_arm(sm);
+	}
+#endif
+	changed(sm);
 }
 
 static void ch_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
@@ -14300,6 +14371,10 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+	if (req->type == RREQ_TX_RELEASE) {	// first: nothing below may drop it
+		tx_release(sm, (uint8_t)req->arg);
+		return;
+	}
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 #if CONFIG_PA_LEVEL_GUIDE
 	pa_trial_guard(sm, now_ms);

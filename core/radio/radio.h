@@ -109,7 +109,12 @@ typedef enum {
 	TXDENY_NO_PA_CAL,	// the board refused and has no drive for this power level here (hal_radio_t.tx_drive_level 0)
 	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off frequency
 	TXDENY_NO_CALLSIGN,	// YSF: no callsign set (Settings > My radio > YSF callsign)
+	TXDENY_START_HOLD,	// a message at start waits for the operator's OK (radio_core_tx_hold)
 } tx_deny_t;
+
+// Why nothing may be transmitted until the operator has confirmed a message, as bits: several can hold at once, and each
+// is let go by itself (radio_core_tx_hold, radio_req_tx_release)
+#define RADIO_HOLD_SETTINGS	0x01u	// not all settings could be read at start (settings_unread)
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
 // carrier without our RX tone is heard (the channel is used by another group)
@@ -659,6 +664,7 @@ typedef struct {
 				// mode instead); 0 none. Set at power-up only
 	bool safe_start;	// the power-up followed a crash or the watchdog (radio_core_safe_start): no air mode came
 				// back, the VFO in FM instead
+	uint8_t tx_hold;	// RADIO_HOLD_*: nothing is transmitted until the operator confirms, an emergency call aside
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
 #if CONFIG_TONE_SEARCH
@@ -810,6 +816,11 @@ void radio_core_start(void);
 // FM if its mode is an air mode, and a saved channel of an air mode gives way to the VFO, so a mode that crashes the
 // radio as it starts can't do it at every power-up (crash-log.md 1.4)
 void radio_core_safe_start(bool on);
+// Before radio_core_start: nothing is transmitted for these reasons (RADIO_HOLD_*) until radio_req_tx_release. Only then:
+// the hold refuses to key, and doesn't end a transmission that runs. An emergency call still goes out
+void radio_core_tx_hold(uint8_t reasons);
+// The operator has confirmed the message for these reasons: with none left, the radio transmits as always
+void radio_req_tx_release(uint8_t reasons);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
 #if CONFIG_BATTERY_GRAPH
