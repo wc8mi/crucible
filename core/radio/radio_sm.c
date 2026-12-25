@@ -1635,6 +1635,12 @@ static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 static void pa_trial_stop(radio_sm_t *sm, bool finished);
 #endif
 
+// The channel the FM monitor latch was set on: a memory channel's number, or the VFO
+static uint16_t monitor_pos(const radio_sm_t *sm)
+{
+	return sm->view.vfo ? sm->view.vfo_index : sm->view.channel_number;
+}
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
 #if CONFIG_PA_LEVEL_GUIDE
@@ -1707,6 +1713,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	sm->save_tone_wait = false;
 	sm->view.rx_sleeping = false;
 #endif
+	if (sm->monitor_latch && (sm->view.ch.mode != RADIO_MODE_FM || sm->monitor_vfo != sm->view.vfo ||
+				  sm->monitor_ch != monitor_pos(sm))) {
+		// The FM latch belongs to its channel, as digital monitor does
+		sm->view.monitor = sm->monitor_latch = false;
+	}
 	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && !parked(&sm->view.ch)) ?
 		RADIO_MODE_DMR : RADIO_MODE_FM;
 	// P25, NXDN and YSF run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
@@ -12008,6 +12019,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	sm->detour_scan = false;
 	keep_save(sm, &h->keep);
 	h->monitor = sm->view.monitor;
+	h->monitor_latch = sm->monitor_latch;
+	h->monitor_vfo = sm->monitor_vfo;
+	h->monitor_ch = sm->monitor_ch;
 	h->vfo = sm->view.vfo;
 	h->zone = sm->view.zone_index;
 	h->pos = sm->view.zone_pos;
@@ -12111,6 +12125,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	detour_vfo(sm, st, 0);
 #endif
 	sm->view.monitor = h->monitor;
+	sm->monitor_latch = h->monitor_latch;
+	sm->monitor_vfo = h->monitor_vfo;
+	sm->monitor_ch = h->monitor_ch;
 #if CONFIG_DMR
 	sm->one_shot = false;
 #endif
@@ -12791,8 +12808,17 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 }
 
-static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+static void monitor_request(radio_sm_t *sm, const radio_req_t *in, uint32_t now_ms)
 {
+	// The latch is a press that has no release: from here on the same as one, but remembered so tune() can end it
+	bool latch = in->arg == 3;
+	radio_req_t one = *in;
+	const radio_req_t *req = &one;
+	if (latch) {
+		one.arg = 1;
+	} else if (in->arg == 1) {
+		sm->monitor_latch = false;	// the key pressed over the latch takes it: its release ends it, wherever
+	}
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// Before the DMR test: the receiver may be on the other channel, of the other mode
 	if (req->arg == 1 && dual_running(sm)) {
@@ -12801,6 +12827,10 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #else
 	(void)now_ms;
 #endif
+	// YSF, D-STAR and trunked P25 have no squelch to latch open. The key held still pauses a scan or dual watch there
+	if (latch && air_mode(sm->view.ch.mode) && !radio_dmon_mode(&sm->view.ch)) {
+		return;
+	}
 #if CONFIG_DMR
 	// arg 1 down, 0 up, 2 up after the key's hold function ran. DMR: a short press toggles digital monitor (the hear
 	// all latch) on its release, so a hold can do something else (#19); FM: the squelch is open while the key is
@@ -12828,6 +12858,9 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #endif
 	if (sm->view.monitor != (req->arg == 1)) {
 		sm->view.monitor = req->arg == 1;
+		sm->monitor_latch = latch;
+		sm->monitor_ch = monitor_pos(sm);
+		sm->monitor_vfo = sm->view.vfo;
 		outputs(sm);
 		changed(sm);
 	}

@@ -27,7 +27,8 @@ DN has tests on air on {{boards/dm32}}. The other radios have host tests only.
 - News and pictures.
 - Data other than the room commands.
 
-The FM squelch and CTCSS do not control YSF.
+The FM squelch and CTCSS do not control YSF. **Monitor** does not open audio on YSF. While you hold **Monitor**, a scan or
+dual watch pauses.
 
 ## Make a YSF channel
 
