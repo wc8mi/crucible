@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The UI's fonts. The bitmaps are Spleen 2.1.0 by Frederic Cambus (BSD-2-Clause, see core/ui/fonts/spleen_*.inc and
 // LICENSES/BSD-2-Clause.txt). CONFIG_FONT_AA replaces the sizes from 6x12 up with JetBrains Mono Bold, anti-aliased,
 // for color panels (font.h), and CONFIG_FONT_BIG adds its 9x18 (OFL-1.1, core/ui/fonts/jbmono_*.inc and
@@ -13,6 +14,10 @@
 
 #include "fonts/spleen_5x8.inc"
 FONT(font_5x8, spleen_5x8, SPLEEN_5X8, 1);
+
+#if FONT_PACKED && CONFIG_FONT_AA && !defined(FONT_BOTH)
+#error "BOARD_FONT_PACKED packs the bitmap fonts, which this build does not have (the Makefile leaves it off)"
+#endif
 
 #if CONFIG_FONT_AA
 #include "fonts/jbmono_6x12.inc"
@@ -48,6 +53,22 @@ FONT(AA(16x32), jbmono_16x32, JBMONO_16X32, JBMONO_16X32_BPP);
 #include "fonts/spleen_6x12.inc"
 #include "fonts/spleen_8x16.inc"
 #include "fonts/spleen_12x24.inc"
+#if FONT_PACKED
+// BOARD_FONT_PACKED: these sizes' glyphs are in flash as one LZ4 block (tools/fontpack.py) and in RAM once
+// fonts_unpack ran. The index tables stay in flash, and the linker drops the plain glyphs
+#include "cps/cps_lz4.h"
+#include "fonts/spleen_packed.inc"
+static uint8_t unpacked[SPLEEN_PACKED_SIZE];
+#ifdef SPLEEN_PACKED_6X12
+#define spleen_6x12_bits	(unpacked + SPLEEN_PACKED_6X12)
+#endif
+#ifdef SPLEEN_PACKED_8X16
+#define spleen_8x16_bits	(unpacked + SPLEEN_PACKED_8X16)
+#endif
+#ifdef SPLEEN_PACKED_12X24
+#define spleen_12x24_bits	(unpacked + SPLEEN_PACKED_12X24)
+#endif
+#endif
 FONT(font_6x12, spleen_6x12, SPLEEN_6X12, 1);
 FONT(font_8x16, spleen_8x16, SPLEEN_8X16, 1);
 FONT(font_12x24, spleen_12x24, SPLEEN_12X24, 1);
@@ -88,3 +109,66 @@ const uint8_t *font_glyph(const font_t *f, uint8_t c, int *top, int *rows)
 	*rows = g[1];
 	return g + 2;
 }
+
+#if FONT_PACKED
+// Glyphs in all: every font has the same slots
+#define SLOTS	(sizeof(spleen_6x12_index) / sizeof(spleen_6x12_index[0]))
+
+static bool unpack(const uint8_t *in, uint32_t n)
+{
+	cps_lz4_dec_t d;
+	cps_lz4_dec_init(&d, unpacked, sizeof(unpacked));
+	if (!cps_lz4_dec_feed(&d, in, n) || !cps_lz4_dec_done(&d))
+		return false;
+	uint16_t a = 0xFFFFu, b = 0xFFFFu;
+	for (uint32_t i = 0; i < sizeof(unpacked); i++) {
+		a = (uint16_t)(a + unpacked[i]);
+		b = (uint16_t)(b + a);
+	}
+	return ((uint32_t)b << 16 | a) == SPLEEN_PACKED_SUM;
+}
+
+// The 5x8 font's glyphs in the cells of a packed font, as many of their rows as the glyph has room for. font_5x8 is
+// never packed, so this needs nothing from the block
+static void stand_in(const font_t *f)
+{
+	if (f->bits < unpacked || f->bits >= unpacked + sizeof(unpacked))
+		return;		// not packed
+	uint8_t *bits = unpacked + (f->bits - unpacked);
+	unsigned bytes = (f->w + 7u) / 8u;
+	for (unsigned slot = 0; slot < SLOTS; slot++) {
+		// The character of the slot (font_glyph the other way around). The small font may have no accented letters:
+		// it gives the plain one
+		unsigned c = slot < 95u ? 0x20u + slot : slot < 95u + GLYPH_EXTRA_COUNT ? GLYPH_FIRST_EXTRA + slot - 95u
+			   : FONT_LATIN1_FIRST + slot - 95u - GLYPH_EXTRA_COUNT;
+		int top = 0, rows = 0;
+		const uint8_t *from = font_glyph(&font_5x8, (uint8_t)c, &top, &rows);
+		uint8_t *to = bits + f->index[slot];
+		// The last glyph's end is not in the index: it gets no rows
+		unsigned room = slot + 1u < SLOTS ? (f->index[slot + 1u] - f->index[slot] - 2u) / bytes : 0;
+		unsigned n = from == NULL ? 0 : (unsigned)rows < room ? (unsigned)rows : room;
+		to[0] = (uint8_t)(f->ascent - font_5x8.ascent + top);	// on the same baseline
+		to[1] = (uint8_t)n;
+		for (unsigned i = 0; i < n * bytes; i++)
+			to[2u + i] = i % bytes == 0 ? from[i / bytes] : 0;
+	}
+}
+
+static void unpack_or_stand_in(const uint8_t *in, uint32_t n)
+{
+	if (unpack(in, n))
+		return;
+	// The block in flash is damaged. The radio still has to start, show readable text and take an update
+	stand_in(&font_6x12);
+	stand_in(&font_8x16);
+	stand_in(&font_12x24);
+}
+
+void fonts_unpack(void)
+{
+	static bool done;
+	if (!done)
+		unpack_or_stand_in(spleen_packed, sizeof(spleen_packed));
+	done = true;
+}
+#endif

@@ -774,7 +774,9 @@ static int render_geom(const sim_geom_t *g, const char *dir, bool shots, const c
 			if (!sim_run(script, err, sizeof err)) {
 				printf("FAIL gallery %s %s: %s\n", g->name, name, err);
 				fails++;
-				continue;
+				// In another language a script that expects English text stops there: draw what it reached
+				if (getenv("UI_LANG") == NULL)
+					continue;
 			}
 			snprintf(path, sizeof path, "%s/%s/%s.png", dir, g->name, name);
 			if (shots && !sim_save_png(path, 1)) {
@@ -902,6 +904,7 @@ static const struct { const char *name, *script; } air_shots[] = {
 
 static int run_air_gallery(const char *dir)
 {
+	int fails = 0;
 	for (int g = 0; g < sim_geom_count; g++) {
 		char path[512], err[256];
 		snprintf(path, sizeof path, "%s/%s", dir, sim_geoms[g].name);
@@ -910,14 +913,16 @@ static int run_air_gallery(const char *dir)
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
 			if (!sim_run(air_shots[i].script, err, sizeof err)) {
 				fprintf(stderr, "%s %s: %s\n", sim_geoms[g].name, air_shots[i].name, err);
-				return 1;
+				if (getenv("UI_LANG") == NULL)
+					return 1;
+				fails++;	// it expects English text: draw what it reached
 			}
 			snprintf(path, sizeof path, "%s/%s/%s.png", dir, sim_geoms[g].name, air_shots[i].name);
 			if (!sim_save_png(path, 1))
 				return 1;
 		}
 	}
-	return 0;
+	return fails != 0;
 }
 #endif
 

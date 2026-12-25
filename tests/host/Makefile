@@ -1271,6 +1271,13 @@ TESTS   += gfxTestZh
 gfxTestZh: gfxTest.c $(UI) sim/codeplug_copy_stub.c $(CJK) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iout/gen -Wshadow -DGFX_INDEXED=1 -DGFX_MAX_ROWS=240u -DCONFIG_NET_WEBCTL=1 -DCONFIG_LANG_ZH=1 -o $@ gfxTest.c $(UI) sim/codeplug_copy_stub.c $(CJK)
 
+# The bitmap fonts packed in flash (BOARD_FONT_PACKED, docs/spec/ui.md 5): the glyphs against the plain ones, damaged
+# blocks, and that starting the graphics unpacks them
+TESTS   += fontPackedTest
+fontPackedTest: fontPackedTest.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/cps/cps_lz4.c $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
+	$(CC) $(CFLAGS) -O2 -fsanitize=address,undefined -I$(ROOT)/hal -Wshadow -DGFX_INDEXED=1 -DFONT_PACKED=1 -DCONFIG_FONT_AA=0 \
+	      -DCONFIG_FONT_LATIN1=1 -o $@ fontPackedTest.c $(CORE)/ui/gfx.c $(CORE)/cps/cps_lz4.c
+
 # The frame buffer's last bytes with a GFX_FB_BYTES that is not a multiple of 4 (the DM-32UV's, sized from its insets):
 # a safe area of exactly that size, drawn to its bottom right corner. Always under AddressSanitizer, which is what sees
 # a write past the buffer: without it the bytes land in the next variable and nothing fails
@@ -1309,6 +1316,11 @@ ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(firstword $(wildcard $(ROOT)/MAINTAINERS) $(ROOT)/AUTHORS) $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
            '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE -DCONFIG_MIC_TEST=1 -DCONFIG_THEME_PACKS=1
+# The simulator with the packed fonts (ui-packed-compare)
+ifeq ($(UI_PACKED),y)
+UIAPP   += $(CORE)/cps/cps_lz4.c
+UIFLAGS += -DFONT_PACKED=1
+endif
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(CORE)/dsp/speech_meter.h $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h sim/menu_keys.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter
@@ -1428,11 +1440,30 @@ uiSimAir: uiSim.c $(UIDEPS) $(CJK)
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_TX_MIC_LIMITER=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_BATTERY_GRAPH=1 \
 		-DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_YSF_POSITION=1 -DCONFIG_M17=1 -DCONFIG_MBE2400=1 -DCONFIG_DSTAR=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
+UI_GALLERY_DIR := $(ROOT)/docs/ux/screens
 ui-gallery: uiSim uiSimParrot uiSimAir
-	rm -rf $(ROOT)/docs/ux/screens/*/
-	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --gallery $(ROOT)/docs/ux/screens
-	./uiSimParrot --parrot-gallery $(ROOT)/docs/ux/screens
-	./uiSimAir --air-gallery $(ROOT)/docs/ux/screens
+	rm -rf $(UI_GALLERY_DIR)/*/
+	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --gallery $(UI_GALLERY_DIR)
+	./uiSimParrot --parrot-gallery $(UI_GALLERY_DIR)
+	./uiSimAir --air-gallery $(UI_GALLERY_DIR)
+
+# Every gallery screen drawn with the plain fonts and with the packed ones (BOARD_FONT_PACKED): the same files, or this
+# fails. Not part of run: it draws the galleries twice. UI_LANG=es draws them in a language, where a FAIL of a script
+# that expects English text does not stop it
+ui-packed-compare:
+	rm -rf out/packed && mkdir -p out/packed/plain out/packed/packed
+	$(MAKE) ui-packed-draw UI_PACKED= DRAW_DIR=out/packed/plain
+	$(MAKE) ui-packed-draw UI_PACKED=y DRAW_DIR=out/packed/packed
+	rm -f uiSim uiSimParrot uiSimAir	# built with the packed fonts
+	diff -r out/packed/plain out/packed/packed
+	@n=$$(find out/packed/plain -name '*.png' | wc -l); [ $$n -gt 1000 ] && echo "ui-packed-compare: $$n images are the same"
+
+DRAW_OK := $(if $(UI_LANG),|| [ $$? = 1 ])
+ui-packed-draw:
+	$(MAKE) -B uiSim uiSimParrot uiSimAir
+	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --gallery $(DRAW_DIR) $(DRAW_OK)
+	./uiSimParrot --parrot-gallery $(DRAW_DIR) $(DRAW_OK)
+	./uiSimAir --air-gallery $(DRAW_DIR) $(DRAW_OK)
 
 # The theme editor's preview masks (site/static/img/theme-preview/<gallery>/, uiSim --theme-preview): one folder per
 # color display class, so the editor can show a radio's own layout. Monochrome classes are skipped.
@@ -1444,8 +1475,9 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestVoiceMono uiFlowTestSatellite uiFlowTestSatelliteQw uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome homeKeysTest uiSim beepReel
+run-ui: gfxTest fontPackedTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestVoiceMono uiFlowTestSatellite uiFlowTestSatelliteQw uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome homeKeysTest uiSim beepReel
 	./gfxTest
+	./fontPackedTest
 	./gfxTestZh
 	./gfxFbEdgeTest
 	./i18nTest
@@ -1471,7 +1503,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters 
 	./uiSim --layout
 	./uiSim --theme-check
 	./beepReel --out out/beep-reel --no-frames > /dev/null	# checks every beep has a scene and the scenes still run
-.PHONY: run-ui ui-gallery ui-sheets theme-preview
+.PHONY: run-ui ui-gallery ui-packed-compare ui-packed-draw ui-sheets theme-preview
 
 # AMBE+2 3600x2450 air frame FEC and interleaving (core/dmr/ambe), with vectors from the stock DM-1701 codec's FEC
 # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)

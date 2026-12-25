@@ -262,6 +262,14 @@ ifeq ($(CONFIG_DEBUGLINK),y)
 APP_SRC += core/cps/cps_lz4.c
 endif
 endif
+# The bitmap fonts packed in flash and unpacked into RAM (core/ui/fonts.c): a board short of flash with RAM to spare
+# sets BOARD_FONT_PACKED = y in its config.mk. The anti-aliased fonts are never packed
+ifeq ($(BOARD_FONT_PACKED)-$(CONFIG_FONT_AA),y-n)
+MCU_DEFS += -DFONT_PACKED=1
+ifeq ($(filter core/cps/cps_lz4.c,$(APP_SRC)),)
+APP_SRC += core/cps/cps_lz4.c
+endif
+endif
 # The task table behind the debug link's tasks view (core/app is always globbed): only with its switch, which also
 # turns on the kernel's trace hooks in the platforms' FreeRTOSConfig.h
 ifneq ($(CONFIG_TASK_STACKS),y)
