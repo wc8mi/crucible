@@ -164,7 +164,7 @@ static uint32_t age_unit(uint32_t ms, char *unit)
 	return s / 86400u;
 }
 
-#if CONFIG_HOTSPOT || CONFIG_QUICK_WATCH
+#if CONFIG_HOTSPOT || CONFIG_QUICK_WATCH || CONFIG_LAST_HEARD
 void sb_age_short(sbuf_t *b, uint32_t ms)
 {
 	char unit;

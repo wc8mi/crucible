@@ -389,6 +389,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_REF_TRIM_VHF:
 		return ref_trim_clamp(SETTINGS_FIELD(ref_trim_vhf_ppb));
 	case UI_SET_HOLD_UPDOWN:
+#if CONFIG_LAST_HEARD
+		if (SETTINGS_FIELD(scan_last_caller) & SETTINGS_HOLD_LAST_HEARD)
+			return UI_HOLD_UPDOWN_LAST_HEARD;
+#endif
 		return settings_hold_updown_of(SETTINGS_FIELD(trim_flags));
 #if CONFIG_KEY_ASSIGN
 	case UI_SET_MIC_UPDOWN_REV:
@@ -676,6 +680,15 @@ int32_t ui_svc_setting_get(uint8_t id)
 	return val != INT32_MIN ? val : setting_get_flash(id);
 }
 
+#if CONFIG_NXDN || CONFIG_P25 || CONFIG_YSF || CONFIG_M17
+// PTT held or on air: the radio refuses a change of what it is on, and what is stored would disagree with it
+static bool tune_locked(void)
+{
+	radio_get_view(&ui_svc_view);
+	return ui_svc_view.locked != RADIO_LOCK_NONE;
+}
+#endif
+
 #if CONFIG_NXDN
 // The NXDN radio default (settings.h): stored, and into the radio's RAM settings at once. Read, change, write: the
 // fields the default doesn't hold (unit ID, group squelch, emergency) stay as they are, and a change of rate or RAN
@@ -835,7 +848,7 @@ bool ui_svc_set_m17_dest(const char *dest)
 	char d[M17_CP_DEST_LEN + 1];
 	size_t n = strnlen(dest, sizeof d);
 
-	if (n >= sizeof d)
+	if (n >= sizeof d || tune_locked())
 		return false;
 	for (size_t i = 0; i <= n; i++)
 		d[i] = dest[i] >= 'a' && dest[i] <= 'z' ? (char)(dest[i] - 'a' + 'A') : dest[i];
@@ -1026,7 +1039,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			if (value >= UI_THEME_PACK_BASE && value < UI_THEME_PACK_BASE + theme_pack_count())
 				pack = (unsigned)(value - UI_THEME_PACK_BASE) + 1u;
 #endif
-			st->scan_last_caller = (uint8_t)((st->scan_last_caller & SETTINGS_SCAN_LAST_CALLER) |
+			st->scan_last_caller = (uint8_t)((st->scan_last_caller &
+							  (SETTINGS_SCAN_LAST_CALLER | SETTINGS_HOLD_LAST_HEARD)) |
 							 (pack << SETTINGS_THEME_PACK_SHIFT));
 			// a pack entry stores Dark beside it: what the radio shows while the pack is missing
 			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | (pack != 0u ? UI_THEME_DARK : clamp16(value, 0, 3)));
@@ -1108,9 +1122,18 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_QUICK_WATCH
 		max = (int32_t)SETTINGS_HOLD_UPDOWN_QUICK_WATCH;
 #endif
+#if CONFIG_LAST_HEARD
+		bool last_heard = value == UI_HOLD_UPDOWN_LAST_HEARD;
+		if (last_heard)
+			value = UI_HOLD_UPDOWN_NOTHING;	// what trim_flags say meanwhile
+#endif
 		if (value < 0 || value > max)
 			return false;
 		st = settings_begin();
+#if CONFIG_LAST_HEARD
+		st->scan_last_caller = (uint8_t)(last_heard ? st->scan_last_caller | SETTINGS_HOLD_LAST_HEARD :
+							      st->scan_last_caller & ~SETTINGS_HOLD_LAST_HEARD);
+#endif
 		st->trim_flags = (uint8_t)((st->trim_flags & ~SETTINGS_HOLD_UPDOWN_MASK) |
 					   ((uint8_t)value << SETTINGS_HOLD_UPDOWN_SHIFT));
 		settings_end(hal_millis());
@@ -1395,22 +1418,22 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_NXDN_RX_RAN:
 	case UI_SET_NXDN_TX_RAN:
 	case UI_SET_NXDN_TG:
-		return nxdn_default_set(id, value);
+		return !tune_locked() && nxdn_default_set(id, value);
 #endif
 #if CONFIG_P25
 	case UI_SET_P25_NAC:
 	case UI_SET_P25_TG:
-		return p25_default_set(id, value);
+		return !tune_locked() && p25_default_set(id, value);
 #endif
 #if CONFIG_YSF
 	case UI_SET_YSF_VOICE:
 	case UI_SET_YSF_NARROW:
-		return ysf_vfo_set(id, value);
+		return !tune_locked() && ysf_vfo_set(id, value);
 #endif
 #if CONFIG_M17
 	case UI_SET_M17_CAN:
 	case UI_SET_M17_HEAR_ANY:
-		return m17_vfo_set(id, value);
+		return !tune_locked() && m17_vfo_set(id, value);
 	case UI_SET_TX_LEVEL_M17:	// ui_svc_apply hands it on
 		st = settings_begin();
 		st->tx_level_m17 = (uint8_t)(value >= 0 && value < (int32_t)TX_LEVEL_CHOICES ? value + 1 : 1);
@@ -2443,7 +2466,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	if (id == 0)
 		return false;
 	radio_get_view(&ui_svc_view);
-	if (ui_svc_view.state == RS_TX)
+	if (ui_svc_view.locked != RADIO_LOCK_NONE)
 		return false;	// the radio refuses a target change during an over: the codeplug would disagree with it
 	if (ui_svc_view.vfo) {
 		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)

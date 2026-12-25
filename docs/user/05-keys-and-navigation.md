@@ -60,7 +60,8 @@ The Home screen is the base. Every other screen is at most three levels away fro
 Home
  |-- *            Quick settings
  |-- OK           Hub: 1 Contacts, 2 Messages, 3 Recent, 4 Zones, 5 Channels, 6 Tools, 7 Settings,
- |                    8 APRS heard (a radio without # gets 9 Last caller)
+ |                    8 APRS heard (a radio without # gets 9 Last caller),
+ |                    then View and Last heard on radios that have them
  |-- #            Actions for the last caller
  |-- hold #       Talk target picker (DMR)
  |-- 0-9          Find

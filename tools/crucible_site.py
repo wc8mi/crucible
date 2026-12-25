@@ -675,6 +675,21 @@ def docs(out, project, boards, radios, assets, built, index=None, features=None)
               file=sys.stderr)
     if problems:
         raise SiteError('the documentation failed its audit:\n  ' + '\n  '.join(problems))
+    news_doc_links(ROOT / 'site' / 'crucible' / 'news', out / 'docs', project['flasher'])
+
+
+def news_doc_links(news, docs_out, base):
+    """Every link of a news post to the documentation names a page and a heading that are there. Posts give the site's
+    full address (the feed shows them elsewhere), which local_links and page_anchors skip."""
+    bad = []
+    for f in sorted(news.glob('*.md')):
+        for ref in re.findall(re.escape(base) + r'docs/([^\s)"<>]*)', f.read_text()):
+            path, _, frag = ref.partition('#')
+            target = docs_out / (path if path and not path.endswith('/') else path + 'index.html')
+            if not target.is_file() or (frag and f'id="{frag}"' not in target.read_text()):
+                bad.append(f'{f.name}: docs/{ref}')
+    if bad:
+        raise SiteError('a news post links to a missing documentation page or heading: ' + ', '.join(bad))
 
 
 def newest(index):
@@ -2167,6 +2182,21 @@ def self_test():
             raise AssertionError('a missing link in a post only in news.json passed')
         (out / 'data' / 'news.json').write_text(json.dumps({'posts': [{'html': '<a href="a/">a</a>'}]}))
         local_links(out)
+        (out / 'news').mkdir()
+        (out / 'docs').mkdir()
+        for f in ('index.html', 'p.html'):
+            (out / 'docs' / f).write_text('<h2 id="here">h</h2>')
+        post = out / 'news' / 'n.md'
+        post.write_text('[a](https://s/c/docs/) [b](https://s/c/docs/p.html) [c](https://s/c/docs/p.html#here).')
+        news_doc_links(out / 'news', out / 'docs', 'https://s/c/')
+        for gone in ('p.html#gone', 'gone.html'):
+            post.write_text(f'[a](https://s/c/docs/{gone})')
+            try:
+                news_doc_links(out / 'news', out / 'docs', 'https://s/c/')
+            except SiteError as e:
+                assert gone in str(e)
+            else:
+                raise AssertionError(f'a news link to docs/{gone} passed')
         js = out / 'static' / 'js' / 'flasher'
         js.mkdir(parents=True)
         for f in ('app.js', 'c7000ui.js'):

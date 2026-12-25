@@ -631,6 +631,8 @@ static void wx_select(uint16_t i, bool hold)
 		break;
 	case WX_DGID:
 		if (dg_editing) {
+			if (ui_locked())
+				return;
 			const radio_view_t *v = ui_view();
 			(void)ui_svc_ysf_dgid(dg_edit, v->vfo ? 0 : v->channel_number);
 			dg_editing = false;

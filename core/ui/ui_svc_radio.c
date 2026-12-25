@@ -461,14 +461,23 @@ bool ui_svc_scan_skip(void)
 	return true;
 }
 
+#if !CONFIG_LAST_HEARD
 bool ui_svc_scan_heard(unsigned i, radio_scan_heard_t *out)
 {
 	return radio_get_scan_heard(i, out);
 }
+#endif
 
-void ui_svc_scan_last_heard(uint16_t number)
+void ui_svc_scan_last_heard(uint32_t number)
 {
 	radio_req_scan_heard(number);
+}
+#endif
+
+#if CONFIG_LAST_HEARD
+bool ui_svc_last_heard(unsigned i, last_heard_t *out)
+{
+	return radio_get_last_heard(i, out);
 }
 #endif
 

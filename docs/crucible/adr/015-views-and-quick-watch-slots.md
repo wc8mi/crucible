@@ -492,3 +492,33 @@ This amendment does not decide PTT retune latency, a short press, or DMR repeate
 floor cap or its update step. It does not say which Home caller lines the caller view omits on 128×64. It does not
 decide the Last heard page on 160×128: with three two-line rows that page may show only one line. It does not
 add a Satellite "unavailable" state. Those stay open for a later change.
+
+## Amendment 2: the shared Last heard list
+
+| | |
+|---|---|
+| Status | Accepted: the plan passed independent review on 2026-12-23, and Dave approved building it in stages |
+| Date | 2026-12-23 |
+| Plan | [Last heard: the plan for 0.16](../last-heard-plan.md) |
+| Spec | [radio-features.md](../../spec/radio-features.md) 2.2b |
+
+This amendment holds where `CONFIG_LAST_HEARD` is on. With the switch off, the record above stands. It replaces the
+Last heard rules of A5 and the "Last heard page" row of A6.
+
+1. **One list.** Quick Watch no longer has a list of its own calls. It shows the radio-wide list: 20 entries, one for each
+   caller and talkgroup, never filtered or cleared by a channel, zone or view change. What counts as a call is still D7.
+2. **One page.** Down past the last slot opens the same Last heard page on every display size. Back returns to the
+   slots. Up from the top no longer does.
+3. **Opening changes nothing.** The page opens with nothing highlighted, and PTT works as on the view it was opened from.
+   The first Up or Down highlights an entry.
+4. **PTT on a highlighted entry never transmits on a channel the operator is not on.** In Stage 1, PTT on any highlighted entry is
+   refused, with the reason on the screen. In Stage 2, OK goes to the entry's channel without keying, and PTT then
+   talks to its talkgroup. PTT on an entry of another channel stays refused; it never jumps. A6's "Does not key" becomes
+   these rules.
+5. **Keys before PTT come first.** PTT waits up to 500 ms for keys already pressed, so it acts on the highlight the
+   operator chose. After that it is refused.
+6. **Talk here** (A5) stays inside a Quick Watch session, on the highlighted entry's menu. It does not key.
+7. **Slots.** The slots, the marker and Auto work as before. A call that moves the marker does not change the slot's
+   talkgroup.
+
+Dave has not confirmed the defaults listed in the plan's section 13. Each one is kept in one place, so it can change.

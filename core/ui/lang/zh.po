@@ -115,6 +115,21 @@ msgctxt "HOME_HINT_MENU_HOLD_QUICK"
 msgid "OK Menu  Hold OK Quick"
 msgstr "OK 菜单 长按OK 快捷"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_storage.c core/ui/ui_svc_zone.c
+msgctxt "TOAST_SAVE_FAILED"
+msgid "Couldn't save: try again"
+msgstr "保存失败：请重试"
+
+#: core/ui/ui_app.c
+msgctxt "LOCK_TOAST_RELEASE_PTT"
+msgid "Release PTT first"
+msgstr "请先松开PTT"
+
+#: core/ui/ui_app.c
+msgctxt "LOCK_TOAST_TRANSMITTING"
+msgid "Transmitting, try again"
+msgstr "发射中，请重试"
+
 #: core/ui/ui_app.c
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
@@ -170,7 +185,7 @@ msgctxt "TALK_TOAST_DEFAULT_NOW"
 msgid "Default now: "
 msgstr "现默认： "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_app.c core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
 msgid "No calls heard yet"
 msgstr "暂无通话记录"
@@ -244,11 +259,6 @@ msgstr "OK 停止"
 msgctxt "APRS_BANNER_MSG_FROM"
 msgid "APRS message from "
 msgstr "APRS 信息来自 "
-
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_storage.c core/ui/ui_svc_zone.c
-msgctxt "TOAST_SAVE_FAILED"
-msgid "Couldn't save: try again"
-msgstr "保存失败：请重试"
 
 #: core/ui/ui_app.c
 msgctxt "ALERT_BANNER_ANSWERED"
@@ -1380,6 +1390,16 @@ msgctxt "HINT_OK_CHANGE_BACK"
 msgid "OK change  Back"
 msgstr "OK 改  返回"
 
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_TALKING_ON_B"
+msgid "Talking on B"
+msgstr "在 B 通话"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_TALKING_ON_A"
+msgid "Talking on A"
+msgstr "在 A 通话"
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
@@ -1419,16 +1439,6 @@ msgstr "双守候关：在 A"
 msgctxt "DUAL_TOAST_BACK_AGAIN_STOPS"
 msgid "{Press Back again to stop dual watch|Back again: stop watch}"
 msgstr "{再按返回停止双守候|返回：停止守候}"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_TALKING_ON_B"
-msgid "Talking on B"
-msgstr "在 B 通话"
-
-#: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_TALKING_ON_A"
-msgid "Talking on A"
-msgstr "在 A 通话"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TALK_BACK_ON_B"
@@ -1880,6 +1890,66 @@ msgctxt "GRID_LABEL_SFR"
 msgid "Repeater"
 msgstr "中继"
 
+#: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_PRIVATE"
+msgid "Private"
+msgstr "个呼"
+
+#: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_ALL"
+msgid "All"
+msgstr "全部"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_OTHER_CHANNEL"
+msgid "Other channel"
+msgstr "其他信道"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_BACK_FIRST"
+msgid "Press Back first"
+msgstr "先按返回"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_PRIVATE"
+msgid "Private call"
+msgstr "个呼"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_ALL_CALL"
+msgid "All call: no reply"
+msgstr "全呼：不能回复"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_NO_TARGET"
+msgid "No target to reply to"
+msgstr "无回复目标"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_CHANGED"
+msgid "Channel changed"
+msgstr "信道已更改"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_TIMEOUT"
+msgid "Row timed out"
+msgstr "选择已超时"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_PTT_KEYS"
+msgid "Press PTT again"
+msgstr "请再按 PTT"
+
+#: core/ui/ui_last_heard.c core/ui/ui_menus.c core/ui/ui_quickwatch.c core/ui/ui_screens.c
+msgctxt "SCAN_LABEL_LAST_HEARD"
+msgid "Last heard"
+msgstr "最后接收"
+
+#: core/ui/ui_last_heard.c
+msgctxt "LASTHEARD_HINT_PICK"
+msgid "Up/Down pick  Back"
+msgstr "上/下 选  返回"
+
 #: core/ui/ui_menus.c
 msgctxt "MENU_ROW_MORE"
 msgid "More"
@@ -2254,11 +2324,6 @@ msgstr "OK 选  # 更多  返回"
 msgctxt "CALL_VALUE_TO_YOU"
 msgid "To you"
 msgstr "发给你"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_PRIVATE"
-msgid "Private"
-msgstr "个呼"
 
 #: core/ui/ui_menus.c
 msgctxt "RECENT_HINT"
@@ -2854,11 +2919,6 @@ msgstr "{2（联系人：1）|2（联：1）}"
 msgctxt "VALUE_RAN_ONLY"
 msgid "RAN only"
 msgstr "仅 RAN"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "全部"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
@@ -6365,11 +6425,6 @@ msgctxt "QUICKWATCH_HEARD_PREFIX"
 msgid "Heard"
 msgstr "已收"
 
-#: core/ui/ui_quickwatch.c core/ui/ui_screens.c
-msgctxt "SCAN_LABEL_LAST_HEARD"
-msgid "Last heard"
-msgstr "最后接收"
-
 #: core/ui/ui_quickwatch.c
 msgctxt "QUICKWATCH_HINT_LH"
 msgid "OK menu  Up slots"
@@ -6756,6 +6811,11 @@ msgid "TLE is 14+ days old; refresh from site"
 msgstr "TLE已超过14天；请从网站更新"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_UNAVAILABLE_4"
+msgid "Satellite unavailable"
+msgstr "卫星不可用"
+
+#: core/ui/ui_satellite.c
 msgctxt "TLE_UPDATE_FAILED_2"
 msgid "TLE update failed"
 msgstr "TLE 更新失败"
@@ -6764,11 +6824,6 @@ msgstr "TLE 更新失败"
 msgctxt "TLE_UPDATE_QUEUED"
 msgid "TLE update queued"
 msgstr "TLE 更新已排队"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_UNAVAILABLE_4"
-msgid "Satellite unavailable"
-msgstr "卫星不可用"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_LABEL_RISE"
@@ -7779,6 +7834,11 @@ msgstr "直接"
 msgctxt "SCAN_HINT_OK_GO"
 msgid "OK Go  Back stop"
 msgstr "OK 前往  返回 停止"
+
+#: core/ui/ui_screens.c
+msgctxt "LASTHEARD_HINT_SCAN"
+msgid "OK List  Back stop"
+msgstr "OK 列表  返回 停止"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"

@@ -297,6 +297,18 @@ The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
 
+### DM-1701 default image
+
+To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default and maximal images
+leave two things out:
+
+| Left out | What you notice |
+|---|---|
+| Crash log screen | Settings > Advanced has no Crash log row, and the radio does not send a crash report. The crash log still records a fault; the debug link still shows it. |
+| Task stacks view | The debug link has no `tasks` stack section. The radio's menus are unchanged. |
+
+The maximal image also leaves out the mic test, as the default image does.
+
 ### DM-1701 SNMP, split duplex and rig control
 
 The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
@@ -500,6 +512,17 @@ to **Never**) to keep 2 kHz PWM out of the synthesizer, then returns to the chos
 **Keep brightness** is On
 ([Backlight during receive and transmit](#backlight-during-receive-and-transmit)).
 
+### MD-UV380 default image
+
+To fit the 720 KB app region with the [Last heard](12-scan.md#last-heard) list, the default, 10 W and maximal images leave
+one screen out:
+
+| Left out | What you notice |
+|---|---|
+| Crash log screen | Settings > Advanced has no Crash log row, and the radio does not send a crash report. The crash log still records a fault; the debug link still shows it. |
+
+The Hotspot image keeps the screen.
+
 ### MD-UV380 SNMP, split duplex and rig control
 
 The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
@@ -576,10 +599,7 @@ radio's factory **Low**, **Mid**, and **High** drives at the transmit frequency.
 the codeplug uses **L** unless Default TX power is changed.
 Press **\***, **1** to open the power picker.
 
-Open **Power tuning** in the Codeplug Editor. **Guided calibration** helps you measure and save the five levels at a
-frequency you choose in each range. Select **Advanced power table** to edit the drive steps directly.
-Check the output with a wattmeter and dummy load before and after tuning. **Back to factory** in the table removes
-your overrides.
+[Power values saved earlier](16-battery-and-power.md#saved-transmit-power-values) stay in use.
 [Power drive and bench measurements](../spec/hardware-dm32.md#114-power-levels)
 
 ### DM-32UV P25 receive audio
@@ -1218,10 +1238,7 @@ writing when it is not the one picked. Both radios use the same cable and PTT in
 
 Crucible offers **-L**, **L**, **M**, **H**, and **H+** on both bands. **L**, **M**, and **H** use the
 radio's factory **Low**, **Mid**, and **High** drives at the transmit frequency. **-L** follows **L** and **H+** follows **H** until tuned.
-Open **Power tuning** in the Codeplug Editor. **Guided calibration** helps you measure and save the five levels at a
-frequency you choose in each range. Select **Advanced power table** to edit the drive steps directly.
-Check the output with a wattmeter and dummy load before and after tuning. **Back to factory** in the table removes
-your overrides.
+[Power values saved earlier](16-battery-and-power.md#saved-transmit-power-values) stay in use.
 
 ## Radioddity GD-88
 

@@ -256,7 +256,7 @@ ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "gre
            "talkaround": 55, "repeater_reverse": 56, "say_again": 57, "say_status": 58,
            "monitor_hold": 59, "split": 60, "ysf_dgid_up": 61,
            "ysf_dgid_down": 62, "lcd_reset": 64, "display_toggle": 65,
-           "quick_watch": 66, "pin_quick_watch": 67, "view": 68}
+           "quick_watch": 66, "pin_quick_watch": 67, "view": 68, "last_heard": 69}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 

@@ -18,8 +18,8 @@
 //                            (lists scrolled to their end), at one display class or all of them
 //   uiSim --layout [GEOM]    the layout check (sim_layout_issues) on the gallery screens, the settings pages and
 //                            the worst-case screens (longest names, IDs, aliases, messages, every status mark),
-//                            normal and worst-case content, every display class, every theme on color ones: exit
-//                            status 1 on any problem
+//                            normal and worst-case content, every display class (or GEOM, a class or any size --geom
+//                            takes), every theme on color ones: exit status 1 on any problem
 //
 // The script runs from Home after a reset (see tests/host/sim/ui_sim.c for the tokens); the screen at the end is
 // written to --out. Exit status 1 if a key isn't on the key map or an expect: fails.
@@ -70,6 +70,13 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "caller_database_dual_p25", "p25 dlvfo:438800000 dlmode:p25 p25names:on callerdb:on quick 7 tune:a p25rx:9991234,7" },
 #endif
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
+#if CONFIG_LAST_HEARD
+#define LH_CALLS	"callerdb:on call:9995678,91,g wait:60000 call:9990042,0,p wait:60000 dlpos:4 fmrx fmrxend wait:60000 dlpos:3 call:9991234,91,g wait:60000 call:9991236,3100,g wait:11000 "
+	{ "last_heard", LH_CALLS "lhkey" },
+	{ "last_heard_row", LH_CALLS "lhkey down down" },
+	{ "last_heard_refused", LH_CALLS "lhkey down down down ptt" },
+	{ "last_heard_empty", "lhkey" },
+#endif
 	{ "home_heard", "callerdb:on call:9995678,91,g wait:60000 call:9990042,0,p wait:60000 call:9991234,91,g wait:11000" },
 	{ "home_reply", "call:9991234,91,g" },
 	// ADR 010: a talkgroup chosen for now (D2, the arrow inverted); a call PTT does not answer (D3, its talkgroup
@@ -424,6 +431,9 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_rx_private", "rx:9998765,0,p" },
 	{ "w_reply", "call:9999999,16776415,g" },
 	{ "w_lastheard", "call:9999999,16776415,g wait:11000" },
+#if CONFIG_LAST_HEARD
+	{ "w_last_heard", "lhfill lhkey down down" },
+#endif
 	{ "w_lastheard_unknown", "call:9991999,16776414,g wait:11000" },
 	{ "w_status_marks", "msg:9999999," LONG_MSG " msg:9998765,OK wait:9000 quick 5 6 back " MK_SCAN " power:3 "
 		"battery:5 long:quick" },
@@ -513,21 +523,26 @@ static int run_layout(const char *only)
 	char err[256], found[SIM_LAYOUT_MAX][160];
 	int problems = 0, screens = 0;
 	const char *shots = getenv("RFOUNDRY_LAYOUT_SHOTS");
-	for (int g = 0; g < sim_geom_count; g++) {
-		if (only != NULL && strcmp(only, sim_geoms[g].name) != 0)
-			continue;
+	// A size that is not a gallery class (--layout 158x127: a panel less its hidden rows) is checked alone
+	const sim_geom_t *one = only != NULL ? sim_geom_find(only) : NULL;
+	if (only != NULL && one == NULL) {
+		fprintf(stderr, "unknown geometry %s\n", only);
+		return 1;
+	}
+	for (int g = 0; g < (one != NULL ? 1 : sim_geom_count); g++) {
+		const sim_geom_t *geom = one != NULL ? one : &sim_geoms[g];
 		// Readability (principles.md 5): list rows and the status strip keep a pixel between them and the next
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
-		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		sim_reset(geom, SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
 		int pitch = L->small->h + (gfx_width() >= 220 && gfx_height() >= UI_TALL_PX ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
 		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
-			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
+			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", geom->name,
 				L->row_h, L->strip_h, L->small->h);
 			problems++;
 		}
 		// Every theme on color displays (Settings > Display): a text in its background's color shows up only in one
-		for (int th = 0; th < (sim_geoms[g].bpp == 1 ? 1 : SIM_THEME_COUNT); th++)
+		for (int th = 0; th < (geom->bpp == 1 ? 1 : SIM_THEME_COUNT); th++)
 		for (int pass = 0; pass < 4; pass++) {
 			size_t n = pass < 2 ? sizeof gallery / sizeof gallery[0] : pass == 2 ?
 				sizeof audit_extra / sizeof audit_extra[0] : sizeof worst_screens / sizeof worst_screens[0];
@@ -540,7 +555,7 @@ static int run_layout(const char *only)
 				size_t sl = strlen(script);
 				snprintf(script + sl, sizeof script - sl, "%s", pass < 2 ? gallery[i].script : pass == 2 ?
 					 audit_extra[i].script : worst_screens[i].script);
-				sim_reset(&sim_geoms[g], SIM_MAP_K);
+				sim_reset(geom, SIM_MAP_K);
 				if (pass == 1 || pass == 3)
 					sim_worst(true);
 				layout_cut = 0;
@@ -548,34 +563,34 @@ static int run_layout(const char *only)
 				bool ran = sim_run(script, err, sizeof err);
 				sim_set_fit_hook(NULL);
 				if (ran && layout_cut) {
-					printf("%-10s %-20s shortened in the middle: \"%s\"\n", sim_geoms[g].name, name,
+					printf("%-10s %-20s shortened in the middle: \"%s\"\n", geom->name, name,
 					       layout_cut_text);
 					problems++;
 				}
 				if (!ran) {
-					printf("FAIL %s %s: %s\n", sim_geoms[g].name, name, err);
+					printf("FAIL %s %s: %s\n", geom->name, name, err);
 					problems++;
 					continue;
 				}
 				const char *missed = sim_color_missed();
 				if (missed != NULL) {
-					printf("%-10s %-20s the color %s drawn as another\n", sim_geoms[g].name, name, missed);
+					printf("%-10s %-20s the color %s drawn as another\n", geom->name, name, missed);
 					problems++;
 				}
 				screens++;
 				if (shots != NULL) {	// RFOUNDRY_LAYOUT_SHOTS=DIR: every screen checked, as DIR/<geom>/<name>.png
 					char path[512];
-					snprintf(path, sizeof path, "%s/%s", shots, sim_geoms[g].name);
+					snprintf(path, sizeof path, "%s/%s", shots, geom->name);
 					mkdir(shots, 0755);
 					mkdir(path, 0755);
-					snprintf(path, sizeof path, "%s/%s/%s%s%s%s%s.png", shots, sim_geoms[g].name,
+					snprintf(path, sizeof path, "%s/%s/%s%s%s%s%s.png", shots, geom->name,
 						 th ? sim_themes[th] : "", th ? "_" : "", pass == 1 ? "worst_" : "", pass == 2 ? "x_" : "",
 						 pass < 2 ? gallery[i].name : pass == 2 ? audit_extra[i].name : worst_screens[i].name);
 					sim_save_png(path, 1);
 				}
 				int k = sim_layout_issues(found, SIM_LAYOUT_MAX);
 				for (int j = 0; j < k; j++)
-					printf("%-10s %s%-20s %s\n", sim_geoms[g].name, pass == 1 ? "worst " : "", name, found[j]);
+					printf("%-10s %s%-20s %s\n", geom->name, pass == 1 ? "worst " : "", name, found[j]);
 				problems += k;
 			}
 		}
