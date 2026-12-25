@@ -537,11 +537,14 @@ settings_load_t settings_init(void)
 	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
 	if (!have_flash) {
 		fw_update_defaults();
-		saved = live;
 		// A chip that didn't answer at start has a map and no size: the settings are on it, unread
 		stats.load = storage_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN :
 			     storage_region() == STORAGE_REGION_UNREADABLE || (m != NULL && board.flash->size == 0) ?
 			     SETTINGS_UNREAD : SETTINGS_RAM;
+		if (stats.load == SETTINGS_UNREAD) {
+			live.aes_migration = SETTINGS_AES_REKEY;
+		}
+		saved = live;
 		return (settings_load_t)stats.load;
 	}
 	sectors = (uint16_t)(m->settings_size / STORAGE_SECTOR);
@@ -672,6 +675,9 @@ settings_load_t settings_init(void)
 		gate = stats.load == SETTINGS_DEFAULTS ? GATE_RESET : GATE_OPERATOR;
 		stats.load = SETTINGS_UNREAD;
 		next_seq += SEQ_JUMP;
+		// The set that couldn't be read may have reserved more of the AES sequence. In RAM until something is
+		// saved: a start that reads that set again goes on with its counter
+		live.aes_migration = SETTINGS_AES_REKEY;
 	} else {
 		unread_mask = 0;	// older than the set in force
 	}

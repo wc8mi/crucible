@@ -4,8 +4,10 @@
 // replay, a settings load and a settings save, by its number, none left out. After it the power stays on, or is cut in
 // the same operation. What must hold is written from the outside: what an operation that says yes left on flash, what
 // an area that is ours is called, and that a start without a fault finds the old content or the new.
+// Without a fault, the count of the flash calls is held to a table (test_counts; FAULT_COUNTS prints it).
 // FAULT_CUTS: how many cuts, at drawn points, each fault is tried with (FAULT_CUTS=24 is the long run)
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include "board.h"
@@ -62,6 +64,12 @@ enum {
 	SET_QUIET,	// the settings in use are not the stored ones and the load says they are
 	SET_SAVE,	// a settings save says yes and the next start has something else
 	SET_MIXED,	// a settings save says no and the next start has neither the old nor the new
+	SET_WROTE,	// the radio wrote settings by itself after a load that couldn't read them all
+	RESET_YES,	// a factory reset says yes and the next start has something else
+	RESET_STUCK,	// a factory reset doesn't work on an area that is ours
+	BAD_WAY,	// a lasting bad spot: a start that isn't what the documentation says of it
+	AES_AGAIN,	// a place in the AES sequence is used a second time with the same keys
+	AES_STUCK,	// a start without a fault, nothing saved since the fault, still blocks AES
 	RULES
 };
 static const char *const rule_name[RULES] = {
@@ -72,10 +80,12 @@ static const char *const rule_name[RULES] = {
 	"save: yes, and the content isn't there", "save: neither old nor new", "save: not possible again without the fault",
 	"settings: lost at the start after a failed read", "settings: lost at the first change after a failed read",
 	"settings: others than the stored ones, called loaded", "settings: saved, and the next start has others",
-	"settings: neither old nor new",
+	"settings: neither old nor new", "settings: written by the radio itself after a failed read",
+	"reset: yes, and the next start has others", "reset: not possible", "bad spot: a start says something else",
+	"AES: a used place is used again", "AES: blocked at a good start with nothing saved",
 };
 // The operations swept, each with its count of broken rules and the first call that broke one
-#define OPS 20
+#define OPS 40
 static struct {
 	const char *name;
 	uint32_t runs, broken[RULES], first[RULES];
@@ -319,26 +329,19 @@ static void test_start(void)
 	keep(torn);
 	after = torn;
 	sweep("start with a torn marker", torn, boot, start_ours);
-	// A first start that couldn't write its marker, then a save that is cut: only the entry says that the area is ours
-	from(blank_s);
-	boot();
-	uint32_t marker = changes;
-	CHECK(marker == 2);
+	// A save that is cut, and a ring without a record of ours: only the entry says that the area is ours
 	for (unsigned k = 0; k < KINDS; k++) {
 		for (unsigned part = 1; part < 12; part++) {
-			from(blank_s);
-			sim_flash_bad_range(RING, SECTOR);
+			from(used_s);
 			boot();
-			CHECK(storage_ready());
 			sim_flash_cut_after(SECTOR * part / 5u + 30u);
 			(void)save(k);
-			sim_flash_bad_range(0, 0);
 			power_on();
+			memset(&sim_flash_data[RING], 0xFF, RING_SIZE);
 			keep(pend);
-			// Cut before the entry's own proof is written: foreign with no read failing, and nothing saved yet
+			// Cut before the entry's own proof is written: nothing is saved yet
 			if (storage_init(), storage_region() != STORAGE_REGION_OURS) {
 				no_proof++;
-				from(pend);
 				continue;
 			}
 			from(pend);
@@ -551,6 +554,191 @@ static void unread_slots(const uint8_t *s)
 	}
 }
 
+// --- factory reset (factory_reset_job in core/ui/ui_svc_storage.c, which radioCoreTest runs; here its settings part) ---
+
+static bool reset_settings(void)
+{
+	settings_t *st = settings_begin();
+	uint32_t res = st->aes_mi_res;
+	uint32_t mig = st->aes_migration;
+	settings_defaults(st);
+	st->aes_mi_res = res;
+	st->aes_migration = (uint8_t)mig;
+	settings_end(0);
+	return settings_flush_reset();
+}
+static bool is_reset(void)
+{
+	settings_t d, s = live_now();
+	settings_defaults(&d);
+	return s.squelch == d.squelch && s.vfo_power == d.vfo_power && s.mic_gain == d.mic_gain &&
+	       s.brightness == d.brightness && s.vfo2_cc == d.vfo2_cc && s.p25_nac == d.p25_nac;
+}
+static uint8_t load_now(void)
+{
+	settings_stats_t st;
+	settings_get_stats(&st);
+	return st.load;
+}
+static void reset_after_start(void)
+{
+	heal();
+	start_all();
+	op->runs--;
+	arm();
+	said = reset_settings();
+}
+// The start fails, not the reset
+static void start_then_reset(void)
+{
+	start_all();
+	if (!sim_flash_is_cut()) {
+		heal();
+		said = reset_settings();
+		must(said || storage_region() == STORAGE_REGION_UNREADABLE, RESET_STUCK);
+	}
+}
+static void check_reset(void)
+{
+	power_on();
+	start_all();
+	settings_t s = live_now();
+	must(!said || is_reset(), RESET_YES);
+	must(is_reset() || chosen(&s, set_v), SET_MIXED);
+	must(load_now() != SETTINGS_UNREAD, SET_QUIET);
+	must(reset_settings(), RESET_STUCK);
+	start_all();
+	must(is_reset(), RESET_YES);
+	said = false;
+}
+
+// After a start with a failed read: the radio's own changes and time write nothing; then the operator's next action
+static unsigned next_act;
+static uint32_t unread_starts;
+static void act_now(void)
+{
+	said = false;
+	unread_starts += settings_unread();
+	if (settings_unread()) {
+		uint32_t w = changes;
+		settings_begin()->fw_build[0] ^= 1u;
+		settings_end_own(1);
+		settings_poll(100000u);
+		(void)settings_flush();
+		must(changes == w, SET_WROTE);
+	}
+	if (next_act == 0) {
+		change((uint8_t)(set_v + 1u));
+		said = settings_flush();
+	} else if (next_act == 1 && storage_ready()) {
+		must(save(1), SAVE_AGAIN);
+	} else if (next_act == 2) {
+		must(reset_settings() || !storage_ready(), RESET_STUCK);
+	}
+}
+static void start_then_act(void)
+{
+	said = false;
+	start_all();
+	if (!sim_flash_is_cut()) {
+		heal();
+		act_now();
+	}
+}
+static void check_act(void)
+{
+	power_on();
+	start_all();
+	settings_t s = live_now();
+	must(load_now() != SETTINGS_UNREAD && storage_ready(), START_NEXT);
+	must(!said || chosen(&s, (uint8_t)(set_v + 1u)), SET_SAVE);
+	must(said || chosen(&s, set_v) || (next_act == 2 && is_reset()), SET_MIXED);
+}
+// The same after a start that couldn't read 1 to 4 slots next to each other
+static void unread_then_act(const uint8_t *s)
+{
+	begin("next action after a start with slots unread");
+	for (uint32_t n = 1; n <= 4; n++) {
+		for (uint32_t a = RING; a + n * STORAGE_SLOT_SIZE <= RING + RING_SIZE; a += STORAGE_SLOT_SIZE) {
+			from(s);
+			op->runs++;
+			fault_n = (a - RING) / STORAGE_SLOT_SIZE + 1u;	// for the report: the slot
+			CHECK(storage_init());
+			sim_flash_bad_read(a, n * STORAGE_SLOT_SIZE);
+			(void)settings_init();
+			sim_flash_bad_read(0, 0);
+			act_now();
+			check_act();
+		}
+	}
+	fault_n = 0;
+}
+
+// One piece of the area can't be read, at this start and every later one
+static void bad_spots(const uint8_t *s, const uint8_t *foreign)
+{
+	begin("lasting bad spot");
+	for (uint32_t a = RING; a < J0 + 2u * SECTOR; a += STORAGE_SLOT_SIZE) {
+		from(s);
+		fault_n = (a - RING) / STORAGE_SLOT_SIZE + 1u;		// for the report: the piece
+		op->runs++;
+		sim_flash_bad_read(a, STORAGE_SLOT_SIZE);
+		for (unsigned i = 0; i < 3; i++) {
+			calls = changes = 0;
+			start_all();
+			must(storage_region() != STORAGE_REGION_FOREIGN, OWN_FOREIGN);
+			must(!storage_claim_request(), OWN_CLAIMED);
+			settings_t is = live_now();
+			must(chosen(&is, set_v) || settings_unread(), SET_QUIET);
+			must(a >= J0 || storage_ready(), BAD_WAY);	// the other records of the ring prove the area
+			uint32_t w = changes;
+			settings_poll(100000u);
+			must(!settings_unread() || changes == w, SET_WROTE);
+		}
+		// The way out: the reset. The spot is still bad at the starts after it
+		if (storage_ready()) {
+			must(reset_settings(), RESET_STUCK);
+			for (unsigned i = 0; i < 2; i++) {
+				start_all();
+				must(is_reset(), RESET_YES);
+				must(storage_ready(), BAD_WAY);
+			}
+			change(set_v);
+			must(settings_flush(), SET_SAVE);
+			start_all();
+			settings_t is = live_now();
+			must(chosen(&is, set_v), SET_SAVE);
+		}
+		sim_flash_bad_read(0, 0);
+		start_all();
+		must(storage_ready() && load_now() != SETTINGS_UNREAD, START_NEXT);
+		// Another firmware's area with such a spot
+		from(foreign);
+		sim_flash_bad_read(a, STORAGE_SLOT_SIZE);
+		start_all();
+		must(!storage_ready() && storage_region() != STORAGE_REGION_OURS, OWN_TAKEN);
+		must(changes == 0, OWN_WROTE);
+		sim_flash_bad_read(0, 0);
+	}
+	// No set can be read at all: nothing is saved by a change, and a reset writes a new set
+	begin("no settings record can be read");
+	from(s);
+	op->runs++;
+	CHECK(storage_init());
+	sim_flash_bad_read(RING, RING_SIZE);
+	(void)settings_init();
+	calls = changes = 0;
+	must(settings_unread(), SET_QUIET);
+	change((uint8_t)(set_v + 1u));
+	settings_poll(100000u);
+	must(!settings_flush() && changes == 0, SET_WROTE);
+	sim_flash_bad_read(0, 0);
+	must(reset_settings(), RESET_STUCK);
+	start_all();
+	must(is_reset() && load_now() == SETTINGS_LOADED, RESET_YES);
+	fault_n = 0;
+}
+
 static void test_settings(void)
 {
 	static uint8_t s[FLASH_SIZE];
@@ -574,15 +762,304 @@ static void test_settings(void)
 		sweep("settings load", s, start_all, check_load);
 		sweep("settings save", s, flush, check_flush);
 		unread_slots(s);
+		said = false;
+		sweep("factory reset", s, reset_after_start, check_reset);
+		sweep("factory reset after a start with a failed call", s, start_then_reset, check_reset);
+		for (next_act = 0; next_act < 4; next_act++) {	// 3: none
+			sweep("next action after a start with a failed call", s, start_then_act, check_act);
+			unread_then_act(s);
+		}
+		bad_spots(s, foreign_s);
 	}
+}
+
+// --- the AES sequence (docs/spec/dmr-voice.md; core/radio/radio_aes.c with plain numbers for the places) ---
+
+#define AES_STEP	4u
+static struct {
+	bool blocked;
+	uint32_t next, end, pending;
+	uint32_t used;		// the highest place used with the keys in the radio
+} aes;
+static uint32_t aes_used, aes_refused;
+static void aes_start(void)
+{
+	start_all();
+	aes.blocked = settings_aes_migration_required();
+	aes.next = SETTINGS_FIELD(aes_mi_res);
+	aes.end = aes.next;
+	aes.pending = 0;
+}
+static void aes_use(void)
+{
+	aes.blocked = aes.blocked || settings_aes_migration_required();
+	if (aes.blocked) {
+		aes_refused++;
+		return;
+	}
+	if (aes.next == aes.end && aes.pending == 0) {
+		aes.pending = aes.end + AES_STEP;
+		settings_begin()->aes_mi_res = aes.pending;
+		settings_end_own(0);
+	}
+	if (aes.pending != 0) {
+		settings_poll(100000u);
+		if (!settings_u32_is_saved(offsetof(settings_t, aes_mi_res), aes.pending)) {
+			return;
+		}
+		aes.end = aes.pending;
+		aes.pending = 0;
+	}
+	for (unsigned i = 0; i < AES_STEP - 1u && aes.next < aes.end; i++) {
+		aes.next++;
+		must(aes.next > aes.used, AES_AGAIN);
+		if (aes.next > aes.used) {
+			aes.used = aes.next;
+		}
+		aes_used++;
+	}
+}
+static uint8_t aes_v;
+#define AES_ACTS 10u
+static void aes_act(unsigned act)
+{
+	switch (act) {
+	case 0: aes_use(); break;
+	case 1:					// a change by the operator
+		change(++aes_v % 100u);
+		(void)settings_flush();
+		break;
+	case 2:					// factory reset, which restarts the radio
+		(void)reset_settings();
+		aes_start();
+		break;
+	case 3: aes_start(); break;
+	case 4:					// a start with one failed call, or with slots that can't be read
+		sim_flash_fault(SIM_FAIL, draw(90u) - 1u);
+		aes_start();
+		heal();
+		break;
+	case 5:
+		if (storage_init()) {
+			uint32_t n = draw(4u);
+			sim_flash_bad_read(RING + (draw(RING_SIZE / STORAGE_SLOT_SIZE - n + 1u) - 1u) * STORAGE_SLOT_SIZE,
+					   n * STORAGE_SLOT_SIZE);
+		}
+		aes_start();
+		sim_flash_bad_read(0, 0);
+		break;
+	case 6:					// the power goes in a save, of the operator's or the radio's
+	case 7:
+		sim_flash_cut_after(draw(3u * STORAGE_SLOT_SIZE));
+		if (act == 6) {
+			change(++aes_v % 100u);
+			(void)settings_flush();
+		} else {
+			aes_use();
+		}
+		power_on();
+		aes_start();
+		break;
+	case 8:					// a save with one failed call
+		sim_flash_fault(SIM_FAIL, draw(12u) - 1u);
+		change(++aes_v % 100u);
+		(void)settings_flush();
+		heal();
+		break;
+	default:				// new keys, confirmed on the recovery screen
+		if (settings_aes_migration_required()) {
+			aes.used = 0;
+			(void)settings_aes_recover(settings_begin(), false);
+			settings_end(0);
+			(void)settings_flush();
+		}
+		break;
+	}
+}
+// A radio that has used the sequence, with sets enough that the ring has wrapped or is about to
+static uint32_t aes_state_used;
+static void aes_state(uint8_t *s, unsigned sets)
+{
+	from(blank_s);
+	memset(&aes, 0, sizeof(aes));
+	aes_start();
+	for (unsigned i = 0; i < sets; i++) {
+		aes_use();
+		aes_act(1);
+	}
+	keep(s);
+	aes_state_used = aes.used;
+}
+static void aes_from(const uint8_t *s)
+{
+	from(s);
+	memset(&aes, 0, sizeof(aes));
+	aes.used = aes_state_used;
+	op->runs++;
+}
+
+static void test_aes(void)
+{
+	static uint8_t s[FLASH_SIZE];
+	static const uint8_t sets[] = { 2, 5, 8 };
+	static const uint8_t then[][4] = {	// after the faulted start, before the use at the end
+		{ 0, 0, 0, 0 }, { 1, 0, 3, 0 }, { 2, 0, 3, 0 }, { 6, 0, 3, 0 }, { 1, 9, 3, 0 }, { 2, 9, 3, 0 }, { 3, 0, 1, 3 },
+	};
+
+	seed = 7;
+	for (unsigned i = 0; i < sizeof(sets); i++) {
+		aes_state(s, sets[i]);
+		// Every call of the start fails once
+		begin("AES after a start with a failed call");
+		from(s);
+		calls = 0;
+		aes_start();
+		uint32_t n = calls;
+		for (fault_n = 1; fault_n <= n; fault_n++) {
+			for (unsigned t = 0; t < sizeof(then) / sizeof(then[0]); t++) {
+				aes_from(s);
+				sim_flash_fault(SIM_FAIL, fault_n - 1u);
+				aes_start();
+				heal();
+				bool unread = settings_unread();
+				if (t == 0) {
+					aes_use();
+					aes_start();		// nothing was saved: the newest set reads, AES works
+					uint32_t u = aes_used;
+					aes_use();
+					must(!unread || aes_used > u, AES_STUCK);
+					continue;
+				}
+				for (unsigned j = 0; j < 4; j++) {
+					aes_act(then[t][j]);
+				}
+				aes_use();
+			}
+		}
+		// Every run of 1 to 4 slots can't be read
+		begin("AES after a start with slots unread");
+		for (uint32_t w = 1; w <= 4; w++) {
+			for (uint32_t a = 0; a + w <= RING_SIZE / STORAGE_SLOT_SIZE; a++) {
+				for (unsigned t = 1; t < sizeof(then) / sizeof(then[0]); t++) {
+					aes_from(s);
+					fault_n = a + 1u;	// for the report: the slot
+					(void)storage_init();
+					sim_flash_bad_read(RING + a * STORAGE_SLOT_SIZE, w * STORAGE_SLOT_SIZE);
+					aes_start();
+					sim_flash_bad_read(0, 0);
+					for (unsigned j = 0; j < 4; j++) {
+						aes_act(then[t][j]);
+					}
+					aes_use();
+				}
+			}
+		}
+		// Every sequence of three actions with a use after each, then long ones drawn with a fixed seed
+		begin("AES in every sequence of three actions");
+		for (unsigned q = 0; q < AES_ACTS * AES_ACTS * AES_ACTS; q++) {
+			for (unsigned again = 0; again < 1u + FAULT_CUTS; again++) {
+				aes_from(s);
+				fault_n = q;		// for the report: the sequence
+				aes_start();
+				for (unsigned j = 0, r = q; j < 3; j++, r /= AES_ACTS) {
+					aes_act(r % AES_ACTS);
+					aes_use();
+				}
+			}
+		}
+		begin("AES in long sequences");
+		for (unsigned q = 0; q < 1000u * FAULT_CUTS; q++) {
+			aes_from(s);
+			fault_n = q;
+			aes_start();
+			for (unsigned j = 0; j < 20; j++) {
+				aes_act(draw(AES_ACTS) - 1u);
+			}
+			aes_use();
+		}
+	}
+	fault_n = 0;
+	CHECK(aes_used > 1000u && aes_refused > 1000u);		// both are tried
+}
+
+// --- without a fault: the same flash calls as before a failed read had a meaning of its own (commit bd777e103) ---
+
+static void counted(const char *what, uint32_t want_calls, uint32_t want_changes)
+{
+#ifdef FAULT_COUNTS
+	(void)want_calls;
+	(void)want_changes;
+	printf("%s: %u calls, %u changes\n", what, (unsigned)calls, (unsigned)changes);
+#else
+	if (calls != want_calls || changes != want_changes) {
+		failures++;
+		printf("FAIL %s without a fault: %u flash calls, %u of them changes, not %u and %u\n", what,
+		       (unsigned)calls, (unsigned)changes, (unsigned)want_calls, (unsigned)want_changes);
+	}
+#endif
+	calls = changes = 0;
+}
+static void test_counts(void)
+{
+	static uint8_t s[FLASH_SIZE], pend[FLASH_SIZE];
+
+	from(blank_s);
+	boot();
+	counted("first start", 102, 2);
+	from(foreign_s);
+	boot();
+	counted("start on another firmware's area", 34, 0);
+	claim();
+	CHECK(said);
+	counted("claim", 137 + 34, 6);	// 34 reads: the area again, under the lock
+	from(used_s);
+	boot();
+	counted("start", 35, 0);
+	CHECK(save(0));
+	counted("save of a sector", 141, 23);
+	CHECK(save(2));
+	counted("save across two sectors", 329, 17);
+	CHECK(save(2));
+	counted("save of what is there", 1, 0);
+	from(used_s);
+	boot();
+	sim_flash_cut_after(SECTOR + 2000u);		// the entry is complete, the sector not
+	CHECK(!save(0));
+	power_on();
+	keep(pend);
+	from(pend);
+	boot();
+	CHECK(storage_ready() && holds(new2[0]));
+	counted("start with a replay", 192, 19);
+	from(blank_s);
+	start_all();
+	for (uint8_t v = 1; v <= 5; v++) {
+		change(v);
+		CHECK(settings_flush());
+	}
+	keep(s);
+	from(s);
+	CHECK(storage_init());
+	calls = changes = 0;
+	(void)settings_init();
+	counted("settings load", 66, 0);
+	change(6);
+	CHECK(settings_flush());
+	counted("settings save", 8, 4);
 }
 
 int main(void)
 {
 	states();
+	test_counts();
+#ifdef FAULT_COUNTS
+	return 0;
+#endif
 	test_start();
 	test_save();
 	test_settings();
+	CHECK(unread_starts > 0);
+	test_aes();
 	CHECK(sim_flash_violations() == 0);
 	uint32_t runs = 0;
 	for (op = ops; op->name != NULL; op++) {
