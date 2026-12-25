@@ -84,6 +84,7 @@ is `tools/bringup.py list --radio <id>`.
 | `ysf_position` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off | off | off |
+| `flash_rewrite_test` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar_tx` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar_heard` | off | off | off | off | off | off | off | off | off | off | off |
@@ -329,6 +330,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `VFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `DIAG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `BENCH_DIAG` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `FLASH_REWRITE_TEST` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `FONT_XL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
 | `FONT_AA` | ● | ○ | ○ | ○ | ○ | ○ | ✕ | ● | ○ | ✕ | ● |
 | `FONT_BIG` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
