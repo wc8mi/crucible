@@ -1022,8 +1022,10 @@ static void silent_block(void)
 
 // The power fails in the second seal of a start step. The next start reads both seals, so it is settled and what the
 // start block replaces can be erased. That erase is cut too, the free blocks have worn out, and now the second seal
-// doesn't read. The start block holds the only copy of the save, so it must not give way
-static void lone_seal(void)
+// doesn't read. The start block holds the only copy of the save, so it must not give way. The erase may also have left
+// the save's first page, so that the source block looks as if the save had been cut in it: nothing on the chip tells the
+// two apart
+static void lone_seal(uint32_t pages_left)
 {
 	region(8, 16, 40);
 	blank();
@@ -1049,7 +1051,7 @@ static void lone_seal(void)
 	memcpy(seal->now, seal->will, RAW);
 	CHECK(start(-1) && holds(0, 2222) && map[0] / pages == cut_block && live[source] == 0);
 	memset(seal->now, 0xFF, RAW);
-	for (uint32_t p = record; p < record + 2; p++) {
+	for (uint32_t p = record + pages_left; p < record + 2; p++) {
 		memset(nand[p].now, 0xFF, RAW);		// as an erase that was cut may leave it: the save before still shows
 	}
 	for (uint32_t b = 0; b < blocks; b++) {
@@ -1057,7 +1059,8 @@ static void lone_seal(void)
 	}
 	uint32_t v = 0;
 	CHECK(start(-1) && value(0, &v));
-	printf("  a start block with one seal left and no free block: reads %u\n", (unsigned)v);
+	printf("  a start block with one seal left and no free block, %u of 2 pages left in its source: reads %u\n",
+	       (unsigned)pages_left, (unsigned)v);
 	CHECK(v == 2222 && save(1, 3333) == nand_sectors_settled(&ns));
 	CHECK(start(-1) && value(0, &v) && v == 2222);
 	memset(bad, 0, sizeof(bad));			// with a free block, saves work again
@@ -1085,8 +1088,10 @@ static page_t *cut_page(void)
 }
 
 // The other side of lone_seal. A save is cut in its second page, which reads right at the next start; that one is cut
-// in its first seal, which reads right too, but the save's second page doesn't any more. No other block is free. The
-// save was never reported done, and what the start block copied from is all there: old or new, but the same from now on
+// in its first seal, which reads right too, but the save's second page doesn't any more. No other block is free. This
+// looks like the second case of lone_seal, so the start block stays and saves are refused. The save was never reported
+// done, and the layer says that nothing is settled: it may read old again when the seal doesn't read any more. After a
+// settled start it stays
 static void lone_seal_cut_save(void)
 {
 	region(8, 16, 40);
@@ -1110,19 +1115,23 @@ static void lone_seal_cut_save(void)
 		bad[b] = b != source && b != cut_block;
 	}
 	uint32_t v = 0, after = 0;
-	CHECK(start(-1) && value(0, &v) && (v == 1111 || v == 2222) && nand_sectors_settled(&ns));
+	CHECK(start(-1) && value(0, &v) && (v == 1111 || v == 2222));
+	bool settled = nand_sectors_settled(&ns);
+	CHECK(settled || !save(1, 3333));
 	memset(seal->now, 0xFF, RAW);
-	CHECK(start(-1) && value(0, &after));
-	printf("  a cut save in a start block with one seal: reads %u, then %u\n", (unsigned)v, (unsigned)after);
-	CHECK(after == v);
+	CHECK(start(-1) && value(0, &after) && (after == 1111 || after == 2222) && (after == v || !settled));
+	printf("  a cut save in a start block with one seal: reads %u, %ssettled, then %u\n", (unsigned)v, settled ? "" : "not ",
+	       (unsigned)after);
 	memset(bad, 0, sizeof(bad));
-	CHECK(start(-1) && holds(0, v) && save(0, 4444) && start(-1) && holds(0, 4444));
+	CHECK(start(-1) && nand_sectors_settled(&ns) && holds(0, after) && start(-1) && holds(0, after));
+	CHECK(save(0, 4444) && start(-1) && holds(0, 4444));
 }
 
 static void error_tests(void)
 {
 	saves_in_start_block();
-	lone_seal();
+	lone_seal(0);
+	lone_seal(1);
 	lone_seal_cut_save();
 	weak_save(false, false);
 	weak_save(true, false);

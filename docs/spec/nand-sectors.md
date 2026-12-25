@@ -121,11 +121,12 @@ When cuts in a row of starts have used up the free blocks, a start block that a 
 Otherwise the newest block is, but only if the region holds the same content for each of its records without it. For a
 start block cut before its seals it is enough that the region holds the sectors, because its own mark says where they
 came from. A start block with a seal, or one that was saved to since, is compared like any other: an earlier start may
-have read both seals, and what the block replaces may have been erased after that. With one seal showing, one record may
-differ: that of a save cut in the block the start block copied from, if that block is still there with the save's first
-page as its last record. The save was never reported done, so the content before it is right too, and it stays. Both
-choices rest on what a cut page reads at this start, so a sector can be lost here (section 7, known limits). If no block
-can be found the region is still readable and saves are refused until the next start.
+have read both seals, and what the block replaces may have been erased after that. This also holds when only the record
+of a cut save seems to differ: a source block whose erase was cut can look the same, and then the start block has the only
+copy of a finished save. Saves are refused in that case, and the cut save can read old again at a later start (section 7,
+the first exception). Both choices rest on what a cut page
+reads at this start, so a sector can be lost here (section 7, known limits). If no block can be found the region is
+still readable and saves are refused until the next start.
 
 A start makes up to 4 attempts. At most one block gives way in a start. It can be the one the same start has just
 failed to finish: the blocks it was to replace are all still there.

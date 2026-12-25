@@ -1090,22 +1090,12 @@ static void mount_map(nand_sectors_t *ns)
 	} while (mount_verify(ns));
 }
 
-// The first page of the last record in block b, if a start block with this number in its START mark copied from there:
-// only that record can have been unfinished
-static bool last_copied(nand_sectors_t *ns, uint16_t b, uint32_t from, meta_t *m)
-{
-	uint16_t seals, at = b != NONE && ns->order[b] + 1u == from ? tail(ns, b, &seals) : NONE;
-	return at != NONE && seals == NONE && read_meta(ns, b * ppb(ns) + at, m) == META_VALID;
-}
-
 // No block is free: one gives way. The first choice is a start block that a later one replaced. Otherwise it is the
 // newest block, if the region holds its records without it: the copies garbage collection was making when the power
 // failed (what it copied isn't erased yet), or a start block cut before its seals (what it replaces isn't erased yet).
 // With a seal showing, the content is compared as for any block: the second seal can be there too, read at one start
-// and not at this one, and what the block replaces can be erased since. Only the record of a save that was cut may
-// differ, while the block it was cut in is there: old or new, that save was never reported done. All this rests on what
-// a cut page reads now, so a sector can be lost here: the known limit (nand-sectors.md 7). Without it such a region
-// would refuse saves for good
+// and not at this one, and what the block replaces can be erased since. All this rests on what a cut page reads now, so a sector can be lost here: the known limit (nand-sectors.md 7). Without it
+// such a region would refuse saves for good
 static bool give_way(nand_sectors_t *ns)
 {
 	uint16_t b, seals, newest = next_block(ns, NONE, false);
@@ -1120,18 +1110,15 @@ static bool give_way(nand_sectors_t *ns)
 		return false;
 	}
 	tail(ns, b, &seals);
-	bool marked = start_mark(ns, b, &m), start = marked && seals == 0;	// not sealed, nor saved to since
+	bool start = seals == 0 && start_mark(ns, b, &m);	// not one that was sealed, or saved to since
 	ns->flags[b] |= F_SKIP | F_LIST;
 	mount_map(ns);
-	meta_t cut;
-	bool open = marked && seals == 1 && last_copied(ns, next_block(ns, b, false), m.dcrc, &cut);
 	for (uint32_t page = b * ppb(ns); page < (b + 1u) * ppb(ns); page++) {
 		meta_state_t st = read_meta(ns, page, &m);
 		if (st == META_BLANK) {
 			break;
 		}
-		if (st != META_VALID || m.sector >= ns->sectors ||
-		    (open && m.sector == cut.sector && (m.half != 0 || m.dcrc == cut.dcrc))) {
+		if (st != META_VALID || m.sector >= ns->sectors) {
 			continue;
 		}
 		uint16_t e = ns->map[m.sector];
