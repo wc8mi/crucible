@@ -134,10 +134,11 @@ The life of a run, and the one place in the program that enforces each rule. Eac
 
 | Step | Rule |
 |---|---|
-| Wait and admit | A run starts only when it is the first in the queue, a slot is free, and one reading is within both limits, all before `--max-wait` seconds have passed. The time is checked last, after each try, whatever the try found. A run that is too late ends with status 75, and nothing was run |
+| Wait and admit | A run starts only when it is the first in the queue, a slot is free, and one reading is within both limits, all before `--max-wait` seconds have passed. The time is checked last, after each try, whatever the try found, and nothing comes between that check and the start. A run that is too late ends with status 75, and nothing was run |
 | The clock | Intervals are measured on the clock that counts from the start of the computer and is the same for all processes. Setting the time has no effect. After a restart, the first run gets a reading at once |
-| Run | The run lasts until the last of its processes is gone, not until the command ends. `--max-time` and `--idle-time` hold for all of it, also when nobody reads the output: one thread passes the output on, another watches the run |
-| Release | One process, the run's keeper, has the slot, and gives it up when all processes of the run are gone. When the gate is killed, the keeper stops the run. When the keeper is killed, the slot's record of the run's processes is left, and whoever takes the slot next stops those first. Only the process that has the slot does so |
+| Run | The run lasts until the last of its processes is gone, not until the command ends. `--max-time` and `--idle-time` hold for all of it |
+| Output | A thread of its own delivers the run's output and the gate's messages. When nobody reads them, the queue, the slots, the start and the time limits go on as usual |
+| Release | One process, the run's keeper, waits in the queue and has the slot, and gives it up when all processes of the run are gone. When the gate is killed, the keeper stops the run. When the keeper is killed, the slot's record of the run's processes is left, and whoever takes the slot next stops those first. Only the process that has the slot does so |
 
 The status is the command's only when every process of the run ended by itself. A process that the command leaves behind
 and that never ends keeps the slot until a time limit stops it, and the run then fails.
