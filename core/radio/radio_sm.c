@@ -4828,12 +4828,20 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	const channel_t *ch = &sm->view.ch;
 	uint8_t deny = data_deny(sm);
+	bool alarm = false;
+#if CONFIG_DMR_EMERGENCY
+	if (deny == TXDENY_START_HOLD) {
+		sm->em_data = true;	// what else refuses this channel (receive only, AES) refuses the alarm too
+		alarm = data_can_send(sm);
+		sm->em_data = false;
+	}
+#endif
 	dmrDataChannel_t c = {
 		.ownId = sm->view.dmr.own_id,
 		.talkGroup = sm->talk_private ? 0 : sm->talk_id,
 		.rmo = sm->view.dmr.rmo,
 		.canTransmit = deny == TXDENY_NONE,
-		.emergencyOnly = deny == TXDENY_START_HOLD,
+		.emergencyOnly = alarm,
 	};
 	uint32_t h = 2166136261u;	// FNV-1a of what a registration is for
 	uint32_t vals[] = { ch->rx_hz, ch->tx_hz, sm->view.dmr.ts, sm->view.dmr.cc };

@@ -513,6 +513,31 @@ static void testArsPowerOff(void)
 	ch.canTransmit = true;
 	dmrDataServicePowerOffCanceled();
 
+	// A channel open to the emergency alarm only (the transmit hold at start): nothing else goes out
+	reset();
+	registerArs();
+	int held0 = sentCount;
+	ch.canTransmit = false;
+	ch.emergencyOnly = true;
+	runMainTask(200);
+	(void)dmrDataServiceSendSMS(false, 1234567, "held", false);
+	runMainTask(4000);
+	CHECK(sentCount == held0);
+	if (CONFIG_DMR_EMERGENCY) {
+		dmrDataStats_t st0, st1;
+		dmrDataServiceGetStats(&st0);
+		CHECK(dmrDataServiceEmergencyAlarm(9, true, 0, 1));
+		runMainTask(2000);
+		dmrDataServiceGetStats(&st1);
+		CHECK(sentCount == held0 + 1 && st1.emergencyAlarmsSent == st0.emergencyAlarmsSent + 1);
+		dmrDataServiceEmergencyAlarmCancel();
+		ch.emergencyOnly = false;
+		runMainTask(10);
+		CHECK(!dmrDataServiceEmergencyAlarm(9, true, 0, 1));
+	}
+	ch.emergencyOnly = false;
+	ch.canTransmit = true;
+
 	// Leave ARS off for what follows
 	reset();
 	settings.arsServer = 0;

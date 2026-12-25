@@ -6924,6 +6924,24 @@ static void test_dmr_voice_features(void)
 		req(RREQ_PTT, 1);
 		CHECK(sm.view.tx_deny == TXDENY_AES_MIGRATION && sim.air_count == first);
 		req(RREQ_PTT, 0);
+#if CONFIG_DMR_EMERGENCY
+		// An emergency call can't be encrypted either, and doesn't go out in the clear: refused, alarm and call
+		run(50);
+		for (uint8_t mode = DMR_EMERGENCY_MODE_ALARM; mode <= DMR_EMERGENCY_MODE_CALL; mode++) {
+			dmr_emergency_settings_t es;
+			dmr_emergency_settings_default(&es);
+			es.mode = mode;
+			dmr_emergency_set_settings(&es);
+			(void)dmr_emergency_start();
+			run(500);
+			req(RREQ_PTT, 1);
+			run(500);
+			req(RREQ_PTT, 0);
+			CHECK(sim.air_count == first && sm.view.state != RS_TX);
+			dmr_emergency_cancel();
+			run(50);
+		}
+#endif
 
 		settings_aes_recover(settings_begin(), keep != 0);
 		settings_end(now);
@@ -6958,6 +6976,34 @@ static void test_dmr_voice_features(void)
 				               ((uint32_t)sim.air[i].payload[5] << 8) | sim.air[i].payload[6];
 		CHECK(keep ? recovered_mi == 0x01050403u : recovered_mi != 0 && recovered_mi != 0x01050403u);
 	}
+	// A start that can't read the settings doesn't know the sequence: AES waits, and nothing is saved by itself. The
+	// next start reads them, and goes on past every place used
+	uint32_t at = SETTINGS_FIELD(aes_mi_res);
+	uint32_t units = sim_flash_units();
+	for (unsigned good = 0; good < 2; good++) {
+		if (!good)
+			sim_flash_bad_read(aes_map.settings_addr, aes_map.settings_size);
+		dmr_start(true);		// loads the settings
+		sim_flash_bad_read(0, 0);
+		CHECK(settings_unread() == !good);
+		chans[4].rx_only = true;
+		kv_t3_set(CODEPLUG_KEY_SYSTEM + 2, sys, sizeof sys);
+		kv_t3_set(CODEPLUG_KEY_CH_TAG + 3, tag, sizeof tag);
+		kv_t3_set(CODEPLUG_KEY_TRAFFIC, traffic, sizeof traffic);
+		reload_channel();
+		first = sim.air_count;
+		req(RREQ_PTT, 1);
+		CHECK(sm.view.tx_deny == (good ? TXDENY_AES_WAIT : TXDENY_AES_MIGRATION) && sim.air_count == first);
+		req(RREQ_PTT, 0);
+		run(SETTINGS_SAVE_DELAY_MS + 100);
+		settings_poll(now);
+		CHECK(good || sim_flash_units() == units);
+	}
+	run(50);
+	CHECK(SETTINGS_FIELD(aes_mi_res) != at);	// reserved further
+	first = sim.air_count;
+	tx_once();
+	CHECK(sim.air_count > first);
 	kv_t3_clear();
 	chans[4].rx_only = false;
 	reload_channel();
@@ -7205,8 +7251,45 @@ static void test_dmr_aprs_position(void)
 }
 #endif
 
+#if CONFIG_DMR_EMERGENCY
+// Held at start, the alarm goes out on a channel that may transmit, and not on one that is receive only
+static void test_alarm_held(void)
+{
+	for (unsigned refused = 0; refused < 2; refused++) {
+		radio_core_tx_hold(RADIO_HOLD_SETTINGS);
+		dmr_start(true);		// a hold pass lets go of it or not: held again here
+		radio_core_tx_hold(RADIO_HOLD_SETTINGS);
+		sm.view.tx_hold = RADIO_HOLD_SETTINGS;
+		chans[4].rx_only = refused != 0;
+		reload_channel();
+		dmr_emergency_settings_t es;
+		dmr_emergency_settings_default(&es);
+		es.mode = DMR_EMERGENCY_MODE_ALARM;
+		dmr_emergency_set_settings(&es);
+		run(20);
+		unsigned first = sim.air_count;
+		req(RREQ_PTT, 1);
+		CHECK(sm.view.tx_deny == TXDENY_START_HOLD && sim.air_count == first);
+		req(RREQ_PTT, 0);
+		run(50);
+		(void)dmr_emergency_start();
+		run(1000);
+		CHECK((sim.air_count > first) == !refused);
+		dmr_emergency_cancel();
+		run(2000);
+	}
+	chans[4].rx_only = false;
+	radio_core_tx_hold(0);
+	sm.view.tx_hold = 0;
+	reload_channel();
+}
+#endif
+
 static void test_dmr_emergency(void)
 {
+#if CONFIG_DMR_EMERGENCY
+	test_alarm_held();
+#endif
 	dmr_lc_t l;
 	dmr_start(true);
 	dmr_emergency_settings_t es;
