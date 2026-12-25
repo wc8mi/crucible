@@ -3004,6 +3004,12 @@ static bool permit_busy(void)
 	return false;
 #endif
 }
+// PTT is reported held, but the radio's own tone hides whether it still is (hal_input_t.ptt_unsure). Keying waits, the
+// hold's maximum or not: a key let go during the tone must not transmit
+static bool ptt_unsure(void)
+{
+	return RFOUNDRY_PTT_SOUND && board.input != NULL && board.input->ptt_unsure != NULL && board.input->ptt_unsure();
+}
 #if CONFIG_DMR || CONFIG_AIR
 // Whether the talk permit sounds on the speaker, in DMR and the air modes: the radio's own tone when the setting is
 // the default (and the talk permit is on), else the start of transmission tone's sequence when it is set to sound there
@@ -3312,6 +3318,7 @@ static void dmr_configure(radio_sm_t *sm)
 	if (permit_before_key(sm)) {
 		cfg.permit_hold_ms = PERMIT_HOLD_MIN_MS;
 		cfg.permit_busy = permit_busy;
+		cfg.permit_unsure = RFOUNDRY_PTT_SOUND ? ptt_unsure : NULL;
 	}
 	if (board_modem_voice())
 		cfg.tx_ahead = MODEM_VOICE_TX_AHEAD;
@@ -9386,7 +9393,7 @@ static bool fm_start_before_key(const radio_sm_t *sm)
 static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint32_t held = now_ms - sm->fm_pre_ms;
-	if (held < FM_PREKEY_MIN_MS || (held < FM_PREKEY_MAX_MS && permit_busy())) {
+	if (held < FM_PREKEY_MIN_MS || ptt_unsure() || (held < FM_PREKEY_MAX_MS && permit_busy())) {
 		return;
 	}
 	sm->fm_pre_ms = 0;
@@ -10203,7 +10210,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	if (sm->air_hold_ms != 0 && !sm->air_tx) {
 		uint32_t held = now_ms - sm->air_hold_ms;
-		if ((held >= PERMIT_HOLD_MIN_MS && !permit_busy()) || held >= AIR_PERMIT_MAX_MS) {
+		if (((held >= PERMIT_HOLD_MIN_MS && !permit_busy()) || held >= AIR_PERMIT_MAX_MS) && !ptt_unsure()) {
 			sm->air_hold_ms = 0;	// the permit has played: key (PTT let go meanwhile ended the hold)
 			air_key(sm, now_ms, sm->view.ch.tx_hz);
 			changed(sm);

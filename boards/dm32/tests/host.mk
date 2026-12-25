@@ -58,6 +58,14 @@ run-boards:: fmSignalRouteTest fmSignalModeRouteTest
 	./fmSignalRouteTest
 	./fmSignalModeRouteTest
 
+# What the shared PTT gate takes for the radio's own sound. LTO drops the rest of the radio file, as above
+TESTS   += ownSoundTest
+ownSoundTest: $(HERE)ownSoundTest.c $(FM_SIGNAL_TEST) $(ROOT)/core/radio/beep.h
+	$(CC) $(CFLAGS) -U__attribute__ $(FM_SIGNAL_WARN) -O2 -flto $(FM_SIGNAL_LD) -I$(ROOT)/boards/dm32 \
+		-I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -o $@ $<
+run-boards:: ownSoundTest
+	./ownSoundTest
+
 # The receive-only extension past the rated bands, and the synthesizer's gap
 TESTS   += rxExtBandsTest
 rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h

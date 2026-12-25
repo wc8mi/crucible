@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Hardware traits the core has code for that few boards share. A board that has one says BOARD_<TRAIT> := y in its
 // board.mk (BOARD_NO_PCM in its config.mk, which config/features.mk reads too), and the Makefile passes each as
 // RFOUNDRY_<TRAIT> = 0 or 1, so the other boards' images carry none of that code. The board still states the trait
@@ -41,6 +42,12 @@
 // docs/spec/ui.md): the UI's paths for it (board_no_key_lock())
 #ifndef RFOUNDRY_HELD_STAR_QUICK
 #define RFOUNDRY_HELD_STAR_QUICK	1
+#endif
+
+// The radio's own speaker sound can reach its PTT line (a wired hand mic on a line shared with the serial port), so a
+// press can't be told from a release for a moment (hal_input_t.ptt_unsure): the core doesn't key until it can
+#ifndef RFOUNDRY_PTT_SOUND
+#define RFOUNDRY_PTT_SOUND	1
 #endif
 
 #endif

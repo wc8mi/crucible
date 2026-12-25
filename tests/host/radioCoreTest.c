@@ -284,7 +284,9 @@ static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
 
 static bool ptt_stuck;
 static bool p_ptt_stuck(void) { return ptt_stuck; }
-static const hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck };
+static bool ptt_unsure_flag;
+static bool p_ptt_unsure(void) { return ptt_unsure_flag; }
+static const hal_input_t fake_input = { .ptt_line_stuck = p_ptt_stuck, .ptt_unsure = p_ptt_unsure };
 
 // ---- fake PCM audio and vocoder (core/dmr/ambe runs on them) ----
 static struct {
@@ -18845,6 +18847,15 @@ static void air_tones_hold(void)
 	req(RREQ_PTT, 1);
 	run(10);
 	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && sm.view.state == RS_IDLE);
+	// PTT unsure while the permit plays (hal_input_t.ptt_unsure): held back past the maximum, then let go: nothing keys
+	ptt_unsure_flag = true;
+	req(RREQ_PTT, 1);
+	run(700);
+	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed);
+	req(RREQ_PTT, 0);
+	ptt_unsure_flag = false;
 	run(600);
 	CHECK(hw.tx_calls == keyed0 + 1 && !hw.keyed && sm.view.state == RS_IDLE);
 	// With the permit off it keys at once

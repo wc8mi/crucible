@@ -1040,6 +1040,8 @@ static void test_tx_modem_stalled(void)
 
 static bool permit_busy_flag;
 static bool permit_busy(void) { return permit_busy_flag; }
+static bool permit_unsure_flag;
+static bool permit_unsure(void) { return permit_unsure_flag; }
 
 // Talk permit before keying (permit_hold_ms): the admitted call holds in its own phase, still receiving, until the
 // minimum has passed and permit_busy() is false, at most DMR_CALL_PERMIT_MAX_MS
@@ -1074,6 +1076,31 @@ static void test_tx_permit_hold(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
 	dmr_call_ptt(false);
 	run_ms(600);
+
+	// PTT unsure (hal_input_t.ptt_unsure): the hold goes on past the maximum and the tone. The release that then comes
+	// sends nothing; a key found held keys, and so does the next press
+	c.permit_unsure = permit_unsure;
+	setup(&c);
+	permit_busy_flag = false;
+	permit_unsure_flag = true;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_PERMIT_MAX_MS + 300);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	dmr_call_ptt(false);
+	permit_unsure_flag = false;
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && sim.tx_begins == 0);
+	permit_unsure_flag = true;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(sim.tx_begins == 0);
+	permit_unsure_flag = false;
+	run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+	c.permit_unsure = NULL;
+	permit_busy_flag = true;
 
 	// PTT released in the hold: nothing is sent
 	setup(&c);

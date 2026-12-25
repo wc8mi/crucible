@@ -1307,7 +1307,7 @@ static void test_beep_module(void)
 	// Own stream: started, one silent block with the speaker routed (the route settles), the pattern for its length
 	// (25 ms = 200 samples: two blocks), the route held through four silent blocks, then the stream stops
 	beep_play(BEEP_KEY, 100, false);
-	CHECK(aud.starts == 1 && aud.streaming && beep_busy());
+	CHECK(aud.starts == 1 && aud.streaming && beep_busy() && beep_on_speaker());
 	int16_t blk[AUDIO_BLOCK_SAMPLES];
 	beep_audio_block(mic, blk, NULL);
 	CHECK(aud.pcm && blk[0] == 0 && blk[80] == 0 && blk[159] == 0 && beep_busy());
@@ -1332,11 +1332,12 @@ static void test_beep_module(void)
 		beep_audio_block(mic, blk, NULL);
 		beep_service(false, 0);
 		CHECK(aud.pcm && aud.streaming && !beep_busy() && blk[0] == 0);	// held: the queued tail plays out
+		CHECK(beep_on_speaker());
 	}
 	beep_audio_block(mic, blk, NULL);
 	CHECK(!aud.pcm);
 	beep_service(false, 0);
-	CHECK(!aud.streaming && aud.stops == 1);
+	CHECK(!aud.streaming && aud.stops == 1 && !beep_on_speaker());
 
 	// The stream's clock stops after one block (a codec that goes quiet): the beep gives the stream and the speaker
 	// route up after STALL_POLLS polls instead of holding the PCM route on until a reboot
@@ -1350,7 +1351,7 @@ static void test_beep_module(void)
 	}
 	CHECK(aud.streaming && aud.pcm);	// 7 polls (175 ms) without a block: still waiting
 	beep_service(false, 0);
-	CHECK(!aud.streaming && !aud.pcm && !beep_busy() && aud.stops == 2);
+	CHECK(!aud.streaming && !aud.pcm && !beep_busy() && !beep_on_speaker() && aud.stops == 2);
 	beep_stats_t bs;
 	beep_get_stats(&bs);
 	CHECK(bs.stalls == 1);
@@ -1384,7 +1385,7 @@ static void test_beep_module(void)
 
 	// Shared (the voice stream runs): no stream started; beep_mix adds into the block
 	beep_play(BEEP_TX_PERMIT, 50, true);
-	CHECK(aud.starts == 4);	// no stream of its own
+	CHECK(aud.starts == 4 && beep_on_speaker());	// no stream of its own
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
@@ -1408,11 +1409,12 @@ static void test_beep_module(void)
 	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last tone (the eleventh was the
 	// first of them)
 	for (int i = 0; i < BEEP_ROUTE_HOLD_BLOCKS; i++) {
+		CHECK(beep_on_speaker());
 		CHECK(beep_mix(blk) && blk[42] == 1000);
 		CHECK(beep_mic_echo() == (i + 1 < BEEP_ECHO_BLOCKS));
 	}
 	CHECK(!beep_mix(blk));
-	CHECK(!beep_mic_echo());
+	CHECK(!beep_mic_echo() && !beep_on_speaker());	// the voice stream goes on without the beep
 	// The call end: one lead-in block, then 100+50 ms = 1200 samples, so the ninth block is half the second note (and
 	// its fade); then the speaker held routed BEEP_ROUTE_HOLD_BLOCKS more, which the mic's echo doesn't outlast
 	beep_play(BEEP_CALL_END, 50, true);
@@ -7351,6 +7353,8 @@ static void set_sig_end_both_roger(radio_settings_t *s)
 	s->sig_fm[SIG_EV_END] = SIG_OUT_BOTH;
 	sig_chain_put(s, SIG_EV_END, roger_hz, roger_ms, 2);
 }
+static bool input_unsure;
+static bool input_unsure_cb(void) { return input_unsure; }
 static void set_sig_begin_local(radio_settings_t *s)
 {
 	s->sig_fm[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
@@ -7597,6 +7601,46 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(400);
 	CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tx_off_calls == 0);
+	// The tone hides whether PTT is still held (hal_input_t.ptt_unsure, a wired hand mic): it doesn't key, past the
+	// hold's maximum too. The release found then sends nothing, on this channel or the one selected meanwhile, and the
+	// next press talks on the channel the screen names
+	{
+		const hal_input_t *in = board.input;
+		const hal_input_t unsure_in = { .ptt_unsure = input_unsure_cb };
+		board.input = &unsure_in;
+		start();
+		settings(set_sig_begin_local);
+		hw.tx_calls = 0;
+		input_unsure = true;
+		req(RREQ_PTT, 1);
+		run(1500);
+		CHECK(sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0);
+		req(RREQ_ZONE_POS, 1);
+		run(30);
+		CHECK(hw.tx_calls == 0);
+		req(RREQ_PTT, 0);
+		run(50);
+		input_unsure = false;
+		run(400);
+		CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0);
+		req(RREQ_PTT, 1);
+		run(300);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.tx_hz == sm.view.ch.tx_hz);
+		req(RREQ_PTT, 0);
+		run(300);
+		// Held all along: keyed as soon as the key is read again
+		input_unsure = true;
+		hw.tx_calls = 0;
+		req(RREQ_PTT, 1);
+		run(500);
+		CHECK(hw.tx_calls == 0);
+		input_unsure = false;
+		run(30);
+		CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+		req(RREQ_PTT, 0);
+		run(300);
+		board.input = in;
+	}
 	// Speaker + air without a sidetone: the tone first on the speaker, then the same chain on air
 	start();
 	settings(set_sig_begin_both);
@@ -7980,6 +8024,26 @@ static void test_dmr_permit_before_key(void)
 	req(RREQ_PTT, 0);
 	run(1000);
 	CHECK(sm.view.state == RS_IDLE);
+
+	// PTT unsure while the permit plays (hal_input_t.ptt_unsure): no key-up until the key is read again
+	const hal_input_t *in = board.input;
+	const hal_input_t unsure_in = { .ptt_unsure = input_unsure_cb };
+	board.input = &unsure_in;
+	input_unsure = true;
+	begins = sim.tx_begins;
+	req(RREQ_PTT, 1);
+	run(700);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && sim.tx_begins == begins);
+	req(RREQ_PTT, 0);
+	input_unsure = false;
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && sim.tx_begins == begins);
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.view.dmr.state == RDMR_TX && sim.tx_begins == begins + 1);
+	req(RREQ_PTT, 0);
+	run(1000);
+	board.input = in;
 
 	// Talk permit off (the stack is configured again): no hold, no beep
 	settings(set_no_permit);

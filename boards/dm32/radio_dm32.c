@@ -25,6 +25,7 @@
 #include "audio_route.h"
 #include "pa_tune_dm32.h"
 #include "hrc_afsk.h"
+#include "radio/beep.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
 #include "radio/pa_sweep.h"
@@ -1177,6 +1178,12 @@ void hrc_vocoder_rx_frame(const int16_t *pcm)
 uint8_t dm32_amp_users(void)
 {
 	return amp_users;
+}
+
+bool dm32_amp_own_sound(void)
+{
+	uint8_t users = amp_users;
+	return (users & AMP_SIDE) != 0 || (CONFIG_BEEP && (users & AMP_PCM) != 0 && beep_on_speaker());
 }
 
 // Set-up B's 0x28 receive gate: open while the squelch is open or APRS listens. The APRS demodulator needs the FM

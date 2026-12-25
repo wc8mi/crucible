@@ -2204,7 +2204,9 @@ static void tx_poll(uint32_t now)
 			s.permit_done = false;
 			s.dirty = true;
 			tx_access(now);
-		} else if (held >= DMR_CALL_PERMIT_MAX_MS ||
+		} else if (s.cfg.permit_unsure != NULL && s.cfg.permit_unsure())
+			break;	// the tone hides whether PTT is still held: don't key on it, the maximum or not
+		else if (held >= DMR_CALL_PERMIT_MAX_MS ||
 		    (held >= s.cfg.permit_hold_ms && !(s.cfg.permit_busy != NULL && s.cfg.permit_busy())))
 			tx_start_voice(now);
 		break;

@@ -161,6 +161,9 @@ typedef struct {
 	// DMR_CALL_PERMIT_MAX_MS, then keys. Each hold counts in view.permit_seq: the tone's cue. 0 = keys at once
 	uint16_t permit_hold_ms;
 	bool (*permit_busy)(void);	// NULL = the minimum alone
+	// PTT may be up already though none has said so (hal_input_t.ptt_unsure): the hold goes on while it is true, past
+	// DMR_CALL_PERMIT_MAX_MS too. NULL = never
+	bool (*permit_unsure)(void);
 	// Bursts queued ahead of the air, 0 = DMR_CALL_TX_MAX_INFLIGHT. Each one is 60 ms more between the end being
 	// decided and it going out. A modem that makes the voice itself needs no audio buffered here, so it takes fewer
 	uint8_t tx_ahead;
