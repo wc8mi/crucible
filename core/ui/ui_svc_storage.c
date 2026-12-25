@@ -2463,8 +2463,8 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 #endif
 
 // Factory reset: the settings back to the defaults (saved at once), then a restart so every task starts from the
-// defaults. It writes a new record into the settings ring and touches nothing else on the flash: not a codeplug, its
-// journal, the choice between codeplugs or the calibration
+// defaults. Saved as any change of the settings is: no new record when the store holds the defaults already. It touches
+// nothing else on the flash: not a codeplug, its journal, the choice between codeplugs or the calibration
 static void factory_reset_job(void *ctx)
 {
 	(void)ctx;
