@@ -155,9 +155,10 @@ static bool ptt_line_stuck(void)
 	return shared_ptt_stuck(&ptt_gate, hal_millis());
 }
 
+// The gate can't tell, or it already reads the key up and scan() still reports it down: the two scans aren't over
 static bool ptt_unsure(void)
 {
-	return shared_ptt_unsure(&ptt_gate);
+	return shared_ptt_unsure(&ptt_gate) || (stable & ~last_raw & (1u << KEY_PTT)) != 0;
 }
 
 const hal_input_t dm32_input = {

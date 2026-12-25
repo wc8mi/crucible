@@ -8011,9 +8011,17 @@ static struct {
 	bool was, held;
 	bool lose_up;			// a full queue drops the release
 	bool wired;			// raw is a wired hand mic's key: read through the board's gate, on a line that hears the beeps
+	bool other;			// BOARD_KEY_LINE: another key of the radio, down with or without this one
 	shared_ptt_t gate;
 	uint32_t flagged;
 } in;
+#if BOARD_KEY_LINE
+// A board's own key scan on simulated pins (its tests/ directory): its filter, and what it says of the key
+bool board_key_line_scan(bool ptt_low, uint32_t flagged, bool sound, bool keyed, bool other_key, uint32_t now, bool *unsure);
+#define KEY_DOWN_MS	30u	// what the gate's hold and the board's filter add before a press is reported
+#else
+#define KEY_DOWN_MS	0u
+#endif
 
 static void key_post(bool down)	// as radio_task.c radio_req_ptt_key
 {
@@ -8026,6 +8034,13 @@ static void scan_run(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += INPUT_SCAN_MS) {
 		bool raw = in.raw, unsure = in.unsure;
+#if BOARD_KEY_LINE
+		bool noise = in.wired && beep_busy();
+		in.flagged += noise ? 9u : 0u;
+		raw = board_key_line_scan(in.raw && !noise, in.flagged, beep_on_speaker(), sm.view.state == RS_TX, in.other, now,
+					  &unsure);
+		unsure = unsure || in.unsure;
+#else
 		if (in.wired) {		// gotchas.md 16.2: the beep's characters, and the pin high whatever the key does
 			bool noise = beep_busy();
 			in.flagged += noise ? 9u : 0u;
@@ -8034,6 +8049,7 @@ static void scan_run(uint32_t ms)
 			raw = shared_ptt_pressed(&in.gate, in.raw && !noise, &line, now);
 			unsure = shared_ptt_unsure(&in.gate);
 		}
+#endif
 		bool pressed = raw || in.injected;
 		radio_sm_key_scan(ptt_key_scan(&in.key, raw, in.injected, in.held, unsure));
 		if (pressed == in.was && pressed != in.held) {
@@ -8102,7 +8118,7 @@ static void test_key_press_fm(void)
 			hw.tx_calls = 0;
 			in.lose_up = (k & 1) != 0;
 			in.raw = true;
-			scan_run(ms);
+			scan_run(ms + KEY_DOWN_MS);
 			CHECK(sm.ptt && hw.tx_calls == 0);
 			in.raw = false;
 			if ((k & 2) != 0) {
@@ -8192,7 +8208,7 @@ static void test_key_press_fm(void)
 	settings(set_sig_off);
 	hw.tx_calls = 0;
 	in.raw = true;
-	scan_run(40);
+	scan_run(40 + KEY_DOWN_MS);
 	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
 	in.lose_up = true;
 	in.raw = false;
@@ -8333,7 +8349,7 @@ static void test_key_press_wired(void)
 			scan_run(1500);
 			unsigned begins = sim.tx_begins;
 			in.raw = true;
-			scan_run(40 + late);
+			scan_run(40 + KEY_DOWN_MS + late);
 			CHECK(sm.ptt && sm.view.dmr.state != RDMR_TX && sm.view.dmr.state != RDMR_TX_PERMIT);
 			in.raw = up != 2;
 			sim.repeater = true;
@@ -8396,7 +8412,7 @@ static void test_key_press_joined(void)
 		req(RREQ_ZONE_POS, 1);
 		run(50);
 		in.raw = true;
-		scan_run(20);
+		scan_run(20 + KEY_DOWN_MS);
 		hw.mic = 0;
 		CHECK(sm.ptt && !sm.vox_keyed && !sm.view.vox_keyed && sm.key_press != 0);
 		in.raw = k != 1;
@@ -9429,8 +9445,75 @@ static void test_voice_area_load(void)
 }
 #endif
 
+#if BOARD_KEY_LINE
+// Let go before the transmitter is on, at every scan of the tone and of the time the board needs to read the key again:
+// nothing is sent, then or later. With another key moving in the same scans, which holds the board's filter back
+static void key_line_release(int channel, bool wired, uint32_t from, uint32_t to)
+{
+	unsigned held = 0, sent = 0;
+	in.wired = wired;
+	req(RREQ_ZONE_POS, channel);
+	for (uint32_t ms = from; ms <= to; ms += INPUT_SCAN_MS) {
+		for (int k = 0; k < 3; k++) {	// 1: another key comes down with the release, 2: and goes up a scan later
+			scan_run(500);
+			int calls = on_air();
+			in.raw = true;
+			scan_run(ms);
+			CHECK(sm.ptt);
+			bool begun = on_air() != calls;
+			in.raw = false;
+			in.other = k != 0;
+			scan_run(INPUT_SCAN_MS);
+			in.other = k == 1;
+			scan_run(1500);
+			in.other = false;
+			if (!begun && on_air() != calls) {
+				printf("keyed after the release: channel %d, wired %d, %u ms, keys %d\n", channel, wired, ms, k);
+			}
+			CHECK(on_air() == calls + begun && !sm.ptt && sm.view.state != RS_TX);
+			held += !begun;
+			sent += begun;
+		}
+		if (ms % 100 == 0) {
+			next_press_works(__LINE__);
+		}
+	}
+	CHECK(held > 0 && sent > 0);	// the times span the end of the tone
+	next_press_works(__LINE__);
+	in.wired = false;
+}
+
+// The whole way with a board's own key scan: line, gate, filter, input task, core, DMR stack
+static void test_key_line(void)
+{
+	const uint32_t caps = board.caps, tx6 = chans[6].tx_hz;
+	key_start();
+	scan_run(1000);
+	for (int wired = 0; wired < 2; wired++) {
+		key_line_release(0, wired != 0, 60, 1300);
+	}
+	chans[6].tx_hz = 443500000;	// through a repeater that is up: the permit comes with the press
+	sim.repeater = true;
+	for (int wired = 0; wired < 2; wired++) {
+		key_line_release(5, wired != 0, 60, 1300);
+	}
+	chans[6].tx_hz = tx6;
+	board.caps = caps;
+	start();
+}
+#endif
+
 int main(void)
 {
+#if BOARD_KEY_LINE
+	test_key_line();
+	test_key_press_fm();
+	test_key_press_dmr();
+	test_key_press_wired();
+	test_key_press_joined();
+	printf("# radioFeaturesTest, a board's key line: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+	return failures != 0;
+#endif
 #if CONFIG_TONE_SEARCH
 	test_tone_search();
 #endif

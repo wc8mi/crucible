@@ -73,3 +73,19 @@ rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
 
 run-boards:: rxExtBandsTest
 	./rxExtBandsTest
+
+# A press from the PTT line to the transmitter, through this board's own key scan (radio-features.md 3.4a): the radio
+# core's key tests with input_dm32.c on simulated pins. The second one has the side keys on pins of their own
+BOARD_KEY := $(HERE)keyLineSim.c $(ROOT)/drivers/input/keymatrix/keymatrix.c $(ROOT)/drivers/input/quadrature/quadrature.c
+BOARD_KEY_DEPS := $(HERE)../input_dm32.c $(HERE)../dm32.h $(HERE)../pins.h $(HERE)../../dm36/pins.h \
+	$(ROOT)/drivers/input/sharedptt/shared_ptt.h \
+	$(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/input/ptt_key.h
+TESTS   += radioFeaturesTestBoardKey radioFeaturesTestBoardKeyPins
+radioFeaturesTestBoardKey radioFeaturesTestBoardKeyPins: $(BOARD_KEY) $(BOARD_KEY_DEPS) $(RFTEST) $(CRC16)
+	$(CC) $(CFLAGS) $(FM_SIGNAL_WARN) $(CORE_HAL) -I. $(if $(filter %Pins,$@),-I$(ROOT)/boards/dm36) \
+		-I$(ROOT)/boards/dm32 -I$(ROOT)/platform/hrc7000 -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 \
+		-DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_NET_USRP=1 -DCONFIG_QUICK_WATCH=1 -DBOARD_KEY_LINE=1 \
+		-o $@ $(filter %.c,$(filter-out %input_dm32.c %crc16.c,$^)) -lm $(CRC16)
+run-boards:: radioFeaturesTestBoardKey radioFeaturesTestBoardKeyPins
+	./radioFeaturesTestBoardKey
+	./radioFeaturesTestBoardKeyPins
