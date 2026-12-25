@@ -23,6 +23,7 @@
 #define SLOT		128u
 #define SLOTS		32u
 enum { UNKNOWN = 100, NEWER, NONE = 0 };	// results that are not an answer
+enum { FAIL_NOTHING, FAIL_LANDED, FAIL_BETWEEN, FAIL_CLAIMS };	// done: nothing, all, open until a start, "done" but nothing
 #define MIXES		24			// ways to show what a cut left: 0 before, 1 after, else a mix
 
 static uint8_t before[SIZE], after[SIZE], now[SIZE];
@@ -30,6 +31,9 @@ static bool nand, off;
 static bool settles;				// NAND: the layer finished its start step
 static long unsettle_at;			// NAND: after this change settled() is false, -1: never
 static int unsettle_how;			// and that change: 0 done, 1 failed and reads old, 2 failed and reads new
+static long fail_at;				// this change goes wrong with the power on, -1: none
+static int fail_how;				// one of FAIL_*
+static bool held;				// the storage lock
 static bool lies;				// NAND: replace reports success and does nothing
 static int unread;				// a sector that can't be read, 2: both, -1: none
 static int refuse;				// a sector whose writes fail
@@ -49,8 +53,18 @@ static void check(bool ok, const char *what)
 	}
 }
 
-void storage_lock(void) {}
-void storage_unlock(void) {}
+void storage_lock(void)
+{
+	check(!held, "takes the lock twice");
+	held = true;
+}
+
+void storage_unlock(void)
+{
+	check(held, "gives back a lock that it does not hold");
+	held = false;
+}
+
 static uint8_t buffer[SECTOR];
 uint8_t *storage_buffer_acquire(void) { return buffer; }
 void storage_buffer_release(void) {}
@@ -118,6 +132,16 @@ static bool flash_write(uint32_t a, const void *buf, uint32_t n)
 	if (off || refuse == (int)sector) {
 		return false;
 	}
+	if (changes == fail_at) {
+		changes++;
+		fail_at = -1;
+		for (uint32_t i = 0; i < n; i++) {
+			before[a + i] &= fail_how == FAIL_LANDED ? p[i] : 0xFF;
+			after[a + i] &= fail_how == FAIL_LANDED || fail_how == FAIL_BETWEEN ? p[i] : 0xFF;
+			now[a + i] = before[a + i];
+		}
+		return fail_how == FAIL_CLAIMS;
+	}
 	if (nand) {
 		static uint8_t b[SECTOR];
 		memcpy(b, &now[sector * SECTOR], SECTOR);
@@ -171,7 +195,11 @@ static bool flash_replace(uint32_t a, const void *data)
 	return !off && (lies || renew(a / SECTOR, data));
 }
 
-static bool flash_settled(void) { return settles; }
+static bool flash_settled(void)
+{
+	check(held, "asks settled() without the storage lock");
+	return settles;
+}
 
 static hal_flash_t flash = { .erase_size = SECTOR, .size = SIZE, .read = flash_read, .write = flash_write,
 			     .erase = flash_erase };
@@ -183,7 +211,7 @@ static void no_faults(void)
 {
 	off = lies = false;
 	unread = refuse = -1;
-	cut_at = read_at = erase_only = -1;
+	cut_at = read_at = erase_only = fail_at = -1;
 	read_nth = 0;
 }
 
@@ -234,7 +262,12 @@ static bool sync_cut(uint8_t answer, long at)	// at: which write or erase is cut
 	memset(id, answer, sizeof(id));
 	changes = 0;
 	cut_at = at;
-	return decision_prepare(&d) && decision_write(&d, answer, id);
+	bool prepared = decision_prepare(&d);
+	check(d.ready == prepared, "ready is not what prepare returned");
+	bool written = prepared && decision_write(&d, answer, id);
+	check(!written || !d.ready, "ready after the answer was written");
+	check(!prepared || written || d.ready, "does not say that the answer may have landed");
+	return written;
 }
 
 static void sync_works(uint8_t answer)
@@ -261,6 +294,7 @@ static void refuses(void)			// and changes nothing
 {
 	static uint8_t was[3][SIZE];
 	const uint8_t id[DECISION_ID_LEN] = { 0 };
+	bool ready = d.ready;
 	changes = 0;
 	memcpy(was[0], before, SIZE);
 	memcpy(was[1], after, SIZE);
@@ -268,6 +302,7 @@ static void refuses(void)			// and changes nothing
 	check(!decision_prepare(&d) && !decision_write(&d, 1, id), "goes on where it must refuse");
 	check(changes == 0 && !memcmp(was[0], before, SIZE) && !memcmp(was[1], after, SIZE) && !memcmp(was[2], now, SIZE),
 	      "changes the flash where it must refuse");
+	check(d.ready == ready, "a refused call changes what the write said");
 }
 
 static void put(uint32_t a, const void *p, uint32_t n)	// certain content
@@ -581,16 +616,16 @@ static void not_settled(void)
 	}
 }
 
-// NAND: settled() turns false at any one change of a start, a sync or a recovery, the writes of the answer among them. The
-// change itself may have worked. The record says "cannot tell" at once and writes nothing more. After a restart with a
+// NAND: settled() turns false at any one change of a start, a sync or a recovery (also one that replaces a full list), the
+// writes of the answer among them. The change itself may have worked. The record says "cannot tell" at once and writes nothing more. After a restart with a
 // finished start step it gives one answer that stays, and the next sync works
 static void settled_ends(void)
 {
 	if (!nand) {
 		return;
 	}
-	for (int kind = 0; kind < 9; kind++) {
-		const int during = kind / 3;		// 0: a sync, 1: a recovery, 2: a start that settles an entry
+	for (int kind = 0; kind < 12; kind++) {
+		const int during = kind / 3;		// 0: a sync, 1: a recovery, 2: a start that settles an entry, 3: a full list
 		long at = 0;
 		for (bool ended = true; ended; at++) {
 			for (int mix = 0; mix < 4; mix++) {
@@ -600,6 +635,10 @@ static void settled_ends(void)
 					put_entry(1, 0, 1, 0, 0, 1);
 					memset(&before[SECTOR + 32u], 0xFF, 4);
 					memset(&after[SECTOR + 32u], 0xFF, 4);
+				} else if (during == 3) {
+					fill(1, SLOTS, 1);
+					fill(0, 1, 0);
+					check(start(0, -1) == UNKNOWN, "a full list of \"cannot tell\" gives an answer");
 				} else {
 					start(0, -1);
 					sync_works(1);
@@ -617,17 +656,75 @@ static void settled_ends(void)
 				check(result() == UNKNOWN && d.failed, "answers after settled() turned false");
 				check(changes == at + 1, "goes on after settled() turned false");
 				refuses();
+				bool maybe = d.ready;
 				check(start(mix & 1, -1) == UNKNOWN, "answers on flash that may still change");
 				refuses();
 				settles = true;
 				int r = start(mix, -1);
-				check(during == 2 ? r == 7 : r == 3 || r == 2 || (during == 1 && r == UNKNOWN),
+				check(during == 2 ? r == 7 : (r == 3 && maybe) || (r == 2 && during < 2) || (r == UNKNOWN && during != 0),
 				      "an answer that is not allowed");
 				stays(r);
 				recovers();
 			}
 		}
 		check(at > (during == 2 ? 2 : 3), "too few changes, so this tests nothing");
+	}
+}
+
+// Every way in which the write of the answer can fail after a good prepare: what the caller is told, against what the next
+// good start says. Not ready: nothing was written, and the result before stands. Ready: the new answer or the result before.
+// A refused call in between does not change what was told, and the next sync works
+static void failed_writes(void)
+{
+	enum { BEFORE_IT, UNSETTLES, IS_CUT, FAILS, NO_READ_BACK, FAULTS };
+	static const uint32_t part[] = { 0, 64, 32 };		// of an entry: body, first step, seal
+	for (int kind = 0; kind < 2 * FAULTS; kind++) {
+		const int fault = kind / 2, was = kind % 2 ? UNKNOWN : 1;	// after a sync or after a recovery
+		unsigned said = 0;				// 1: the result before, 2: the new answer
+		if (!nand && fault < IS_CUT) {
+			continue;
+		}
+		for (int how = 0; how < (fault == UNSETTLES ? 3 : fault == FAILS ? 4 : 1); how++) {
+			if (nand && fault == FAILS && (how == FAIL_LANDED || how == FAIL_BETWEEN)) {
+				continue;			// there settled() turns false: UNSETTLES
+			}
+			for (long at = 0; at < (fault == BEFORE_IT ? 1 : 3); at++) {
+				for (int mix = 0; mix < MIXES; mix++) {
+					const uint8_t id[DECISION_ID_LEN] = { 2 };
+					blank_flash();
+					start(0, -1);
+					sync_works(1);
+					if (was == UNKNOWN) {	// a list that says "cannot tell", whatever the other one holds
+						put_entry(d.live, 1, 1, 1, 0, 0);
+					}
+					check(start(0, -1) == was && decision_prepare(&d) && d.ready,
+					      "a prepare without a fault does not work");
+					changes = 0;
+					settles = fault != BEFORE_IT;
+					unsettle_at = fault == UNSETTLES ? at : -1;
+					unsettle_how = how;
+					cut_at = fault == IS_CUT ? at : -1;
+					fail_at = fault == FAILS ? at : -1;
+					fail_how = how;
+					read_at = fault == NO_READ_BACK ? (long)(d.target * SECTOR + d.slot * SLOT + part[at]) : -1;
+					read_nth = 1;
+					check(!decision_write(&d, 2, id) && d.failed, "a write that failed is reported as done");
+					check(fault != BEFORE_IT || changes == 0, "writes on flash that may still change");
+					check(changes == (fault == BEFORE_IT ? 0 : at + 1), "goes on after a write that failed");
+					check(d.ready == (fault != BEFORE_IT), "does not say that the answer may have landed");
+					check(result() == (settles ? was : UNKNOWN), "the wrong result after a write that failed");
+					refuses();
+					bool maybe = d.ready;
+					settles = true;
+					int r = start(mix, -1);
+					check(r == was || (r == 2 && maybe), "an answer that is not allowed");
+					said |= r == 2 ? 2 : 1;
+					stays(r);
+					recovers();
+				}
+			}
+		}
+		check(said == (fault == BEFORE_IT ? 1 : 3), "only one of the two results was seen, so this tests too little");
 	}
 }
 
@@ -798,11 +895,11 @@ static void order_of_calls(void)
 	blank_flash();
 	start(0, -1);
 	changes = 0;
-	check(!decision_write(&d, 1, id) && changes == 0, "writes without a prepare");
+	check(!decision_write(&d, 1, id) && changes == 0 && !d.ready, "writes without a prepare");
 	start(0, -1);
 	sync_works(1);
 	changes = 0;
-	check(!decision_write(&d, 2, id) && changes == 0, "writes twice for one prepare");
+	check(!decision_write(&d, 2, id) && changes == 0 && !d.ready, "writes twice for one prepare");
 	stays(1);
 	for (int i = 0; i < 100; i++) {
 		check(decision_prepare(&d), "a second prepare does not work");
@@ -833,7 +930,8 @@ static void bad_place(void)			// never a call into flash that can't hold the rec
 static const struct { const char *name; void (*run)(void); } tests[] = {
 	{ "repeated_cuts", repeated_cuts }, { "one_cut", one_cut }, { "newer_format", newer_format },
 	{ "unreadable_sector", unreadable_sector }, { "read_errors", read_errors }, { "full_list", full_list },
-	{ "not_settled", not_settled }, { "settled_ends", settled_ends }, { "replace_lies", replace_lies },
+	{ "not_settled", not_settled }, { "settled_ends", settled_ends }, { "failed_writes", failed_writes },
+	{ "replace_lies", replace_lies },
 	{ "both_lists_full", both_lists_full }, { "last_number", last_number }, { "strange_content", strange_content },
 	{ "unsettled_sector", unsettled_sector }, { "ended_entry", ended_entry }, { "half_wiped", half_wiped },
 	{ "order_of_calls", order_of_calls }, { "bad_place", bad_place },
@@ -850,6 +948,7 @@ int main(int argc, char **argv)
 		for (int k = 0; k < 2; k++) {
 			nand = k == 1;
 			ran++;
+			held = false;
 			if (setjmp(out) == 0) {
 				tests[i].run();
 			} else {

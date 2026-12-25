@@ -533,6 +533,9 @@ static round_t one_round(bool with_sync)
 	long before = wrote;
 	bool ready = decision_prepare(&d);
 	error = error || hit || plan.sector >= 0;
+	if (ready != d.ready) {
+		fail("ready is not what prepare returned");
+	}
 	if (!ready) {
 		if (plan.unsettled && d.state != DECISION_UNKNOWN) {
 			fail("an answer on flash that may still change");
@@ -569,6 +572,9 @@ static round_t one_round(bool with_sync)
 	if (plan.unsettled && (written || d.state != DECISION_UNKNOWN)) {
 		fail("an answer on flash that may still change");
 	}
+	if (written == d.ready) {
+		fail("does not say whether the answer may have landed");
+	}
 	if (written) {
 		w.c.allowed = (uint16_t)(1u << w.c.last);
 		return SYNCED;
@@ -578,7 +584,7 @@ static round_t one_round(bool with_sync)
 	}
 	w.c.allowed |= (uint16_t)(1u << w.c.last);
 	before = wrote;
-	if (!off && (decision_prepare(&d) || wrote != before)) {
+	if (!off && (decision_prepare(&d) || !d.ready || wrote != before)) {
 		fail("goes on after an error");
 	}
 	return NOT_DONE;

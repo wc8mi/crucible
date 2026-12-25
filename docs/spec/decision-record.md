@@ -99,8 +99,19 @@ step 1, then the seal. The caller may say "done" only after it returns true.
 `decision_write` also refuses without a successful `decision_prepare` before it. `decision_prepare` may be called again
 before `decision_write`; it starts over.
 
-**On NAND** the record asks the layer's `settled()` before it reads and after every change it makes ([section
-4](#4-what-the-nand-layer-must-promise)). It keeps no earlier "true". Once the layer says false, the result is "cannot tell"
+**What the caller can say after `decision_write`,** without a restart:
+
+| It returned | `ready` | What it means |
+|---|---|---|
+| True | False | Written. Every later start gives the new answer |
+| False | False | This call wrote nothing. The next good start gives the result before |
+| False | True | The write began and did not finish. Only the next `decision_start` tells whether the new answer counts |
+
+`ready` keeps saying so until the next `decision_start`, whatever is called in between. `state` stays the result before, or
+is "cannot tell" when the NAND layer stopped being settled.
+
+**On NAND** the record asks the layer's `settled()` at the beginning of each call and after every change
+it makes ([section 4](#4-what-the-nand-layer-must-promise)). It keeps no earlier "true". Once the layer says false, the result is "cannot tell"
 and everything is refused until the next `decision_start` that finds it true.
 
 **Recovery** from "cannot tell" is a complete new decision. K is a sector that this start could read and settle: the one
@@ -185,6 +196,8 @@ exist on NAND, where a sector is replaced or erased as a whole.
 - Call `decision_prepare` before the first erase of the bank that the next answer names.
 - Not hold the shared storage buffer (`storage_buffer_acquire`) during `decision_prepare`: a recovery on NAND may need it.
 - Compare what it stored with what was sent before it calls `decision_write`.
+- After a `decision_write` that returned false, say "not taken" only when `ready` is false. When `ready` is true, say that a
+  restart must show which codeplug counts ([section 3](#3-order-of-the-writes)).
 - Look at the state again after each call: `decision_prepare` and `decision_write` set "cannot tell" when a NAND layer stops
   being settled.
 - On "cannot tell" and "newer format", stop using what the answer names, do not transmit on it, and say so to the user.
@@ -197,14 +210,16 @@ The functions take the storage lock themselves and wait for the flash.
 
 | Command, in `tests/host` | What | In `make test` |
 |---|---|---|
-| `make run-decision-record` | The four parts below. About 15 seconds | Yes. With `SANITIZE=1` the same programs under the sanitizers, with fewer lives and no broken rules |
+| `make run-decision-record` | The four parts below. About 18 seconds | Yes. With `SANITIZE=1` the same programs under the sanitizers, with fewer lives and no broken rules |
 | `make decision-record-full` | Many more lives, and every place for one and for two faults. About two hours of processor time | No |
 | `make decision-record-nand-open` | `decisionNandTest` with torn pages that read differently at each start. **It fails today**, so it is not in the normal set. `DRLAYER=<dir>` with `make -B` runs it on another copy of the layer | No |
 
-- **`decisionRecordTest`**: 17 named tests, each on NOR and on NAND (a test for one kind of flash does nothing on the
+- **`decisionRecordTest`**: 18 named tests, each on NOR and on NAND (a test for one kind of flash does nothing on the
   other). Each makes one fault that a review of this code found, or reaches one limit. It looks at the starts after that
   and then does the next valid thing: a sync that works and stays, or a refusal that changes nothing. `settled_ends` makes
-  `settled()` turn false at each change of a start, a sync and a recovery. `decisionRecordTest <name>` runs one.
+  `settled()` turn false at each change of a start, a sync and a recovery. `failed_writes` makes the write of the answer fail
+  in every way, and compares what the caller is told with what the next good start says. `decisionRecordTest <name>` runs
+  one.
 - **`decisionModelTest`**: the record against a model of the flash that keeps everything it may show. A **life** is a chain
   of starts and syncs with cuts, errors, sectors that cannot be read, writes that only claim to have worked and foreign
   content, up to 35 times the same fault. It ends with syncs that must work. A result that one start gave without an error
@@ -212,23 +227,24 @@ The functions take the storage lock themselves and wait for the flash.
   or that stops being settled at some change, is one of the faults. `faults` tries every place instead of drawing it.
 - **`decisionNandTest`**: the record on the real sector layer over a simulated chip, with cuts at page programs and block
   erases, and with other sectors in use.
-- **`decisionRecordRuns.py`**: the random lives, and 33 copies of the code with one rule broken in each (two of them break the layer's promise instead). Each copy names the
+- **`decisionRecordRuns.py`**: the random lives, and 37 copies of the code with one rule broken in each (two of them break the layer's promise instead). Each copy names the
   test that must fail and the words it must fail with.
 
 ### Results
 
-Runs of 2026-12-25, with fixed seeds. A round is one start or one sync with everything that is checked after it. No run
+Runs of 2026-12-25, with fixed seeds. The runs that are not part of `make test` were made on commit a57ad4d69. The
+order of the writes has not changed since. A round is one start or one sync with everything that is checked after it. No run
 that must pass failed.
 
 | Run | Rounds or lives | Faults |
 |---|---|---|
-| Named tests | 34 runs, 723,564 starts | |
+| Named tests | 36 runs, 826,995 starts | |
 | Random lives, NOR (8 seeds of 20,000) | 5,762,111 rounds | 2,208,381 |
 | Random lives, NAND (8 seeds of 20,000) | 5,773,523 rounds | 1,507,625 |
 | Every place for one and for two faults, NOR | 154,435,746 rounds | 129,041,462 |
 | Every place for one and for two faults, NAND | 45,117,460 rounds | 39,989,148 |
 | On the real NAND layer, torn pages that read the same at each start | 10,000 lives, 416,494 starts | 201,940 cuts |
-| Rules broken on purpose | 33 of 33 found by the named test | |
+| Rules broken on purpose | 37 of 37 found by the named test | |
 
 The runs with one and two faults begin with two blank sectors, with foreign content, with zeros, and with a full list
 whose last entry that counts is an answer or a "cannot tell".
@@ -250,7 +266,8 @@ On NOR, the record programs bytes again that were programmed before, without an 
 - a step and a seal, when a start is not sure of them (zeros over zeros)
 - every body before an erase (zeros over anything)
 - the body of a "cannot tell" in a place where a cut write left nothing that can be seen. The bytes can differ from those of the cut write. That does no harm: each write is read back,
-  and the first place of the other sector, or the unreadable sector, still says "cannot tell"
+  and "cannot tell" still stands somewhere else. After a cut write of the answer that ends a recovery, that is the first
+  place of the same sector. Else it is the first place of the other sector, or the other sector cannot be read
 
 A byte gets no bit back from 0 to 1. The question is whether the chip allows it. The data sheets were read for
 every data flash part that the tree names (2026-12-24):

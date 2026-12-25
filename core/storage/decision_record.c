@@ -64,7 +64,6 @@ static bool lost(decision_t *d)
 		return false;
 	}
 	d->state = DECISION_UNKNOWN;
-	d->ready = false;
 	d->failed = true;
 	return true;
 }
@@ -201,16 +200,17 @@ void decision_start(decision_t *d, uint32_t base)
 		d->failed = true;
 		return;
 	}
+	storage_lock();
 	if (lost(d)) {
+		storage_unlock();
 		return;
 	}
-	storage_lock();
 	load(d, 0, &s[0], false);
 	load(d, 1, &s[1], false);
 	if (s[0].newer || s[1].newer) {
 		d->state = DECISION_NEWER;
 	} else {
-		for (unsigned u = 0; u < 2; u++) {
+		for (unsigned u = 0; u < 2 && dependable(); u++) {
 			if (s[u].ok) {
 				load(d, u, &s[u], true);
 			}
@@ -326,38 +326,38 @@ static bool recover(decision_t *d, const unit_t s[2])
 	return d->settled[x] && wipe(d, k);
 }
 
-bool decision_prepare(decision_t *d)
+static bool make_room(decision_t *d)
 {
 	unit_t s[2];
-	bool ok = false;
 
-	d->ready = false;
-	if (d->failed || d->state == DECISION_NEWER) {
-		return false;
-	}
-	if (lost(d)) {
-		return false;
-	}
 	if (d->number >= UINT32_MAX - 1u) {	// an entry with the last number would not count
-		d->failed = true;
 		return false;
 	}
-	storage_lock();
 	load(d, 0, &s[0], false);
 	load(d, 1, &s[1], false);
 	if (s[0].newer || s[1].newer) {
 		d->state = DECISION_NEWER;
-	} else if (d->state == DECISION_UNKNOWN) {
-		ok = recover(d, s);
-	} else {
-		// With no decision yet both, so that nothing older firmware looks for stays in either
-		d->target = d->state == DECISION_MADE ? (uint8_t)(1u - d->live) : 1u;
-		d->slot = 0;
-		ok = (d->state == DECISION_MADE ? s[d->live].ok : wipe(d, 0)) && wipe(d, d->target);
+		return false;
 	}
-	d->ready = ok;
+	if (d->state == DECISION_UNKNOWN) {
+		return recover(d, s);
+	}
+	// With no decision yet both, so that nothing older firmware looks for stays in either
+	d->target = d->state == DECISION_MADE ? (uint8_t)(1u - d->live) : 1u;
+	d->slot = 0;
+	return (d->state == DECISION_MADE ? s[d->live].ok : wipe(d, 0)) && wipe(d, d->target);
+}
+
+bool decision_prepare(decision_t *d)
+{
+	if (d->failed || d->state == DECISION_NEWER) {
+		return false;		// ready stays: a write that failed may have landed
+	}
+	storage_lock();
+	bool ok = !lost(d) && make_room(d);
 	d->failed = !ok;
 	ok = !lost(d) && ok;
+	d->ready = ok;
 	storage_unlock();
 	return ok;
 }
@@ -373,6 +373,11 @@ bool decision_write(decision_t *d, uint8_t answer, const uint8_t id[DECISION_ID_
 	memcpy(&b[12], id, DECISION_ID_LEN);
 	finish_body(b);
 	storage_lock();
+	if (lost(d)) {			// while the caller stored what the answer names
+		d->ready = false;
+		storage_unlock();
+		return false;
+	}
 	bool ok = append(d, d->target, d->slot, b);
 	d->failed = !ok;
 	ok = !lost(d) && ok;
