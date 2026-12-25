@@ -40,7 +40,7 @@ what each level is for and where a new test goes.
 | `stubs/` | Stand-ins for services a test doesn't exercise |
 
 The Makefile groups the tests into `run-*` targets (`run-core`, `run-ui`, `run-call`, `run-mmdvm`, `run-settings`,
-`run-cps`, ...); `make -C tests/host` runs them all. Each test compiles the firmware's own sources with the host
+`run-cps`, ...); `make -C tests/host` runs them all, [several at once](#running-the-suites-in-parallel). Each test compiles the firmware's own sources with the host
 compiler, so a test exercises the code that ships. Test vectors come from the standards or are recorded from real
 radios and the stock codec, never from other firmware.
 
@@ -56,6 +56,70 @@ every `boards/*/tests/host.mk`; a fragment names its own files through `HERE := 
 in its prerequisites, and its recipes use `$<` and `$^`, since `HERE` changes with the next fragment. The binaries are built in `tests/host/` like the rest.
 The firmware build only compiles the `*.c` directly in a board's directory, so these never reach an image. A driver
 or platform test stays in `tests/host/`, named by what it tests, even when one radio needed it first.
+
+### Running the suites in parallel
+
+`make -C tests/host` builds the tests and runs their suites several at once (`tests/host/run_suites.py`).
+
+| Command | Runs |
+|---|---|
+| `make -C tests/host` | Everything. As many compiles and suites at once as `JOBS`, else make's `-jN` (GNU make 4), else the CPU count |
+| `make -C tests/host JOBS=1` | Everything, one at a time |
+| `make -C tests/host run` | The plain recipes, one after another in the Makefile's order, stopping at the first failure |
+| `make -C tests/host run-<area>` | One group |
+
+The Makefile stays the only list of suites. The runner has make build the tests and write down the commands of the
+`run`, `run-*` and `check-run` targets, then runs the commands itself:
+
+| Command in a `run-*` recipe | Starts |
+|---|---|
+| `./fooTest`, `./fooTest --flag`, `$(call summary,fooTest)` | As soon as a job is free |
+| Any other (a file argument, a pipeline, a script) | After every command before it in its target |
+| A program that is already running, or one of a `SHARED` set | When the other has ended |
+| One that matches `ALONE` (it has real-time limits of its own) | By itself, after the others |
+
+Targets don't wait for each other. So a suite that needs a file another one writes goes after it in the same target,
+and names the file as an argument. Two suites that write the same file go in `SHARED` in `run_suites.py`.
+
+Each suite's output is printed in one piece when the suite ends, with its result and time. A failure doesn't stop the
+others. The end of the output names every failed suite. The run also fails when a command has no result, or when a
+program in `TESTS` was run by no target.
+
+A suite is stopped, with every process it started, and fails when it takes longer than `HOST_SUITE_MAX` seconds
+(default 1200), or when it neither writes nor uses the CPU for `HOST_SUITE_IDLE` seconds (default 300). The build may
+take `HOST_BUILD_MAX` seconds (default 3600). 0 turns a limit off, for example under a debugger.
+
+### Sharing a computer between test runs
+
+`tools/load_gate.py` starts a test run only when the computer has room for it, on Linux and macOS:
+
+```
+python3 tools/load_gate.py -- tools/ci.sh --steps host,python
+python3 tools/load_gate.py --status
+```
+
+| Rule | Option (or `CRUCIBLE_LOAD_GATE_<OPTION>`) | Default |
+|---|---|---|
+| Runs at once | `--slots` | 2 |
+| The load and the free memory are read every so many seconds, and at most one waiting run starts at each reading | `--interval` | 120 |
+| The load average per core must not be higher | `--max-load` | 0.75 |
+| The free memory must be at least so many GB | `--min-free` | 3 |
+| The run's `JOBS`: its share of the cores | `--jobs` | cores / slots |
+| A high load alone keeps a run waiting no longer than this | `--max-wait` | 1800 s |
+| A run that found no room ends with status 75, and nothing was run | `--give-up` | 14400 s |
+| A run is stopped after this time | `--max-time` | 10800 s |
+| A run without output, a new process or CPU use for this time is stuck, and is stopped | `--idle-time` | 1200 s |
+
+Waiting runs start in the order they came. The gate prints why a run waits, again every minute. The
+interval comes from the load average itself, which follows a new run with a delay: 4 busy processes started on an 8
+core Linux computer showed 65 % of their load after 60 s and 82 % after 110 s. At 120 s, 1 - 1/e² = 86 % of the last
+run is in the reading. A shorter interval lets in runs on a reading that misses most of the last one.
+
+A stopped run ends with status 124, never as a success; the gate prints its limit and the processes that were still
+running. The gate stops only processes the run started. When the gate itself is killed, its run is stopped too. A slot
+is free only when all processes of its run are gone. Work done outside the run's processes, such as in a container,
+shows neither CPU use nor output: name its log with `--progress-file`. All runs on a computer must use the same number
+of slots. A gate inside a gated run starts its command at once.
 
 ## The UI simulator and the gallery
 

@@ -121,7 +121,7 @@ RadioFoundry's workflows are deleted here: their nightly and hardware jobs need 
 |---|---|
 | Boards | Only crucible.toml `[radios]` (and `[[hidden]]`, none now): `tools/ci.sh` narrows any selection to them. A paused radio (`[[paused]]`) is not built |
 | Builds | Each board's default and maximal configuration, each of its crucible.toml `[[variants]]` (with the stack check and its board registry check), plus each switch in crucible.toml `[ci] matrix` built off |
-| Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set) |
+| Host tests | All of them, including the audio tests (RX AGC, mic gain, beeps, the synthesized voice set), several at once ([testing.md](docs/dev/testing.md#running-the-suites-in-parallel)) |
 | Codeplug | The regression check (`tools/ci.sh` step `codeplug`, [cps-and-codeplug.md](docs/dev/cps-and-codeplug.md#regression-check)): golden codeplugs of every mode against the radio's codeplug code with each kind switch in `[ci] matrix` or `config/crucible.mk` off, and on each radio in `[radios]` |
 | Checks | Python, docs, translations, licenses, the web flasher tests, the generated mark (`tools/crucible_mark.py --check`) |
 
@@ -135,6 +135,9 @@ The runs share one tree, so no run writes a file another reads: `make registry` 
 (`tools/rfoundry/rfoundry/registry.json`) up to date once before they start (it stops if that left it stale), and the check that a variant's make
 regenerates it unchanged writes its copy to the run's own build tree. Listening tests on the radios go in the bring-up records
 (`tools/bringup.py`); recordings are never committed.
+
+On a computer other runs use too, start a run with `python3 tools/load_gate.py -- <command>`: it waits for a free slot and
+a low load ([testing.md](docs/dev/testing.md#sharing-a-computer-between-test-runs)).
 
 **When to run what.** CI runs once per release, and a fix is checked where it is made (Dave, 2026-12-04):
 

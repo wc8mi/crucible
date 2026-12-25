@@ -5,7 +5,8 @@
 # Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
 ## Host unit tests for the hardware independent parts of the firmware
 ##
-##   make -C tests/host
+##   make -C tests/host                every suite, JOBS at once (default: the CPU count; run_suites.py)
+##   make -C tests/host run            the same one after another; run-<area> for one area
 ##   make -C tests/host COVERAGE=1     instrumented for line coverage (tools/coverage.sh makes the report)
 ##   make -C tests/host SANITIZE=1     under AddressSanitizer and UndefinedBehaviorSanitizer (any report fails the test)
 
@@ -42,7 +43,9 @@ TSHARK  ?= $(firstword $(wildcard /Applications/Wireshark*.app/Contents/MacOS/ts
 TESTS   := digitalAgcTest dmrFecTest dmrSoftBptcTest dmrSoftCombTest sfrTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
            ipGatewayTest ipGatewayTest16 ipGatewayTestShared ipGatewayTestAir440 spkAuxTest spkAuxTestMux
 
-all: run
+# Every suite, several at once (JOBS, else the CPU count); `make run` is the same, one after another in this order
+all:
+	@$(PYTHON) run_suites.py --make '$(firstword $(MAKE_COMMAND))' --tests '$(sort $(filter-out $(HELPERS),$(TESTS)))'
 
 # A board can size each CDC FIFO independently in serial and network builds.
 run: run-usb-cdc-config
@@ -1444,7 +1447,7 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestVoiceMono uiFlowTestSatellite uiFlowTestSatelliteQw uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome homeKeysTest uiSim beepReel
+run-ui: run-ui-voice gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters i18nTestDefault uiFlowTest uiFlowTestNoCallerLookup uiFlowTestP25NoAgc uiFlowTestNoColor uiFlowTestMdc uiFlowTestVoice uiFlowTestVoiceMono uiFlowTestSatellite uiFlowTestSatelliteQw uiFlowTestTsq uiFlowTestNoPowerMenu uiFlowTestNoSignalMeter uiFlowTestPlainHome homeKeysTest uiSim beepReel
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -1457,10 +1460,6 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters 
 	./uiFlowTestP25NoAgc
 	./uiFlowTestNoColor
 	./uiFlowTestMdc
-	@# with the English pack's hashes, the top-level menu categories (voice-prompts.md 10.2)
-	@if command -v python3 > /dev/null; then python3 $(ROOT)/tools/voice_pack.py tr-fixture out/voice-tr-all.txt ALL && \
-		./uiFlowTestVoice out/voice-tr-all.txt && ./uiFlowTestVoiceMono --voice-only out/voice-tr-all.txt; \
-	else ./uiFlowTestVoice && ./uiFlowTestVoiceMono --voice-only; echo "# menu sentences: skipped (no python3)"; fi
 	./uiFlowTestNoPowerMenu
 	./uiFlowTestNoSignalMeter
 	./uiFlowTestPlainHome
@@ -1471,7 +1470,13 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestLetters 
 	./uiSim --layout
 	./uiSim --theme-check
 	./beepReel --out out/beep-reel --no-frames > /dev/null	# checks every beep has a scene and the scenes still run
-.PHONY: run-ui ui-gallery ui-sheets theme-preview
+# Its own target, so that run_suites.py need not wait for run-ui's other suites: with the English pack's hashes, the
+# top-level menu categories (voice-prompts.md 10.2)
+run-ui-voice: uiFlowTestVoice uiFlowTestVoiceMono
+	@if command -v python3 > /dev/null; then python3 $(ROOT)/tools/voice_pack.py tr-fixture out/voice-tr-all.txt ALL && \
+		./uiFlowTestVoice out/voice-tr-all.txt && ./uiFlowTestVoiceMono --voice-only out/voice-tr-all.txt; \
+	else ./uiFlowTestVoice && ./uiFlowTestVoiceMono --voice-only; echo "# menu sentences: skipped (no python3)"; fi
+.PHONY: run-ui run-ui-voice ui-gallery ui-sheets theme-preview
 
 # AMBE+2 3600x2450 air frame FEC and interleaving (core/dmr/ambe), with vectors from the stock DM-1701 codec's FEC
 # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)
