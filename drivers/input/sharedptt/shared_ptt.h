@@ -111,7 +111,7 @@ typedef struct {
 	uint8_t sound_chars;	// characters the sound has put on the line during this press, up to 255
 	bool unsure;		// the press reported can't be confirmed (shared_ptt_unsure)
 	uint32_t sound_ms;	// the last scan with the radio's own sound
-	uint32_t proven_ms;	// PRESSED: the last scan that read the pin low with nothing on the line
+	uint32_t proven_ms;	// PRESSED: the last scan that read the key held
 	uint32_t high_ms;	// PRESSED, during the sound: when the pin was first read high with no character since
 } shared_ptt_t;
 

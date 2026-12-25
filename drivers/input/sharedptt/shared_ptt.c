@@ -130,10 +130,14 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 		return true;
 	}
 	bool pressed = judge(s, pin_low, line, now_ms);
-	if (pressed && !was) {
+	if (pressed) {
+		// Every scan that reads the key held counts, not the press alone: the sound can come long after it (a repeater
+		// slow to wake, a busy channel, a tone during the call)
 		s->proven_ms = now_ms;
-		s->sound_chars = 0;
 		s->quiet_high = false;
+		if (!was) {
+			s->sound_chars = 0;
+		}
 	}
 	s->unsure = false;
 	return pressed;

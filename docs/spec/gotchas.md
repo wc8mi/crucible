@@ -989,7 +989,8 @@ with the key held; the gate took them for noise on a released line. The line rea
 after the tone. Rule: a board whose speaker shares the PTT line's ground says when its speaker plays the radio's own
 sound (`shared_ptt_line_t.sound`; never received audio, which can last for minutes). A reported press then stays
 through the sound and 100 ms more (`SHARED_PTT_SOUND_TAIL_MS`), at most 1.5 s from the last scan that read the key
-(`SHARED_PTT_SOUND_MAX_MS`). Keeping the press isn't enough: the key can come up while the tone hides it, and the radio
+(`SHARED_PTT_SOUND_MAX_MS`). Every scan that reads the key held moves that limit, not only the first one of the press:
+the tone can come seconds after the press, from a slow repeater or a busy channel. Keeping the press isn't enough: the key can come up while the tone hides it, and the radio
 would key on a released PTT. So the gate also says that it can't tell (`hal_input_t.ptt_unsure`), and the core doesn't
 key that press until it can. Don't wait a fixed time for the release to reach the core instead: the request queue can
 drop it, and a stale press then keys, on whatever channel is selected by then. The core counts the key's releases apart

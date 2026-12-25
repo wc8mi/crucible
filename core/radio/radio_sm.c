@@ -3074,6 +3074,7 @@ static void key_follow(radio_sm_t *sm, uint32_t now_ms)
 		sm->key_up_ms = now_ms | 1u;
 	} else if ((int32_t)(now_ms - sm->key_up_ms) >= (int32_t)KEY_LOST_MS) {
 		ptt_up(sm, now_ms);
+		sm->key_press = 0;	// over: what VOX or the emergency keys in this same tick is not the key's
 	}
 }
 
@@ -3113,13 +3114,15 @@ static bool key_moved(radio_sm_t *sm)
 #if RFOUNDRY_TONE_HOLD
 #define KEY_HOLD_MAX_MS		1200u	// the key's own press: the longest chain (900 ms) and some margin
 #define KEY_SETTLE_MS		30u	// two key scans, and one to spare
-static const radio_sm_t *key_sm;	// permit_busy and the DMR stack's key callback take no argument
+// permit_busy and the DMR stack's key callback take no argument. Set at start-up (radio_sm_init), not by a PTT request:
+// the emergency's open microphone and an Ambient Listening call key without one
+static const radio_sm_t *key_sm;
 #if CONFIG_DMR
 _Static_assert(KEY_HOLD_MAX_MS == DMR_CALL_KEY_PERMIT_MAX_MS && (int)KEY_OTHER == (int)DMR_CALL_KEY_OTHER &&
 	       (int)KEY_HELD == (int)DMR_CALL_KEY_HELD && (int)KEY_UNSURE == (int)DMR_CALL_KEY_UNSURE, "as the stack's");
 static uint8_t permit_key(void)
 {
-	return key_state(key_sm);
+	return key_sm != NULL ? key_state(key_sm) : (uint8_t)KEY_OTHER;
 }
 #endif
 #endif
@@ -12468,6 +12471,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 
 	memset(sm, 0, sizeof(*sm));
 	sm->led_now = now_ms;
+#if RFOUNDRY_TONE_HOLD && (CONFIG_DMR || CONFIG_AIR || CONFIG_SIG_TONES)
+	key_sm = sm;
+#endif
 #if CONFIG_PA_LEVEL_GUIDE
 	sm->pa_disconnect_epoch = pa_disconnect_count;
 #endif
@@ -12964,9 +12970,6 @@ static void ptt_edge(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 #if RFOUNDRY_TONE_HOLD
-#if CONFIG_DMR || CONFIG_AIR || CONFIG_SIG_TONES
-	key_sm = sm;
-#endif
 	if (!sm->ptt) {
 		sm->key_press = 0;
 	}

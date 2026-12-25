@@ -235,7 +235,7 @@ static volatile bool fm_af_ready;
 #define AMP_PCM		0x02u	// speaker PCM
 #define AMP_SIDE	0x40u	// the transmitted tone's sidetone
 #define AMP_BCAST	0x04u	// the broadcast receiver (dm32_bcast_audio)
-static uint8_t amp_users;	// AMP_* bits (the debug link's board.amp_users)
+static volatile uint8_t amp_users;	// AMP_* bits (the debug link's board.amp_users; dm32_amp_own_sound in the input task)
 
 static void speaker_source(void);
 static void rx_gate(void);

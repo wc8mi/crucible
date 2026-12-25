@@ -507,6 +507,9 @@ So the input task tells the core about the key itself, outside the queue:
 This rule is for the physical key alone. PTT from a program, network audio (USRP), an injected key or VOX has no release
 count and no channel check, and keeps the maximum waits of 4 and 4.3. A press that one of them joins follows their
 behavior from then on: PTT is one state, and the first release ends it.
+Some transmissions start with no PTT request at all (the emergency's open microphone, an Ambient Listening call, VOX).
+Every one of them passes the same waits, so the waits must be able to ask about the key from start-up on, and get the
+answer that the transmission is not the key's.
 
 The rule is built only for a board whose tones play before keying (`BOARD_TONE_HOLD`,
 [build-config.md](../build-config.md)). A short press that ends before any talk permit still wakes a sleeping repeater.
