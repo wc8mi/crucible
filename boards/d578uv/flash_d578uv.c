@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AT-D578UV data flash for the core (hal_flash_t): one device over RadioFoundry's two NAND ranges.
 // 4 KB sectors with NOR semantics over the sectors' range (drivers/flash/nand_sectors, docs/spec/nand-sectors.md),
 // with the ID database's range (drivers/flash/nand_blocks, docs/spec/nand-blocks.md) mapped in right after the

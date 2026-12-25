@@ -18,6 +18,10 @@
 // record of a session is not trusted: a record is finished only when something written after it shows that. The mount
 // writes the unfinished ones again into a fresh block, between a START mark and two SEAL marks, before it erases
 // anything that could hold the content they replaced (the start step, below).
+//
+// An error the chip reports counts as a power cut at that place: the page or block stays in doubt. Until it is erased,
+// or its content is written again and sealed, no newer block hides it, no older copy is erased and no number it may
+// show is given out. Where that can't be kept, the session saves nothing more (unsettled) and the next start decides.
 #include <string.h>
 #include "nand_sectors.h"
 
@@ -49,11 +53,12 @@
 #define F_OURS		0x08u	// the mount found records of ours in it
 #define F_SKIP		0x10u	// mount: a start step that was cut before its seals, its records don't count
 #define F_FOREIGN	0x20u	// holds data the layer didn't write: never touched
-#define F_HOLD		0x40u	// mount: may hold the only finished copy of a sector, not erased before the seals
+#define F_HOLD		0x40u	// may hold the only finished copy of a sector: not erased before the seals (mount), and what
+				// a save's first try left, not before the save is done
 #define F_LIST		0x80u	// mount: its last record (or a whole start block) may be unfinished
 
 #define CHUNK		NAND_SECTORS_CHUNK
-#define ATTEMPTS	3u
+#define ATTEMPTS	3u		// writes of a record; erases, marks and reads that end in an error
 // Static wear leveling: after this many blocks opened, the block holding the oldest data is emptied into the stream,
 // so blocks full of data that never changes (a codeplug) take their turn too. Costs at most one block's copy per
 // LEVEL_EVERY blocks written
@@ -152,10 +157,21 @@ static void busy(const nand_sectors_t *ns)
 	}
 }
 
+// Every read but the check of a page just written: a page that doesn't answer once isn't a torn one
+static bool read_page(nand_sectors_t *ns, uint32_t page, uint32_t column, void *buf, uint32_t len)
+{
+	for (unsigned i = 0; i < ATTEMPTS; i++) {
+		if (ns->dev->read(ns->dev->ctx, page, (uint16_t)column, buf, len)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 {
 	uint8_t b[META_LEN];
-	if (!ns->dev->read(ns->dev->ctx, page, META_COL, b, sizeof(b))) {
+	if (!read_page(ns, page, META_COL, b, sizeof(b))) {
 		return META_INVALID;		// ECC couldn't correct it: torn or worn
 	}
 	bool blank = true;
@@ -189,6 +205,17 @@ static bool page_crc(nand_sectors_t *ns, uint32_t page, uint32_t *out)
 	}
 	*out = ~crc;
 	return true;
+}
+
+static bool data_right(nand_sectors_t *ns, uint32_t page, uint32_t want)
+{
+	uint32_t crc;
+	for (unsigned i = 0; i < ATTEMPTS; i++) {
+		if (page_crc(ns, page, &crc) && crc == want) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static bool is_data(uint16_t e)
@@ -228,11 +255,31 @@ static uint16_t free_blocks(const nand_sectors_t *ns)
 	return n;
 }
 
+// False if the chip didn't answer
+static bool ask_bad(nand_sectors_t *ns, uint16_t b, bool *bad)
+{
+	for (unsigned i = 0; i < ATTEMPTS; i++) {
+		if (ns->dev->block_bad(ns->dev->ctx, b, bad)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// A block whose mark doesn't show stays one to retire: not used, and its records count again at the next mount
 static void retire(nand_sectors_t *ns, uint16_t b)
 {
-	ns->dev->mark_bad(ns->dev->ctx, b);
-	ns->flags[b] = F_BAD;
-	ns->stats.retired++;
+	ns->flags[b] = (uint8_t)((ns->flags[b] | F_RETIRE) & ~F_CLEAN);
+	for (unsigned i = 0; i < ATTEMPTS; i++) {
+		bool bad = false;
+		ns->dev->mark_bad(ns->dev->ctx, b);
+		if (ask_bad(ns, b, &bad) && bad) {
+			ns->flags[b] = F_BAD;
+			ns->stats.retired++;
+			return;
+		}
+	}
+	ns->stats.errors++;
 }
 
 // --- Foreign data ---
@@ -259,7 +306,7 @@ static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
 	uint32_t end = P + ns->dev->spare_size;
 	for (uint32_t col = 0; col < end; col += CHUNK) {
 		uint32_t n = end - col < CHUNK ? end - col : CHUNK;
-		if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)col, c, n)) {
+		if (!read_page(ns, page, col, c, n)) {
 			return PAGE_UNREADABLE;
 		}
 		for (uint32_t i = 0; i < n; i++) {
@@ -309,8 +356,11 @@ static void release(nand_sectors_t *ns, uint16_t b)
 		retire(ns, b);
 		return;
 	}
-	nand_result_t r = ns->dev->erase(ns->dev->ctx, b);
-	ns->stats.erases++;
+	nand_result_t r = NAND_ERROR;
+	for (unsigned i = 0; i < ATTEMPTS && r == NAND_ERROR; i++) {
+		r = ns->dev->erase(ns->dev->ctx, b);
+		ns->stats.erases++;
+	}
 	if (r == NAND_OK) {
 		ns->flags[b] = F_CLEAN;
 	} else if (r == NAND_FAILED) {
@@ -344,7 +394,8 @@ static bool open_block(nand_sectors_t *ns)
 		if (!is_free(ns, b) || !ready_block(ns, b)) {
 			continue;
 		}
-		ns->flags[b] &= (uint8_t)~F_CLEAN;
+		// Ours from here on, also when its first page goes wrong and then its erase
+		ns->flags[b] = F_OURS;
 		ns->rotor = b;
 		ns->open = b;
 		ns->next = 0;
@@ -402,12 +453,12 @@ static nand_result_t put_page(nand_sectors_t *ns, uint32_t page, uint32_t src, c
 	return NAND_OK;
 }
 
-static bool room(nand_sectors_t *ns, uint16_t pages, bool collect);
+static bool room(nand_sectors_t *ns, uint16_t pages, unsigned spare, bool may_collect);
 
 // A program in the open block went wrong. The block takes no more pages: the page may have been left looking blank,
 // and the mount stops reading a block at its first blank page. If the chip said the program failed, the block is
 // emptied and retired
-static void failed(nand_sectors_t *ns, nand_result_t r)
+static void failed(nand_sectors_t *ns, nand_result_t r, unsigned page)
 {
 	uint16_t b = ns->open;
 	if (r == NAND_FAILED) {
@@ -415,9 +466,24 @@ static void failed(nand_sectors_t *ns, nand_result_t r)
 	}
 	close_block(ns);
 	// A first page that went wrong would make the block look foreign to the next mount (programmed, maybe readable,
-	// without a valid spare area). Nothing else is in the block yet: erase it (or retire it) now
-	if (ns->next == 0) {
+	// without a valid spare area). Nothing else is in the block yet: erase it (or retire it) now. Not when it was the
+	// second page of the record: the record may read whole later, and if that erase were cut it could seem gone at one
+	// start and come back at the next
+	if (ns->next + page == 0) {
 		release(ns, b);
+	}
+}
+
+// Between the tries of a save. What the one that went wrong left stays until the save is done: the block isn't erased
+// for the next try
+static void tried_in(nand_sectors_t *ns, bool done)
+{
+	if (!done) {
+		ns->flags[ns->rotor] |= ns->flags[ns->rotor] & F_CLEAN ? 0 : F_HOLD;	// the block opened last
+		return;
+	}
+	for (uint16_t b = 0; b < ns->dev->blocks; b++) {
+		ns->flags[b] &= (uint8_t)~F_HOLD;
 	}
 }
 
@@ -440,7 +506,7 @@ static bool put_pair(nand_sectors_t *ns, uint16_t s, uint32_t src, meta_t m[2])
 		m[i].seq = seq;
 		nand_result_t r = put_page(ns, dst + i, src == NAND_SECTORS_NO_PAGE ? src : src + i, NULL, &m[i]);
 		if (r != NAND_OK) {
-			failed(ns, r);
+			failed(ns, r, i);
 			return false;
 		}
 	}
@@ -452,8 +518,7 @@ static bool put_pair(nand_sectors_t *ns, uint16_t s, uint32_t src, meta_t m[2])
 // Do both data pages of a record still read as their tags say?
 static bool reads_right(nand_sectors_t *ns, uint32_t src, const meta_t m[2])
 {
-	uint32_t crc;
-	return page_crc(ns, src, &crc) && crc == m[0].dcrc && page_crc(ns, src + 1u, &crc) && crc == m[1].dcrc;
+	return data_right(ns, src, m[0].dcrc) && data_right(ns, src + 1u, m[1].dcrc);
 }
 
 // Write the current record of sector s again in the open block under a new sequence number. With attempts 1 the caller
@@ -470,16 +535,24 @@ static bool move_record(nand_sectors_t *ns, uint16_t s, unsigned attempts)
 		return false;
 	}
 	bool tried = false, retries = attempts > 1;
-	while (attempts-- > 0 && room(ns, 2, false)) {
+	while (attempts-- > 0 && room(ns, 2, 0, false)) {
 		if (put_pair(ns, s, src, m)) {
 			ns->stats.gc_copies++;
+			if (tried) {
+				tried_in(ns, true);
+			}
 			return true;
 		}
-		tried = true;
+		tried = retries;
+		if (tried) {
+			tried_in(ns, false);
+		}
 	}
 	// Given up, as in write_sector. Copies of a record that itself no longer reads never pass their CRC: no harm
-	if (tried && retries && (src == NAND_SECTORS_NO_PAGE || reads_right(ns, src, m))) {
+	if (tried && (src == NAND_SECTORS_NO_PAGE || reads_right(ns, src, m))) {
 		ns->unsettled = true;
+	} else if (tried) {
+		tried_in(ns, true);
 	}
 	return false;
 }
@@ -571,31 +644,33 @@ static void level(nand_sectors_t *ns)
 
 // Before the first sequence number of a session. A free block that shows no record may show one at a later start (its
 // erase or its first page was cut), with a number this session would give out again: those are erased, and the free
-// blocks from number from on. The other tasks get their turn between the erases, and what the layer holds is whole then
-static void clear_hidden(nand_sectors_t *ns, uint32_t from)
+// blocks from number from on. False if one of them is neither erased nor marked bad: then no number may be given out.
+// The other tasks get their turn between the erases, and what the layer holds is whole then
+static bool clear_hidden(nand_sectors_t *ns, uint32_t from)
 {
-	ns->numbered = true;
+	bool cleared = true;
 	for (uint16_t b = 0; b < ns->dev->blocks; b++) {
-		if (is_free(ns, b) && !(ns->flags[b] & F_CLEAN) && (!(ns->flags[b] & F_OURS) || ns->order[b] >= from)) {
-			ready_block(ns, b);
+		if (ns->live[b] == 0 && b != ns->open && !(ns->flags[b] & (F_BAD | F_FOREIGN | F_HOLD | F_CLEAN)) &&
+		    (!(ns->flags[b] & F_OURS) || ns->order[b] >= from)) {
+			cleared = (ready_block(ns, b) || (ns->flags[b] & (F_BAD | F_FOREIGN)) != 0) && cleared;
 			busy(ns);
 		}
 	}
+	ns->numbered = cleared;
+	return cleared;
 }
 
-// pages free pages in the open block: a new block when it hasn't, after garbage collection if allowed
-static bool room(nand_sectors_t *ns, uint16_t pages, bool may_collect)
+// pages free pages in the open block: a new block when it hasn't, after garbage collection if allowed. A save leaves
+// spare 1 block free: the start step after a power cut needs one. The second try of a save may not collect: the page
+// that went wrong has to stay the end of the stream but for this same record, or the next mount takes it as finished
+static bool room(nand_sectors_t *ns, uint16_t pages, unsigned spare, bool may_collect)
 {
-	if (ns->unsettled) {
+	if (ns->unsettled || (!ns->numbered && !clear_hidden(ns, 0xFFFFFFFFu))) {
 		return false;			// an earlier write is not finished: nothing may be erased
 	}
-	if (!ns->numbered) {
-		clear_hidden(ns, 0xFFFFFFFFu);
-	}
-	// A save leaves a block free: the start step after a power cut needs one
-	unsigned spare = may_collect ? 1u : 0u;
 	bool fits = ns->open != NONE && ns->next + pages <= ppb(ns);
-	if (fits && free_blocks(ns) >= spare) {
+	// Free blocks that wore out are made up for at the next save, not only once the open block is full
+	if (fits && free_blocks(ns) >= (may_collect ? NAND_SECTORS_RESERVE : spare)) {
 		return true;
 	}
 	if (!fits) {
@@ -654,9 +729,8 @@ static bool start_mark(nand_sectors_t *ns, uint16_t b, meta_t *m)
 // Does a data page read back as it was written?
 static bool page_whole(nand_sectors_t *ns, uint32_t page)
 {
-	uint32_t crc;
 	meta_t m;
-	return read_meta(ns, page, &m) == META_VALID && page_crc(ns, page, &crc) && crc == m.dcrc;
+	return read_meta(ns, page, &m) == META_VALID && data_right(ns, page, m.dcrc);
 }
 
 // The part of a block that may be unfinished: its last record, whose first page is returned (NONE: no record). A
@@ -759,6 +833,7 @@ static bool mount_order(nand_sectors_t *ns)
 static bool mount_list(nand_sectors_t *ns, bool all, uint32_t *from, uint16_t *source)
 {
 	bool any = false;
+	uint16_t again = NONE;		// the sector whose record the block seen last begins and ends with
 	*source = NONE;
 	*from = 0;
 	for (uint16_t b = next_block(ns, NONE, false); b != NONE; b = next_block(ns, b, false)) {
@@ -766,12 +841,19 @@ static bool mount_list(nand_sectors_t *ns, bool all, uint32_t *from, uint16_t *s
 		uint16_t seals, at = tail(ns, b, &seals);
 		bool found = *source != NONE;
 		if (ns->flags[b] & F_SKIP) {
-			if (start_mark(ns, b, &m)) {
+			// F_LIST: give_way gave it up, whatever it is
+			if ((ns->flags[b] & F_LIST) || start_mark(ns, b, &m)) {
 				ns->flags[b] |= seals != 0 && !(ns->flags[b] & F_LIST) ? F_HOLD : 0;
 				any = true;
 			}
 			continue;
 		}
+		// The second try of a save goes to a new block: what the first one left is as open as the second is
+		uint16_t s = seals == NONE && at != NONE && read_meta(ns, b * ppb(ns) + at, &m) == META_VALID ? m.sector : NONE;
+		if (again != NONE && s != again) {
+			break;
+		}
+		again = at == 0 && !all ? s : NONE;
 		if (seals != NONE && seals < SEALS && !start_mark(ns, b, &m)) {
 			// No START mark shows: a start block whose erase was cut, or a worn first page
 			ns->flags[b] |= F_LIST;
@@ -789,7 +871,7 @@ static bool mount_list(nand_sectors_t *ns, bool all, uint32_t *from, uint16_t *s
 			ns->flags[b] |= all ? F_LIST : F_LIST | F_HOLD;
 			any = true;
 		}
-		if (seals == NONE && !all) {
+		if (seals == NONE && !all && again == NONE) {
 			break;
 		}
 	}
@@ -887,7 +969,7 @@ static bool put_mark(nand_sectors_t *ns, uint16_t mark, uint32_t value)
 	meta_t m = { .seq = ns->seq++, .sector = mark, .kind = KIND_ERASED, .dcrc = value };
 	nand_result_t r = put_page(ns, ns->open * ppb(ns) + ns->next, NAND_SECTORS_NO_PAGE, NULL, &m);
 	if (r != NAND_OK) {
-		failed(ns, r);
+		failed(ns, r, 0);
 		return false;
 	}
 	ns->next++;
@@ -903,7 +985,7 @@ static bool given_up(const nand_sectors_t *ns, uint16_t e, uint32_t from)
 
 // Write again what the open block has to hold before its seals: the last record of the source (all: of every listed
 // block), and every current record in a block that is given up. The map alone says which those are, so none can be left
-// out. False if the open block failed. count: write nothing, only say whether they fit in a new block
+// out. False if one of them wasn't written. count: write nothing, only say whether they fit in a new block
 static bool copy_listed(nand_sectors_t *ns, bool count, uint32_t from, uint16_t source, bool all)
 {
 	uint32_t pages = 1u + SEALS;		// with the START mark
@@ -918,12 +1000,17 @@ static bool copy_listed(nand_sectors_t *ns, bool count, uint32_t from, uint16_t 
 			continue;		// a start block: given up below, or finished
 		}
 		uint16_t e = ns->map[m.sector];
-		if (later(ns, e, page) || given_up(ns, e, from) ||
-		    (is_data(e) && !(page_whole(ns, entry_page(e)) && page_whole(ns, entry_page(e) + 1u)))) {
-			continue;		// replaced since, copied below, or worn: it stays where it is
+		if (later(ns, e, page) || given_up(ns, e, from)) {
+			continue;		// replaced since, or copied below
+		}
+		if (is_data(e) && !(page_whole(ns, entry_page(e)) && page_whole(ns, entry_page(e) + 1u))) {
+			if (ns->excluded_count < NAND_SECTORS_EXCLUDE) {
+				return false;	// mount_verify has just read it: the next attempt sets it aside
+			}
+			continue;		// worn, one of too many: it stays where it is
 		}
 		pages += 2u;
-		if (!count && !move_record(ns, m.sector, 1) && ns->open == NONE) {
+		if (!count && !move_record(ns, m.sector, 1)) {
 			return false;
 		}
 	}
@@ -966,10 +1053,9 @@ static bool make_free(nand_sectors_t *ns)
 // until one shows, the next mount ignores this block and does the step again. False if no block took it, or not all fits
 static bool start_step(nand_sectors_t *ns, uint32_t from, uint16_t source, bool all)
 {
-	if (!copy_listed(ns, true, from, source, all)) {
+	if (!copy_listed(ns, true, from, source, all) || !clear_hidden(ns, from)) {
 		return false;
 	}
-	clear_hidden(ns, from);
 	for (unsigned attempt = 0; attempt < ATTEMPTS && open_block(ns); attempt++) {
 		if (put_mark(ns, MARK_START, from) && copy_listed(ns, false, from, source, all) && make_free(ns) &&
 		    put_mark(ns, MARK_SEAL, 0) && put_mark(ns, MARK_SEAL, 0)) {
@@ -999,16 +1085,19 @@ static void mount_map(nand_sectors_t *ns)
 // such a region would refuse saves for good
 static bool give_way(nand_sectors_t *ns)
 {
-	uint16_t b;
+	uint16_t b, seals, newest = next_block(ns, NONE, false);
 	meta_t m, old;
-	for (b = next_block(ns, NONE, true); b != NONE; b = next_block(ns, b, true)) {
-		if ((ns->flags[b] & F_SKIP) && b != ns->rotor && start_mark(ns, b, &m)) {
+	for (b = next_block(ns, NONE, true); b != newest; b = next_block(ns, b, true)) {
+		if ((ns->flags[b] & F_SKIP) && start_mark(ns, b, &m)) {
 			ns->flags[b] |= F_LIST;		// with F_SKIP: not held either
 			return true;
 		}
 	}
-	b = ns->rotor;
-	bool start = start_mark(ns, b, &m);
+	if (b == NONE) {
+		return false;
+	}
+	tail(ns, b, &seals);
+	bool start = seals < SEALS && start_mark(ns, b, &m);	// not one that was saved to since
 	ns->flags[b] |= F_SKIP | F_LIST;
 	mount_map(ns);
 	for (uint32_t page = b * ppb(ns); page < (b + 1u) * ppb(ns); page++) {
@@ -1042,12 +1131,13 @@ static void hold(nand_sectors_t *ns)
 }
 
 // Rebuild the map and finish what the last session may have left unfinished
-static void mount_settle(nand_sectors_t *ns)
+static void mount_settle(nand_sectors_t *ns, bool answered)
 {
 	bool all = !mount_order(ns);
-	for (unsigned attempt = 0; attempt < 3; attempt++) {
+	// Without an answer about every block nothing is written: one that seems to be gone may hold the newest records
+	for (unsigned attempt = 0; answered && attempt < 3; attempt++) {
 		uint32_t from;
-		uint16_t source;
+		uint16_t source, spare;
 		if (mount_list(ns, false, &from, &source)) {
 			hold(ns);
 			if (all) {
@@ -1056,17 +1146,18 @@ static void mount_settle(nand_sectors_t *ns)
 				hold(ns);
 			}
 			mount_map(ns);
-			if ((!all || free_blocks(ns) >= 2) && start_step(ns, from, source, all)) {
+			spare = free_blocks(ns);
+			if ((!all || spare >= 2) && start_step(ns, from, source, all)) {
 				return;
 			}
 		} else {
 			mount_map(ns);
 			return;
 		}
-		// No block is free: the end of the stream only then, and after that one block gives way
+		// The end of the stream only then, twice if a block was free. Without one, a block gives way for the last try
 		all = false;
 		mount_order(ns);
-		if (attempt == 1 && !give_way(ns)) {
+		if (attempt == 1 && spare == 0 && !give_way(ns)) {
 			break;
 		}
 	}
@@ -1075,17 +1166,21 @@ static void mount_settle(nand_sectors_t *ns)
 }
 
 // A torn record stays its sector's newest until something newer is written: the content the mount fell back to is
-// written again (or an erase record if there was none), so the next boots don't trip over the torn one
+// written again (or an erase record if there was none), so the next boots don't trip over the torn one. If it can't be,
+// nothing is settled
 static void mount_fixup(nand_sectors_t *ns)
 {
 	for (unsigned i = 0; i < ns->excluded_count; i++) {
 		meta_t m;
 		// Room first, with garbage collection like any write: the region may have no block free otherwise. The
 		// record may move in the collection
-		if (read_meta(ns, ns->excluded[i], &m) == META_VALID && m.sector < ns->sectors &&
-		    !later(ns, ns->map[m.sector], ns->excluded[i]) && room(ns, 2, true) &&
-		    !later(ns, ns->map[m.sector], ns->excluded[i])) {
-			move_record(ns, m.sector, ATTEMPTS);
+		if (read_meta(ns, ns->excluded[i], &m) != META_VALID || m.sector >= ns->sectors ||
+		    later(ns, ns->map[m.sector], ns->excluded[i])) {
+			continue;
+		}
+		bool ok = room(ns, 2, 1, true);
+		if (!later(ns, ns->map[m.sector], ns->excluded[i]) && !(ok && move_record(ns, m.sector, ATTEMPTS))) {
+			ns->unsettled = true;
 		}
 	}
 }
@@ -1100,7 +1195,8 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 	ns->stats.status = NAND_SECTORS_BAD_SETUP;
 	if (d == NULL || d->pages_per_block < 8 || d->pages_per_block > 127 || d->blocks == 0 ||
 	    (uint32_t)d->blocks * d->pages_per_block > PAGE_MASK || d->spare_size < META_SPARE + META_LEN ||
-	    ns->sectors == 0 || ns->map == NULL || ns->live == NULL || ns->flags == NULL || ns->order == NULL) {
+	    ns->sectors == 0 || ns->sectors >= MARK_SEAL || ns->map == NULL || ns->live == NULL || ns->flags == NULL ||
+	    ns->order == NULL) {
 		return false;
 	}
 	ns->excluded_count = 0;
@@ -1110,14 +1206,13 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 	ns->leveled = 0;
 	ns->rotor = (uint16_t)(d->blocks - 1u);
 	// Foreign data anywhere in the region: no mount, nothing programmed or erased. The owner decides what to do
+	bool answered = true;
 	for (uint16_t b = 0; b < d->blocks; b++) {
 		busy(ns);
-		bool bad = false;
-		if (!d->block_bad(d->ctx, b, &bad)) {
-			bad = true;		// unreadable: left alone
-		}
-		ns->flags[b] = bad ? F_BAD : 0;
-		if (!bad && block_kind(ns, b) == BLOCK_FOREIGN) {
+		bool bad = false, known = ask_bad(ns, b, &bad);
+		answered = answered && known;
+		ns->flags[b] = known && bad ? F_BAD : 0;
+		if (known && !bad && block_kind(ns, b) == BLOCK_FOREIGN) {
 			found_foreign(ns, b);
 		}
 	}
@@ -1125,7 +1220,7 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 		ns->stats.status = NAND_SECTORS_FOREIGN;
 		return false;
 	}
-	mount_settle(ns);
+	mount_settle(ns, answered);
 	mount_fixup(ns);
 	// Writes go on after the start step's seals, or in a fresh block: the last page of the newest one may have been cut
 	// part way, looking blank, and a page must not be programmed twice
@@ -1169,7 +1264,7 @@ bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t le
 			memset(out, 0xFF, n);
 		} else {
 			uint32_t page = entry_page(e) + (addr % NAND_SECTORS_SECTOR) / P;
-			if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)off, out, n)) {
+			if (!read_page(ns, page, off, out, n)) {
 				ns->stats.errors++;
 				return false;
 			}
@@ -1200,7 +1295,7 @@ static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, ui
 	uint32_t crc = ~0u;
 	for (uint32_t col = 0; col < P; col += CHUNK) {
 		if (is_data(e)) {
-			if (!ns->dev->read(ns->dev->ctx, entry_page(e) + h, (uint16_t)col, c, CHUNK)) {
+			if (!read_page(ns, entry_page(e) + h, col, c, CHUNK)) {
 				ns->stats.errors++;
 				if (!replace) {
 					return false;
@@ -1241,12 +1336,13 @@ static bool write_sector(nand_sectors_t *ns, uint16_t s, uint32_t off, const uin
 	if (!changed) {
 		return !ns->unsettled;		// a later start may read it differently: not saved
 	}
-	for (unsigned attempt = 0; attempt < ATTEMPTS && room(ns, 2, true); attempt++) {
+	for (unsigned attempt = 0; attempt < ATTEMPTS && room(ns, 2, 1, !tried); attempt++) {
 		uint16_t e = ns->map[s];	// garbage collection may have moved it (same content)
 		uint32_t dst = ns->open * ppb(ns) + ns->next;
 		meta_t m = { .seq = ns->seq++, .sector = s, .kind = KIND_DATA };
 		nand_result_t r = NAND_OK;
-		for (uint32_t h = 0; h < 2 && r == NAND_OK; h++) {
+		uint32_t h;
+		for (h = 0; h < 2 && r == NAND_OK; h++) {
 			nand_chunk_t c = { (uint16_t)lo[h], (uint16_t)(hi[h] - lo[h]),
 					   data + (hi[h] > lo[h] ? h * P + lo[h] - off : 0) };
 			// From the old page, unless there is none or the write covers the whole half
@@ -1259,9 +1355,13 @@ static bool write_sector(nand_sectors_t *ns, uint16_t s, uint32_t off, const uin
 			ns->next = (uint16_t)(ns->next + 2u);
 			commit(ns, s, (uint16_t)dst);
 			ns->stats.writes++;
+			if (tried) {
+				tried_in(ns, true);
+			}
 			return true;
 		}
-		failed(ns, r);
+		failed(ns, r, h - 1u);
+		tried_in(ns, false);
 		tried = true;
 	}
 	// Given up. A page that read back wrong may read right at a later start, and a later save would make it look
@@ -1287,7 +1387,7 @@ bool nand_sectors_write(nand_sectors_t *ns, uint32_t addr, const void *buf, uint
 		p += n;
 		len -= n;
 	}
-	return true;
+	return !ns->unsettled;		// nothing to write: as for content that is there already
 }
 
 bool nand_sectors_replace(nand_sectors_t *ns, uint32_t addr, const void *buf)
@@ -1312,11 +1412,15 @@ bool nand_sectors_erase(nand_sectors_t *ns, uint32_t addr)
 	meta_t m[2];
 	erase_record(m, s);
 	bool tried = false;
-	for (unsigned attempt = 0; attempt < ATTEMPTS && room(ns, 2, true); attempt++) {
+	for (unsigned attempt = 0; attempt < ATTEMPTS && room(ns, 2, 1, !tried); attempt++) {
 		if (put_pair(ns, s, NAND_SECTORS_NO_PAGE, m)) {
 			ns->stats.writes++;
+			if (tried) {
+				tried_in(ns, true);
+			}
 			return true;
 		}
+		tried_in(ns, false);
 		tried = true;
 	}
 	ns->unsettled |= tried;		// given up, as in write_sector

@@ -653,7 +653,7 @@ static void every_cut(const region_t *g, op_t op, uint32_t seed, unsigned every)
 	tally_t one = { .name = name }, two = { .name = name };
 	for (uint32_t k = 1; k <= n_ops; k++) {
 		for (unsigned d = 0; d < DRAWS * DRAWS * DRAWS; d++) {
-			if (every > 12 && rnd() % 16u != 0) {
+			if (every > 12 && rnd() % (every > 96 ? 64u : 16u) != 0) {
 				continue;
 			}
 			draw_t draws[] = { d % DRAWS, d / DRAWS % DRAWS, d / DRAWS / DRAWS };
@@ -1074,7 +1074,7 @@ static bool follow(const step_t *steps, unsigned n)
 // each reading at the next start, and nothing is saved afterwards: only starts, each with new readings of the cut pages.
 // In every other run the next start is cut too. In every third the chip takes nothing at one start: that start can't
 // finish. It must read old or new, refuse saves, and call nothing saved that a later start then reads differently
-static void promise(const region_t *g, op_t op, uint32_t seed, unsigned rounds)
+static void promise(const region_t *g, op_t op, uint32_t seed, unsigned rounds, unsigned every)
 {
 	char name[64];
 	snprintf(name, sizeof(name), "%s, only starts, %s", op_name[op], g->name);
@@ -1082,7 +1082,7 @@ static void promise(const region_t *g, op_t op, uint32_t seed, unsigned rounds)
 	step_t steps[2];
 	uint32_t n_ops;
 	unsigned n = set_up(g, op, seed, steps, &n_ops);
-	for (uint32_t i = 0; n != 0 && i < n_ops * DRAWS * rounds; i++) {
+	for (uint32_t i = 0; n != 0 && i < n_ops * DRAWS * rounds; i += every) {
 		static uint8_t b[SECTOR];
 		put_back();
 		violations = 0;
@@ -1204,13 +1204,13 @@ static outcome_t goes_on(const step_t *steps, unsigned n, const fault_t *f)
 	return o;
 }
 
-// One save, with the fault at each of its programs, its garbage collection's copies included. One or two failures: a
-// retry gets past them, and saves go on. Three or more: the save fails, the session reads the old content and saves
+// One save, with the fault at each of its programs, its garbage collection's copies included. One failure, or two in the
+// first pages of a record: a retry gets past them, and saves go on. More: the save fails, the session reads the old content and saves
 // nothing more, and the next start settles it. The same faults then in the start step after a cut save
 static void faults(const region_t *g, op_t op, uint32_t seed, unsigned rounds, unsigned every)
 {
 	const fault_t all[] = {
-		{ 1, 0, false }, { 1, 0, true }, { 2, 0, true }, { 0, 1, false },	// a retry gets past these
+		{ 1, 0, false }, { 1, 0, true }, { 2, 0, true }, { 0, 1, false },	// a retry gets past these (the third: or not)
 		{ 3, 0, false }, { 3, 0, true }, { 1000, 0, true }, { 0, 3, false },
 	};
 	char name[64];
@@ -1234,7 +1234,9 @@ static void faults(const region_t *g, op_t op, uint32_t seed, unsigned rounds, u
 		bool hit = fault_pages != f->pages || fault_blocks != f->blocks;
 		fault_pages = fault_blocks = 0;
 		outcome_t o = matches() ? GOOD : MIXED;
-		CHECK(ok || i % 8 >= 4);
+		// Two second pages in a row: both blocks stay as they are until the save is done, and a third one would be
+		// the one a start needs
+		CHECK(ok || i % 8 >= 4 || i % 8 == 2);
 		CHECK(layer != &layer_tree || layer->settled() == ok);
 		for (unsigned k = 0; k < 12 && o == GOOD; k++) {
 			step_t next = any_step();
@@ -1293,14 +1295,14 @@ static void faults(const region_t *g, op_t op, uint32_t seed, unsigned rounds, u
 
 // --- A start with nothing to do ---
 
-static void quiet_start(const region_t *g, uint32_t seed)
+static void quiet_start(const region_t *g, uint32_t seed, uint32_t rounds)
 {
 	rng = seed;
 	create(g->blocks, g->pages, g->sectors);
 	uint32_t before = ops;
 	CHECK(start() && ops == before);	// a blank region
 	uint32_t most = 0, most_erases = 0;
-	for (uint32_t i = 0; i < 200; i++) {
+	for (uint32_t i = 0; i < rounds; i++) {
 		for (uint32_t k = rnd() % 40u + 1u; k > 0; k--) {
 			step_t st = any_step();
 			CHECK(save(&st));
@@ -1329,6 +1331,9 @@ int main(int argc, char **argv)
 	bool all = strcmp(part, "all") == 0;
 	uint32_t scale = argc > 2 ? (uint32_t)atoi(argv[2]) : 1u;	// 0: the quick run. 2 and up: more of the samples
 	uint32_t n = scale == 0 ? 1u : 5u * scale;
+	// The quick run has every operation and every fault in the small regions. The region the radios have takes most of
+	// the time: there it does the versions and quiet starts, and nandLivesTest does lives
+	bool size = scale != 0;
 	if (argc > 3 && strcmp(argv[3], "released") == 0) {
 		layer = &layer_released;		// shows what the released layer does under the same model
 	}
@@ -1340,94 +1345,100 @@ int main(int argc, char **argv)
 			snprintf(name, sizeof(name), "cut%u%c", (unsigned)op, 'a' + g);
 			if (all || strncmp(part, name, strlen(part)) == 0) {
 				every_cut(cut_regions[g], op, 100u * g + 101u + op,
-					  scale == 0 ? (op < OP_GC ? 24u : 96u) : op < OP_GC || scale > 1 ? 0u : 1u);
+					  scale == 0 ? (op < OP_GC ? 24u : 384u) : op < OP_GC || scale > 1 ? 0u : 1u);
 			}
 		}
 	}
 	if (all || strcmp(part, "chain2") == 0) {
-		chains(&spare3, 1000, 2, scale == 0 ? 300 : 600 * n, 50);
+		chains(&spare3, 1000, 2, scale == 0 ? 50 : 600 * n, 50);
 	}
 	if (all || strcmp(part, "chain8a") == 0) {
-		chains(&spare3, 2000, 8, scale == 0 ? 300 : 600 * n, 50);
+		chains(&spare3, 2000, 8, scale == 0 ? 50 : 600 * n, 50);
 	}
 	if (all || strcmp(part, "chain8b") == 0) {
-		chains(&near, 3000, 8, scale == 0 ? 300 : 600 * n, 50);
+		chains(&near, 3000, 8, scale == 0 ? 50 : 600 * n, 50);
 	}
 	if (all || strcmp(part, "chain8c") == 0) {
-		chains(&tiny, 4000, 8, scale == 0 ? 300 : 600 * n, 50);
+		chains(&tiny, 4000, 8, scale == 0 ? 50 : 600 * n, 50);
 	}
 	if (all || strcmp(part, "aim1") == 0) {
-		aimed(&spare3, 13000, 0, scale == 0 ? 2 : 16 * scale, 1, scale == 0 ? 40 : 1, 8);
+		aimed(&spare3, 13000, 0, scale == 0 ? 1 : 16 * scale, 1, scale == 0 ? 40 : 1, 8);
 	}
-	if (all || strcmp(part, "aim4") == 0) {
-		aimed(&spare3, 13100, 1, scale == 0 ? 2 : 16 * scale, 1, scale == 0 ? 40 : 1, 8);
-		aimed(&spare3, 13200, 2, scale == 0 ? 1 : 4, 1, scale == 0 ? 40 : 1, 8);
+	if (size && (all || strcmp(part, "aim4") == 0)) {
+		aimed(&spare3, 13100, 1, 16 * scale, 1, 1, 8);
+		aimed(&spare3, 13200, 2, 4, 1, 1, 8);
 	}
 	if (all || strcmp(part, "aim2") == 0) {
 		aimed(&tiny, 13300, 0, scale == 0 ? 4 : 80 * scale, 1, scale == 0 ? 10 : 1, 8);
 		aimed(&tiny, 13400, 1, scale == 0 ? 4 : 80 * scale, 1, scale == 0 ? 10 : 1, 8);
 		aimed(&tiny, 13500, 2, scale == 0 ? 1 : 4, 1, 1, 8);
 	}
-	if (all || strcmp(part, "aim3") == 0) {
-		aimed(&radio, 13607, 0, scale == 0 ? 3 : 32 * scale, 1, scale == 0 ? 24 : 6, 8);
+	if (size && (all || strcmp(part, "aim3") == 0)) {
+		aimed(&radio, 13607, 0, 32 * scale, 1, 6, 8);
 	}
-	if (all || strcmp(part, "radio") == 0) {
+	if (size && (all || strcmp(part, "radio") == 0)) {
 		chains(&radio, 5000, 2, 6 * n, 10);
 		chains(&radio, 6000, 6, 6 * n, 10);
 		chains(&radio_near, 7000, 6, 6 * n, 10);
 	}
 	if (all || strcmp(part, "life") == 0) {
+		uint32_t saves = scale == 0 ? 100 : 400;
 		for (uint32_t i = 0; i < (scale == 0 ? 1u : 4 * scale); i++) {
-			life(&small, 8000 + i, 400, 0);
-			life(&spare3, 8100 + i, 400, 0);
-			life(&tiny, 8200 + i, 400, 0);
-			life(&small, 8300 + i, 400, 2);
+			life(&small, 8000 + i, saves, 0);
+			life(&spare3, 8100 + i, saves, 0);
+			life(&tiny, 8200 + i, saves, 0);
+			life(&small, 8300 + i, saves, 2);
 		}
 	}
 	if (all || strcmp(part, "bad") == 0) {
 		bad_until_stop(&small, 9000);
-		bad_until_stop(&(region_t){ 14, 16, 40, "14x16" }, 9100);
-		bad_until_stop(&radio, 9200);
+		if (size) {
+			bad_until_stop(&(region_t){ 14, 16, 40, "14x16" }, 9100);
+			bad_until_stop(&radio, 9200);
+		}
 	}
 	if (all || strcmp(part, "versions") == 0) {
-		versions(&small, 10000, 60 * n);
-		versions(&spare3, 11000, 60 * n);
-		versions(&radio, 11500, 2 * n);
+		versions(&small, 10000, scale == 0 ? 30 : 60 * n);
+		versions(&spare3, 11000, scale == 0 ? 30 : 60 * n);
+		versions(&radio, 11500, size ? 2 * n : 1);
 	}
 	if (all || strcmp(part, "promise") == 0) {
 		const op_t cut_ops[] = { OP_EDIT, OP_REPLACE, OP_ERASE, OP_GC, OP_LEVEL };
 		for (unsigned i = 0; i < 5; i++) {
-			unsigned rounds = i < 3 ? 12 : 1;	// collection and leveling have many more operations
-			promise(&small, cut_ops[i], 14000 + i, rounds * (scale == 0 ? 1 : 10 * scale));
-			promise(&spare3, cut_ops[i], 14100 + i, rounds * (scale == 0 ? 1 : 10 * scale));
-			if (i < 3) {
-				promise(&radio, cut_ops[i], 14200 + i, scale == 0 ? 3 : 12 * scale);
+			// Collection and leveling have many more operations
+			unsigned rounds = i >= 3 ? 1 : scale == 0 ? 2 : 12;
+			unsigned every = scale == 0 && i >= 3 ? 7 : 1;
+			promise(&small, cut_ops[i], 14000 + i, rounds * (scale == 0 ? 1 : 10 * scale), every);
+			promise(&spare3, cut_ops[i], 14100 + i, rounds * (scale == 0 ? 1 : 10 * scale), every);
+			if (i < 3 && size) {
+				promise(&radio, cut_ops[i], 14200 + i, 12 * scale, 1);
 			}
 		}
 	}
 	if ((all || strcmp(part, "promise") == 0) && layer == &layer_tree) {
 		no_free_block(&small, 14300);
 		no_free_block(&spare3, 14400);
-		no_free_block(&radio, 14500);
+		if (size) {
+			no_free_block(&radio, 14500);
+		}
 	}
 	const op_t fault_ops[] = { OP_EDIT, OP_REPLACE, OP_ERASE, OP_GC, OP_LEVEL };
 	for (unsigned i = 0; i < 5; i++) {	// collection and leveling have many more operations
 		const char *name = i < 3 ? "faults1" : i == 3 ? "faults2" : "faults3";
 		if (all || strncmp(part, name, strlen(part)) == 0) {
-			unsigned rounds = scale == 0 ? (i < 3 ? 3 : 1) : (i < 3 ? 60 : 2) * scale;
+			unsigned rounds = scale == 0 ? 1 : (i < 3 ? 60 : 2) * scale;
 			unsigned every = scale == 0 && i >= 3 ? 9 : 1;
 			faults(&small, fault_ops[i], 15000 + i, rounds, every);
 			faults(&spare3, fault_ops[i], 15100 + i, rounds, every);
-			if (i < 3 || (i == 3 && scale != 0)) {
-				faults(&radio, fault_ops[i], 15200 + i, i == 3 ? 1 : scale == 0 ? 1 : 12 * scale,
-				       i == 3 ? 5 : 1);
+			if (size && i < 4) {
+				faults(&radio, fault_ops[i], 15200 + i, i == 3 ? 1 : 12 * scale, i == 3 ? 5 : 1);
 			}
 		}
 	}
 	if (all || strcmp(part, "quiet") == 0) {
-		quiet_start(&small, 12000);
-		quiet_start(&spare3, 12100);
-		quiet_start(&radio, 12200);
+		quiet_start(&small, 12000, 200);
+		quiet_start(&spare3, 12100, 200);
+		quiet_start(&radio, 12200, size ? 200 : 20);
 	}
 	if (layer == &layer_released && failures == 0) {
 		printf("the rows show what the released layer does, they are not checked\n");

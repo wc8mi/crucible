@@ -45,8 +45,10 @@ typedef struct {
 	// buffer inside the chip first (an internal data move). Then the chunks are applied
 	nand_result_t (*program)(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n);
 	nand_result_t (*erase)(void *ctx, uint16_t block);
-	bool (*block_bad)(void *ctx, uint16_t block, bool *bad);	// the factory (or a retired block's) mark
-	void (*mark_bad)(void *ctx, uint16_t block);			// retire a block for good
+	// The factory (or a retired block's) mark. False when the bus or the chip doesn't answer: asked again, and while
+	// there is no answer about a block at the mount, nothing is written in that session
+	bool (*block_bad)(void *ctx, uint16_t block, bool *bad);
+	void (*mark_bad)(void *ctx, uint16_t block);	// retire a block for good. The layer looks at the mark afterwards
 	// Optional (NULL: none): called once per block or sector in the long loops (the mount, garbage collection, the
 	// erases before a session's first save), so the board can feed its watchdog and let other tasks run while the
 	// layer works (docs/spec/watchdog.md 4)
@@ -116,8 +118,9 @@ typedef struct {
 // (a record torn by a power cut is set aside and the one before it used). What the last session's writes may have left
 // unfinished is written again before any older copy is erased; after a session without writes nothing is. From then on
 // every sector reads the same at each later start until it is written again, except at the limit of a region that has
-// almost no free block left (nand-sectors.md 7, known limits). If no block could be written for that, the mount is true
-// and reads work, but every write, replace and erase returns false until a later mount can.
+// almost no free block left (nand-sectors.md 7, known limits). If no block could be written for that, or a block doesn't
+// say whether it is bad, the mount is true and reads work, but every write, replace and erase returns false until a
+// later mount can.
 // False if the geometry is unusable, or if any block holds data the layer didn't write (its first or last page
 // programmed, readable and without the layer's spare area): then nothing at all is programmed or erased, and the stats
 // say which block

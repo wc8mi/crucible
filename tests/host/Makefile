@@ -2667,11 +2667,18 @@ NAND_LIVES_AT   ?=
 NAND_LIVES_DIR  := out/nand-lives$(NAND_LIVES_AT:%=-%)
 NAND_LIVES_BIN  := nandLivesTest$(NAND_LIVES_AT:%=-%)
 NAND_LIVES_LAYER := $(foreach e,c h,$(NAND_LIVES_DIR)/flash/nand_sectors/nand_sectors.$(e))
-# <lives> <seed> <blocks> <pages> <sectors> <bad>, and for the radio's region <lives> <seed> <filled> <bad> <cuts>
+# <lives> <seed> <blocks> <pages> <sectors> <bad>, and for the radio's region <lives> <seed> <filled> <bad> <cuts>. With
+# -errors the chip reports errors as well, and the number of blocks that wear out comes first
 NAND_LIVES_SETS := lives_20000_101_6_8_12_0 lives_20000_102_7_8_9_0 lives_20000_103_8_8_16_0 lives_20000_104_10_8_10_1 \
                    lives_12000_105_8_16_20_0 lives_12000_106_9_16_30_1 lives_8000_107_10_16_40_0 \
                    lives_4000_108_12_32_96_1 radio_1500_109_300_4_hard radio_1500_110_608_0_hard \
-                   radio_1500_111_608_10_hard radio_4000_112_608_4_mild radio_4000_113_300_0_mild
+                   radio_1500_111_608_10_hard radio_4000_112_608_4_mild radio_4000_113_300_0_mild \
+                   lives-errors_0_12000_101_6_8_12_0 lives-errors_0_12000_102_8_8_10_0 \
+                   lives-errors_0_12000_103_10_8_10_1 lives-errors_0_8000_104_8_16_20_0 \
+                   lives-errors_2_6000_105_12_16_30_1 lives-errors_3_3000_106_12_32_90_0 \
+                   radio-errors_0_1500_109_608_0_hard radio-errors_0_1500_110_608_10_hard \
+                   radio-errors_0_1500_111_300_4_hard radio-errors_3_1500_112_608_4_mild \
+                   radio-errors_8_1500_113_608_0_hard lives-errors_0_4000_114_10_16_40_0
 TESTS   += nandLivesTest
 
 $(NAND_LIVES_DIR)/flash/nand_sectors/nand_sectors.%: $(if $(NAND_LIVES_AT),,$(ROOT)/drivers/flash/nand_sectors/nand_sectors.%)
