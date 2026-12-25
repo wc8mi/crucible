@@ -265,7 +265,8 @@ repeatable. It uses two sectors at `journal_addr`:
 
 `storage_sector_write(addr, data)`:
 
-1. If the target already holds exactly `data`, nothing is done (`storage.sector_skips`).
+1. If the target already holds exactly `data`, nothing is done (`storage.sector_skips`), unless the flash can still lose
+   it ([nand-sectors.md](nand-sectors.md) 7, `settled`): then the write is tried and reported as failed.
 2. Erase J1, program the copy, read it back and check its CRC.
 3. Erase J0, program the header.
 4. Erase the target, program `data`, read it back.
@@ -288,7 +289,7 @@ timeslot). So a write of up to 4072 bytes, which touches one or two sectors, is 
 | 20 | all done |
 | 24 | the data |
 
-1. If the flash already holds exactly the data, nothing is done.
+1. If the flash already holds exactly the data, nothing is done, with the exception above.
 2. Erase J0, program the header and the data, read them back (the commit point).
 3. For each sector: J1 erased and programmed with the sector merged with the data, "staged"; the sector erased and
    programmed from J1, read back, "done".

@@ -108,7 +108,18 @@ typedef struct {
 	// Optional (NULL: not known): the chip's ID as init read it, manufacturer << 16 | device (SPI NOR: memory type << 8
 	// | capacity code; SPI NAND: the device byte), 0 when nothing answered. No bus transfer: the support info reads it
 	uint32_t (*jedec)(void);
+	// Optional, flash with replace only. True once the start step has finished: every sector then reads the same at
+	// every later start until it is written again. False: what is read now can be gone at the next start, and every
+	// write fails. Missing: the flash says nothing about it
+	bool (*settled)(void);
 } hal_flash_t;
+
+// Whether "the flash holds this content already" may count as a save that worked. Whoever finds nothing to write asks
+// this, after the compare (it can go from true to false in a session, not back), and otherwise writes anyway or fails
+static inline bool hal_flash_dependable(const hal_flash_t *f)
+{
+	return f->settled == NULL || f->settled();
+}
 
 // A range of the flash that the driver left unmounted because it holds data RadioFoundry didn't write (a NAND ID
 // database range, docs/spec/nand-blocks.md 3): foreign() true while it does, and its claim (storage_claim): that data

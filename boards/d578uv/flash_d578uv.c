@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // AT-D578UV data flash for the core (hal_flash_t): one device over RadioFoundry's two NAND ranges.
 // 4 KB sectors with NOR semantics over the sectors' range (drivers/flash/nand_sectors, docs/spec/nand-sectors.md),
 // with the ID database's range (drivers/flash/nand_blocks, docs/spec/nand-blocks.md) mapped in right after the
@@ -157,6 +158,11 @@ static bool syn(void)
 	return ok;
 }
 
+static bool settled(void)
+{
+	return nand_sectors_settled(&layer);
+}
+
 hal_flash_t d578uv_flash = {
 	.init = init,
 	.size = 0,
@@ -166,6 +172,7 @@ hal_flash_t d578uv_flash = {
 	.erase = er,
 	.replace = rep,
 	.sync = syn,
+	.settled = settled,
 	.map = &map,
 };
 

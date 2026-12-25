@@ -25,7 +25,8 @@ typedef struct {
 
 // The newest valid record's payload; false when there is none (the payload is all zero then) or the flash failed
 bool record_sector_load(const hal_flash_t *f, const record_sector_t *s, uint8_t *payload);
-// Append payload; true once it reads back. Skipped when it is the stored one, or all zero with nothing stored
+// Append payload; true once it reads back. Skipped when it is the stored one, or all zero with nothing stored, and the
+// flash can be relied on (hal_flash_dependable)
 bool record_sector_save(const hal_flash_t *f, const record_sector_t *s, const uint8_t *payload);
 
 #endif

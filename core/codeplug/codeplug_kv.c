@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The codeplug settings area (docs/spec/codeplug-settings.md). Reads walk the flash a few bytes at a time (no sector
 // in RAM, and nothing of the area kept between calls); a write applies a batch of sets and removes to the sector in
 // the storage's shared buffer and rewrites it through the journal in one step, so a power cut leaves the old area or
@@ -241,7 +242,7 @@ bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector)
 
 bool codeplug_kv_commit(uint32_t addr, const uint8_t *sector)
 {
-	return codeplug_kv_keep(addr, sector) || storage_sector_write(addr, sector);
+	return codeplug_kv_keep(addr, sector) ? hal_flash_dependable(board.flash) : storage_sector_write(addr, sector);
 }
 
 // Whether an entry before the one at end has key k
@@ -384,7 +385,7 @@ bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
 	uint8_t *b = storage_buffer_acquire();
 	bool changed = false;
 	bool ok = b != NULL && board.flash->read(a, b, STORAGE_SECTOR) && edit(b, ops, n, &changed) &&
-		  (!changed || storage_sector_write(a, b));
+		  ((!changed && hal_flash_dependable(board.flash)) || storage_sector_write(a, b));
 	if (b != NULL) {
 		storage_buffer_release();
 	}

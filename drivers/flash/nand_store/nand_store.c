@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // One SPI NAND shared by the radio's tasks, and the core's storage in a window of its blocks (nand_store.h)
 #include "nand_store.h"
 #include "hal_time.h"
@@ -382,6 +383,11 @@ static uint32_t fl_jedec(void)
 	return (uint32_t)(id >> 8) << 16 | (id & 0xFFu);
 }
 
+static bool fl_settled(void)
+{
+	return nand_sectors_settled(&layer);
+}
+
 hal_flash_t nand_store_flash = {
 	.init = fl_init,
 	.size = 0,
@@ -394,6 +400,7 @@ hal_flash_t nand_store_flash = {
 	.sync = fl_sync,
 #endif
 	.jedec = fl_jedec,
+	.settled = fl_settled,
 };
 
 bool nand_store_mount(void)

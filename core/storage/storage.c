@@ -532,7 +532,7 @@ bool storage_sector_write(uint32_t addr, const uint8_t *data)
 		return refused();
 	}
 	storage_lock();
-	if (same(addr, data, STORAGE_SECTOR)) {
+	if (same(addr, data, STORAGE_SECTOR) && hal_flash_dependable(board.flash)) {
 		stats.sector_skips++;
 		storage_unlock();
 		return true;
@@ -615,7 +615,7 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 	bool ok = b != NULL;
 	if (ok && p != NULL && len <= P_MAX) {
 		// One transaction for the one or two sectors it touches (above)
-		if (same(addr, p, len)) {
+		if (same(addr, p, len) && hal_flash_dependable(board.flash)) {
 			stats.sector_skips++;
 		} else {
 			memset(b, 0xFF, P_DATA);
@@ -667,8 +667,8 @@ storage_native_t storage_native_erase(void)
 	storage_native_t r = STORAGE_NATIVE_FAILED;
 	uint8_t h[4];
 	storage_lock();
-	if (!rd(m->native_addr, h, sizeof(h))) {
-		goto out;
+	if (!rd(m->native_addr, h, sizeof(h)) || !hal_flash_dependable(board.flash)) {
+		goto out;	// or blank only in this start
 	}
 	if (get32(h) != STORAGE_NATIVE_MAGIC) {
 		r = blank(m->native_addr, m->native_size) ? STORAGE_NATIVE_BLANK : STORAGE_NATIVE_FOREIGN;

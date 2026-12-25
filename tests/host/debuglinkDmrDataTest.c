@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DL_CMD_DMR_DATA's IP operations (core/debuglink/debuglink_dmr_data.c, docs/spec/debuglink.md 3.12): IP_SETTINGS with
 // and without the appended gateway ID, and IP_SEND's parsing with and without an IPv4 destination. The data service
 // and the IP gateway are faked; dmrData.c gives the CAI addresses
@@ -12,6 +13,9 @@
 #include "dmr/dmrData.h"
 #include "dmr/ipGateway.h"
 #include "codeplug/codeplug_kv.h"
+#include "board.h"
+
+const board_t board;	// codeplug_keys.c asks its flash; no key here is written through it
 
 static int failures, checks;
 

@@ -72,7 +72,7 @@ typedef enum {
 storage_slot_t storage_slot_check(const uint8_t slot[STORAGE_SLOT_SIZE]);
 
 // Rewrite the erase unit at addr (aligned) with data (STORAGE_SECTOR bytes), through the journal. Skipped when the
-// flash already holds exactly that
+// flash already holds exactly that and can be relied on (hal_flash_dependable; here and in all calls below)
 bool storage_sector_write(uint32_t addr, const uint8_t *data);
 
 // Write any range: each sector it touches is read into the shared buffer, merged and rewritten as above. False if

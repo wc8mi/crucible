@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // drivers/flash/nand_sectors on a simulated NAND region, and core/storage + core/settings on top of it.
 //
 // The simulated NAND: 2 KB pages with 64 spare bytes, erase sets a block to 0xFF, a page takes one program and only
@@ -672,13 +673,14 @@ static void test_foreign(void)
 	CHECK(rewrite_both(0, 1));
 	uint16_t late = (uint16_t)((ns.open + 3u) % 8u);
 	foreign_page(late * 16u, 0);
+	uint32_t erased = nand.erases[late];	// by the session's first save, when the block was still blank
 	uint8_t keep[RAW];
 	memcpy(keep, nand.data[late * 16u], RAW);
 	for (uint32_t i = 0; i < 200; i++) {
 		CHECK(rewrite_both(rnd() % 12, i + 900));
 	}
 	nand_sectors_get_stats(&ns, &st);
-	CHECK(st.foreign == 1 && st.foreign_block == late && nand.erases[late] == 0);
+	CHECK(st.foreign == 1 && st.foreign_block == late && nand.erases[late] == erased);
 	CHECK(memcmp(keep, nand.data[late * 16u], RAW) == 0 && matches_model());
 	CHECK(nand.violations == 0);
 
@@ -1230,6 +1232,18 @@ static void test_cps(void)
 			for (uint32_t i = 0; i < 31u * t + 7u * mode; i++) {
 				uint32_t cs = 0x20u + (i * 37u + t) % 0x100u;
 				image_sector(img, cs, 300u + i);
+				CHECK(cps_write_sector(cs * STORAGE_SECTOR, img));
+			}
+			// One sector: on until the open block is full and few blocks are free, so its commit is sure to run
+			// garbage collection wherever the mount left the stream
+			for (uint32_t i = 0; t == 1 && i < 200u; i++) {
+				nand_sectors_stats_t st;
+				nand_sectors_get_stats(&ns, &st);
+				if (ns.next >= MAX_PPB && st.blocks_free <= NAND_SECTORS_RESERVE + 1u) {
+					break;
+				}
+				uint32_t cs = 0x20u + (i * 41u + t) % 0x100u;
+				image_sector(img, cs, 700u + i);
 				CHECK(cps_write_sector(cs * STORAGE_SECTOR, img));
 			}
 			for (uint32_t s = 0; s < BIG_SECTORS; s++) {

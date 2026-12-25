@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tables of keyed settings (codeplug_keys.h): the decoding by type, the one walk that applies a table and the batch
 // that writes a change back
 #include <string.h>
 #include "codeplug_keys.h"
+#include "board.h"
 
 const codeplug_key_row_t *codeplug_keys_find(const codeplug_key_row_t *rows, uint8_t n, uint16_t key)
 {
@@ -155,7 +157,7 @@ bool codeplug_keys_store_record(uint16_t key, const void *was, const void *now, 
 
 bool codeplug_keys_write_record(uint16_t key, const void *was, const void *now, uint16_t len)
 {
-	if (memcmp(was, now, len) == 0) {
+	if (memcmp(was, now, len) == 0 && hal_flash_dependable(board.flash)) {
 		return true;
 	}
 	codeplug_kv_op_t op = { key, (uint16_t)(len | CODEPLUG_KV_HEAD), now };

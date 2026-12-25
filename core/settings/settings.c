@@ -690,7 +690,7 @@ bool settings_u32_is_saved(size_t offset, uint32_t value)
 	}
 	storage_quick_lock();
 	ensure();
-	bool match = have_flash &&
+	bool match = have_flash && hal_flash_dependable(board.flash) &&
 		memcmp((const uint8_t *)&live + offset, &value, sizeof(value)) == 0 &&
 		memcmp((const uint8_t *)&saved + offset, &value, sizeof(value)) == 0;
 	storage_quick_unlock();
@@ -857,7 +857,7 @@ static bool save_pending(void)
 	bool need = dirty;
 	storage_quick_unlock();
 	if (!need) {
-		return true;
+		return !have_flash || hal_flash_dependable(board.flash);
 	}
 	if (!have_flash) {
 		return false;
@@ -1047,7 +1047,7 @@ static bool pa_store(unsigned slot, const settings_pa_profile_t *profile,
 		bool unchanged = !selected && remove && same_drives;
 		settings_end(0);
 		storage_unlock();
-		return unchanged;
+		return unchanged && hal_flash_dependable(board.flash);
 	}
 	s->pa_profile[slot] = remove ? (settings_pa_profile_t){0} : *profile;
 	settings_end(now_ms);
