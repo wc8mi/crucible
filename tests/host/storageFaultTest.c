@@ -5,6 +5,7 @@
 // the same operation. What must hold is written from the outside: what an operation that says yes left on flash, what
 // an area that is ours is called, and that a start without a fault finds the old content or the new.
 // Without a fault, the count of the flash calls is held to a table (test_counts; FAULT_COUNTS prints it).
+// RING_SECTORS: the size of the settings ring; 2 is the least a board may have
 // FAULT_CUTS: how many cuts, at drawn points, each fault is tried with (FAULT_CUTS=24 is the long run)
 #include <stdio.h>
 #include <stddef.h>
@@ -23,12 +24,15 @@ void storage_quick_unlock(void) {}
 #ifndef FAULT_CUTS
 #define FAULT_CUTS	1u
 #endif
+#ifndef RING_SECTORS
+#define RING_SECTORS	2u
+#endif
 #define SECTOR		STORAGE_SECTOR
 #define RING		0x4000u
-#define RING_SIZE	0x2000u
-#define J0		0x6000u
+#define RING_SIZE	(RING_SECTORS * SECTOR)
+#define J0		(RING + RING_SIZE)
 #define TARGET		0x1000u		// the sectors the saves write
-#define FLASH_SIZE	0x8000u
+#define FLASH_SIZE	(J0 + 2u * SECTOR)
 static const hal_flash_map_t map = {
 	.settings_addr = RING, .settings_size = RING_SIZE, .journal_addr = J0,
 	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x20000u,
@@ -36,8 +40,10 @@ static const hal_flash_map_t map = {
 
 // The simulated flash with a count of the calls. SIM_FAIL counts them the same way
 static uint32_t calls, changes;
+static uint32_t dark;		// the ring's sectors that can't be read, a bit each
+static bool is_dark(uint32_t a) { return a >= RING && a < J0 && (dark & (1u << ((a - RING) / SECTOR))) != 0; }
 static bool t_init(void) { return true; }
-static bool t_read(uint32_t a, void *b, uint32_t n) { calls++; return sim_flash.read(a, b, n); }
+static bool t_read(uint32_t a, void *b, uint32_t n) { calls++; return !is_dark(a) && sim_flash.read(a, b, n); }
 static bool t_write(uint32_t a, const void *b, uint32_t n) { calls++; changes++; return sim_flash.write(a, b, n); }
 static bool t_erase(uint32_t a) { calls++; changes++; return sim_flash.erase(a); }
 static hal_flash_t flash = { .init = t_init, .erase_size = SECTOR, .size = FLASH_SIZE, .map = &map,
@@ -782,14 +788,19 @@ static struct {
 	uint32_t used;		// the highest place used with the keys in the radio
 } aes;
 static uint32_t aes_used, aes_refused;
-static void aes_start(void)
+static void aes_load(void)
 {
-	start_all();
 	aes.blocked = settings_aes_migration_required();
 	aes.next = SETTINGS_FIELD(aes_mi_res);
 	aes.end = aes.next;
 	aes.pending = 0;
 }
+static void aes_start(void)
+{
+	start_all();
+	aes_load();
+}
+static uint32_t aes_ms;		// the clock: a save that was refused is tried again later
 static void aes_use(void)
 {
 	aes.blocked = aes.blocked || settings_aes_migration_required();
@@ -800,10 +811,10 @@ static void aes_use(void)
 	if (aes.next == aes.end && aes.pending == 0) {
 		aes.pending = aes.end + AES_STEP;
 		settings_begin()->aes_mi_res = aes.pending;
-		settings_end_own(0);
+		settings_end_own(aes_ms);
 	}
 	if (aes.pending != 0) {
-		settings_poll(100000u);
+		settings_poll(aes_ms += 100000u);
 		if (!settings_u32_is_saved(offsetof(settings_t, aes_mi_res), aes.pending)) {
 			return;
 		}
@@ -898,92 +909,222 @@ static void aes_from(const uint8_t *s)
 	op->runs++;
 }
 
-static void test_aes(void)
+// Whole sectors can't be read at a start; then a change or a reset is saved, with a cut or without. Every number of
+// sectors from every place, from rings that have wrapped, with the newest set at different slots of its sector. The
+// sectors read again right after the start (back), or only after the next one; then the operator's next save has to
+// work, with a restart before it and without one
+#define DARK_STATES	(FAULT_CUTS > 1u ? 16u : 3u)
+#define DARK_CUTS	(FAULT_CUTS > 1u ? 12u : 2u)
+static uint32_t dark_saves[RING_SECTORS + 1u][2][2], dark_refused[RING_SECTORS + 1u][2][2];
+static bool aes_saved(uint8_t v)
+{
+	settings_t s = live_now();
+	return s.squelch == 1u + v % 8u && s.brightness == 10u + v && s.p25_nac == 0x100u + v;
+}
+static void dark_run(const uint8_t *s, uint32_t used, uint8_t v, unsigned lose, unsigned at, unsigned how)
+{
+	bool back = (how & 1u) != 0, reset = (how & 2u) != 0, late = (how & 4u) != 0, restart = (how & 8u) != 0;
+	uint8_t v2 = (uint8_t)((v + 1u) % 100u), v3 = (uint8_t)((v + 2u) % 100u);
+
+	from(s);
+	memset(&aes, 0, sizeof(aes));
+	aes.used = used;
+	op->runs++;
+	uint32_t mask = 0;
+	for (unsigned i = 0; i < lose; i++) {
+		mask |= 1u << ((at + i) % RING_SECTORS);
+	}
+	dark = late ? 0 : mask;			// late: the area is known as ours before the reads fail
+	CHECK(storage_init() || dark != 0);
+	dark = mask;
+	(void)settings_init();
+	storage_job_poll();
+	aes_load();
+	dark = back ? 0 : mask;
+	if (cut_n != 0) {
+		sim_flash_cut_after(cut_n);
+	}
+	if (reset) {
+		said = reset_settings();
+	} else {
+		change(v2);
+		said = settings_flush();
+	}
+	if (cut_n == 0) {
+		dark_saves[lose][back][reset]++;
+		dark_refused[lose][back][reset] += !said;
+		aes_use();			// the same start goes on
+	}
+	power_on();
+	if (restart || cut_n != 0) {
+		aes_start();
+		aes_use();
+	}
+	dark = 0;
+	keep(now);
+	uint32_t before = aes.used;
+	// Without a restart. A start that read no set at all saves no change, and a reset opens the ring again. A ring of
+	// two sectors may have no place: the newest set in one, free slots in none
+	if (storage_ready() && lose == RING_SECTORS && settings_unread()) {
+		must(reset_settings(), RESET_STUCK);
+		aes_use();
+		aes_start();
+		must(is_reset(), RESET_YES);
+		aes_use();
+	} else if (storage_ready()) {
+		change(v3);
+		bool yes = settings_flush();
+		must(yes || RING_SECTORS == 2u, SAVE_AGAIN);
+		aes_use();
+		aes_start();
+		must(!yes || aes_saved(v3), SET_SAVE);
+		aes_use();
+		aes_use();
+	}
+	// With one, from the same flash
+	memcpy(sim_flash_data, now, FLASH_SIZE);
+	aes.used = before;
+	aes_start();
+	must(storage_ready() && load_now() != SETTINGS_UNREAD, START_NEXT);
+	must(said ? (reset ? is_reset() : aes_saved(v2)) : (aes_saved(v) || (reset ? is_reset() : aes_saved(v2))), SET_MIXED);
+	aes_use();
+	change(v3);
+	must(settings_flush(), SAVE_AGAIN);
+	aes_use();
+	aes_start();
+	must(aes_saved(v3), SET_SAVE);
+	aes_use();
+}
+static void dark_sectors(void)
+{
+	static uint8_t s[16][FLASH_SIZE];
+	static uint32_t used[16];
+	static uint8_t v[16];
+	static char name[RING_SECTORS + 1u][64];
+	unsigned n = 0;
+
+	from(blank_s);
+	memset(&aes, 0, sizeof(aes));
+	aes_start();
+	for (unsigned i = 0; n < DARK_STATES && i < 2000u; i++) {
+		aes_use();
+		aes_act(1);
+		settings_stats_t st;
+		settings_get_stats(&st);
+		// Past the first round; the newest set first and last in its sector, and in the middle
+		if (i > RING_SECTORS * 8u && (n % 3u == 0 ? st.slot >= 14u : n % 3u == 1u ? st.slot <= 2u : st.slot == 8u)) {
+			keep(s[n]);
+			v[n] = aes_v % 100u;
+			used[n++] = aes.used;
+		}
+	}
+	CHECK(n == DARK_STATES);
+	for (unsigned lose = 1; lose <= RING_SECTORS; lose++) {
+		if (FAULT_CUTS == 1u && lose + 2u < RING_SECTORS) {
+			continue;		// here all but two or fewer; the long run has every number
+		}
+		snprintf(name[lose], sizeof(name[0]), "%u of %u sectors unread at a start", lose, (unsigned)RING_SECTORS);
+		begin(name[lose]);
+		for (unsigned i = 0; i < n * RING_SECTORS * 16u; i++) {
+			for (unsigned c = 0; c <= DARK_CUTS; c++) {
+				fault_n = i;		// for the report: the state, the place and the way
+				// Within the erase and the two records that follow it; 0: none
+				cut_n = c == 0 ? 0 : 1u + (c - 1u) * 1100u / DARK_CUTS + draw(1100u / DARK_CUTS);
+				dark_run(s[i / 16u / RING_SECTORS], used[i / 16u / RING_SECTORS], v[i / 16u / RING_SECTORS], lose,
+					 i / 16u % RING_SECTORS, i % 16u);
+			}
+		}
+		printf("%s: refused, of %u each: change %u, reset %u; reading again: change %u, reset %u\n", name[lose],
+		       (unsigned)dark_saves[lose][0][0], (unsigned)dark_refused[lose][0][0], (unsigned)dark_refused[lose][0][1],
+		       (unsigned)dark_refused[lose][1][0], (unsigned)dark_refused[lose][1][1]);
+	}
+	fault_n = cut_n = 0;
+}
+
+static void test_aes(unsigned i)
 {
 	static uint8_t s[FLASH_SIZE];
-	static const uint8_t sets[] = { 2, 5, 8 };
+	static const uint8_t sets[] = { 2, 5, RING_SECTORS * 4u };
 	static const uint8_t then[][4] = {	// after the faulted start, before the use at the end
 		{ 0, 0, 0, 0 }, { 1, 0, 3, 0 }, { 2, 0, 3, 0 }, { 6, 0, 3, 0 }, { 1, 9, 3, 0 }, { 2, 9, 3, 0 }, { 3, 0, 1, 3 },
 	};
 
-	seed = 7;
-	for (unsigned i = 0; i < sizeof(sets); i++) {
-		aes_state(s, sets[i]);
-		// Every call of the start fails once
-		begin("AES after a start with a failed call");
-		from(s);
-		calls = 0;
-		aes_start();
-		uint32_t n = calls;
-		for (fault_n = 1; fault_n <= n; fault_n++) {
-			for (unsigned t = 0; t < sizeof(then) / sizeof(then[0]); t++) {
+	seed = 7u + i;
+	aes_state(s, sets[i]);
+	// Every call of the start fails once
+	begin("AES after a start with a failed call");
+	from(s);
+	calls = 0;
+	aes_start();
+	uint32_t n = calls;
+	for (fault_n = 1; fault_n <= n; fault_n++) {
+		for (unsigned t = 0; t < sizeof(then) / sizeof(then[0]); t++) {
+			aes_from(s);
+			sim_flash_fault(SIM_FAIL, fault_n - 1u);
+			aes_start();
+			heal();
+			bool unread = settings_unread();
+			if (t == 0) {
+				aes_use();
+				aes_start();		// nothing was saved: the newest set reads, AES works
+				uint32_t u = aes_used;
+				aes_use();
+				must(!unread || aes_used > u, AES_STUCK);
+				continue;
+			}
+			for (unsigned j = 0; j < 4; j++) {
+				aes_act(then[t][j]);
+			}
+			aes_use();
+		}
+	}
+	// Every run of 1 to 4 slots can't be read
+	begin("AES after a start with slots unread");
+	for (uint32_t w = 1; w <= 4; w++) {
+		for (uint32_t a = 0; a + w <= RING_SIZE / STORAGE_SLOT_SIZE; a++) {
+			for (unsigned t = 1; t < sizeof(then) / sizeof(then[0]); t++) {
 				aes_from(s);
-				sim_flash_fault(SIM_FAIL, fault_n - 1u);
+				fault_n = a + 1u;	// for the report: the slot
+				(void)storage_init();
+				sim_flash_bad_read(RING + a * STORAGE_SLOT_SIZE, w * STORAGE_SLOT_SIZE);
 				aes_start();
-				heal();
-				bool unread = settings_unread();
-				if (t == 0) {
-					aes_use();
-					aes_start();		// nothing was saved: the newest set reads, AES works
-					uint32_t u = aes_used;
-					aes_use();
-					must(!unread || aes_used > u, AES_STUCK);
-					continue;
-				}
+				sim_flash_bad_read(0, 0);
 				for (unsigned j = 0; j < 4; j++) {
 					aes_act(then[t][j]);
 				}
 				aes_use();
 			}
 		}
-		// Every run of 1 to 4 slots can't be read
-		begin("AES after a start with slots unread");
-		for (uint32_t w = 1; w <= 4; w++) {
-			for (uint32_t a = 0; a + w <= RING_SIZE / STORAGE_SLOT_SIZE; a++) {
-				for (unsigned t = 1; t < sizeof(then) / sizeof(then[0]); t++) {
-					aes_from(s);
-					fault_n = a + 1u;	// for the report: the slot
-					(void)storage_init();
-					sim_flash_bad_read(RING + a * STORAGE_SLOT_SIZE, w * STORAGE_SLOT_SIZE);
-					aes_start();
-					sim_flash_bad_read(0, 0);
-					for (unsigned j = 0; j < 4; j++) {
-						aes_act(then[t][j]);
-					}
-					aes_use();
-				}
-			}
-		}
-		// Every sequence of three actions with a use after each, then long ones drawn with a fixed seed
-		begin("AES in every sequence of three actions");
-		for (unsigned q = 0; q < AES_ACTS * AES_ACTS * AES_ACTS; q++) {
-			for (unsigned again = 0; again < 1u + FAULT_CUTS; again++) {
-				aes_from(s);
-				fault_n = q;		// for the report: the sequence
-				aes_start();
-				for (unsigned j = 0, r = q; j < 3; j++, r /= AES_ACTS) {
-					aes_act(r % AES_ACTS);
-					aes_use();
-				}
-			}
-		}
-		begin("AES in long sequences");
-		for (unsigned q = 0; q < 1000u * FAULT_CUTS; q++) {
+	}
+	// Every sequence of three actions with a use after each, then long ones drawn with a fixed seed
+	begin("AES in every sequence of three actions");
+	for (unsigned q = 0; q < AES_ACTS * AES_ACTS * AES_ACTS; q++) {
+		for (unsigned again = 0; again < 1u + FAULT_CUTS; again++) {
 			aes_from(s);
-			fault_n = q;
+			fault_n = q;		// for the report: the sequence
 			aes_start();
-			for (unsigned j = 0; j < 20; j++) {
-				aes_act(draw(AES_ACTS) - 1u);
+			for (unsigned j = 0, r = q; j < 3; j++, r /= AES_ACTS) {
+				aes_act(r % AES_ACTS);
+				aes_use();
 			}
-			aes_use();
 		}
 	}
+	begin("AES in long sequences");
+	for (unsigned q = 0; q < 1000u * FAULT_CUTS; q++) {
+		aes_from(s);
+		fault_n = q;
+		aes_start();
+		for (unsigned j = 0; j < 20; j++) {
+			aes_act(draw(AES_ACTS) - 1u);
+		}
+		aes_use();
+	}
 	fault_n = 0;
-	CHECK(aes_used > 1000u && aes_refused > 1000u);		// both are tried
 }
 
 // --- without a fault: the same flash calls as before a failed read had a meaning of its own (commit bd777e103) ---
 
+#define BY_RING(two, eight)	(RING_SECTORS == 2u ? (two) : (eight))
 static void counted(const char *what, uint32_t want_calls, uint32_t want_changes)
 {
 #ifdef FAULT_COUNTS
@@ -1005,16 +1146,16 @@ static void test_counts(void)
 
 	from(blank_s);
 	boot();
-	counted("first start", 102, 2);
+	counted("first start", BY_RING(102, 198), 2);
 	from(foreign_s);
 	boot();
-	counted("start on another firmware's area", 34, 0);
+	counted("start on another firmware's area", BY_RING(34, 130), 0);
 	claim();
 	CHECK(said);
-	counted("claim", 137 + 34, 6);	// 34 reads: the area again, under the lock
+	counted("claim", BY_RING(137 + 34, 335 + 130), BY_RING(6, 12));	// 34, 130 reads: the area again, under the lock
 	from(used_s);
 	boot();
-	counted("start", 35, 0);
+	counted("start", BY_RING(35, 131), 0);
 	CHECK(save(0));
 	counted("save of a sector", 141, 23);
 	CHECK(save(2));
@@ -1030,7 +1171,7 @@ static void test_counts(void)
 	from(pend);
 	boot();
 	CHECK(storage_ready() && holds(new2[0]));
-	counted("start with a replay", 192, 19);
+	counted("start with a replay", BY_RING(192, 288), 19);
 	from(blank_s);
 	start_all();
 	for (uint8_t v = 1; v <= 5; v++) {
@@ -1042,25 +1183,53 @@ static void test_counts(void)
 	CHECK(storage_init());
 	calls = changes = 0;
 	(void)settings_init();
-	counted("settings load", 66, 0);
+	counted("settings load", BY_RING(66, 258), 0);
 	change(6);
 	CHECK(settings_flush());
 	counted("settings save", 8, 4);
 }
 
-int main(void)
+// With names as arguments only those parts, so that a long run can be split
+static bool part(int argc, char **argv, const char *name)
+{
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], name) == 0) {
+			return true;
+		}
+	}
+	return argc < 2;
+}
+
+int main(int argc, char **argv)
 {
 	states();
 	test_counts();
 #ifdef FAULT_COUNTS
 	return 0;
 #endif
-	test_start();
-	test_save();
-	test_settings();
-	CHECK(unread_starts > 0);
-	test_aes();
+	if (part(argc, argv, "start")) {
+		test_start();
+	}
+	if (part(argc, argv, "save")) {
+		test_save();
+	}
+	if (part(argc, argv, "settings")) {
+		test_settings();
+		CHECK(unread_starts > 0);
+	}
+	for (unsigned i = 0; i < 3u; i++) {
+		static const char *const names[] = { "aes1", "aes2", "aes3" };
+		if (!part(argc, argv, names[i])) {
+			continue;
+		}
+		test_aes(i);
+		CHECK(aes_used > 1000u && aes_refused > 1000u);		// both are tried
+	}
+	if (part(argc, argv, "sectors")) {
+		dark_sectors();
+	}
 	CHECK(sim_flash_violations() == 0);
+	CHECK(ops[OPS - 1].name == NULL);
 	uint32_t runs = 0;
 	for (op = ops; op->name != NULL; op++) {
 		runs += op->runs;
@@ -1072,6 +1241,7 @@ int main(void)
 			}
 		}
 	}
+	CHECK(runs > 0);
 	printf("storageFaultTest: %u cut first saves leave no proof at all, not swept\n", no_proof);
 	printf("%s: %u runs\n", failures ? "storageFaultTest FAILED" : "storageFaultTest passed", (unsigned)runs);
 	sim_flash_free();

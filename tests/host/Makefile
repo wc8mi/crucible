@@ -2536,15 +2536,26 @@ run-journalSweep11Test: journalSweep11Test
 	$(call summary,journalSweep11Test)
 .PHONY: $(addprefix run-,$(JOURNAL_SWEEPS))
 
-# Each flash call of a start, a claim, a save, a replay and the settings failing once, alone and with a cut. The long
-# run (make storageFaultLong) tries each with 24 cuts
-TESTS   += storageFaultTest
+# Each flash call of a start, a claim, a save, a replay and the settings failing once, alone and with a cut, with the
+# smallest settings ring (2 sectors) and, for the parts that depend on its size, with 8. The long run (make -j
+# storageFaultLong) does every part with both and tries each fault with 24 cuts; each part is a target of its own
+TESTS   += storageFaultTest storageFault8Test
 FAULT_CC = $(CC) $(CFLAGS) -O2 -U__OPTIMIZE__ -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_AUDIO_AGC_ON_UPDATE=1 -DRFOUNDRY_GIT_ID=0x12abcdefu
 storageFaultTest: storageFaultTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(FAULT_CC) -o $@ storageFaultTest.c $(STORE)
-storageFaultLong: storageFaultTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
-	$(FAULT_CC) -DFAULT_CUTS=24u -o $@ storageFaultTest.c $(STORE)
-	./$@
+storageFault8Test: storageFaultTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(FAULT_CC) -DRING_SECTORS=8u -o $@ storageFaultTest.c $(STORE)
+storageFaultLong%Test: storageFaultTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(FAULT_CC) -DFAULT_CUTS=24u -DRING_SECTORS=$*u -o $@ storageFaultTest.c $(STORE)
+FAULT_LONG := $(foreach r,2 8,$(foreach p,start save settings aes1 aes2 aes3 sectors,storageFaultLong-$(r)-$(p)))
+storageFaultLong: $(FAULT_LONG)
+$(FAULT_LONG): storageFaultLong2Test storageFaultLong8Test
+	./storageFaultLong$(word 2,$(subst -, ,$@))Test $(word 3,$(subst -, ,$@)) > $@.out; status=$$?; cat $@.out; exit $$status
+.PHONY: storageFaultLong $(FAULT_LONG)
+run: run-storageFault8Test
+run-storageFault8Test: storageFault8Test
+	./storageFault8Test save settings sectors > storageFault8Test.out; status=$$?; cat storageFault8Test.out; exit $$status
+.PHONY: run-storageFault8Test
 
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
