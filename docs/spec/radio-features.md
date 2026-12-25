@@ -560,6 +560,8 @@ only below its level 1 threshold. At a site noisier than that, use On-Manual.
 The noise squelch shortens the tail itself. It closes after `RADIO_SQL_CLOSE_POLLS` (2) polls over the close line
 (open threshold + `RADIO_SQL_HYST_DB`), 50 ms, but after one poll when the noise is `RADIO_SQL_FAST_CLOSE_DB` (12 dB)
 or more over it: a carrier that goes takes the noise far over the line at once, while a fade crosses it by a little.
+A board sets `hal_radio_t.fm_squelch_no_fast_close` where its noise reading spikes on a signal that is still there:
+ordinary FM then takes two polls for every close. AM, broadcast FM and the digital modes are unchanged.
 A voice peak doesn't close the squelch. On a 12.5 kHz channel, speech above about 2 kHz (fricatives such as S, SH
 and T) raises some receivers' noise reading over the close line for 100-300 ms, past the fast close line from a sender
 that deviates wide, while the carrier stays as strong as it was. On a 12.5 kHz channel, noise over the line with the

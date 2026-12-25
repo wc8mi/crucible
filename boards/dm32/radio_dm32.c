@@ -1431,6 +1431,7 @@ const hal_radio_t dm32_radio = {
 #ifdef BOARD_VOLUME_HEADER
 	.volume = volume,
 	.volume_pcm = true,	// the line out gain scales DMR voice and beeps
+	.fm_squelch_no_fast_close = true,	// one FD6818 noise spike must not cut received FM voice
 #endif
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
