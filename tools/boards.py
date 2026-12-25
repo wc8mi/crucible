@@ -428,6 +428,21 @@ def make_vars(root, board, names, args=()):
     return out
 
 
+def make_vars_all(root, queries):
+    """make_vars for each (board, names, args) of queries, several at once ($JOBS, at most 4: each is a whole make):
+    the list of results in the queries' order, a query that failed as its RegistryError."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(q):
+        try:
+            return make_vars(root, *q)
+        except RegistryError as e:
+            return e
+    jobs = os.environ.get("JOBS", "")
+    with ThreadPoolExecutor(max(1, min(4, int(jobs) if jobs.isdigit() else os.cpu_count() or 1))) as pool:
+        return list(pool.map(one, queries))
+
+
 def ld_expr(text, names=None):
     """The value of a linker script constant expression: numbers (hex, decimal, K and M suffixes), + - * / ( ), and the
     symbols in names (the --defsym values and the script's own constants)."""
@@ -1283,16 +1298,22 @@ def load(root=ROOT, only=None):
     for bid in only or ():
         if bid not in dirs:
             raise RegistryError("unknown board %r (known: %s)" % (bid, ", ".join(dirs)))
+    boards = {}
     for bid in (only or dirs):
-        bdir = os.path.join(root, "boards", bid)
-        path = os.path.join(bdir, "board.toml")
+        path = os.path.join(root, "boards", bid, "board.toml")
         if not os.path.isfile(path):
             raise RegistryError("boards/%s has a board.mk but no board.toml (docs/dev/adding-a-radio.md)" % bid)
         data = _read_toml(path)
         validate(data, BOARD_SCHEMA, "boards/%s/board.toml" % bid)
         if data["id"] != bid:
             raise RegistryError("boards/%s/board.toml: id %r must be the directory name" % (bid, data["id"]))
-        mk = make_vars(root, bid, MAKE_VARS + tuple(o["name"] + "_VALUES" for o in data.get("build_options", [])))
+        boards[bid] = data
+    makes = make_vars_all(root, [(bid, MAKE_VARS + tuple(o["name"] + "_VALUES" for o in data.get("build_options", [])), ())
+                                 for bid, data in boards.items()])
+    for (bid, data), mk in zip(boards.items(), makes):
+        if isinstance(mk, RegistryError):
+            raise mk
+        bdir = os.path.join(root, "boards", bid)
         plat = platforms.get(mk.get("PLATFORM", ""))
         if plat is None:
             raise RegistryError("boards/%s: PLATFORM %r has no platform/<p>/platform.toml" % (bid, mk.get("PLATFORM")))
@@ -1593,6 +1614,11 @@ def check(root=ROOT):
     stub_ids, orders, tocalls = {}, {}, {}
     classes = gallery_classes(root)
     geoms = gallery_geoms(root) or {}
+    # each board's switches that are left off or tell its hardware, as its default build resolves them
+    switch_names = {bid: sorted(set(b.unsupported) | set(b.not_written) | set(b.default_off) | set(hw))
+                    for bid, b in boards.items()}
+    resolved = dict(zip(switch_names, make_vars_all(root, [(bid, ["CONFIG_" + s for s in ns] + ["MAXIMAL_SKIP"], ())
+                                                           for bid, ns in switch_names.items()])))
     for bid, b in boards.items():
         d = b.data
         where = "boards/%s/board.toml" % bid
@@ -1606,16 +1632,14 @@ def check(root=ROOT):
         problems += not_written_problems(bid, b)
         # not written yet counts as left off on purpose, as unsupported does
         listed = {**b.unsupported, **b.not_written}
-        names = sorted(set(listed) | set(b.default_off) | set(hw))
-        if names:
-            try:
-                mv = make_vars(root, bid, ["CONFIG_" + s for s in names] + ["MAXIMAL_SKIP"])
+        if switch_names[bid]:
+            mv = resolved[bid]
+            if isinstance(mv, RegistryError):
+                problems.append(str(mv))
+            else:
                 # written but too big for the radio beside its other features (MAXIMAL_SKIP) is left off on purpose too
                 no_room = mv.pop("MAXIMAL_SKIP", "").split()
                 built = {k[len("CONFIG_"):]: v for k, v in mv.items()}
-            except RegistryError as e:
-                problems.append(str(e))
-            else:
                 problems += listed_off_problems(bid, listed, built)
                 if b.default_off:
                     problems += default_off_problems(bid, b, built)
@@ -1849,21 +1873,21 @@ def check(root=ROOT):
     if not problems:
         # the build view's names are the Makefile's: every build in full, the first one also in the first variant
         bv = build_view(boards, root)
+        builds = []
         for bid, e in bv["boards"].items():
             for i, bl in enumerate(e["builds"]):
                 for var in ["full"] + bv["variants"][1:2] * (i == 0):
                     vs = "" if var == "full" else "-" + var
                     args = bl["make"][1:] + ([] if var == "full" else ["VARIANT=" + var])
-                    try:
-                        mk = make_vars(root, bid, ["BUILD", "TARGET"], args)
-                    except RegistryError as err:
-                        problems.append(str(err))
-                        continue
-                    want = (bl["build_dir"].replace("{variant}", vs),
-                            bl["image"].replace("{variant}", vs).replace("_install.bin", ".bin"))
-                    if (mk.get("BUILD"), mk.get("TARGET", "") + ".bin") != want:
-                        problems.append("%s %s: make names the build %s, %s.bin; the build view says %s, %s"
-                                        % (bid, " ".join(args), mk.get("BUILD"), mk.get("TARGET"), *want))
+                    builds.append((bid, args, (bl["build_dir"].replace("{variant}", vs),
+                                               bl["image"].replace("{variant}", vs).replace("_install.bin", ".bin"))))
+        makes = make_vars_all(root, [(bid, ["BUILD", "TARGET"], args) for bid, args, _ in builds])
+        for (bid, args, want), mk in zip(builds, makes):
+            if isinstance(mk, RegistryError):
+                problems.append(str(mk))
+            elif (mk.get("BUILD"), mk.get("TARGET", "") + ".bin") != want:
+                problems.append("%s %s: make names the build %s, %s.bin; the build view says %s, %s"
+                                % (bid, " ".join(args), mk.get("BUILD"), mk.get("TARGET"), *want))
     # check 6: one pin per toolchain, and no copy of it elsewhere that differs
     problems += pin_problems(root, load_platforms(root))
     # check 5: the radio survey's Port cells (a fixture tree without the survey has none to check)
