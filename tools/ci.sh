@@ -444,6 +444,12 @@ for f in sys.argv[1:]:
 		head -20 "$OUT/glossary.log"
 		bad "glossary (see $OUT/glossary.log)"
 	fi
+	if python3 tools/fontpack.py --check > "$OUT/fontpack.log" 2>&1; then
+		ok "packed fonts: $(tail -1 "$OUT/fontpack.log" | sed 's/^fontpack: //')"
+	else
+		head -20 "$OUT/fontpack.log"
+		bad "packed fonts (see $OUT/fontpack.log)"
+	fi
 	# translations (docs/dev/translating.md): the radio's catalogs in step with the source, every translation drawable,
 	# none missing or fuzzy, on the radio or the site
 	if python3 tools/i18n.py --check > "$OUT/i18n.log" 2>&1 && python3 tools/i18n_test.py >> "$OUT/i18n.log" 2>&1 &&

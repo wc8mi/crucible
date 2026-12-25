@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Fixed-cell fonts: ASCII 0x20..0x7E plus a few extra glyphs reached through the byte codes below, and in a build
 // with a translation (CONFIG_LANG_ANY) or CONFIG_FONT_LATIN1 the Latin-1 letters 0xA0..0xFF, one byte each as in
 // ISO 8859-1 (a font without them, or a build without, shows the letter without its accent). Glyphs are 1 bit a
@@ -82,6 +83,14 @@ extern const font_t font_9x18;
 // Rows of a glyph from row *top of the cell, *rows of them (0 for a space), or NULL for a byte the font can't draw
 // (shown as a box) or a missing extra
 const uint8_t *font_glyph(const font_t *f, uint8_t c, int *top, int *rows);
+// BOARD_FONT_PACKED (docs/build-config.md): unpack the glyphs into RAM. gfx_init calls it, before anything can draw;
+// further calls do nothing. A damaged block leaves the small font's shapes in place, so text stays readable
+#ifndef FONT_PACKED
+#define FONT_PACKED	0
+#endif
+#if FONT_PACKED
+void fonts_unpack(void);
+#endif
 // A Latin-1 byte (0xA0..0xFF) as plain ASCII, the letter without its accent ("\xF3" is 'o'); any other byte as it is
 char font_fold(char c);
 
