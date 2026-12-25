@@ -15724,7 +15724,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !parked(&sm->view.ch);
 	bool holds = listening || sql.holds;
 	uint8_t need = close_need(sm, &st, sq);		// for the close below
-	bool fast = sql.fast && need == RADIO_SQL_CLOSE_POLLS;
+	// Not on one poll where the chip's noise reading spikes on a signal that is still there (hal_radio_t)
+	bool fast = sql.fast && need == RADIO_SQL_CLOSE_POLLS &&
+		    !(board.radio->fm_squelch_no_fast_close && sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am &&
+		      !sm->view.bcast);
 #if CONFIG_SQL_TONE_HOLD
 	// The Experimental squelch: the tone holds; its close reasons replace the noise's (radio_sm.h RADIO_TSQ_*)
 	radio_tsq_view_t *tsq = &sm->view.tsq;

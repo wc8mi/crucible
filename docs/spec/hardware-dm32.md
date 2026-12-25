@@ -780,6 +780,11 @@ FM TX because 0x51 b15 also enables its transmitter. Entering DMR turns the sub-
 on set-up B puts 0x2E / 0x2F back to the no-tone pair: an FM channel's receive tone left in 0x51 (0x9045) put the tone
 on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and counted (gotchas 3.19).
 
+**No fast close.** This radio file sets `hal_radio_t.fm_squelch_no_fast_close`: ordinary FM closes after two polls over
+the close line, never on one ([radio-features.md](radio-features.md) 3.5), so a single noise spike does not mute
+voice. A lost carrier closes 25 ms later than with the fast close. From lyra XE1POC's fork (CREDITS.md); untested on a
+Crucible radio.
+
 **FM squelch value.** `BOARD_FD6818_FM_SQL_RSSI` (default 1 in `boards/dm32/radio_dm32.c`) makes `status()` report
 the shared driver's `fd6818_fm_sql_noise` ([rf-fd6818.md](rf-fd6818.md#fm-squelch-value)) in FM receive, and
 `rx_tune` resets its two-poll mean at every FM tune; the band floors stay. A board that builds this radio file gets

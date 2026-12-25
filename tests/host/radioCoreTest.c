@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 David Behnke
+// Copyright (c) 2026 lyra XE1POC (changes)
 // The radio core's state machine (core/radio/radio_sm.c) against a fake board and a fake codeplug
 #include "input/input.h"
 #include "input/keyassign.h"
@@ -11924,6 +11925,50 @@ static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
 // A channel's own FM squelch (codeplug byte 0x37, from lyra XE1POC's channel-squelch patch, CREDITS.md): it wins over
 // the radio default; always open is level 0; a temporary change counts against it and clears back to it; 1-21 is the
 // radio's 1-9 as (n+1)/2. A digital channel and the VFO keep the radio default
+// One high-noise poll must not mute FM voice on a board that turns the fast close off; a real loss still closes after
+// two polls, and the next signal opens again (from lyra XE1POC's fork, CREDITS.md)
+static void test_fm_squelch_noise_spike(void)
+{
+	static const uint32_t frequencies[] = { 146520000u, 446000000u };
+	fake_radio.fm_squelch_no_fast_close = true;
+	for (unsigned band = 0; band < sizeof(frequencies) / sizeof(frequencies[0]); band++) {
+		for (uint8_t level = 1; level <= RADIO_SQUELCH_MAX; level++) {
+			setup_codeplug();
+			chans[1].rx_hz = chans[1].tx_hz = frequencies[band];
+			start();
+			req(RREQ_SQUELCH, level - sm.view.squelch);
+			uint8_t open_below = radio_squelch_open_below(level);
+			rx_signal(UINT8_MAX, true);
+			poll_for(2 * RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_IDLE && !hw.audio);
+			rx_signal((uint8_t)(open_below - 10), true);
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX && hw.audio);
+
+			// a spike, then a signal inside the hysteresis: it would not reopen a closed squelch
+			rx_signal(UINT8_MAX, true);
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX && hw.audio);
+			rx_signal((uint8_t)(open_below + RADIO_SQL_HYST_DB - 1), true);
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX && hw.audio && sm.close_count == 0);
+
+			// the carrier goes: closed on the second poll
+			rx_signal(UINT8_MAX, true);
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX && hw.audio);
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_IDLE && !hw.audio);
+
+			rx_signal((uint8_t)(open_below - 10), true);
+			poll_for(RADIO_POLL_MS);
+			CHECK(sm.view.state == RS_RX && hw.audio);
+		}
+	}
+	fake_radio.fm_squelch_no_fast_close = false;
+	setup_codeplug();
+}
+
 static void test_channel_squelch(void)
 {
 	// 0, as every codeplug before the byte was read: the radio default, as today, on load, restart and a new default
@@ -22957,6 +23002,7 @@ int main(void)
 	test_vfo_step_auto();
 	test_squelch();
 	test_channel_squelch();
+	test_fm_squelch_noise_spike();
 	test_squelch_step();
 	test_squelch_voice_peak();
 	test_squelch_fm_sql_credit();
