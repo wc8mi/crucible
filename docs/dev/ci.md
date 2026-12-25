@@ -244,6 +244,14 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 | `licenses` | `tools/license_grep.sh` and `reuse lint` |
 | `similarity` | `tools/similarity_scan.py`, only with `RFOUNDRY_SIMILARITY_REFS` set |
 
+The registry and python steps are made of parts that don't depend on each other. ci.sh runs them at the same time, at
+most `JOBS` at once (`JOBS=1` runs them one after another), and prints their reports in a fixed order once all of them
+ended. A part that stops early, is killed or leaves no result fails by name. Each part's output is in
+`<out>/part-<name>.txt` and the seconds each took are in `<out>/part-times.txt`. An interrupted run stops its own
+parts. To add a check, put it in the `py_*` function it belongs to, or write a new one and add it to the lists that
+launch and show them; a part shown but never launched fails. Parts must not write the same files: the two that build
+in `tests/host` are one part. `tools/ci-runner/parts-test.sh` tests the mechanism.
+
 Every step but `host` and `bench` needs Python 3.11 or later for the registry's TOML. `tools/rfoundry_python.sh` finds it:
 `$RFOUNDRY_PYTHON`, else the newest `python3.N` on `PATH`. A board whose compiler is missing is skipped with the command
 that installs it (its platform's `toolchain.build`). `--quick` builds each board's default and maximal configurations,
