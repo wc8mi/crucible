@@ -5100,8 +5100,8 @@ static void test_last_heard_focus_watch(void)
 #endif
 
 #if CONFIG_QUICK_WATCH && CONFIG_SCAN
-// Quick Watch: the list and OK leave PTT with the marked slot until the jump, which ends the watch. On the page itself
-// PTT is held (ADR 015 A6): nothing goes out, and nothing is said about a target
+// Quick Watch: the list leaves PTT with the marked slot until the jump, which ends the watch. While the PTT gate of a
+// picker is on (ADR 015 A6) nothing goes out, and nothing is said about a target
 static void test_last_heard_quickwatch(void)
 {
 	lh_start();

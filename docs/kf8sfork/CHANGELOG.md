@@ -11,14 +11,14 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
-- **Last heard: one list for the whole radio, and PTT answers the call you highlight.** The last 20 calls the radio decoded, whatever channel, zone
+- **Last heard: one list for the whole radio, and OK goes to the call.** The last 20 calls the radio decoded, whatever channel, zone
   or mode they came on, one entry for each caller and talkgroup. The list has its own page (at the end of the main
   menu, on a key set to **Last heard**, or on **Hold Up/Down**), and Home, the scan and Quick Watch show its newest
-  entries. Changing the channel or zone never clears it. Highlight a call of the
-  channel you are on and press PTT to talk to its talkgroup, with the codes heard. OK goes to the channel of a call from
-  elsewhere, and PTT then answers it there; the temporary target ends with Back on Home or a channel change. **Reply
-  privately** calls the caller (DMR, P25, NXDN, M17). The bottom line shows whom PTT calls, with the timeslot and code it sends, or why it does not transmit. PTT never
-  answers a call that the screen does not show: in the call's menu, press Back first. PTT pressed right after another key now waits up to half a second for that key's
+  entries. Changing the channel or zone never clears it. Highlight a call and press OK to go to
+  its channel. PTT then calls the talkgroup heard, with the codes heard, as Home shows; this temporary target ends with
+  Back on Home or a channel change. **Reply privately** calls the caller (DMR, P25, NXDN, M17). Opening the list or
+  highlighting a call changes nothing about PTT. If the target has changed and the screen has not shown it yet, PTT does
+  not transmit. PTT pressed right after another key now waits up to half a second for that key's
   action. While PTT is held or the radio transmits, OK and **Reply privately** do nothing but say why. The DM-1701 and
   MD-UV380 images leave out the Crash log screen, the Battery graph and the debug
   link's task stacks view, so that the list fits. Not on the AnyTone radios. Host-tested; untested on a radio

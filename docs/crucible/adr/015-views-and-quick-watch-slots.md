@@ -509,18 +509,17 @@ Last heard rules of A5 and the "Last heard page" row of A6.
    caller and talkgroup, never filtered or cleared by a channel, zone or view change. What counts as a call is still D7.
 2. **One page.** Down past the last slot opens the same Last heard page on every display size. Back returns to the
    slots. Up from the top no longer does.
-3. **Opening changes nothing.** The page opens with nothing highlighted, and PTT works as on the view it was opened from.
-   The first Up or Down highlights an entry.
-4. **PTT on a highlighted entry never transmits on a channel the operator is not on.** PTT on a group
-   call or FM entry of the channel PTT talks on, the marked slot in Quick Watch, answers that call. PTT on an entry of
-   another channel is refused, with the reason on the screen; it never jumps. OK leaves Quick Watch and tunes the entry's
-   channel without keying, and PTT then talks to the call's talkgroup. A private call is answered with **Reply
-   privately** in the entry's menu. A6's "Does not key" becomes these rules.
-5. **Keys before PTT come first.** PTT waits up to 500 ms for keys already pressed, so it acts on the highlight the
+3. **Opening and highlighting change nothing.** The page opens with nothing highlighted, and PTT works as on the view it
+   was opened from. The first Up or Down highlights an entry, and PTT still works the same (Dave, 2026-12-25. Before,
+   PTT answered a highlighted call of the channel, or was refused).
+4. **OK, then PTT.** OK leaves Quick Watch and tunes the entry's channel without keying, and PTT then talks to the
+   call's talkgroup, which Home names. **Reply privately** in the entry's menu does the same with the caller. While the
+   page is open in Quick Watch, PTT talks on the marked slot. A6's "Does not key" becomes these rules.
+5. **Keys before PTT come first.** PTT waits up to 500 ms for keys already pressed, so it acts on what the
    operator chose. After that it is refused.
 6. **Talk here** (A5 and the Last heard page row of A6) is withdrawn from 0.16 on every radio, and comes back in a later
    release (Dave, 2026-12-24). It armed PTT with less than the call had, or for a channel that the page did not name. To
-   answer a call of another channel, OK leaves Quick Watch and tunes it. PTT on a highlighted call and Pin to a slot stay.
+   answer a call of another channel, OK leaves Quick Watch and tunes it. Pin to a slot stays.
 7. **Slots.** The slots, the marker and Auto work as before. PTT is refused when the marked slot can't be tuned; it never
    talks on the channel the receiver happens to be on. A call that moves the marker does not change the slot's
    talkgroup.

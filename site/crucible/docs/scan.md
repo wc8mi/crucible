@@ -31,7 +31,7 @@ talkgroup when the radio knows them.
 - Push **Back** to stop the scan.
 
 On a radio with the **Last heard** list, the scan shows that list instead. The list can then have calls from other zones.
-If you push **OK** on a call from a different zone, you hear an error tone and the scan continues.
+To go to the channel of a call, select the call and push **OK**. The channel can be in a different zone.
 
 ## Last heard
 <!-- requires: LAST_HEARD -->
@@ -49,10 +49,10 @@ talkgroup and the channel codes. **ENC** shows that the call is encrypted. Each 
 - Push **Up** or **Down** to select a call. The title then shows the zone of the call.
 - Push **Back** to close the list.
 
-Before you select a call, **PTT** operates as usual. When a call is selected, the bottom line shows the talkgroup that
-**PTT** calls. If the line shows a reason, **PTT** does not transmit. After 30 s without a key, the selection ends.
+**PTT** operates as usual while the list is open. The selection of a call does not change the channel or the talkgroup that
+**PTT** calls.
 
-To answer a call from a different channel:
+To answer a call:
 
 1. Push **Up** or **Down** to select the call.
 2. Push **OK**. The radio goes to the channel of the call.
@@ -65,15 +65,15 @@ channel also removes them.
 To call only the caller, push **#** and select **Reply privately**. On a radio without **#**, hold **OK**. Then push **PTT**.
 This is possible for DMR, P25, NXDN and M17 calls.
 
-| Bottom line | Cause |
+If the radio cannot do the action, it shows a message:
+
+| Message | Cause |
 |---|---|
-| **Press OK to tune** | The call came on a different channel. |
-| **Use Reply privately** | The call was for one radio. |
-| **All call: no reply** | The call was for all radios. |
-| **No target to reply to** | The call has no talkgroup to answer. |
+| **All call: no reply** | The caller has the ID for all radios. |
+| **No target to reply to** | You cannot call this caller, or the channel is trunked. |
 | **Code differs** | The radio cannot find the correct code to send. |
 | **Code not heard** | The radio did not receive the color code or the timeslot. |
-| **Channel changed** | The channel is not the same as at the time of the call. |
+| **Channel changed** | The channel is not the same as before. Examine Home, then push **PTT** again. |
 
 If you push **PTT** immediately after a different key, the radio can show **Press PTT again**. Release **PTT**, then push it
 again.

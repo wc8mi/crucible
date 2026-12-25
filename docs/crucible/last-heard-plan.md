@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). Talk here is left out of 0.16 and comes back later ([after the second review](#stage-2-after-its-second-review)). |
+| Status | Accepted by independent review on 2026-12-23. Stage 1 and Stage 2 are built; their measured sizes and the points that differ from this plan are in [section 10](#stage-1-measured). Talk here is left out of 0.16 and comes back later ([after the second review](#stage-2-after-its-second-review)). **On 2026-12-25 Dave decided that a highlight changes nothing about PTT.** That replaces parts of sections 3 and 6 to 8: [the behavior now](#stage-2-a-highlight-changes-nothing-about-ptt) |
 | Date | 2026-12-23 |
 | Baseline | `releases/0.16` at `f0346ba1a` |
 | Decides | One Last heard list for the whole radio, where PTT goes from it, the screens, the stages and their tests |
@@ -130,6 +130,12 @@ This is with the switch on. With it off, all of these stay as they are today (se
 DMR Tier III, P25 trunking and D-STAR are off in Crucible and are not part of this plan.
 
 ## 3. Opening, highlighting and PTT
+
+**Replaced in part on 2026-12-25.** A highlight no longer has anything to do with PTT, so H3, H5, H8 to H10, H12 and
+H14 are withdrawn, and so is every refusal of PTT because of a highlighted row. H1, H4, H6, H7 and H13 stay. H2 and H11
+stay in one respect: only OK or Reply privately changes whom PTT calls. The rules below are the plan as it was built
+first. [The behavior now](#stage-2-a-highlight-changes-nothing-about-ptt) is in section 10. Where sections 6 to 8 give
+a highlight or a slot a target, a deadline or a line that starts with `PTT: `, the same applies.
 
 | No. | Rule | From |
 |---|---|---|
@@ -845,7 +851,8 @@ covers the highlighted entry:
 | A WIRES-X request while locked | Refused; the temporary target stays |
 | A codeplug change that is still waiting at the PTT press, and that changes the entry's channel or ends a jump's target | The press is refused with "Channel changed". Before, the channel was read after the target was checked |
 
-**What ends the highlight (Dave, 2026-12-25).** The rule is turned around. In plain words:
+**What ends the temporary target (Dave, 2026-12-25).** The rule is turned around. What it said about the highlight was
+replaced later the same day (the next section). In plain words:
 
 - The highlighted entry, or the target after OK, ends when the operator chooses another channel, talkgroup or contact,
   or something that takes over the channel, such as a scan. Nothing the radio does by itself ends it, apart from the 30
@@ -871,6 +878,36 @@ test-release time:
 | DM-1701 maximal | Crash log screen, task stacks view, mic test | It had 168 bytes free without #612, so it may not fit. Leaving its battery graph out is not decided |
 | DM-1701 debug extras | Last heard; the DMR IP one also the crash log screen | Do they fit? The DMR IP one was over by 44 bytes with that screen in |
 | MD-UV380 default, 10 W, maximal | Crash log screen, task stacks view, battery graph | Do they fit? They had 1,196 to 1,240 bytes free without #612 |
+
+### Stage 2: a highlight changes nothing about PTT
+
+Dave, 2026-12-25: highlighting a row changes nothing about PTT. OK jumps to that channel or talkgroup, and then PTT
+works as usual. The expected behavior:
+
+| No. | The operator | PTT |
+|---|---|---|
+| B1 | Opens the list, moves the highlight, waits, opens the entry's menu, or leaves the list | As without the list: the channel and the target of the view the list was opened from |
+| B2 | Presses OK on an entry that has a target | Calls that target on that channel, with the code and timeslot heard, once Home names them. No time limit |
+| B3 | Presses OK on an entry without one (a private or all call, a code that is not known) | Calls the channel's own target, which Home names |
+| B4 | Presses PTT before the screen has drawn a target that was set or has ended | Refused with "Channel changed". The next press, after the frame, calls what the screen names |
+| B5 | Focuses a DMR contact or talkgroup and presses PTT | Calls that one, if PTT talks on a DMR channel. After its reply window the target of OK is back |
+| B6 | Presses OK while PTT is held, the radio transmits, or the end of a timed-out call is still on air | OK is refused, and nothing changes |
+
+Three failures of the design before, each with a host test for the failure and for the next valid action:
+
+| Failure | Why it can't happen now | Test (`radioFeaturesTest.c`, `uiFlowTest.c`) |
+|---|---|---|
+| PTT on a focused DMR contact could transmit on the channel's talkgroup. The target of the highlight ended in that press, and the one-time target was compared with the view's old target | The target is asked from the DMR stack at the press (`dmr_call_tx_target()`), not from the view | `test_last_heard_focus_ended`: the press calls the contact, and so does the next one; then the channel's own target is back |
+| Under dual watch, Quick Watch or a scan, the mode of the channel being received decided whether a focused contact counts, not the mode of the talk channel | `target_shown()` runs after `talk_here()` has loaded the talk channel | `test_last_heard_focus_watch`: both directions under each of the three |
+| After the operator left the list during a transmission, the next PTT was refused with "Row timed out" | There is no time limit, no row in the radio core and no such refusal | The flows `LH Back while transmitting, and the next press transmits` and `LH Contacts opened while transmitting, Back after the call, and PTT` |
+
+Deleted: the highlight's request and record in the radio core, its 30 seconds and the one-second refusal after it, the
+check of the drawn line, the report of the dark display, the `PTT: ` line with its texts, and the four refusals that only
+a highlight had (`HERE`, `TUNE`, `PRIVATE`, `TIMEOUT`). One check is left for whom PTT calls: the screen reports the
+channel and the temporary target it drew, and the radio core compares both right before it keys
+([radio features 2.2b and 2.2d](../spec/radio-features.md)).
+
+No firmware was built, so the sizes to settle are those of the table above.
 
 ## 11. Stages
 
@@ -935,11 +972,12 @@ or missing slot.
 
 1. Receive calls on two talkgroups of one channel, and one call on another channel. Open Last heard and press PTT
    without touching Up or Down. The call goes to the channel's own talkgroup.
-2. Highlight the entry with the other talkgroup on this channel and press PTT. The call goes to that talkgroup.
-3. Press Down and PTT as fast as you can, several times. The call always goes to the row shown, or is refused.
-4. Wait 30 seconds. The highlight goes away, and PTT uses the channel's own talkgroup.
-5. Highlight the entry from the other channel and press PTT. The radio does not transmit and says to press OK.
-6. Press OK, then PTT. The call goes to the heard talkgroup on that channel.
+2. Highlight the entry with the other talkgroup on this channel and press PTT. The call still goes to the channel's own
+   talkgroup.
+3. Press OK on that entry. Home shows its talkgroup. Press PTT: the call goes there.
+4. Press OK on the entry from the other channel, then PTT. The call goes to the heard talkgroup on that channel.
+5. Press OK and PTT as fast as you can, several times. The call always goes to what Home shows, or is refused.
+6. Leave the list while you transmit, then press PTT again. The radio transmits.
 7. Change channel and come back. The stored talkgroup is there.
 
 ## 12. RadioFoundry and work in progress
