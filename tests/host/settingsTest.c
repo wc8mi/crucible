@@ -654,13 +654,15 @@ static void test_journal_reads_right_once(void)
 	storage_stats_t st;
 
 	for (unsigned why = 0; why < 2; why++) {
-		journal_setup();
-		storage_job_poll();
-		sim_flash_draw(SIM_READ_NEW, 1);
-		sim_flash_fault(SIM_WEAK, 6);		// after the retirement, J1, J0 and the erase of SEC_A: its program
-		CHECK(!storage_sector_write(SEC_A, img_n) && sim_flash_faulted());
-		sim_flash_power_on();
-		sim_flash_fault(SIM_NO_FAULT, 0);
+		for (uint32_t i = 0; i < 100 && (i == 0 || !holds(SEC_A, img_n)); i++) {	// up to the last write of SEC_A
+			journal_setup();
+			storage_job_poll();
+			sim_flash_draw(SIM_READ_NEW, 1);
+			sim_flash_fault(SIM_WEAK, i);
+			CHECK(!storage_sector_write(SEC_A, img_n) && sim_flash_faulted());
+			sim_flash_power_on();
+			sim_flash_fault(SIM_NO_FAULT, 0);
+		}
 		CHECK(holds(SEC_A, img_n));
 		if (why == 0) {
 			sim_flash_bad_read(J1, 16);

@@ -106,6 +106,13 @@ static bool overlaps(uint32_t a, uint32_t alen, uint32_t b, uint32_t blen)
 	return alen != 0 && blen != 0 && a < b + blen && b < a + alen;
 }
 
+// Whether len bytes at addr are in the flash and clear of the journal
+static bool range_ok(const hal_flash_map_t *m, uint32_t addr, uint32_t len)
+{
+	return addr + len > addr && addr + len <= board.flash->size &&
+	       !overlaps(addr, len, m->journal_addr, 2u * STORAGE_SECTOR);
+}
+
 // The area whose address is word w of the flash map (its size follows): its size when it is on the flash, starts at a
 // sector and is clear of every other area, else 0
 #define AREA(field)	(offsetof(hal_flash_map_t, field) / 4u)
@@ -114,13 +121,12 @@ static uint32_t area_size(unsigned w)
 	const hal_flash_map_t *m = storage_map();
 	const uint32_t *words = (const uint32_t *)m;
 
-	if (m == NULL || words[w] % STORAGE_SECTOR != 0 || words[w] > board.flash->size ||
-	    words[w + 1u] > board.flash->size - words[w]) {
+	if (m == NULL || words[w] % STORAGE_SECTOR != 0 || !range_ok(m, words[w], words[w + 1u])) {
 		return 0;
 	}
 	uint32_t a = words[w], n = words[w + 1u];
-	bool clear = !overlaps(a, n, m->settings_addr, m->settings_size) && !overlaps(a, n, m->journal_addr, 2u * STORAGE_SECTOR) &&
-		     !overlaps(a, n, m->openfw_eeprom, 0x10000u) && !overlaps(a, n, m->openfw_flash, m->openfw_end - m->openfw_flash);
+	bool clear = !overlaps(a, n, m->settings_addr, m->settings_size) && !overlaps(a, n, m->openfw_eeprom, 0x10000u) &&
+		     !overlaps(a, n, m->openfw_flash, m->openfw_end - m->openfw_flash);
 	// The calibration, native, staging, satellite, voice and theme areas: address and size pairs
 	for (unsigned i = AREA(calibration_addr); i <= AREA(theme_addr); i += 2u) {
 		clear = clear && (i == w || !overlaps(a, n, words[i], words[i + 1u]));
@@ -270,13 +276,6 @@ static bool merged(bool stage, bool write)
 	return true;
 }
 
-// Whether the journal may write len bytes at addr: in the flash and clear of the journal itself
-static bool range_ok(const hal_flash_map_t *m, uint32_t addr, uint32_t len)
-{
-	return addr + len > addr && addr + len <= board.flash->size &&
-	       !overlaps(addr, len, m->journal_addr, 2u * STORAGE_SECTOR);
-}
-
 // The entry in J0 (head): the bytes of J0 its header and data use, 0 if it isn't one or is torn, J_UNREADABLE
 static uint32_t entry_len(void)
 {
@@ -333,11 +332,12 @@ static replay_t finish(void)
 
 	for (sector = head[1] & ~(STORAGE_SECTOR - 1u); sector < head[1] + span();
 	     sector += STORAGE_SECTOR, half++, mark += 2u) {
+		source = j1_addr();
 		if (!patch()) {
 			// The header's CRC covers the target and J1's CRC. J1 may read as something else: firmware that didn't
 			// retire its entries reused it before J0, whose cut erase then brought a finished entry back. Its
 			// sector is right still, and programmed again from itself
-			for (source = j1_addr();; source = sector) {
+			for (;; source = sector) {
 				crc = 0;
 				bool ok = scan(source, NULL, STORAGE_SECTOR, &crc);
 				if (ok && crc == head[2]) {
@@ -353,7 +353,6 @@ static replay_t finish(void)
 			bool staged = HEAD_BYTE(P_MARK + 2u * half) == 0;
 			uint32_t at = j0_addr() + P_DATA + span() + 4u * half;
 
-			source = j1_addr();
 			if (!rd(at, &bind, 4) || !bound_crc(half, &crc)) {
 				return REPLAY_BLOCKED;
 			}
@@ -452,9 +451,9 @@ static bool journal_ready(uint32_t addr, const uint8_t *p, uint32_t len)
 {
 	replay_t r = stats.pending ? replay() : REPLAY_IDLE;
 	if (r == REPLAY_DONE) {
-		uint32_t off = head[1] % STORAGE_SECTOR;
-		return !overlaps(head[1] - off, (off + span() + STORAGE_SECTOR - 1u) & ~(STORAGE_SECTOR - 1u), addr, len) ||
-		       same(addr, p, len);
+		// finish() left sector at the end of the last one
+		uint32_t first = head[1] & ~(STORAGE_SECTOR - 1u);
+		return !overlaps(first, sector - first, addr, len) || same(addr, p, len);
 	}
 	// J1 isn't reused before J0 surely holds no entry: one that reads as retired or torn now may read as whole later.
 	// Without the magic (blank, or a header cut in it) J0 is erased instead: a retirement alone would look foreign
@@ -684,12 +683,12 @@ static void header(uint32_t magic, uint32_t addr, uint32_t word, const uint8_t *
 	head[3] = storage_crc32(storage_crc32(0, head, 12), data, len);
 }
 
-// The commit point: the entry of head, len bytes at b, into J0
+// The entry of head, len bytes at b, into J0 (the commit point), then finished and retired
 static bool commit(const uint8_t *b, uint32_t len)
 {
 	stats.pending = true;
 	sure = false;
-	return renew(j0_addr(), b, len);
+	return renew(j0_addr(), b, len) && finish() == REPLAY_DONE && journal_retire();
 }
 
 bool storage_sector_write(uint32_t addr, const uint8_t *data)
@@ -710,10 +709,7 @@ bool storage_sector_write(uint32_t addr, const uint8_t *data)
 		stats.sector_writes += ok;
 	} else {
 		header(J_MAGIC, addr, storage_crc32(0, data, STORAGE_SECTOR), NULL, 0);
-		ok = renew(j1_addr(), data, STORAGE_SECTOR) &&
-		     commit((const uint8_t *)head, P_DATA) && renew(addr, data, STORAGE_SECTOR);
-		stats.sector_writes += ok;
-		ok = ok && journal_retire();
+		ok = renew(j1_addr(), data, STORAGE_SECTOR) && commit((const uint8_t *)head, P_DATA);
 	}
 	storage_unlock();
 	return ok;
@@ -773,7 +769,7 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 			memcpy(b, head, P_DATA);
 			memcpy(b + P_DATA, p, len);
 			own_buffer = true;
-			ok = commit(b, P_DATA + len) && finish() == REPLAY_DONE && journal_retire();
+			ok = commit(b, P_DATA + len);
 			own_buffer = false;
 		}
 		len = 0;

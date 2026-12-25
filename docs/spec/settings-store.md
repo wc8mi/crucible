@@ -280,17 +280,23 @@ could have touched is right and that entry can't come back.
 
 1. An entry still pending in J0 is finished first ("An entry that can't be finished", below). The first save after
    each start also programs the retirement (step 6) again, because one that only reads as retired may have been cut.
+   A J0 without a journal magic (a new or claimed flash, a header cut in its first bytes) is erased instead.
 2. If the target already holds exactly `data`, nothing is done (`storage.sector_skips`).
 3. Erase J1, program the copy, read it back.
 4. Erase J0, program the header, read it back.
-5. Erase the target, program `data`, read it back.
+5. Erase the target, program it from J1, read it back.
 6. Retire the entry: program bytes 4 to 16 of J0 (address, CRCs, done byte) to 0, read them back.
 
 `storage_init()` at boot, before the settings and the codeplug are read: a J0 with a valid header and a pending
 done byte means a cut after step 4. The header's CRC covers the target address and J1's CRC, so it names both the
-sector and the copy. If J1 matches, steps 5 and 6 run again (`storage.replays`). If it doesn't but the target already
-matches the copy's CRC, only step 6 runs. A cut before the header is complete leaves the target untouched, because the
-header is the commit point. A cut during the replay is replayed again at the next boot.
+sector and the copy. If J1 matches, steps 5 and 6 run again (`storage.replays`). A cut before the header is complete
+leaves the target untouched, because the header is the commit point. A cut during the replay is replayed again at the
+next boot.
+
+If J1 reads as something else but the target matches the copy's CRC, the target is programmed again from itself, read
+back, and the entry is retired. Firmware that didn't retire its entries leaves this behind: J1 already holds the next
+save's copy, and the cut erase of J0 brought the finished entry back. A J1 that can't be read proves nothing: the entry
+stays pending.
 
 **Why an entry is retired.** An erase of J0 that a power cut stops half way may leave its bits in any state. A finished
 entry with only its done mark programmed could then read as pending again, with J1 already holding the next save's
@@ -303,9 +309,9 @@ entry whose sectors are already right, or a torn header.
 
 - Before it touches a sector, a replay programs the header and the marks again as it read them, and reads them back.
   If that fails, no sector is touched and the entry stays pending.
-- A target that already holds the copy is programmed again without an erase, before the entry is marked done or
-  retired. It isn't erased, because the done mark or the retirement may already have been tried, and could read as
-  set at a later start with the target half erased.
+- A target that already holds the copy is programmed again without an erase and read back, before the entry is marked
+  done or retired: that it reads right is never enough. It isn't erased, because the done mark or the retirement may
+  already have been tried, and could read as set at a later start with the target half erased.
 
 One case stays open. The power goes off during the erase of the target. At the next start, the sector happens to read
 exactly as the wanted content, so the replay programs it without an erase and retires the entry. Programming firms only
@@ -358,8 +364,8 @@ staged is dropped as above. One that is staged is copied only when J1 is exactly
 data gives now: the sector not erased yet, or already rewritten. Between those two nothing in the flash proves whose
 copy J1 is, so the entry is held (next).
 
-**An entry that can't be finished** (a sector that won't erase or program, a J1 that can't be read or doesn't match)
-is held:
+**An entry that can't be finished** (a sector that won't erase or program, a J1 that can't be read, or neither J1 nor
+the target holding the entry's content) is held:
 
 - J0 and J1 stay as they are, because the next save would erase them. Every `storage_sector_write`, `storage_write` and
   `storage_native_erase` fails and changes nothing, so the user sees "Couldn't write the codeplug: not saved". The
@@ -372,13 +378,25 @@ is held:
 - A codeplug index read while an entry was held may lack channels and zones. The first edit after it finishes the
   entry, reads the codeplug again and fails once.
 - A start whose repair ran and failed programs one byte of the count in J0 (offsets 21 to 23, 0x00 = counted). A power
-  cut during the repair, storage that isn't mounted, a J0 that can't be read and a retirement that can't be programmed
-  don't count. After such a start the entry stays pending, and the next save tries again before it touches J1.
+  cut during the repair, storage that isn't mounted, a J0 or J1 that can't be read before the sector is touched and a
+  retirement that can't be programmed don't count. After such a start the entry stays pending, and the next save tries
+  again before it touches J1.
 - After three counted starts (`J_TRIES`), the next save after start-up retires the entry and goes ahead
   (`journal_release`, the only place that decides this). The held entry's data is lost, and the sector it was for
   keeps what it holds. `storage.dropped` counts it in RAM.
-- When the count or the retiring can't be programmed, the entry stays held. A radio whose journal sectors are worn
-  out doesn't save its codeplug any more.
+- When J0 or J1 can never be read, or the count or the retiring can't be programmed, the entry stays held. A radio
+  whose journal sectors are worn out doesn't save its codeplug any more.
+
+**Known: a form opened while an entry is held.** Edit forms and the lists kept as a whole array (key slots, Home keys,
+WIRES-X favorites, boot text) hold what the damaged sector gave when they were read. When the entry is finished later,
+saving them can overwrite records that are right again:
+
+- A new channel takes the first number that looks free. A damaged channel bitmap can make that an existing channel's.
+- An edit of one entry of an array writes the whole array, with the defaults it read for the others.
+
+The save is refused once when it writes to a repaired sector, but the same save tried again goes through. This takes
+flash that keeps failing, or a save that failed and was finished later in the same session. After a "not saved"
+message, turn the radio off and on before editing again.
 
 `storage.pending` is 1 while an entry is held.
 
