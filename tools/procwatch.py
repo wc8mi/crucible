@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
 """Watches commands and stops one that takes too long or is stuck, with every process it started and no other.
-For Linux and macOS. The host suite runner (tests/host/run_suites.py) and the load gate (tools/load_gate.py) use it.
+For Linux and macOS. The host suite runner (tests/host/run_suites.py) uses it.
 
 A command is started as the leader of a process group or of a session. Its processes are the members of that group or
 session, plus every descendant seen while it ran, each known by its pid and start time, so a reused pid is never taken
@@ -106,8 +106,9 @@ class Watch:
         leader = procs.get(self.pid)
         if leader and self.start is None:
             self.start = leader.start
-        # A pid is not reused while a group or session has it, so its members are ours unless the leader is another
-        ours = self.start is not None and (leader is None or leader.start == self.start)
+        # A pid is not reused while a group or session has it, so its members are ours unless the leader is another. That
+        # holds for a leader that ended before it was ever seen here
+        ours = leader is None or leader.start == self.start
         found = {p.pid: p for p in procs.values() if p.key in self.known}
         if ours:
             found.update((p.pid, p) for p in procs.values() if (p.sid if self.session else p.pgid) == self.pid)
@@ -306,6 +307,16 @@ def self_test():
             w.members({10: fake(), 11: fake(pid=11, ppid=10, group=11)})
             self.assertEqual(w.members({10: fake(start="b"), 12: fake(pid=12)}), [])
             self.assertEqual([p.pid for p in w.members({10: fake(start="b"), 11: fake(pid=11, group=11)})], [11])
+
+        def test_leader_gone_before_the_first_look(self):
+            self.assertEqual([p.pid for p in Watch(10).members({11: fake(pid=11), 12: fake(pid=12, group=12)})], [11])
+            p = spawn("sleep 60 > /dev/null 2>&1 &")
+            p.wait()
+            w = Watch(p.pid)
+            self.assertTrue(group_alive(p.pid))
+            self.assertEqual([m.cmd for m in w.members(processes())], ["sleep 60"])
+            w.stop()
+            self.assertFalse(group_alive(p.pid))
 
         def test_stop_takes_the_tree_and_nothing_else(self):
             other = spawn("sleep 60")

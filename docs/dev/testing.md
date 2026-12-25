@@ -82,45 +82,27 @@ Targets don't wait for each other. So a suite that needs a file another one writ
 and names the file as an argument. Two suites that write the same file go in `SHARED` in `run_suites.py`.
 
 Each suite's output is printed in one piece when the suite ends, with its result and time. A failure doesn't stop the
-others. The end of the output names every failed suite. The run also fails when a command has no result, or when a
-program in `TESTS` was run by no target.
+others. The end of the output names every failed suite.
 
-A suite is stopped, with every process it started, and fails when it takes longer than `HOST_SUITE_MAX` seconds
+The run passes only on proof that each test ran:
+
+| What happens | Result |
+|---|---|
+| Every command ends with status 0, and each program it names started and ended with status 0 | Pass |
+| A command is written down incompletely, or has no result | Fail |
+| A command ends with status 0 but never started a program it names (`if`, `&&` or a script went around it) | Fail |
+| A program fails or is cut off and its command hides that (`./fooTest; true`) | Fail |
+| A program in `TESTS` is run by no target | Fail |
+| A suite with real-time limits (`ALONE`) | Never runs beside another suite |
+
+The proof comes from the programs, not from the text of the recipe: the runner starts each `./program` through a small
+script that notes its start and its exit status. A program given to a script (`python3 check.py ./fooSim`) is noted when
+the script starts it; how it ends is for the script to judge.
+
+When a suite ends, the processes it left running are stopped before it counts as done. A suite is also stopped, with
+every process it started, and fails when it takes longer than `HOST_SUITE_MAX` seconds
 (default 1200), or when it neither writes nor uses the CPU for `HOST_SUITE_IDLE` seconds (default 300). The build may
 take `HOST_BUILD_MAX` seconds (default 3600). 0 turns a limit off, for example under a debugger.
-
-### Sharing a computer between test runs
-
-`tools/load_gate.py` starts a test run only when the computer has room for it, on Linux and macOS:
-
-```
-python3 tools/load_gate.py -- tools/ci.sh --steps host,python
-python3 tools/load_gate.py --status
-```
-
-| Rule | Option (or `CRUCIBLE_LOAD_GATE_<OPTION>`) | Default |
-|---|---|---|
-| Runs at once | `--slots` | 2 |
-| The load and the free memory are read every so many seconds, and at most one waiting run starts at each reading | `--interval` | 120 |
-| The load average per core must not be higher | `--max-load` | 0.75 |
-| The free memory must be at least so many GB | `--min-free` | 3 |
-| The run's `JOBS`: its share of the cores | `--jobs` | cores / slots |
-| A high load alone keeps a run waiting no longer than this | `--max-wait` | 1800 s |
-| A run that found no room ends with status 75, and nothing was run | `--give-up` | 14400 s |
-| A run is stopped after this time | `--max-time` | 10800 s |
-| A run without output, a new process or CPU use for this time is stuck, and is stopped | `--idle-time` | 1200 s |
-
-Waiting runs start in the order they came. The gate prints why a run waits, again every minute.
-
-The load average follows a new run with a delay, and the interval's default comes from that: 4 busy processes started on
-an 8 core Linux computer showed 40 % of their load after 30 s, 65 % after 60 s and 84 % after 120 s. A shorter interval
-can let a run in on a reading that misses much of the last one.
-
-A stopped run ends with status 124, never as a success; the gate prints its limit and the processes that were still
-running. The gate stops only processes the run started. When the gate itself is killed, its run is stopped too. A slot
-is free only when all processes of its run are gone. Work done outside the run's processes, such as in a container,
-shows neither CPU use nor output: name its log with `--progress-file`. All runs on a computer must use the same number
-of slots. A gate inside a gated run starts its command at once.
 
 ## The UI simulator and the gallery
 

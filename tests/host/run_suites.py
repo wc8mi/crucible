@@ -15,8 +15,9 @@ down each command of the run, run-* and check-run targets instead of running it.
   - any other command (a file argument, a pipeline, a script) starts when all commands before it in its target are done
   - a program never runs twice at once, nor two suites of SHARED; those of ALONE run by themselves, at the end
 
-Every command written down must have a result and every program in TESTS must have run, or the run fails. A suite that
-runs too long, or neither writes nor uses the CPU for too long, is stopped with its processes, and fails.
+Every command written down must have a result, and each program it names must have started and ended well, or the run
+fails: the programs are started through a script that notes both. So must every program in TESTS. A suite that runs too
+long, or neither writes nor uses the CPU for too long, is stopped with its processes, and fails.
 """
 import argparse
 import os
@@ -36,9 +37,14 @@ import procwatch  # noqa: E402
 # Suites that use the same files (each set runs one at a time): both draw into out/*.ppm
 SHARED = [{"gfxTest", "gfxTestZh"}]
 # Commands with real-time limits of their own, which a busy machine could make them miss
-ALONE = re.compile(r"f4stub_wire_check\.py")
+ALONE = re.compile(r"f4stub_wire_check\.py|stubtool_frame_check\.py")
 # The long ones first, so that none is left running alone at the end. The order changes no result
 LONG = re.compile(r"\./uiFlowTest|\./uiSim|\./homeKeysTest")
+
+# A program in a command. After echo it is only text; where a command starts, the shell waits for it, elsewhere a script
+# gets it as an argument
+PROGRAM = re.compile(r"(?<![\w./])\./(\w+)(?![\w./])")
+COMMAND = re.compile(r"(?:^|[;|&({!\n]|\b(?:do|then|else|elif|if|while|until|env|exec|time))\s*(?:\w+=\S*\s+)*$")
 
 SAMPLE = 2.0            # seconds between looks at the running suites' processes
 
@@ -56,12 +62,33 @@ exit $status
 """
 
 
+# What a command starts in place of ./<program>: "run" when the shell waits for it, "arg" when a script starts it (and
+# may stop it, so nothing can stand between the two)
+NOTE = {
+    "run": r"""#!/bin/sh
+echo "start {0}" >> "$HOST_SUITES_RAN" || exit 125
+./{0} "$@"; status=$?
+echo "end {0} $status" >> "$HOST_SUITES_RAN" || exit 125
+exit $status
+""",
+    "arg": r"""#!/bin/sh
+echo "start {0}" >> "$HOST_SUITES_RAN" || exit 125
+exec '{1}/{0}' "$@"
+"""}
+
+
 class Unit:
     """One command of a run target."""
 
     def __init__(self, group, index, cmd):
         self.group, self.index, self.cmd = group, index, cmd
-        self.programs = set(re.findall(r"(?<![\w.])\./(\w+)", cmd))
+        self.calls = {}         # program: "run" or "arg", see NOTE
+        for m in PROGRAM.finditer(cmd):
+            kind = self.kind(m)
+            if kind and self.calls.get(m.group(1)) != "run":
+                self.calls[m.group(1)] = kind
+        self.programs = set(self.calls)
+        self.ran = set()        # the programs noted as started, and as ended with status 0 where that is known
         plain = re.fullmatch(r"\./(\w+)((?: +--?[\w-]+)*)(?: *>[^;|&]*)?(?:\s+#.*)?", cmd)
         summary = re.match(r"echo \./(\w+); \./\1 > \1\.out; ", cmd)
         self.free = bool(plain or summary)
@@ -77,19 +104,59 @@ class Unit:
         for i, names in enumerate(SHARED):
             if names & self.programs:
                 self.keys.add(f"shared {i}")
-        self.proc = self.out = self.watch = self.result = None
+        self.proc = self.out = self.watch = self.notes = self.result = None
         self.began = self.took = 0.0
 
-    @property
-    def ident(self):
-        return self.group, self.index
+    @staticmethod
+    def kind(m):
+        """How a command uses the program of a PROGRAM match: a key of NOTE, or None for text."""
+        before = m.string[:m.start()]
+        return None if re.search(r"\becho\s+$", before) else "run" if COMMAND.search(before) else "arg"
+
+    def noted(self, directory, notes):
+        """The command with each program started through its note script, written into notes."""
+        def one(m):
+            kind, name = self.kind(m), m.group(1)
+            if not kind or not os.path.isfile(name):
+                return m.group(0)
+            path = os.path.join(notes, kind, name)
+            if not os.path.exists(path):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(NOTE[kind].format(name, directory))
+                os.chmod(path, 0o755)
+            return path
+        return PROGRAM.sub(one, self.cmd)
+
+    def unproven(self, notes):
+        """What the notes of a command that ended well leave unproven, or an empty text. Sets ran."""
+        started, ended, bad = {}, {}, []
+        for line in notes.splitlines():
+            what, name, *status = line.split()
+            if what == "start":
+                started[name] = started.get(name, 0) + 1
+            else:
+                ended[name] = ended.get(name, 0) + 1
+                if status != ["0"]:
+                    bad.append(f"./{name} ended with status {status[0]}")
+        for name, kind in self.calls.items():
+            if not started.get(name):
+                bad.append(f"./{name} DID NOT RUN")
+            elif kind == "run" and ended.get(name, 0) < 1:
+                bad.append(f"./{name} did not end")
+        bad += [f"./{n} did not end" for n in started if self.calls.get(n) == "run" and 0 < ended.get(n, 0) < started[n]]
+        self.ran = set() if bad else set(started)
+        return ", ".join(bad)
 
 
 def read_record(directory):
+    """The commands make wrote down. ValueError when one is cut short."""
     units = []
     for group in sorted(os.listdir(directory)):
         with open(os.path.join(directory, group), encoding="utf-8") as f:
-            cmds = f.read().split("\0")[:-1]
+            *cmds, rest = f.read().split("\0")
+        if rest or not cmds:
+            raise ValueError(f"make {group}: a command was written down incompletely: {rest[:100]!r}")
         cmds = [c for c in cmds if not all(ln.lstrip().startswith("#") or not ln.strip() for ln in c.split("\n"))]
         units += [Unit(group, i, c) for i, c in enumerate(cmds)]
     return units
@@ -105,13 +172,18 @@ class Runner:
         self.sample = min([SAMPLE] + [t / 4 for t in (max_time, idle_time) if t])
         self.running = []
         self.guard = None
+        self.notes = None       # directory of the note scripts and what they wrote
 
     # -- one command
     def start(self, unit):
         unit.out = tempfile.TemporaryFile()
         unit.began = time.monotonic()
-        unit.proc = subprocess.Popen(["/bin/sh", "-c", unit.cmd], stdin=subprocess.DEVNULL, stdout=unit.out,
-                                     stderr=subprocess.STDOUT, preexec_fn=os.setpgrp)
+        unit.notes = os.path.join(self.notes, f"{unit.group}.{unit.index}")
+        with open(unit.notes, "w", encoding="ascii"):
+            pass
+        unit.proc = subprocess.Popen(["/bin/sh", "-c", unit.noted(os.getcwd(), self.notes)], stdin=subprocess.DEVNULL,
+                                     stdout=unit.out, stderr=subprocess.STDOUT, preexec_fn=os.setpgrp,
+                                     env={**os.environ, "HOST_SUITES_RAN": unit.notes})
         self.guard.add(unit.proc.pid)
         unit.watch = procwatch.Watch(unit.proc.pid, max_time=self.max_time, idle_time=self.idle_time)
         self.running.append(unit)
@@ -142,7 +214,9 @@ class Runner:
                 except ValueError:
                     pass
         else:
-            unit.result = ""
+            with open(unit.notes, encoding="ascii") as f:
+                missing = unit.unproven(f.read())
+            unit.result = f"FAILED: status 0, but {missing}" if missing else ""
         unit.out.seek(0)
         text = unit.out.read().decode("utf-8", "replace")
         unit.out.close()
@@ -176,6 +250,13 @@ class Runner:
         return unit.group == first.group and unit.index > first.index and not unit.free
 
     def run(self, units):
+        self.notes = tempfile.mkdtemp(prefix="host-suites-notes-")
+        try:
+            self.run_all(units)
+        finally:
+            shutil.rmtree(self.notes, ignore_errors=True)
+
+    def run_all(self, units):
         self.guard = procwatch.Guard()
         order = sorted(units, key=lambda u: not LONG.search(u.cmd))
         sampled = time.monotonic()
@@ -238,8 +319,9 @@ def problems(units, tests):
     out = [f"{u.name}: {'NO RESULT' if u.result is None else u.result}" for u in units if u.result != ""]
     if not any(u.group == "run" for u in units):
         out.append("make recorded no command of the run target")
-    ran = set().union(*(u.programs for u in units)) if units else set()
-    return out + [f"./{t}: DID NOT RUN (no run target runs it)" for t in tests if t not in ran]
+    ran = set().union(*(u.ran for u in units))
+    named = set().union(*(u.programs for u in units if u.result))       # their command is in the list already
+    return out + [f"./{t}: DID NOT RUN (no run target runs it)" for t in tests if t not in ran | named]
 
 
 def make_words(flags):
@@ -294,7 +376,11 @@ def main(argv):
         if status:
             say(f"host tests: FAILED: the build ended with {status} after {built:.0f} s; no suite was run")
             return 1
-        units = read_record(record)
+        try:
+            units = read_record(record)
+        except ValueError as e:
+            say(f"host tests: FAILED {e}; no suite was run")
+            return 1
         say(f"host tests: built in {built:.0f} s; running {len(units)} commands, {jobs} at once")
         began = time.monotonic()
         runner.run(units)
@@ -326,7 +412,7 @@ run: run-x run-y $(TESTS)
 \techo ./b; ./b > b.out; status=$$?; tail -1 b.out; exit $$status
 \t@printf 'x' > made
 \t@cat made b.out
-a b c d: ; @printf '%s\\n' '#!/bin/sh' '$(BODY_$@)' > $@; chmod +x $@
+a b c d e: ; @printf '%s\\n' '#!/bin/sh' '$(BODY_$@)' > $@; chmod +x $@
 run-x: c
 \t./c --flag\t# a note
 \t@# only a comment
@@ -338,13 +424,15 @@ run-y: d
     class Tests(unittest.TestCase):
         def setUp(self):
             self.dir = tempfile.mkdtemp(prefix="host-suites-test-")
+            self.addCleanup(shutil.rmtree, self.dir)
             with open(os.path.join(self.dir, "Makefile"), "w", encoding="ascii") as f:
                 f.write(makefile)
 
-        def tearDown(self):
-            shutil.rmtree(self.dir)
-
-        def go(self, *more, tests="a b c", **bodies):
+        def go(self, *more, tests="a b c", recipe="", **bodies):
+            """recipe: commands of one more run target, which has d and e to run"""
+            if recipe:
+                with open(os.path.join(self.dir, "Makefile"), "a", encoding="ascii") as f:
+                    f.write("run: run-w\nrun-w: d e\n" + "".join(f"\t{c}\n" for c in recipe.split("\n")))
             env = {**os.environ, "JOBS": "3", "MAKEFLAGS": "", **{f"BODY_{k}": v for k, v in bodies.items()}}
             began = time.monotonic()
             r = subprocess.run([sys.executable, os.path.abspath(__file__), "--directory", self.dir, "--tests", tests,
@@ -373,6 +461,57 @@ run-y: d
             code, out = self.go(tests="a b c lost")
             self.assertEqual(code, 1)
             self.assertIn("FAILED ./lost: DID NOT RUN", out)
+
+        def test_programs_in_a_group(self):
+            code, out = self.go(tests="a b c d e", recipe="if true; then ./d > d.out && ./e; else ./e; fi",
+                                d="echo d", e="echo from e")
+            self.assertEqual(code, 0, out)
+            self.assertIn("from e", out)
+
+        def test_a_named_program_that_never_ran(self):
+            for recipe in ("if false; then ./e; fi", "./d || ./e", "echo ./e", "echo starting; : ./e",
+                           "sh -c 'exit 0' ./e", "./d; exit 0; ./e"):
+                with self.subTest(recipe):
+                    self.setUp()
+                    code, out = self.go(tests="a b c d e", recipe=recipe)
+                    self.assertEqual(code, 1, out)
+                    self.assertRegex(out, r"host tests: FAILED .*\./e:? DID NOT RUN")
+                    self.assertIn(" FAILED", out.splitlines()[-1])
+
+        def test_a_hidden_failure(self):
+            for recipe, e, want in (("./e; true", "exit 3", "./e ended with status 3"),
+                                    ("./e | cat", "kill -SEGV $$$$", "./e ended with status 139"),
+                                    ("./e; ./e || true", "test ! -f once && touch once", "./e ended with status 1")):
+                with self.subTest(recipe):
+                    self.setUp()
+                    code, out = self.go(tests="a b c d e", recipe=recipe, e=e)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn(f"status 0, but {want}", out)
+
+        def test_a_program_a_script_starts(self):
+            with open(os.path.join(self.dir, "run.sh"), "w", encoding="ascii") as f:
+                f.write('"$1" & sleep 0.5; kill $!; wait; exit 0\n')
+            code, out = self.go(tests="a b c d e", recipe="sh run.sh ./e", e="touch e.started; exec sleep 63.25")
+            self.assertEqual(code, 0, out)
+            self.assertTrue(os.path.exists(os.path.join(self.dir, "e.started")))
+            self.assertFalse([p for p in procwatch.processes().values() if p.cmd.startswith("sleep 63.25")])
+
+        def test_a_command_cut_short(self):
+            record = os.path.join(self.dir, "record")
+            os.mkdir(record)
+            for text in ("./a\0./b", "./b", ""):
+                with open(os.path.join(record, "run"), "w", encoding="ascii") as f:
+                    f.write(text)
+                self.assertRaisesRegex(ValueError, "make run: .*incompletely", read_record, record)
+            with open(os.path.join(record, "run"), "w", encoding="ascii") as f:
+                f.write("./a\0./b\0")
+            self.assertEqual([u.cmd for u in read_record(record)], ["./a", "./b"])
+
+        def test_what_a_fast_suite_leaves_running_is_stopped(self):
+            code, out = self.go(a="sleep 62.25 > /dev/null 2>&1 &")
+            self.assertEqual(code, 0, out)
+            self.assertIn("stopped what it left running: sleep 62.25", out)
+            self.assertFalse([p for p in procwatch.processes().values() if p.cmd.startswith("sleep 62.25")])
 
         def test_build_failure(self):
             with open(os.path.join(self.dir, "Makefile"), "a", encoding="ascii") as f:
@@ -405,6 +544,9 @@ run-y: d
             unit = Unit("run", 0, "./a")
             self.assertEqual(problems([unit], []), ["./a: NO RESULT"])
             unit.result = ""
+            self.assertEqual(problems([unit], ["a"]), ["./a: DID NOT RUN (no run target runs it)"])
+            self.assertEqual(unit.unproven("start a\n"), "./a did not end")
+            self.assertEqual(unit.unproven("start a\nend a 0\n"), "")
             self.assertEqual(problems([unit], ["a"]), [])
             self.assertTrue(problems([], []))
 
@@ -412,7 +554,8 @@ run-y: d
             units = [Unit("run", i, c) for i, c in enumerate(
                 ["./a", "python3 x.py out", "./b out", "./c --z", "./gfxTest", "./gfxTestZh",
                  "python3 f4stub_wire_check.py ./s", "./a > a.txt"])]
-            units += [Unit("run-z", 0, "./a"), Unit("run-z", 1, "./q")]
+            units += [Unit("run-z", 0, "./a"), Unit("run-z", 1, "./q"),
+                      Unit("run-stubtool-frame", 0, "python3 stubtool_frame_check.py")]
             r = Runner(9, 0, 0)
             can = lambda: [u.cmd for u in units if r.ready(u, units)]  # noqa: E731
             self.assertEqual(can(), ["./a", "./c --z", "./gfxTest", "./gfxTestZh", "./a > a.txt", "./a", "./q"])
@@ -425,7 +568,7 @@ run-y: d
             for u in units:
                 if not u.alone:
                     u.result = ""
-            self.assertEqual(can(), ["python3 f4stub_wire_check.py ./s"])
+            self.assertEqual(can(), ["python3 f4stub_wire_check.py ./s", "python3 stubtool_frame_check.py"])
             r.running = [units[6]]
             units[3].result = None
             self.assertEqual(can(), [])
