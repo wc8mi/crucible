@@ -493,16 +493,25 @@ static const hal_baseband_t copy_flat = HRC_BASEBAND(3200u, NULL, 0, 0);
 #endif
 
 #if CONFIG_AIR
+uint16_t board_p25_rx_word(void) { return fd.variant != NULL ? fd.variant->bw_c4fm : 0u; }
+
 static fd6818_air_t air_rx;	// the open session's receive words, kept while the radio is out of DMR mode
 
-// P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can span more tunes
-// (a trunked call, or the return to receive after transmitting)
+// P25 and NXDN share the board's digital mode with DMR. Noted at session open and close, when the RF can still be
+// transmitting; rx_resume writes it
 static void rx_profile(const air_profile_t *p)
 {
 	air_rx = p == NULL ? FD6818_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? FD6818_AIR_C4FM : FD6818_AIR_OTHER;
+}
+
+// The RF is off and in receive, the receive copy about to start: the session's words. A transmission's entry wrote the
+// DMR bandwidth, and a mode table all of them. Not tied to have_rx: a session resumed by a mode change starts its copy
+// before the next tune, which writes the bandwidth again
+static void rx_resume(void)
+{
 	if (mode == RADIO_MODE_DMR) {
 		fd6818_set_air(&fd, air_rx);
-		if (have_rx && !transmitting && fd.bw_reg != fd6818_dmr_bw(&fd)) {
+		if (fd.bw_reg != fd6818_dmr_bw(&fd)) {
 			fd6818_set_bandwidth(&fd, fd6818_dmr_bw(&fd));
 		}
 	}
@@ -535,7 +544,7 @@ static const hal_baseband_t *tx_path(const air_profile_t *p)
 
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 #if CONFIG_AIR
-#define DMR_BOARD_RX_PROFILE	.rx_profile = rx_profile,
+#define DMR_BOARD_RX_PROFILE	.rx_profile = rx_profile, .rx_resume = rx_resume,
 #else
 #define DMR_BOARD_RX_PROFILE
 #endif
@@ -708,11 +717,8 @@ static void set_mode(radio_mode_t m)
 		if (!rf_b) {	// set-up B keeps the board's own DMR table and the default gain
 			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
 		}
-#if CONFIG_AIR
-		fd6818_set_air(&fd, air_rx);	// back under an open session
-#endif
 		mode = RADIO_MODE_DMR;
-		hrc_dmr_enter();
+		hrc_dmr_enter();	// a session still open has its receive words written here, or after its RF-off
 	} else {
 		dmr_disarm();
 		hrc_dmr_leave();

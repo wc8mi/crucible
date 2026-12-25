@@ -30,6 +30,7 @@
 #define HALF_SYM_US		104u	// half a symbol at 4800 symbols/s: t_us is a symbol's center
 #define TX_AIR_DELAY_US		5000u	// a slot set up at a boundary goes on air about 5 ms later (2.10)
 #define STALL_US		200000u
+#define AIR_RX_BACK_US		100000u	// the nudge's period while the RF-off is not confirmed
 #define NO_KEY_US		200000u	// transmitting this long without an RF TX interrupt: dropped
 
 _Static_assert((HRC7000_AIR_RING % HALF) == 0 && HRC7000_AIR_RING / HALF == 2, "the ring is two copy halves");
@@ -107,6 +108,12 @@ uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias)
 	return (dmr_mod_bias & 0xFFFF0000u) | mod2 << 8 | mod1;
 }
 
+// A transmission nobody has ended yet
+static AIR_ISR bool on_air(const hrc7000_air_t *a)
+{
+	return a->tx != HRC7000_AIR_RX && a->tx != HRC7000_AIR_STOP;
+}
+
 // --- Queues (free-running indexes: a power of two) ---
 
 // TX_SPACE events in a row are one (the count is tx_space's), and the last place is kept for TX_DONE: the core's TX
@@ -173,6 +180,7 @@ static AIR_ISR void copy_on(hrc7000_air_t *a)
 	w(a, C7_SYS_INTERP_CLEAR, C7_SYS_FM_RX | SYS_PHY_RDY);
 	w(a, C7_SYS_INTERP_MASK, C7_SYS_FM_RX | SYS_PHY_RDY);
 	a->gap = true;		// the next half does not follow what the ring holds
+	a->copy_wait = false;
 	a->t_copy = now(a);
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	a->copy = true;
@@ -295,6 +303,7 @@ static AIR_ISR void write_half(hrc7000_air_t *a, const air_tx_chunk_t *c)
 #define PCM_HALF_US		(HALF * SAMPLE_US)
 #define PCM_STALL_US		(4u * PCM_HALF_US)
 #define PCM_NO_KEY_US		(5u * PCM_HALF_US)
+#define PCM_SLEW_US		8u		// a half: 250 ppm, more than the two clocks differ
 #define PCM_IRQ			(1u << 15)
 #define PCM_SOURCE		1u		// AUDIO_CONTROL b0: the FM modulator plays TX RAM
 #define PCM_DEV_COEF		0x0F0A25u	// FM_DEV_COEF the board's counts per kHz were measured at
@@ -333,7 +342,7 @@ static bool pcm_begin(hrc7000_air_t *a)
 	p->mod = r(a, C7_FM_MOD);
 	p->audio = a->dev->audio_ctl & PCM_AUDIO_BITS;
 
-	a->tick_any = a->pa = a->stalled = a->underrun = false;
+	a->tick_any = a->pa = a->underrun = false;
 	a->lead = 1;		// one idle half after the silent ones
 	w(a, C7_SYS_INTERP_MASK, 0);
 	w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
@@ -384,15 +393,83 @@ static AIR_ISR void underrun(hrc7000_air_t *a, uint32_t t)
 	}
 }
 
-// The transmission ends now: PA off, the queue dropped, the modulation bytes back, receiving (chip: the registers may
-// be written)
-static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
+// Handoff tokens: unique across sessions (the session's memory is cleared at each open), never 0
+static uint32_t token_seq;
+
+// A transmission ended, or the receive copy is to start while the board's RF-off is unconfirmed, and the board's RF-off,
+// receive filter and the copy come next, one after the other (ops rx_wait, rx_hold): the token names this wait. The
+// completion (hrc7000_air_rf_released) and every cancellation check it under the lock
+static AIR_ISR void handoff_cancel(hrc7000_air_t *a)
 {
+	a->handoff = 0;
+	a->copy_wait = false;
+}
+
+// Publish a wait and release it to the board's RF task, as the last thing the caller does: the task may preempt it
+static AIR_ISR void handoff_open(hrc7000_air_t *a)
+{
+	a->t_wait = now(a);
+	if (++token_seq == 0) {
+		token_seq = 1;
+	}
+	a->handoff = token_seq;
+	a->copy_wait = true;
+	__atomic_thread_fence(__ATOMIC_RELEASE);	// published before the board can be told
+	a->ops->rf_release(a->ops->ctx, a->handoff);
+}
+
+// The receive copy starts (a session opens or resumes, or a tap starts). The board's RF-off is owned by the board, not by
+// a session: while it is unconfirmed (rx_hold: a transmission any session cut short, a key-up still queued, a release
+// not yet completed) the copy waits for the board like the end of a transmission does, whatever closed or suspended
+// that session. With the RF off, the session's receive filter is written here
+static void copy_start(hrc7000_air_t *a)
+{
+	if (a->ops->rx_hold != NULL && a->ops->rx_hold(a->ops->ctx)) {
+		handoff_open(a);
+		return;
+	}
+	if (a->ops->rx_restore != NULL) {
+		a->ops->rx_restore(a->ops->ctx);
+	}
+	copy_on(a);
+}
+
+// One end per transmission: the first to ask (the last chunk's boundary, an abort, a watchdog, a close) claims it. The
+// lock masks only the modem interrupts, so the modem task can preempt an abort at any point of it: the check and the
+// claim are one step, and from there everyone else finds HRC7000_AIR_STOP and leaves the transmission alone
+static AIR_ISR bool stop_claim(hrc7000_air_t *a)
+{
+	uint32_t (*enter)(void) = a->dev->crit_enter;
+	void (*leave)(uint32_t) = a->dev->crit_exit;
+	uint32_t s = enter != NULL ? enter() : 0;
+	bool mine = on_air(a);
+	if (mine) {
+		a->tx = HRC7000_AIR_STOP;
+		__atomic_thread_fence(__ATOMIC_RELEASE);
+	}
+	if (leave != NULL) {
+		leave(s);
+	}
+	return mine;
+}
+
+// The transmission ends now, once: PA off, the queue dropped, the chip's receive set-up back, TX_DONE (chip: the
+// registers may be written). With a board that waits (ops rx_wait) the receive copy is not here: the RF-off must have
+// run first and the board's receive filter be written (handoff above). The board's RF task may run, even preempting
+// this code, from the release at the very end: everything else is done and published before it
+static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip, bool stalled)
+{
+	if (!stop_claim(a)) {
+		return;
+	}
+	a->st.stalls += stalled ? 1u : 0u;
+	bool hand = chip && (a->fit & AIR_FIT_RX) != 0 && !a->suspended && a->ops->rx_wait != NULL &&
+		    a->ops->rx_wait(a->ops->ctx);
 	if (chip) {
 		w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 	}
 	if (a->pa) {
-		a->ops->rf(a->ops->ctx, false);
+		a->ops->rf(a->ops->ctx, false);	// a request: the board's RF task runs it
 	}
 	a->txq_tail = a->txq_head;
 	a->end_req = false;
@@ -406,7 +483,9 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 		if (a->mod_saved) {
 			w(a, C7_RF_MOD_BIAS, a->mod_bias);
 		}
-		if ((a->fit & AIR_FIT_RX) != 0 && !a->suspended) {
+		if (hand) {
+			// the copy comes with the handoff's completion
+		} else if ((a->fit & AIR_FIT_RX) != 0 && !a->suspended) {
 			copy_on(a);	// receiving again: the soft modem starts over at the gap
 		} else {
 			w(a, C7_LAYER2_CONTROL, L2_PASSIVE);
@@ -415,55 +494,62 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 	}
 	hrc7000_air_tx_pre_on(a->dev, false, chip && a->mod_saved);	// the board's again, for its DMR bursts
 	a->mod_saved = false;
-	// Receiving before the PA flag clears: lock() masks only the modem interrupts, and a modem task poll in between
-	// would take a keyed transmission with no PA for a stall and end it again
-	a->tx = HRC7000_AIR_RX;
-	__atomic_thread_fence(__ATOMIC_RELEASE);
 	a->pa = false;
+	if (hand) {
+		a->copy_wait = true;	// before the state: no key-up in between finds it receiving
+		a->t_wait = now(a);
+	}
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	a->tx = HRC7000_AIR_RX;
 	a->st.tx_done++;
-	ev_push_arg(a, AIR_EV_TX_DONE, t, a->stalled ? 1u : 0u);
-	a->stalled = false;
+	// TX_DONE does not wait for the board: the core's TX off (and its time-out's) follows it and cuts the PA on its own
+	ev_push_arg(a, AIR_EV_TX_DONE, t, stalled ? 1u : 0u);
+	if (hand) {
+		handoff_open(a);	// last: the board's RF task may preempt from here, finding the stop complete
+	}
 }
 
 #if HRC7000_AIR_PCM
-// The chip took up a half: FM_ADDR_SW names the free one. The halves alternate, so after an odd number of halves it is
-// the other one than at the last tick (a tick lost to a long masked stretch skips one). Anything else on air ends the
+// The chip took up a half: FM_ADDR_SW names the free one. The halves alternate every 32 ms by the chip's clock, however
+// late the interrupt is served (up to a whole half: then the next one is due). So t_tick is when the half was due, not
+// when it was served, or one late service would take its lateness from the next. The half named tells how many went by:
+// the other one is 1 (or 3, two interrupts lost), the same one 2 (one lost). Anything else on air ends the
 // transmission; before the key the sequence starts over, and the watchdog ends it if the clock never runs
 static PCM_ISR void pcm_tick(hrc7000_air_t *a, uint32_t t)
 {
 	hrc7000_air_pcm_t *p = &a->buf->pcm;
 	uint8_t sw = (uint8_t)(r(a, C7_FM_ADDR_SW) & 3u);
-	uint32_t since = t - a->t_tick, at = t;
-	uint32_t halves = a->tick_any ? (since + PCM_HALF_US / 2u) / PCM_HALF_US : 0;
 	bool named = sw == 1u || sw == 2u;
-	if (a->tick_any && named && halves != 0 && ((halves & 1u) != 0) != (sw != p->last) &&
-	    since - (halves - 1u) * PCM_HALF_US < PCM_HALF_US) {
-		// Served late past the rounding (never early): the half named settles the count, and the next is timed from
-		// when this one was due
-		halves--;
-		at = a->t_tick + halves * PCM_HALF_US;
-	}
+	uint32_t since = t - a->t_tick, halves = 0;	// 0: not in turn
 
-	if (a->tick_any && halves == 0) {
-		return;		// the same half's interrupt again
+	if (a->tick_any) {
+		bool same = named && sw == p->last;
+		if ((same ? t - p->served : since) < PCM_HALF_US / 2u) {
+			return;		// the same half's interrupt again
+		}
+		if (same) {
+			halves = since >= 3u * PCM_HALF_US / 2u ? 2u : 0;
+		} else if (named) {
+			halves = since < 5u * PCM_HALF_US / 2u ? 1u : since < PCM_STALL_US ? 3u : 0;
+		}
 	}
-	bool in_turn = named && a->tick_any && ((halves & 1u) != 0) == (sw != p->last);
-	if (!a->pa && (!in_turn || halves != 1u)) {
+	p->served = t;
+	if (!a->pa && halves != 1u) {
 		a->tick_any = named;	// the first one can be the chip's initial request: the key waits for the next in turn
-		a->t_tick = at;
+		a->t_tick = t;
 		p->last = sw;
 		return;
 	}
-	if (!in_turn) {
-		a->st.stalls++;
-		a->stalled = true;
-		tx_stop(a, t, true);
+	if (halves == 0) {
+		tx_stop(a, t, true, true);
 		return;
 	}
-	a->t_tick = at;
+	uint32_t due = a->t_tick + halves * PCM_HALF_US, late = t - due;
+	// Never served early, so an early one is the timer's clock behind the chip's. The other way it follows slowly
+	a->t_tick = (int32_t)late < 0 ? t : due + (late < PCM_SLEW_US ? late : PCM_SLEW_US);
 	p->last = sw;
 	if (p->drain != 0 && --p->drain == 0) {
-		tx_stop(a, t, true);
+		tx_stop(a, t, true, false);
 		return;
 	}
 	if (p->free != 0) {
@@ -578,7 +664,7 @@ static AIR_ISR void boundary(hrc7000_air_t *a, uint32_t t)
 	}
 	switch (a->tx) {
 	case HRC7000_AIR_TAIL:
-		tx_stop(a, t, true);	// the idle slot after the last chunk is on air: the PA ramps down in it
+		tx_stop(a, t, true, false);	// the idle slot after the last chunk is on air: the PA ramps down in it
 		return;
 	case HRC7000_AIR_LAST:
 		write_half(a, NULL);
@@ -638,7 +724,7 @@ AIR_ISR void hrc7000_air_isr_sys(hrc7000_air_t *a)
 			take_half(a, t);
 			any = true;
 		}
-		if ((fresh & SYS_PHY_RDY) != 0 && a->tx != HRC7000_AIR_RX) {
+		if ((fresh & SYS_PHY_RDY) != 0 && on_air(a)) {
 			boundary(a, t);
 			any = true;
 		}
@@ -656,7 +742,7 @@ AIR_ISR void hrc7000_air_isr_timeslot(hrc7000_air_t *a)
 		return;
 	}
 #endif
-	if (a->tx != HRC7000_AIR_RX) {
+	if (on_air(a)) {
 		boundary(a, now(a));
 		notify(a);
 	}
@@ -671,7 +757,7 @@ AIR_ISR void hrc7000_air_isr_rftx(hrc7000_air_t *a)
 	}
 #endif
 	// Once per key-up, the RF TX lead before the first slot sent: the board's TX on runs from it, then held to the end
-	if (a->tx != HRC7000_AIR_RX && !a->pa) {
+	if (on_air(a) && !a->pa) {
 		a->ops->rf(a->ops->ctx, true);
 		a->ops->pa_arm(a->ops->ctx);
 		a->pa = true;
@@ -700,7 +786,7 @@ bool hrc7000_air_tap_start(hrc7000_air_t *a)
 	a->tap = true;
 	a->head = a->tail = 0;
 	memset(&a->st, 0, sizeof(a->st));
-	copy_on(a);
+	copy_start(a);	// not while a board's RF-off is unconfirmed
 	unlock(a);
 	return true;
 }
@@ -732,6 +818,7 @@ void hrc7000_air_tap_stop(hrc7000_air_t *a)
 {
 	lock(a);
 	if (a->tap) {
+		handoff_cancel(a);
 		if (!a->suspended) {
 			copy_off(a);
 		} else {
@@ -782,14 +869,17 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
 	a->end_req = false;
 	a->mod_saved = false;
 	a->suspended = false;
+	a->copy_wait = false;
+	a->handoff = 0;
+	a->restoring = 0;
 	a->head = a->tail = 0;
 	memset(&a->st, 0, sizeof(a->st));
+	a->open = true;		// before the copy: the board's completion of a wait checks it
 	if ((fit & AIR_FIT_RX) != 0) {
-		copy_on(a);
+		copy_start(a);
 	} else {
 		hrc7000_audio_bits(a->dev, 0, C7_AUDIO_FM_PLAY);	// rule 1 without the copy too
 	}
-	a->open = true;
 	unlock(a);
 	return true;
 }
@@ -798,9 +888,10 @@ void hrc7000_air_close(hrc7000_air_t *a, bool chip)
 {
 	lock(a);
 	if (a->open) {
+		handoff_cancel(a);	// first: a completion that comes later finds nothing
 		if (a->tx != HRC7000_AIR_RX) {
 			bool mod = a->mod_saved;
-			tx_stop(a, now(a), false);	// its TX_DONE goes nowhere: the session ends
+			tx_stop(a, now(a), false, false);	// its TX_DONE goes nowhere: the session ends
 			if (chip) {
 				w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 				if (mod) {
@@ -836,9 +927,10 @@ void hrc7000_air_suspend(hrc7000_air_t *a)
 {
 	lock(a);
 	if (a->open || a->tap) {
+		handoff_cancel(a);	// the chip leaves DMR: the board's own mode change owns the RF now; resume asks again
 		if (a->tx != HRC7000_AIR_RX) {
 			bool mod = a->mod_saved;
-			tx_stop(a, now(a), false);
+			tx_stop(a, now(a), false, false);
 			if (mod) {
 				hrc7000_air_tx_pre_on(a->dev, false, true);	// the slot engine's transmissions need the board's
 			}
@@ -856,7 +948,7 @@ void hrc7000_air_resume(hrc7000_air_t *a)
 	if ((a->open || a->tap) && a->suspended) {
 		a->suspended = false;
 		if (a->tap || (a->fit & AIR_FIT_RX) != 0) {
-			copy_on(a);
+			copy_start(a);	// not before the RF-off of a transmission cut short by the suspend is confirmed
 		}
 	}
 	unlock(a);
@@ -884,28 +976,63 @@ static void rx_samples(hrc7000_air_t *a)
 	}
 }
 
+// The board's RF task reports the RF-off of the transmission token named done and the RF chip in receive (task level,
+// the RF task). The receive filter, then the copy. TX_DONE is not part of this: tx_stop pushed it before the receive
+// handoff opened, so the core's PA cutoff never waits for the RF task. A stale, repeated or cancelled token does nothing
+void hrc7000_air_rf_released(hrc7000_air_t *a, uint32_t token)
+{
+	lock(a);
+	bool go = token != 0 && a->handoff == token && a->copy_wait && (a->open || a->tap) && a->tx == HRC7000_AIR_RX &&
+		  !a->suspended && a->restoring == 0;
+	if (go) {
+		a->restoring = token;
+	}
+	unlock(a);
+	if (!go) {
+		return;
+	}
+	if (a->ops->rx_restore != NULL) {
+		a->ops->rx_restore(a->ops->ctx);
+	}
+	lock(a);
+	if (a->handoff == token && a->copy_wait && (a->open || a->tap) && a->tx == HRC7000_AIR_RX && !a->suspended) {
+		copy_on(a);	// clears copy_wait
+		a->handoff = 0;
+	}
+	if (a->restoring == token) {
+		a->restoring = 0;
+	}
+	unlock(a);
+	notify(a);
+}
+
 void hrc7000_air_poll(hrc7000_air_t *a)
 {
 	lock(a);
-	if (a->open && a->tx != HRC7000_AIR_RX) {
+	// The copy waits for the RF-off, never for a time: a transmission's RF may still be keyed. The board is only
+	// nudged (its RF task looks again, and re-delivers a completion it already has); the chip is never touched here
+	if (a->copy_wait && (a->open || a->tap) && a->tx == HRC7000_AIR_RX && (uint32_t)(now(a) - a->t_wait) > AIR_RX_BACK_US) {
+		a->t_wait = now(a);
+		a->st.rf_off_kicks++;
+		if (a->ops->rf_kick != NULL) {
+			a->ops->rf_kick(a->ops->ctx);
+		}
+	}
+	if (a->open && on_air(a)) {
 		uint32_t t = now(a);
 		uint32_t last = a->tick_any ? a->t_tick : a->t_begin;
 #if HRC7000_AIR_PCM
 		if (a->pcm_on) {
 			// No sample clock (its request lost, or the halves not in turn before the key)
 			if (a->pa ? t - last > PCM_STALL_US : t - a->t_begin > PCM_NO_KEY_US) {
-				a->st.stalls++;
-				a->stalled = true;
-				tx_stop(a, t, true);
+				tx_stop(a, t, true, true);
 			} else {
 				pcm_fill(a);
 			}
 		} else
 #endif
 		if ((uint32_t)(t - last) > STALL_US || (!a->pa && (uint32_t)(t - a->t_begin) > NO_KEY_US)) {
-			a->st.stalls++;		// no slot clock or no RF TX interrupt: never leave the PA up without them
-			a->stalled = true;
-			tx_stop(a, t, true);
+			tx_stop(a, t, true, true);	// no slot clock or no RF TX interrupt: never leave the PA up without them
 		}
 	}
 	// A copy request lost for good (modem-hrc7000.md 3.3): a request line still high after the interrupt took the
@@ -966,7 +1093,9 @@ bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session)
 {
 	lock(a);
 	bool mine = session == a->session;
-	bool ok = mine && a->open && a->tx == HRC7000_AIR_RX && !a->suspended && (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
+	// Not while the last transmission's RF-off, receive filter and copy are still to come (a->copy_wait)
+	bool ok = mine && a->open && a->tx == HRC7000_AIR_RX && !a->suspended && !a->copy_wait &&
+		  (a->fit & AIR_FIT_TX) != 0 && txq_count(a) > 0;
 
 #if HRC7000_AIR_PCM
 	if (ok && pcm_begin(a)) {
@@ -1025,7 +1154,7 @@ bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c)
 
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a)
 {
-	if (!a->open || a->end_req || last_queued(a) || a->tx == HRC7000_AIR_LAST || a->tx == HRC7000_AIR_TAIL) {
+	if (!a->open || a->end_req || last_queued(a) || a->tx >= HRC7000_AIR_LAST) {
 		return 0;
 	}
 	return (uint8_t)(HRC7000_AIR_TXQ - txq_count(a));
@@ -1049,7 +1178,7 @@ void hrc7000_air_tx_abort(hrc7000_air_t *a)
 	lock(a);
 	if (a->open) {
 		if (a->tx != HRC7000_AIR_RX) {
-			tx_stop(a, now(a), true);
+			tx_stop(a, now(a), true, false);	// nothing if its end is running
 		} else {
 			a->txq_tail = a->txq_head;
 			a->end_req = false;

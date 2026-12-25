@@ -77,6 +77,9 @@ typedef struct {
 	uint8_t credit;
 } dm32_fm_sql_view_t;
 void dm32_fm_sql_view(dm32_fm_sql_view_t *v);
+#if CONFIG_AIR
+uint16_t board_p25_rx_word(void);	// FD6818 0x43 in a P25 Phase 1 session on the RF set-up in use, 0: as DMR
+#endif
 bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len);
 char dm32_rf_setup(void);	// the RF section start-up found, as rf_setup: no bus traffic
 void bands_rf_section(bool setup_b);	// the band table for that RF section (bands.h)

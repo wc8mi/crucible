@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """DM-36, RF set-up B, receive only. Register 0x43 changes from 0x3048 on a DMR channel
 to 0x3028 for P25 Phase 1 and back on return (hardware-dm36.md 8.6)."""
 
@@ -16,6 +17,8 @@ def test_dm36_p25_filter(radio):
         skip("no_hw", "needs RF set-up B")
     if radio.core().get("mode") != "dmr":
         skip("state", "start on a DMR channel")
+    word = radio.view(sections=("board",)).get("board.p25_rx_word")
+    assert word is not None and int(word, 0) == 0x3028, "the word this firmware selects for P25 Phase 1"
     snap = radio.snapshot()
     assert radio.link.chip_reg(0, 0x43) == 0x3048, "DMR receive filter"
     try:

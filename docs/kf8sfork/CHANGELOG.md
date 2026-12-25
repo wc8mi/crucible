@@ -17,6 +17,10 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   filter. The same receive settings apply there to YSF, M17 and P25 Phase 2. The DM-36 also gets a wider filter for P25
   Phase 1 receive. From RadioFoundry #2134 and #1825 ([credits](../../CREDITS.md)). Built and host-tested in Crucible,
   untested on a Crucible radio.
+- **DM-32UV, DM-36 and DB25-D: the end of an over.** Receive comes back only after the transmitter is confirmed off, on
+  the receive filter of the mode in use, and an over ends once however it ends. A busy radio no longer cuts a P25 or
+  NXDN over short on the DM-32UV and DM-36. PTT pressed before the transmitter is confirmed off is refused; the next
+  press transmits. Host-tested, untested on a radio.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

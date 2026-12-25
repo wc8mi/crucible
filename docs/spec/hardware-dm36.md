@@ -81,8 +81,20 @@ DM-36. Not yet checked on a DM-36: its idle and carrier readings (`fd_noise_raw`
 On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028 (`fd6818_variant_b_dmr_b2f8`, `bw_c4fm`). At a
 −2 kHz offset on one UHF handset, the narrower 0x3048 setting split a single transmission into multiple calls. Opening
 the session selects the filter after the initial tune. Retunes keep it, and closing the session restores the digital
-receive bandwidth. FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8)
+receive bandwidth. A transmission's entry writes the DMR word; the session's comes back once the RF is off and before
+the receive copy starts ([modem-hrc7000.md](modem-hrc7000.md) 10.5). FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8)
 stays the same.
+
+The debug link's `board.p25_rx_word` shows the word a P25 Phase 1 receive selects on the RF set-up in use: 0x3028 on
+set-up B, 0 where P25 keeps the DMR word. Bench check, receive only, with `rfoundry_debug.py reg` (chip 0, register 0x43)
+or `boards/dm36/hil/test_dm36_p25_filter.py`:
+
+| Channel | Expect 0x43 on set-up B |
+|---|---|
+| DMR | 0x3048 |
+| P25 Phase 1 | 0x3028 |
+| DMR again | 0x3048 |
+| NXDN | 0x3048 |
 
 DMR sets the TX DC filter to 120 Hz (0x7E = 0xB027), as on the DM-32UV ([hardware-dm32.md](hardware-dm32.md) 8.2), not
 measured on a DM-36. A P25 or NXDN session sets it to 15 Hz (0xB03F), with which 10.2 was measured. The AF bias in DMR

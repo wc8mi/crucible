@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR modem glue shared by the boards (dmr_glue.c): the slot engine on the SoC's modem interrupts, the PA
 // one-shot, the deferred event task and the hal_dmr_modem_t over them. A board supplies what differs: how its RF chip
 // switches between receive and transmit for each burst and how its PA is keyed
@@ -42,8 +43,12 @@ typedef struct {
 #if CONFIG_AIR
 	// The board's receive copy (HRC_BASEBAND: its measured band and rx_eq), board.baseband too; NULL: hrc_baseband
 	const hal_baseband_t *copy;
-	// Optional RF receive filter selection at session open and close (NULL). The raw tap uses the DMR filter.
+	// Optional (NULL), together and only with burst: a session's receive words in the RF chip (its filter). rx_profile
+	// notes the profile at session open and close (NULL: the board's own, for DMR and the raw tap) and writes nothing:
+	// the RF can still be transmitting. rx_resume writes the noted profile's words where they differ; it is called at
+	// task level with the RF off and in receive, before the receive copy starts, and does nothing outside DMR mode
 	void (*rx_profile)(const air_profile_t *profile);
+	void (*rx_resume)(void);
 	// The transmit sample path for a profile on the channel being keyed (hrc7000_air_t.tx_path); BOARD_AIR_PCM_TX
 	const hal_baseband_t *(*tx_path)(const air_profile_t *profile);
 #endif

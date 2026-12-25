@@ -2229,6 +2229,17 @@ hrc7000RxChainTest: $(C7RXCHAIN) $(wildcard $(HRC7)/*.h) $(wildcard $(CORE)/dmr/
 hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(HRC7)/hrc7000_dmr.h $(HRCDMR)/hrc_voice_seq.h $(HRC7)/hrc7000.h $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
 
+# The end of an air transmission and the way back to receive, through the production RF task and glue
+# (platform/hrc7000/dmr_rfburst.c and dmr_glue.c compiled as they are, over the real provider), with the test's own
+# scheduler (modem-hrc7000.md 10.5). -O2: the platform header's unused target-only inline assembly is dropped
+TESTS   += hrc7000HandoffTest
+hrc7000HandoffTest: hrc7000HandoffTest.c stubs/hrc7000/FreeRTOS.h stubs/hrc7000/task.h $(ROOT)/platform/hrc7000/dmr_rfburst.c \
+		$(ROOT)/platform/hrc7000/dmr_rfburst.h $(ROOT)/platform/hrc7000/dmr_glue.c $(ROOT)/platform/hrc7000/dmr_glue.h \
+		$(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(CORE)/air/air_softmodem_tx.c
+	$(CC) $(CFLAGS) -O2 -Wno-asm-operand-widths -DHRC_HOST_TEST -Istubs/hrc7000 -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -DCONFIG_P25=1 \
+		-o $@ hrc7000HandoffTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
+		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/air/air_softmodem_tx.c -lm
+
 # The HR_C7000 as an air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c) on a simulated
 # chip (the soft modem is the test's own stand-in: airSoftmodemTest covers the real one)
 TESTS   += hrc7000AirTest hrc7000AirPcmTest
@@ -2279,7 +2290,7 @@ baofengCalTest: baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(ROO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c
 
 run: run-drivers
-run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
+run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest hrc7000HandoffTest baofengCalTest rda5807mTest \
              lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test hrc7000AirPcmTest
 	./ili9341Test
 	./hrc7000BsTest
@@ -2298,6 +2309,7 @@ run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPtt
 	./hrc7000DmrTest
 	./hrc7000AirTest
 	./hrc7000AirPcmTest
+	./hrc7000HandoffTest
 	./baofengCalTest
 	python3 -I $(ROOT)/tools/hrc7000_codec.py --self-test
 .PHONY: run-drivers
