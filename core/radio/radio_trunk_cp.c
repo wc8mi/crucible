@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tier III systems and trunked channels from the codeplug (radio_trunk.h, docs/spec/dmr-trunking-codeplug.md): system
 // type 1 and channel kind 1 of the generic layer (codeplug_records.h, codeplug_tag.h)
 #include <string.h>

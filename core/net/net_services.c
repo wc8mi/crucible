@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Glue between the IP gateway and the radio's own UDP services (net_services.h): mDNS (core/net/mdns.c) and TFTP
 // (core/net/tftp.c with codeplug.bin from tftp_codeplug.c and info.txt here).
 #include <string.h>
