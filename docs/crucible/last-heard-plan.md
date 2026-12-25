@@ -613,14 +613,32 @@ are after the review of the first build, from a clean tree.
 |  | hotspot | 543,944 | 549,368 | +5,424 | 347,656 | None |
 |  | maximal | 820,112 | 826,296 | +6,184 | 70,728 | None |
 
+After `releases/0.16` was merged in (PTT keys only the channel the screen names), with the same compiler, 2026-12-24. The
+DM-1701 no longer fit with the two drops above: the default was over by 200 bytes, the maximal by 288 and the DMR IP
+extra by 168. Dave approved one more drop for each. "Saves" is what that drop frees.
+
+| Image | One more drop | Saves | Flash | Free |
+|---|---|---|---|---|
+| DM-1701 default | Crash log screen (the crash log stays) | 3,680 | 733,820 | 3,460 |
+| DM-1701 maximal | Mic test | 3,768 | 733,824 | 3,456 |
+| DM-1701 extra: DMR IP debug link | The Last heard list; the task stacks view is back | 3,932 | 733,540 | 3,740 |
+| DM-1701 extra: bench diagnostics | None | | 735,304 | 1,976 |
+| DM-1701 hotspot | None | | 565,756 | 171,524 |
+| DM-1701 Chinese | Crash log screen, from the default image | | 723,872 | 13,408 |
+| MD-UV380 default | None | | 736,352 | 928 |
+| MD-UV380 10 W | None | | 736,392 | 888 |
+| MD-UV380 maximal | None | | 736,356 | 924 |
+| MD-UV380 hotspot | None | | 567,104 | 170,176 |
+| MD-UV380 Chinese | None | | 726,428 | 10,852 |
+
 - Measured on the first build: without a drop, the DM-1701 default is over by 364 bytes, the DM-1701 bench diagnostics
   image by 1,092, the MD-UV380 default by 1,956 and the 10 W image by 1,984. On the MD-UV380 the task stacks view
   alone is not enough. On the DM-1701 maximal image the crash log screen alone is not enough.
 - The AnyTone boards have the switch off. Shared code added 84 to 216 bytes to them in the first
   build (default and maximal images).
 - RAM grows by 144 bytes on the DM-1701 default image, 160 on the MD-9600 and about 1,120 on the DM-32UV and DM-36.
-- Q10 does not arise: both DM-1701 images fit. Stage 2 has 448 bytes on the DM-1701 default image and 68 on its
-  maximal image, so it needs more room there. Its first step is to measure.
+- Q10 does not arise: both DM-1701 images fit. Stage 2 starts from the free bytes after the
+  merge (the table above) and needs more room on the MD-UV380. Its first step is to measure.
 
 Stage 1 differs from this plan in these points: a satellite session records no calls, and an FM call with the squelch held
 open counts only when its tone matches.
@@ -771,7 +789,7 @@ screen did not name. Checking every path to PTT found the same fault in two olde
 |---|---|
 | Talk here is left out of 0.16 on every radio and comes back in a later release. A highlighted call with PTT, OK to tune its channel, Reply privately and Pin to a slot stay in Quick Watch | [ADR 015](adr/015-views-and-quick-watch-slots.md), Amendment 2, item 6 |
 | The MD-UV380 default, 10 W and maximal images leave out the task stacks view and the battery graph. The crash log stays | `boards/mduv380/config.mk` |
-| The two DM-1701 debug extras leave Last heard out, and get their crash log screen back | `boards/dm1701/board.toml` |
+| The two DM-1701 debug extras leave Last heard out, and get their crash log screen back (the DMR IP one lost it again, [below](#stage-2-with-the-channel-lock-of-612)) | `boards/dm1701/board.toml` |
 
 The other changes:
 
@@ -814,6 +832,30 @@ The other changes:
 The DM-1701 has almost nothing left. Built with a release version name and the packaging tool's settings, its default image
 is 737,204 bytes: **76 bytes free**. Another machine can add more than that, and the next change to shared code probably
 needs a drop first. The MD-UV380 10 W image has 1,120 bytes free with the same settings.
+
+### Stage 2, with the channel lock of #612
+
+Merged with `releases/0.16` at `deb4d404a` on 2026-12-25. [Radio features 2.2c](../spec/radio-features.md) now also
+covers the highlighted entry:
+
+| Case | Result |
+|---|---|
+| OK, the entry's menu or Reply privately while PTT is held or the radio transmits | Refused with "Release PTT first" or "Transmitting, try again". The channel, the highlight and the target stay |
+| A request that the lock refuses | It ends neither the highlight nor a temporary target |
+| A WIRES-X request while locked | Refused; the temporary target stays |
+| A codeplug change that is still waiting at the PTT press, and that changes the entry's channel or ends a jump's target | The press is refused with "Channel changed". Before, the channel was read after the target was checked |
+
+`ptt_untuned()` is gone: `talk_here()` refuses such a press for every kind of scan.
+
+No firmware was built for this merge, so **no size below the second review's table is current**. To settle at
+test-release time:
+
+| Image | Drops now | Question |
+|---|---|---|
+| DM-1701 default | Crash log screen, task stacks view, battery graph | Does it fit? It had 128 bytes free with the battery graph in and without #612 |
+| DM-1701 maximal | Crash log screen, task stacks view, mic test | It had 168 bytes free without #612, so it may not fit. Leaving its battery graph out is not decided |
+| DM-1701 debug extras | Last heard; the DMR IP one also the crash log screen | Do they fit? The DMR IP one was over by 44 bytes with that screen in |
+| MD-UV380 default, 10 W, maximal | Crash log screen, task stacks view, battery graph | Do they fit? They had 1,196 to 1,240 bytes free without #612 |
 
 ## 11. Stages
 

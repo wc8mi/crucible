@@ -19,10 +19,41 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   elsewhere, and PTT then answers it there; the temporary target ends with Back on Home or a channel change. **Reply
   privately** calls the caller (DMR, P25, NXDN, M17). The bottom line shows whom PTT calls, with the timeslot and code it sends, or why it does not transmit. PTT never
   answers a call that the screen does not show: in the call's menu, press Back first. PTT pressed right after another key now waits up to half a second for that key's
-  action. The MD-UV380 and DM-1701 images leave out the Crash log screen, and the DM-1701 image also leaves out the debug
+  action. While PTT is held or the radio transmits, OK and **Reply privately** do nothing but say why. The DM-1701 and
+  MD-UV380 images leave out the Crash log screen, the Battery graph and the debug
   link's task stacks view, so that the list fits. Not on the AnyTone radios. Host-tested; untested on a radio
   ([radio-features.md](../spec/radio-features.md) 2.2b).
-
+- **PTT during a scan, Quick Watch or dual watch.** PTT transmits on the channel the screen names for it, or the radio
+  beeps and does not transmit. Before, a press right after a codeplug change or a slot change could go out on another
+  channel. The same check now runs when PTT is pressed again during the roger beep, the ID or the tail, over VOX or a
+  tone burst, and before a start tone or talk permit has ended. A channel edited over USB is read at the press, so PTT
+  sends without a wait. A WIRES-X room command in Quick Watch now goes to the marked slot instead of the channel the
+  receiver was on. Host-tested; untested on a radio.
+- **A codeplug change applies when the transmission ends.** While you transmit, the radio stays on the channel it
+  shows, with the settings it has. If you press PTT again before the transmission has ended, you go on talking there.
+  The next press uses the new settings, or is refused if the channel is gone. Before, in P25, NXDN, YSF and M17, a call
+  could start with the new talkgroup or code under the old channel name. Quick Watch also keeps the name of the channel
+  on the air until the transmission ends. Host-tested; untested on a radio.
+- **PTT right after a codeplug change, on any channel.** If the channel was edited while you talked, the first press
+  after the transmission now uses the whole edited channel: its name, frequency, talkgroup and code. Before, a quick
+  press after a transmit timeout or a release could go out with the old settings, or with the new code on the old
+  frequency. The radio beeps and does not transmit if the channel was deleted or moved, or while a zone is being saved.
+  In P25, NXDN, YSF and M17, if you press PTT again while a timed-out call is still ending, the radio transmits when
+  that call is done, if you still hold PTT. Host-tested; untested on a radio.
+- **No channel change while you transmit.** While PTT is held or the radio transmits, the channel and the talk target
+  stay as they are. This includes the start tone, the roger beep and the tail. Before, **Back**, the VFO swap, the dual
+  watch side and the Quick Watch marker could still change, so the screen could show another channel than the one in
+  use. The radio now shows "Release PTT first" or "Transmitting, try again", and the same key works afterward. An APRS
+  beacon on air is no longer cut short by a channel change. Rig control sends its latest frequency when the
+  transmission ends. Host-tested; untested on a radio.
+- **Codeplug Editor: Power tuning removed.** The website no longer has guided power calibration or the power table;
+  calibration on the radio itself is planned for 0.18. The firmware is unchanged: a radio with saved values keeps
+  using them. A factory reset removes the values saved for exact frequencies, and `tools/rfoundry_debug.py patune
+  clear` removes the power table's values and the older guided profiles. Files saved from the power table can no
+  longer be loaded on the site.
+- **MD-UV380: Quick Watch rows and Heard line.** Quick Watch again shows two lines per slot with three or fewer
+  slots filled, and the Heard line. The bezel leaves 127 rows on this screen, one less than the layout asked for.
+  Host-tested; untested on a radio.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

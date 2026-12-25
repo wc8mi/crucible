@@ -625,6 +625,8 @@ typedef struct {
 	uint8_t repeater_reply;		// last result (RADIO_REPEATER_* or REFUSED)
 	uint8_t repeater_reply_seq;	// advances for each result that can be shown to the user
 #endif
+	uint8_t locked;		// RADIO_LOCK_*: the channel and the talk target can't change now
+	uint8_t refused_seq;	// advances for each request refused for it
 	uint8_t split;		// talkaround or reverse for now (RADIO_SPLIT_*, radio-features.md 6.3): ch has the
 				// frequencies and tones in effect, the channel keeps its own; temporary is set with it
 	bool split_ok;		// a duplex channel: radio_req_split can change split
@@ -804,6 +806,9 @@ typedef struct {
 #define RADIO_TEMP_TS		0x20u	// DMR timeslot (radio_req_dmr_timeslot)
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
 #define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF (radio_req_mode)
+// radio_view_t.locked (radio-features.md 2.2c): PTT held, or a transmission without the key (a tail, a beacon)
+enum { RADIO_LOCK_NONE, RADIO_LOCK_PTT, RADIO_LOCK_TX };
+
 #if CONFIG_REPEATER_OPERATION
 enum {
 	RADIO_REPEATER_NORMAL, RADIO_REPEATER_TALKAROUND, RADIO_REPEATER_REVERSE, RADIO_REPEATER_REFUSED

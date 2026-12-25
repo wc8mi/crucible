@@ -317,6 +317,11 @@ typedef struct {
 #define MYR_MIC		""
 #endif
 
+#if CONFIG_QUICK_WATCH
+#define MK_QW_ONE	"keyfn:0,43 qwpin qwkey wait:1000"	// Quick Watch, one slot: the channel the radio is on (3, COUNTY DMR)
+#define MK_QW_TWO	"keyfn:0,42 keyfn:0,43 qwpin up qwpin qwkey wait:3000"	// Quick Watch, two slots, the first marked
+#endif
+
 static const flow_t flows[] = {
 	// The squelch chip shows the radio's own level outside a satellite session (sq_force none, #334)
 	{ "Home squelch chip on a plain FM channel", "down", "back", "screen=home mode=fm shows=SQ5", 1, false },
@@ -1537,8 +1542,22 @@ static const flow_t flows[] = {
 	  "lhrow=0 lhsel=0 tx=1 refused=0", 2, false },
 	{ "LH a key for an entry that has left the list", LH_THREE " lhkey down down lhslow:900 down lhfill", "wait:1500",
 	  "lhrow=0 lhsel=0 lhcount=20", 0, false },
-	{ "LH the highlight does not move while transmitting", LH_THREE " lhkey pttdown", "down wait:200", "tx=1 lhrow=0 lhsel=0",
-	  1, false },
+	{ "LH the highlight does not move while transmitting", LH_THREE " lhkey pttdown", "down wait:200",
+	  "tx=1 lhrow=0 lhsel=0 toast=Release_PTT_first", 1, false },
+	{ "LH OK while transmitting tunes nothing", LH_THREE " lhkey down down pttdown", "ok wait:200",
+	  "tx=1 txid=92 pos=3 lhrow=2 lhown=0 screen=last-heard toast=Release_PTT_first", 1, false },
+	{ "LH OK while a refused press is held tunes nothing", LH_THREE " lhkey down pttdown", "ok wait:200",
+	  "tx=0 pos=3 lhrow=1 lhown=0 screen=last-heard toast=Release_PTT_first", 1, false },
+	{ "LH # while transmitting opens no menu", LH_THREE " lhkey down down pttdown", "ctx wait:200",
+	  "tx=1 txid=92 pos=3 lhrow=2 screen=last-heard", 1, false },
+	{ "LH Reply privately with PTT held changes nothing", LH_THREE " lhkey down down ctx pttdown", "ok wait:200",
+	  "tx=0 pos=3 lhown=0 screen=last-heard-menu toast=Release_PTT_first", 1, false },
+	{ "LH and after the release OK tunes the entry", LH_THREE " lhkey down pttdown ok pttup wait:300", "ok wait:200",
+	  "tx=0 pos=4 screen=home", 1, false },
+	{ "LH a highlight stays while PTT is held after a refusal", LH_THREE " lhkey down pttdown", "down wait:200",
+	  "tx=0 pos=3 lhrow=1 lhsel=1 toast=Release_PTT_first", 1, false },
+	{ "LH after the release, Down moves it again", LH_THREE " lhkey down pttdown down pttup wait:300", "down",
+	  "tx=0 pos=3 lhrow=2 lhsel=2", 1, false },
 	{ "LH a key in the list restarts the 30 seconds", LH_THREE " lhkey down wait:20000 down", "wait:20000", "lhrow=2", 0, false },
 	{ "LH the highlight stays on its entry when a call moves it", LH_THREE " lhkey down", "rx:9991236,91,g wait:300 rxend",
 	  "lhrow=2 lhcount=4", 0, false },
@@ -3272,6 +3291,65 @@ static const flow_t flows[] = {
 	{ "T after the transmission a digit opens Find again", "down pttdown pttup", "5", "screen=find", 1, false },
 	{ "T a transmission without PTT (beacon) leaves the digits alone", "down autotx", "5", "screen=find", 1, false },
 	{ "T a refused transmission (RX only) leaves the digits alone", "ok 4 down ok up up up up up up up up pttdown", "5", "zone=1 pos=9 screen=find", 1, false },
+	// PTT held or on air: nothing changes the channel or the talk target (radio-features.md 2.2c). The message goes with
+	// the lock, and the same key works after it
+	{ "L PTT held: Up keeps the channel", "", "pttdown up",
+	  "pos=3 toast=Release_PTT_first shows=Release_PTT_first", 2, false },
+	{ "L PTT held: the message goes with the key, Up works", "pttdown up", "pttup expect:toast=none expect:pos=3 up",
+	  "pos=4 toast=none", 2, false },
+	{ "L PTT held: a data burst on air", "datatx", "up",
+	  "pos=3 toast=Transmitting,_try_again shows=Transmitting", 1, false },
+	{ "L PTT held: the data burst over, Up works", "datatx up", "dataend expect:toast=none up",
+	  "pos=4 toast=none", 1, false },
+	{ "L PTT held: the message on the FM transmit screen", "down pttdown", "up",
+	  "pos=2 shows=Release_PTT_first", 1, false },
+	{ "L PTT held after a refusal: the message shows", "ok 4 down ok up up up up up up up up pttdown", "up",
+	  "zone=1 pos=9 shows=Release_PTT_first", 1, false },
+	{ "L PTT held: zone key", "pttdown", "zone+",
+	  "zone=0 pos=3 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: zone key after release", "pttdown zone+ pttup", "zone+",
+	  "zone=1", 1, false },
+	{ "L PTT went down first: Up refused", "", "pttrace up wait:100",
+	  "pos=3 toast=Transmitting,_try_again", 1, false },
+#if CONFIG_VFO
+	{ "L PTT held: VFO key", "pttdown", "vfokey", "vfo=0 pos=3 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: VFO key after release", "pttdown vfokey pttup", "vfokey", "vfo=1", 1, false },
+	{ "L PTT went down first: VFO key says it was refused", "", "pttrace vfokey wait:100", "vfo=0 toast=Transmitting,_try_again", 1, false },
+#endif
+#if CONFIG_VFO && CONFIG_DUAL_WATCH
+	{ "L PTT held: VFO swap", "vfokey wait:3000 pttdown", "long:selectab", "vfoindex=0 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: VFO swap after release", "vfokey pttdown long:selectab pttup", "long:selectab", "vfoindex=1", 1, false },
+#endif
+#if CONFIG_DUAL_WATCH
+	{ "L PTT held: dual watch side", "quick 7 wait:3000 pttdown", "long:selectab", "dual=1 sel=A toast=Release_PTT_first",
+	  1, false },
+	{ "L PTT held: dual watch side after release", "quick 7 pttdown long:selectab pttup", "long:selectab",
+	  "dual=1 sel=B", 1, false },
+#endif
+#if CONFIG_DMR
+	{ "L PTT held: Back keeps the talkgroup", "9 9 9 1 2 3 4 ok wait:5000 pttdown", "back",
+	  "tgmanual=1 talk=9991234 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: Back after release", "9 9 9 1 2 3 4 ok wait:5000 pttdown back pttup", "back", "tgmanual=0", 1, false },
+#endif
+#if CONFIG_QUICK_WATCH
+	{ "L PTT held: Quick Watch marker", MK_QW_TWO " pttdown", "down",
+	  "screen=quickwatch-live qwat=0 toast=Release_PTT_first", 1, false },
+	{ "L PTT held: Quick Watch marker after release", MK_QW_TWO " pttdown down pttup", "down",
+	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
+	// The slot on the air names the channel loaded; a codeplug change shows once the transmission has ended
+	{ "L PTT held: Quick Watch names the channel on the air", MK_QW_ONE " pttdown", "cpname:3,NEW wait:500",
+	  "screen=quickwatch-live tx=1 hides=NEW", 0, false },
+	{ "L PTT held: Quick Watch channel deleted", MK_QW_ONE " pttdown", "cpname:3 wait:500",
+	  "screen=quickwatch-live tx=1 hides=Missi", 0, false },
+	{ "L PTT held: Quick Watch new name after release", MK_QW_ONE " pttdown cpname:3,NEW wait:500", "pttup wait:2000",
+	  "screen=quickwatch-live shows=NEW hides=COUNTY", 0, false },
+	{ "L PTT held: Quick Watch channel missing after release", MK_QW_ONE " pttdown cpname:3 wait:500", "pttup wait:2000",
+	  "screen=quickwatch-live shows=Missing hides=COUNTY", 0, false },
+	{ "L PTT went down first: Quick Watch marker goes back", MK_QW_TWO, "pttrace down wait:100 expect:qwat=0 down",
+	  "screen=quickwatch-live qwat=1", 2, false },
+	{ "L a received call leaves the Quick Watch marker free", MK_QW_TWO " rx:9991234,91,g", "down",
+	  "screen=quickwatch-live qwat=1 toast=none", 1, false },
+#endif
 #if CONFIG_ZONE_EDIT
 	// The zone editor (task-flows.md 23-26, ui.md 2.2). The radio is on channel 3, position 3 of zone 0 "Local
 	// repeaters" (channels 1-16); a zone's list is "Add channel", the channels, "Zone options"
@@ -4900,22 +4978,25 @@ static const flow_t qw_tall_flows[] = {
 	{ "QW tall Hold Up does not end Quick Watch", QW_HEARD_CALL, "long:up",
 	  "screen=quickwatch-live shows=Last_heard scanning=1", 1, false },
 };
+// The 160x128 class, run at its full size and at the MD-UV380's 158x127 (one row and two columns under the bezel)
 static const flow_t qw_160_flows[] = {
-	{ "QW 160x128 one Heard line after a call", QW_HEARD_CALL, "",
+	{ "QW 160 class one Heard line after a call", QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=Heard shows=Q1ABC hides=Last_heard scanning=1", 0, false },
-	{ "QW 160x128 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
+	{ "QW 160 class slot rows have two lines", QW_LIVE, "",
+	  "screen=quickwatch-live shows=453.625 shows=PTT scanning=1", 0, false },
+	{ "QW 160 class live call: big callsign and first cycle field", QW_DMR_LIVE, "",
 	  "screen=quickwatch-live shows=Q1ABC shows=ID_9991234 shows=Slot_1 scanning=1", 0, false },
-	{ "QW 160x128 live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
+	{ "QW 160 class live call: the detail line cycles after two seconds", QW_DMR_LIVE, "wait:2100",
 	  "screen=quickwatch-live shows=Q1ABC shows=Joe hides=ID_9991234 scanning=1", 0, false },
-	{ "QW 160x128 live call: unknown ID takes the big slot and skips the empty name",
+	{ "QW 160 class live call: unknown ID takes the big slot and skips the empty name",
 	  "dlpos:3 keyfn:0,43 qwpin qwkey rx:9991999,91,g", "",
 	  "screen=quickwatch-live shows=9991999 hides=Joe hides=Q1ABC scanning=1", 0, false },
 #if CONFIG_RX_AGC
-	{ "QW 160x128 live call: AGC pair shows with receive audio levels off",
+	{ "QW 160 class live call: AGC pair shows with receive audio levels off",
 	  QW_DMR_LIVE " agc:0,2,3277 audiolevels:0 wait:8500", "",
 	  "screen=quickwatch-live shows=Q1ABC shows=AGC_-20_->_-33 scanning=1", 0, false },
 #endif
-	{ "QW 160x128 FM live call: stored CTCSS on the cycle line",
+	{ "QW 160 class FM live call: stored CTCSS on the cycle line",
 	  "dlpos:4 keyfn:0,43 qwpin qwkey fmrx", "",
 	  "screen=quickwatch-live shows=Receiving shows=100.0 scanning=1", 0, false },
 #if CONFIG_LAST_HEARD
@@ -4933,7 +5014,7 @@ static const flow_t qw_160_flows[] = {
 };
 static const flow_t qw_tight_flows[] = {
 	{ "QW 160x120i5 bars and PTT only", QW_HEARD_CALL, "",
-	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
+	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard hides=453.625 scanning=1", 0, false },
 	{ "QW 160x120i5 hints off still omits Heard", "hints:off " QW_HEARD_CALL, "",
 	  "screen=quickwatch-live shows=COUNTY shows=Add shows=PTT hides=Heard hides=Last_heard scanning=1", 0, false },
 	{ "QW 160x120i5 live call: big callsign and first cycle field", QW_DMR_LIVE, "",
@@ -7678,8 +7759,10 @@ int main(int argc, char **argv)
 		for (size_t g = 0; g < sizeof qw_tall_geoms / sizeof qw_tall_geoms[0]; g++)
 			for (size_t i = 0; i < sizeof qw_tall_flows / sizeof qw_tall_flows[0]; i++)
 				run_flow(&qw_tall_flows[i], sim_geom_find(qw_tall_geoms[g]), SIM_MAP_K, "K tall QW");
-		for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
-			run_flow(&qw_160_flows[i], sim_geom_find("160x128"), SIM_MAP_K, "K 160 QW");
+		static const char *const qw_160_geoms[] = { "160x128", "158x127" };
+		for (size_t g = 0; g < sizeof qw_160_geoms / sizeof qw_160_geoms[0]; g++)
+			for (size_t i = 0; i < sizeof qw_160_flows / sizeof qw_160_flows[0]; i++)
+				run_flow(&qw_160_flows[i], sim_geom_find(qw_160_geoms[g]), SIM_MAP_K, qw_160_geoms[g]);
 		for (size_t i = 0; i < sizeof qw_tight_flows / sizeof qw_tight_flows[0]; i++)
 			run_flow(&qw_tight_flows[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K tight QW");
 		static const struct { sim_map_t map; const char *name; } qw_64_runs[] = {

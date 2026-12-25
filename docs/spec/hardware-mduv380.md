@@ -182,7 +182,9 @@ Same bus, controller family, init tables and backlight as [hardware-dm1701.md](h
 
 Quick Watch Stage 2 bars and Stage 3 last-heard are on for this board when `SCAN` is on (`config/crucible.mk`):
 style A bars with blended theme-color history, a PTT line, one Heard line for the newest decoded call, listening
-pips, the assignable key, and the shared `scan_heard` store. A live call on this 160×128 panel shows the caller
+pips, the assignable key, and the shared `scan_heard` store. The bezel leaves 158×127 usable
+(`CONFIG_DISPLAY_INSET_TOP`); the layout counts 127 rows as this class, so three or fewer filled slots get two lines
+each. The Heard line is shown only when the rows leave room for it (not with three filled slots and Add channel). A live call on this 160×128 panel shows the caller
 large, a cycling detail line, the slot name, a live bar, and the slot strip. Default, 10 W and maximal images leave
 voice prompts off (`CONFIG_VOICE_PROMPTS ?= n` and `MAXIMAL_SKIP`) and leave Mic test off
 (`CONFIG_MIC_TEST ?= n` and `MAXIMAL_SKIP`) so Quick Watch fits the 720 KB app region. Spoken menu and channel
@@ -195,10 +197,10 @@ The Hotspot image keeps prompts and leaves Quick Watch off (no scan): 561,212 B 
 [radio-features.md](radio-features.md) 2.2a.
 
 The radio-wide Last heard list (`CONFIG_LAST_HEARD`, [radio-features.md](radio-features.md) 2.2b) is on in every image of
-this board. The default, 10 W and maximal images leave out the crash log screen to fit (`CONFIG_CRASH_SCREEN`; the
-crash log stays). Measured 2026-12-24 with Arm GCC 15.2 on a Mac: hotspot 571,432 B / 165,848 B free. **The other images
-do not fit**: default and maximal 739,436 B, 2,156 B over, and 10 W 739,480 B, 2,200 B over. What to leave out is an open
-decision ([the plan](../crucible/last-heard-plan.md#sizes-after-the-first-review)). Host-tested; untested on a radio.
+this board. The default, 10 W and maximal images leave out the crash log screen (`CONFIG_CRASH_SCREEN`; the
+crash log stays), the task stacks view (`CONFIG_TASK_STACKS`) and the battery graph (`CONFIG_BATTERY_GRAPH`) to fit.
+The sizes with the talk target lock (2.2c there) are not measured yet; the last ones, without it, are in
+[the plan](../crucible/last-heard-plan.md#sizes-after-the-second-review). Host-tested; untested on a radio.
 
 ---
 

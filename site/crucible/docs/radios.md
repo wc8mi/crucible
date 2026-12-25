@@ -81,7 +81,8 @@ the firmware fits in the radio.
 
 ## {{boards/mduv380}} and {{boards/dm1701}} default images
 
-On {{boards/mduv380}} and {{boards/dm1701}}, **Settings > Advanced** has no **Crash log**. This gives space for the **Last heard** list. After
+On {{boards/mduv380}} and {{boards/dm1701}}, **Settings > Advanced** has no **Crash log** and
+**Settings > Power saving** has no **Battery graph**. This gives space for the **Last heard** list. After
 a crash the radio still starts again. A computer that is connected over USB can still read the crash record. The
 radio does not send a crash report.
 

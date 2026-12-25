@@ -158,13 +158,6 @@ bool ui_lh_tick(const radio_view_t *v)
 	return changed;
 }
 
-// A transmission or its tail: the highlight stays as it is
-static __attribute__((noinline)) bool lh_transmitting(void)
-{
-	const radio_view_t *v = ui_view();
-	return v->state == RS_TX || v->tx_released || v->roger;
-}
-
 bool ui_lh_key(const input_event_t *ev)
 {
 	int dir;
@@ -179,7 +172,7 @@ bool ui_lh_key(const input_event_t *ev)
 	} else {
 		return false;
 	}
-	if (lh_transmitting())
+	if (ui_locked())	// the highlight stays as it is until PTT is released and the tail is over
 		return true;
 	unsigned n = ui_lh_count();
 	if (n == 0)
@@ -608,7 +601,7 @@ static void lh_menu_select(uint16_t i, bool hold)
 }
 
 const ui_scr_def_t ui_last_heard_menu_screen = {
-	.name = "last-heard-menu", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.name = "last-heard-menu", .flags = SF_LIST | SF_TUNES | SF_NUMBERED | SF_FIELD,
 	.prefix = TRN(SCAN_LABEL_LAST_HEARD, "Last heard"),
 	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
 	.count = lh_menu_count, .item = lh_menu_item, .select = lh_menu_select,
@@ -623,11 +616,11 @@ static bool lh_key(const input_event_t *ev)
 	bool menu = ev->action == ACT_CONTEXT ? ev->gesture == GESTURE_PRESS :
 		ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG && !ui_has_action(ACT_CONTEXT);
 	if (menu) {
-		if (!lh_transmitting() && lh_at() >= 0)
+		if (lh_at() >= 0 && !ui_locked())
 			lh_menu_open();
 		return true;
 	}
-	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS && !lh_transmitting() && lh_at() >= 0)
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS && lh_at() >= 0 && !ui_locked())
 		ui_lh_tune(sel, RADIO_LH_GO);	// never keys the radio. Tuned: ui_lh_tick goes Home
 	return ev->action == ACT_SELECT || (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9);
 }
