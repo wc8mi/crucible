@@ -2531,6 +2531,43 @@ TESTS   += settingsTest settingsPowerBytesTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
+# settingsTest's fault at every flash call of a save and of the repair after it (0-2, a kind of save each), two
+# cuts that leave weak cells (3-5), such a cut and then an error (6-8), or the other way around (9-11): only that, in
+# programs of their own, as they are long. -U__OPTIMIZE__: glibc's headers then define no extern inline functions, which
+# don't link with __attribute__ defined away (SANITIZE above)
+JOURNAL_SWEEPS := $(foreach n,0 1 2 3 4 5 6 7 8 9 10 11,journalSweep$(n)Test)
+TESTS   += $(JOURNAL_SWEEPS)
+$(JOURNAL_SWEEPS): journalSweep%Test: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -O2 -U__OPTIMIZE__ -I$(ROOT)/hal -I. -Wno-unused-function -DCONFIG_RADIO_DETOUR=1 -DJOURNAL_SWEEP=$* -o $@ settingsTest.c $(STORE)
+
+# A target for each, so make -j runs them side by side; by name, for check-run
+run: $(addprefix run-,$(JOURNAL_SWEEPS))
+run-journalSweep0Test: journalSweep0Test
+	$(call summary,journalSweep0Test)
+run-journalSweep1Test: journalSweep1Test
+	$(call summary,journalSweep1Test)
+run-journalSweep2Test: journalSweep2Test
+	$(call summary,journalSweep2Test)
+run-journalSweep3Test: journalSweep3Test
+	$(call summary,journalSweep3Test)
+run-journalSweep4Test: journalSweep4Test
+	$(call summary,journalSweep4Test)
+run-journalSweep5Test: journalSweep5Test
+	$(call summary,journalSweep5Test)
+run-journalSweep6Test: journalSweep6Test
+	$(call summary,journalSweep6Test)
+run-journalSweep7Test: journalSweep7Test
+	$(call summary,journalSweep7Test)
+run-journalSweep8Test: journalSweep8Test
+	$(call summary,journalSweep8Test)
+run-journalSweep9Test: journalSweep9Test
+	$(call summary,journalSweep9Test)
+run-journalSweep10Test: journalSweep10Test
+	$(call summary,journalSweep10Test)
+run-journalSweep11Test: journalSweep11Test
+	$(call summary,journalSweep11Test)
+.PHONY: $(addprefix run-,$(JOURNAL_SWEEPS))
+
 TESTS   += settingsPaLevelTest
 settingsPaLevelTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ settingsTest.c $(STORE)
@@ -2646,6 +2683,16 @@ TESTS   += nandSectorsTest
 nandSectorsTest: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
                  $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nandSectorsTest.c $(NSECT)
+
+# Two cuts that leave weak pages, a kind of save each. Not in TESTS: the layer doesn't pass them yet
+# (docs/spec/nand-sectors.md 7). make nand-weak runs them all, about a minute on 8 cores
+NAND_WEAKS := nandWeak0Test nandWeak1Test nandWeak2Test nandWeak3Test
+$(NAND_WEAKS): nandWeak%Test: nandSectorsTest.c $(NSECT) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h \
+                              $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/cps/*.h $(CORE)/codeplug/*.h)
+	$(CC) $(CFLAGS) -O2 -I$(ROOT)/hal -Wshadow -Wno-unused-function -DNAND_WEAK=$* -o $@ nandSectorsTest.c $(NSECT)
+.PHONY: nand-weak
+nand-weak: $(NAND_WEAKS)
+	@for t in $(NAND_WEAKS); do for p in 0 1 2 3 4 5; do echo $$t $$p; done; done | xargs -P 8 -L 1 sh -c './$$0 $$1'
 
 # The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
 # writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)

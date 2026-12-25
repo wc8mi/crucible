@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // A simulated SPI NOR flash for host tests, as a hal_flash_t: programming only clears bits (old & new), erase sets a
 // 4 KB sector to 0xFF, and a power cut can be armed after a number of "units" (one programmed byte or one erase):
 // the operation in progress is torn (the bytes after the cut are not programmed; a torn erase leaves the sector
@@ -21,7 +22,29 @@ void sim_flash_create(uint32_t size, const hal_flash_map_t *map);
 void sim_flash_free(void);
 // Arm a power cut after units more units; 0 disarms
 void sim_flash_cut_after(uint32_t units);
+// Arm a power cut in the very next unit
+void sim_flash_cut_next(void);
 bool sim_flash_is_cut(void);
+// What a torn erase leaves, in place of the half erased sector above: fn gets the sector as it was and changes it. The
+// cells of a real NOR sector are first programmed to 0 and then cross to 1 each at its own speed, so a cut can leave
+// any bits in either state. NULL: the default again
+void sim_flash_torn_erase(void (*fn)(uint8_t sector[SIM_FLASH_SECTOR]));
+// One fault, n calls from now (0: the next). SIM_FAIL counts every call: a read fails, a write programs half its bytes
+// (of a single byte, half its bits) and an erase does half the sector, and both report it. The others count writes and
+// erases only. SIM_SILENT: the same halves, reported as done. SIM_CUT: the same halves, then the power is off.
+// SIM_WEAK: the power goes and leaves the
+// cells of the page or sector on their way: what they read as is drawn at each sim_flash_power_on (sim_flash_draw),
+// until they are programmed or erased to the end. Any other fault is replaced
+typedef enum { SIM_NO_FAULT, SIM_FAIL, SIM_SILENT, SIM_CUT, SIM_WEAK } sim_fault_t;
+void sim_flash_fault(sim_fault_t kind, uint32_t n);
+// What the weak cells read as from the next power on: as before the call, as after it, or each bit by chance. Before
+// the first SIM_WEAK
+typedef enum { SIM_READ_OLD, SIM_READ_NEW, SIM_READ_MIXED, SIM_DRAWS } sim_draw_t;
+void sim_flash_draw(sim_draw_t draw, uint32_t seed);
+// Forget the weak cells, for a test that restores the flash itself
+void sim_flash_sure(void);
+// Whether the armed fault has happened
+bool sim_flash_faulted(void);
 void sim_flash_power_on(void);
 // Units used so far (programmed bytes + erases), and erases per sector so far
 uint32_t sim_flash_units(void);
