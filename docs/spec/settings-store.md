@@ -391,7 +391,7 @@ the target holding the entry's content) is held:
 WIRES-X favorites, boot text) hold what the damaged sector gave when they were read. When the entry is finished later,
 saving them can overwrite records that are right again:
 
-- A new channel takes the first number that looks free. A damaged channel bitmap can make that an existing channel's.
+- A new channel or contact takes the first number that looks free. A damaged sector can make that an existing one's.
 - An edit of one entry of an array writes the whole array, with the defaults it read for the others.
 
 The save is refused once when it writes to a repaired sector, but the same save tried again goes through. This takes
