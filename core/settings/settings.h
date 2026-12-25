@@ -876,7 +876,8 @@ uint32_t settings_vfo_import_serial(void);
 
 // Save once the changes have rested SETTINGS_SAVE_DELAY_MS (call it every 100 ms or so)
 void settings_poll(uint32_t now_ms);
-// Save now if anything changed; true when nothing is left unsaved. False while held (settings_hold): nothing is saved,
+// Save now if anything changed; true when nothing is left unsaved. False while the flash can still lose what it shows
+// (hal_flash_dependable), also with nothing to save, and while held (settings_hold): nothing is saved,
 // so a caller that needs the change stored (a factory reset, a zone add or delete) doesn't go on
 bool settings_flush(void);
 

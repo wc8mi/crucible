@@ -67,7 +67,7 @@ bool record_sector_save(const hal_flash_t *f, const record_sector_t *s, const ui
 	if (!valid(s) || !scan(f, s, cur, &found, &slot)) {
 		return false;
 	}
-	if (memcmp(cur, payload, len) == 0 && (found || slot == 0u)) {
+	if (memcmp(cur, payload, len) == 0 && (found || slot == 0u) && hal_flash_dependable(f)) {
 		return true;	// the same payload, or all zero with nothing stored
 	}
 	if (slot == slots(s)) {

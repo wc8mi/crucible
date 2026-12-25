@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Tables of settings-area keys (core/codeplug/codeplug_keys.c, docs/spec/codeplug-settings.md 3, 5) on a fake settings
 // area: lookup, every scalar type and field width, a value the setting can't take (reads as absent), apply (present
 // holds, absent leaves), the write-back of a change and its rule when the area can't be written; then the radio
@@ -9,7 +10,9 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_keys.h"
 #include "radio/radio_keys.h"
+#include "board.h"
 
+const board_t board;	// codeplug_keys.c asks its flash; no key here is written through it
 static int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 

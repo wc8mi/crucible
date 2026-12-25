@@ -2622,7 +2622,7 @@ TESTS   += flashSettledTest
 
 flashSettledTest: flashSettledTest.c $(FSETT) $(ROOT)/hal/hal_flash.h \
                   $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h $(CORE)/codeplug/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ flashSettledTest.c $(FSETT)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ flashSettledTest.c $(FSETT)
 
 # The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
 # writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)

@@ -159,7 +159,8 @@ typedef struct {
 // Apply n sets and removes in order, then write the area in one journaled sector rewrite (through the shared sector
 // buffer) and bump codeplug_kv_serial(). All or nothing: false, and nothing written, if any op doesn't fit, names key 0 or
 // 0xFFFF, while a CPS session holds the buffer, when the storage region isn't ours or the area is CODEPLUG_KV_NEWER.
-// A batch that changes nothing (a key set to the value it has, an absent key removed) is true with no write
+// A batch that changes nothing (a key set to the value it has, an absent key removed) is true with no write, unless
+// the flash can still lose what it shows (hal_flash_dependable): false then
 bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n);
 bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len);
 bool codeplug_kv_set_u32(uint16_t key, uint32_t value);

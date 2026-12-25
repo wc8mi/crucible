@@ -127,6 +127,18 @@ static bool by_reserved(bool v)
 	return settings_u32_is_saved(offsetof(settings_t, aes_mi_res), v ? 2000u : 1000u);
 }
 
+// The amplifier's levels at a frequency; removing levels that aren't there is a save too
+static bool by_levels_gone(bool v)
+{
+	static const uint16_t set[SETTINGS_PA_LEVELS] = { 100 }, none[SETTINGS_PA_LEVELS];
+	settings_pa_profile_t p = { .hz = 145000000u };
+	settings_pa_profile(p.hz, &p);
+	bool there = p.drive[0] != 0;
+	p = (settings_pa_profile_t){ .hz = 145000000u };
+	memcpy(p.drive, v ? none : set, sizeof(p.drive));
+	return settings_pa_store(&p, there ? set : none, 0);
+}
+
 static bool by_record(bool v)
 {
 	static const record_sector_t r = { .addr = RECORD, .size = STORAGE_SECTOR, .magic = { 'T', 'E', 'S', 'T' }, .record_size = 24 };
@@ -186,6 +198,7 @@ static const struct { const char *name; bool (*save)(bool v); } saves[] = {
 	{ "a key", by_key }, { "a key removed", by_key_gone }, { "a key's record", by_key_record },
 	{ "a settings area", by_area }, { "a settings area left as it is", by_area_kept },
 	{ "the native area erased", by_native_erase },
+	{ "an amplifier's levels removed", by_levels_gone },
 };
 
 static void test_save(const char *name, bool (*save)(bool v))

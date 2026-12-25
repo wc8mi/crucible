@@ -265,7 +265,8 @@ The View list, the Pin to Quick Watch key and the zone editor's pin row load and
 - **One entry per key.** A reader takes the first. A writer drops later ones.
 - **Order.** A writer replaces a value in place, appends a new key at the end and closes the gap when it removes one.
 - **Removing** takes out every entry of the key. Removing a key that is absent changes nothing and writes nothing. A
-  set to the value the key already has writes nothing either.
+  set to the value the key already has writes nothing either. Both are reported as failed while the flash can still lose
+  what it shows ([nand-sectors.md](nand-sectors.md) 7, `settled`).
 - **Several changes, one rewrite.** A writer applies all the sets and removes it has in one rewrite of the sector, all
   or none: if one doesn't fit, nothing changes.
 - **Writing over an invalid area** starts a new one: the header, then the entries being written. Unknown bytes in an
