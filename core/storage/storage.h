@@ -32,6 +32,12 @@ bool storage_init(void);
 bool storage_ready(void);
 // An earlier save isn't finished: the sectors it covers may hold anything, and saves are refused until it is
 bool storage_pending(void);
+// Whether such a save may have left the range, len bytes from addr, neither old nor new: what a read gives there is
+// not the codeplug, also when the read works. Asked under storage_lock(), with the read under the same hold.
+// STORAGE_UNKNOWN: an entry is open since start-up and what it says can't be read, so it may be any range; the answer
+// for every range then, also an empty one (len 0), which asks for just that
+typedef enum { STORAGE_WHOLE, STORAGE_UNFINISHED, STORAGE_UNKNOWN } storage_range_t;
+storage_range_t storage_unfinished(uint32_t addr, uint32_t len);
 
 // --- Foreign region guard (docs/spec/settings-store.md 5) ---
 // A flash that held another firmware may have its own data where our settings ring and journal go. When the region

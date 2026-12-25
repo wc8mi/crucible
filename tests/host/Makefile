@@ -2499,6 +2499,10 @@ TESTS   += settingsTest settingsPowerBytesTest
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
+TESTS   += storageUnfinishedTest
+storageUnfinishedTest: storageUnfinishedTest.c $(CORE)/storage/storage.c $(CORE)/storage/storage.h sim/sim_flash.c sim/sim_flash.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ storageUnfinishedTest.c $(CORE)/storage/storage.c sim/sim_flash.c
+
 # settingsTest's fault at every flash call of a save and of the repair after it (0-2, a kind of save each), two
 # cuts that leave weak cells (3-5), such a cut and then an error (6-8), or the other way around (9-11): only that, in
 # programs of their own, as they are long. -U__OPTIMIZE__: glibc's headers then define no extern inline functions, which

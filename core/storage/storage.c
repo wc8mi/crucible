@@ -61,6 +61,10 @@ static bool own_buffer;			// a small edit holds the shared buffer, for merged()
 // storage lock; static to stay off the stack
 static uint32_t head[P_DATA / 4u];
 static uint32_t sector, source;		// the target sector being finished (finish) and where its content is, with head
+// The sectors that the pending entry may have changed, from open_from up to open_to (the same: none); open_known false:
+// not read since start-up. Kept beside head, which a failed read of J0 may leave as anything
+static uint32_t open_from, open_to;
+static bool open_known;
 #define HEAD_BYTE(i)	(((const uint8_t *)head)[i])
 // One settings slot for scan_region and the mark it may write, and the step buffer of a replay (the shared buffer may
 // hold the caller's data then). Under the storage lock; static to stay off the start-up task's stack
@@ -371,6 +375,7 @@ static replay_t finish(void)
 		// A sector that reads right already is programmed again without an erase: its write may have been cut (bits
 		// that read right only now), or it is whole and the mark after it was cut (that mark may read as set at the
 		// next start, so the sector must not be erased any more)
+		open_to = open_to > sector ? open_to : sector + STORAGE_SECTOR;
 		if ((!merged(false, false) && (source == sector || !er(sector))) || !merged(false, true)) {
 			return REPLAY_FAILED;
 		}
@@ -400,6 +405,12 @@ static replay_t replay(void)
 	// A patch without its first staged mark hasn't touched its sectors: dropped, as its own write may have been cut
 	bool live = n != 0 && (patch() ? HEAD_BYTE(P_MARK) == 0 : head[1] % STORAGE_SECTOR == 0) &&
 		    range_ok(storage_map(), head[1], span());
+	if (!open_known) {
+		// Of the last start's entry: any of its sectors may have been begun
+		open_from = head[1] & ~(STORAGE_SECTOR - 1u);
+		open_to = live ? (head[1] + span() + STORAGE_SECTOR - 1u) & ~(STORAGE_SECTOR - 1u) : open_from;
+		open_known = true;
+	}
 	// The same for a whole-sector entry's header and for a mark that reads as set: written again as they read, so
 	// that they stay so once a sector is erased for them
 	if (live && !put(j0_addr(), (const uint8_t *)head, P_DATA)) {
@@ -423,6 +434,7 @@ static replay_t replay(void)
 static void journal_start(void)
 {
 	stats.pending = true;
+	open_known = false;
 	if (replay() == REPLAY_FAILED) {
 		for (unsigned i = 0; i < J_TRIES; i++) {
 			if (HEAD_BYTE(J_COUNT + i) != 0) {
@@ -583,6 +595,21 @@ bool storage_pending(void)
 	return stats.pending;
 }
 
+// Note for the region state STORAGE_REGION_UNREADABLE of the ownership check (item 221, not in this tree yet): it must
+// answer STORAGE_UNKNOWN whatever head and open_known say, as nothing was replayed. The change that goes in second adds
+// that line here and its test in storageUnfinishedTest.c
+storage_range_t storage_unfinished(uint32_t addr, uint32_t len)
+{
+	if (!stats.pending) {
+		return STORAGE_WHOLE;
+	}
+	if (!open_known) {
+		return STORAGE_UNKNOWN;
+	}
+	return open_from < open_to && len != 0 && overlaps(open_from, open_to - open_from, addr, len) ? STORAGE_UNFINISHED :
+												       STORAGE_WHOLE;
+}
+
 storage_region_t storage_region(void)
 {
 	return region;
@@ -687,6 +714,8 @@ static void header(uint32_t magic, uint32_t addr, uint32_t word, const uint8_t *
 static bool commit(const uint8_t *b, uint32_t len)
 {
 	stats.pending = true;
+	open_from = open_to = head[1] & ~(STORAGE_SECTOR - 1u);
+	open_known = true;
 	sure = false;
 	return renew(j0_addr(), b, len) && finish() == REPLAY_DONE && journal_retire();
 }
