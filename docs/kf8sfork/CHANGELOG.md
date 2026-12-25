@@ -15,6 +15,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   that reports a Yaesu radio model. The radio took only the two model codes that gateways send, so those nodes showed
   **No reply**. Found by the authors of the DM32-nxdn-p25 fork ([credits](../../CREDITS.md)). Host-tested; untested
   against such a node.
+- **A DMR call stays on its timeslot (DM-32UV, DM-36, DB25-D).** A transmission could jump to the other timeslot in the
+  middle of an over, most likely on a channel with different transmit and receive frequencies, such as a repeater. The
+  radio still showed a normal transmission, but the talkgroup stopped hearing you and your voice went out on the other
+  timeslot until you released PTT. The whole over now stays on the channel's timeslot, and so does the next one. From
+  RadioFoundry #1898. Not yet checked on a Crucible radio.
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

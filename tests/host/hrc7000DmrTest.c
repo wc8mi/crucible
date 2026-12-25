@@ -621,11 +621,12 @@ static void test_tx(void)
 	// RX vector ticks don't drive a transmission
 	uint32_t t = eng.tick;
 	tick(false);
-	CHECK(eng.tick == t);
+	CHECK(eng.tick == t && REG(C7_INTERP_CLEAR) == C7_INT_TS_RX);
 
 	// Tick 1: the header is armed (TX RAM: 9 LC bytes and 3 zeros), PA one-shot started
 	tick(true);
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x80 && REG(C7_LAYER2_SEND_TYPE) == 0x10 && pa_arms == 1);
+	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_TX);
 	CHECK(buf[C7_TX_RAM + 5] == 9 && buf[C7_TX_RAM + 8] == 1 && buf[C7_TX_RAM + 9] == 0);
 	// The RF TX interrupt switches the RF chip to TX
 	hrc7000_dmr_isr_rftx(&eng);
@@ -669,6 +670,135 @@ static void test_tx(void)
 	CHECK(REG(C7_LAYER2_CONTROL) == 0xC0 && REG(C7_LAYER2_TXRX_CTRL) == 0x40 && REG(C7_LAYER2_SLOTON) == 0x05);
 	CHECK(eng.st.rx_holds == 1 && eng.st.rx_restarts == rs);
 	CHECK(lock_depth == 0);
+}
+
+// The two timeslot interrupts as the chip raises them, each on its own slot clock: a request stays pending until its bit
+// is written to INTERP_CLEAR, and a request cleared before its handler has run is never taken. Slot n carries TS1 when
+// n is even; a burst armed in slot n goes on air in slot n + 1
+static uint32_t ts_pending;
+static int ts_slot, ts_bursts, ts_wrong;
+static uint32_t ts_base;
+static int32_t ts_tx_offset;	// the TX slot clock after (or before) the RX one, us
+
+static void ts_serve(bool tx_vector, uint32_t raised_meanwhile)
+{
+	uint32_t bit = tx_vector ? C7_INT_TS_TX : C7_INT_TS_RX;
+	if ((ts_pending & bit) == 0) {
+		return;		// cleared by the other handler: lost
+	}
+	ts_pending |= raised_meanwhile;
+	int arms = pa_arms;
+	REG(C7_INTERP_CLEAR) = 0;
+	hrc7000_dmr_isr_timeslot(&eng, tx_vector);
+	ts_pending &= ~REG(C7_INTERP_CLEAR);
+	if (pa_arms != arms) {
+		ts_bursts++;
+		ts_wrong += ((ts_slot + 1) & 1) != eng.tx_ts - 1;
+		hrc7000_dmr_isr_rftx(&eng);
+	}
+}
+
+// One slot. late: the first handler starts only when the other clock's request is there too. A repeater is on air until
+// we send: its burst is deframed late in the slot
+static void ts_run_slot(bool late, bool repeater)
+{
+	bool tx_first = ts_tx_offset < 0;
+	uint32_t second = tx_first ? C7_INT_TS_RX : C7_INT_TS_TX;
+	uint32_t apart = (uint32_t)(tx_first ? -ts_tx_offset : ts_tx_offset);
+
+	ts_slot++;
+	uint32_t t0 = ts_base + (uint32_t)ts_slot * 30000u - (tx_first ? apart : 0u);
+	now = t0 + (late ? apart : 0u);
+	ts_pending |= tx_first ? C7_INT_TS_TX : C7_INT_TS_RX;
+	ts_serve(tx_first, late ? second : 0u);
+	now = t0 + apart;
+	ts_pending |= late ? 0u : second;
+	ts_serve(!tx_first, 0);
+	if (repeater && !eng.tx_any) {
+		now = ts_base + (uint32_t)ts_slot * 30000u + 25000u;
+		deframe(rti(0, DMR_BURST_IDLE, 1, 1, 0, (uint8_t)(ts_slot & 1)));
+	}
+	count_kind(0xFF, NULL);
+}
+
+// An over of 20 bursts, with the interrupts close together in the slot late_at slots after the press. Every burst is on
+// the over's timeslot, and none is missing
+static void ts_over(int8_t ts, int late_at, bool repeater)
+{
+	ts_bursts = ts_wrong = 0;
+	CHECK(hrc7000_dmr_tx_begin(&eng, repeater ? DMR_TIMING_ALIGNED : DMR_TIMING_OWN, ts, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t a = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &a));
+	int first = 0, slots = 0;
+	while (ts_bursts < 20 && slots < 80) {
+		ts_run_slot(slots == late_at, repeater);
+		slots++;
+		if (ts_bursts == 1 && first == 0) {
+			first = slots;
+			if (!repeater) {	// our own slot clock: the first burst says which slots are the over's
+				eng.tx_ts = (int8_t)(((ts_slot + 1) & 1) + 1);
+				ts_wrong = 0;
+			}
+		}
+	}
+	CHECK(ts_wrong == 0);
+	CHECK(ts_bursts == 20 && slots - first == 38);	// one burst every second slot
+	hrc7000_dmr_tx_end(&eng);
+	for (int i = 0; i < 8; i++) {
+		ts_run_slot(false, repeater);
+	}
+	CHECK(!hrc7000_dmr_is_transmitting(&eng));
+}
+
+// Two timeslot interrupts close together must not cost one of them: the over stayed on air but went on in the other
+// timeslot (from RadioFoundry #1898). The next press keys its own timeslot too, the same one or the other
+static void test_timeslot_requests(void)
+{
+	static const int32_t offsets[] = { 5000, 100, -100 };
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	const dmr_config_t direct = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+
+	for (unsigned o = 0; o < sizeof offsets / sizeof offsets[0]; o++) {
+		for (int late_at = 0; late_at < 16; late_at++) {
+			for (int8_t ts = 1; ts <= 2; ts++) {
+				setup();
+				ts_pending = 0;
+				ts_slot = 0;
+				ts_base = now;
+				ts_tx_offset = offsets[o];
+				hrc7000_dmr_run(&eng);
+				hrc7000_dmr_configure(&eng, &cfg);
+				hrc7000_dmr_set_cc_filter(&eng, cfg.cc);
+				for (int i = 0; i < 8; i++) {
+					ts_run_slot(false, true);
+				}
+				ts_over(ts, late_at, true);
+				ts_over(ts, -1, true);
+				ts_over((int8_t)(3 - ts), -1, true);
+			}
+			setup();
+			ts_pending = 0;
+			ts_slot = 0;
+			ts_base = now;
+			hrc7000_dmr_run(&eng);
+			hrc7000_dmr_configure(&eng, &direct);
+			ts_over(1, late_at, false);
+			ts_over(1, -1, false);
+		}
+	}
+
+	// While receiving, both requests pending: each handler takes its own, in either order
+	for (int tx_first = 0; tx_first < 2; tx_first++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		uint32_t ticks = eng.tick;
+		now += 30000;
+		ts_pending = C7_INT_TS_TX | C7_INT_TS_RX;
+		ts_serve(tx_first, 0);
+		CHECK(ts_pending == (tx_first ? C7_INT_TS_RX : C7_INT_TS_TX));
+		ts_serve(!tx_first, 0);
+		CHECK(ts_pending == 0 && eng.st.ts_tx_ints == 1 && eng.st.ts_rx_ints == 1 && eng.tick == ticks + 1);
+	}
 }
 
 // The end of a direct transmission holds the receiver on our slot timing instead of restarting it (5.2a): the restart
@@ -2240,6 +2370,7 @@ int main(void)
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();
+	test_timeslot_requests();
 	test_tx_end_hold();
 	test_tx_edges();
 	test_lost_requests();
