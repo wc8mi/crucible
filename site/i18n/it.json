@@ -526,6 +526,7 @@
  "screen.freq_trim": "Trim di frequenza",
  "screen.freq_trim_typing": "Digitazione di un trim di frequenza",
  "screen.crash_log": "Log dei crash",
+ "screen.start_message": "Impostazioni non lette all'accensione",
  "screen.crash_prompt": "Inviare il rapporto del crash?",
  "screen.crash_send_to": "Rapporto del crash: invia a",
  "screen.find_channel": "Cerca un canale",

@@ -526,6 +526,7 @@
  "screen.freq_trim": "频率微调",
  "screen.freq_trim_typing": "输入频率微调",
  "screen.crash_log": "崩溃日志",
+ "screen.start_message": "启动时未能读取设置",
  "screen.crash_prompt": "发送崩溃报告？",
  "screen.crash_send_to": "崩溃报告：发送至",
  "screen.find_channel": "查找信道",

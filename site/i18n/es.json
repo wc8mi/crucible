@@ -526,6 +526,7 @@
  "screen.freq_trim": "Ajuste fino de frecuencia",
  "screen.freq_trim_typing": "Escribir un ajuste fino de frecuencia",
  "screen.crash_log": "Registro de fallos",
+ "screen.start_message": "Ajustes no leídos al encender",
  "screen.crash_prompt": "¿Enviar informe de fallo?",
  "screen.crash_send_to": "Informe de fallo: enviar a",
  "screen.find_channel": "Buscar un canal",

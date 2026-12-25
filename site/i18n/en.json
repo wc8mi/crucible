@@ -526,6 +526,7 @@
  "screen.freq_trim": "Frequency trim",
  "screen.freq_trim_typing": "Typing a frequency trim",
  "screen.crash_log": "Crash log",
+ "screen.start_message": "Settings not read at the start",
  "screen.crash_prompt": "Send crash report?",
  "screen.crash_send_to": "Crash report: send to",
  "screen.find_channel": "Find a channel",

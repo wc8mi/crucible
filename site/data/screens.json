@@ -1213,6 +1213,10 @@
     "REF_TRIM"
    ]
   },
+  "start_message": {
+   "group": "settings",
+   "needs": []
+  },
   "crash_log": {
    "group": "settings",
    "needs": [
