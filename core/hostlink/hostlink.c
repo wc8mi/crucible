@@ -741,10 +741,8 @@ static void rest_if_idle_starved(void)
 #define SYNC_WAIT_MS	10u
 
 // Sync mode (app/sync_mode.h): the port and the debug link's frames, nothing else
-__attribute__((noinline)) static void sync_loop(const hal_stream_t *port)
+__attribute__((noinline)) static void sync_loop(const hal_stream_t *port, uint8_t buf[READ_CHUNK])
 {
-	uint8_t buf[READ_CHUNK];
-
 	for (;;) {
 		rest_if_idle_starved();
 		bool more = port->wait_rx(SYNC_WAIT_MS);
@@ -752,7 +750,7 @@ __attribute__((noinline)) static void sync_loop(const hal_stream_t *port)
 
 		watchdog_task_pass(now);
 		while (more) {
-			size_t n = port->read(buf, sizeof(buf));
+			size_t n = port->read(buf, READ_CHUNK);
 			if (n == 0) {
 				break;
 			}
@@ -780,7 +778,7 @@ static void hostlink_task(void *arg)
 			vTaskDelete(NULL);
 			return;
 		}
-		sync_loop(port);
+		sync_loop(port, buf);
 	}
 #endif
 
