@@ -140,16 +140,18 @@ class Watch:
             return f"no output and no CPU use for {self.idle_time:g} s"
         return None
 
-    def stop(self, grace=GRACE, say=None, snapshot=processes):
-        """Stops every process of the command and returns when none is left. A leader that is the caller's child must
-        not have been waited for yet: its pid stays taken until then."""
+    def stop(self, grace=GRACE, say=None, snapshot=processes, give_up=None):
+        """Stops every process of the command and returns True when none is left, or False once give_up() says so. A
+        leader that is the caller's child must not have been waited for yet: its pid stays taken until then."""
         began = time.monotonic()
         told = began
         termed = set()
         while True:
             left = self.members(snapshot())
             if not left:
-                return
+                return True
+            if give_up and give_up():
+                return False
             now = time.monotonic()
             for p in left:
                 if now - began >= grace:

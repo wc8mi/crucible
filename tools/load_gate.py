@@ -13,19 +13,27 @@ seconds the load average per core and the free memory are read once, and only a 
 start; so no two runs start on the same reading. The interval is long enough for the reading to include the run let in
 last. The run gets JOBS, its share of the cores.
 
-The rules (each has its tests below):
+The life of a run, and the one place that enforces each rule (each has its tests below):
 
-  1. No run starts above a limit. After --max-wait seconds in the queue a run fails (status 75) and was not started.
-  2. Intervals are measured on a clock that is the same for all processes and that nobody can set.
-  3. A slot is held until every process its run started is gone. The slot's keeper, a process of its own, starts the
-     command, and writes down what identifies its processes before the command can do anything.
-  4. The limits are enforced even when nobody reads the output: a thread of its own delivers it.
+  wait, admit   Gate.admit     No run starts above a limit or after --max-wait seconds: then it fails (status 75) and
+                               was not started. Intervals are measured on a clock that is the same for all processes and
+                               that nobody can set.
+  take a slot   Gate.take      Only the process that has a slot's lock stops what the slot's record names, and it does
+                               so before it uses the slot.
+  run           Keeper.attend  The run lasts until the last of its processes is gone, not until the command ends, and
+                               --max-time and --idle-time hold for all of it. A thread of its own delivers the output,
+                               so they also hold when nobody reads it.
+  release       Keeper.run     The keeper, a process of its own, is the only one with the slot. It gives the slot up
+                               when all processes of the run are gone. When it is killed, the slot's record is left, and
+                               the next to take the slot stops what the record names.
 
-A run that takes longer than --max-time, or neither writes, starts a process nor uses the CPU for --idle-time, is
-stopped with every process it started, and is a failure (status 124). When this program is killed its run is stopped.
+The status is the command's only when every process of the run ended by itself. A run that takes longer than --max-time,
+or neither writes, starts a process nor uses the CPU for --idle-time, is stopped with every process it started, and is a
+failure (status 124). When this program is killed its run is stopped.
 """
 import argparse
 import collections
+import contextlib
 import ctypes
 import fcntl
 import json
@@ -48,7 +56,6 @@ STATUS_NO_ROOM = 75
 STATUS_KEEPER = 70                  # the keeper itself failed
 MARK = "CRUCIBLE_LOAD_GATE_RUN"     # set for the run, inherited by its processes: the run's token
 SAMPLE = 5.0
-LINGER = 2.0                        # seconds for what a run leaves behind to end by itself
 BACKLOG = 1 << 20                   # bytes of output kept for a slow reader; a run that writes more waits
 DELIVER = 5.0                       # seconds without a reader before the output of a stopped run is dropped
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -113,31 +120,6 @@ def marked(token):
     return pids
 
 
-def held(path):
-    """Whether a process has the run's hold file open (its lock goes with the open file)."""
-    fd = lock(path)
-    if fd is None:
-        return True
-    os.close(fd)
-    return False
-
-
-def holders(path):
-    """The processes that have the hold file open."""
-    if not os.path.isdir("/proc/self"):
-        out = subprocess.run(["/usr/sbin/lsof", "-t", "--", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             encoding="ascii", check=False).stdout
-        return {int(pid) for pid in out.split()}
-    pids = set()
-    for name in filter(str.isdigit, os.listdir("/proc")):
-        try:
-            if any(os.readlink(f"/proc/{name}/fd/{fd}") == path for fd in os.listdir(f"/proc/{name}/fd")):
-                pids.add(int(name))
-        except OSError:
-            pass
-    return pids
-
-
 def lock(path, wait=False):
     """The open file with an exclusive lock on it, or None when another has it."""
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
@@ -158,9 +140,9 @@ class Gate:
         self.args, self.read, self.clock, self.sleep, self.say = args, read, clock, sleep, say
         self.dir = os.path.realpath(args.directory)
         self.boot = boot or boot_id()
-        self.reaper = False             # whether orphans of the run become this process's children
         os.makedirs(os.path.join(self.dir, "queue"), mode=0o700, exist_ok=True)
         self.slot = self.slot_fd = self.ticket = None
+        self.room = "no try was made"       # the last good reading
 
     # -- the queue: a file per waiting run, locked by it, named by its number
     def join(self):
@@ -183,6 +165,7 @@ class Gate:
 
     def ahead(self):
         """The runs before this one (all of them for one not in the queue). The file of one that died is removed."""
+        mutex = lock(os.path.join(self.dir, "queue.lock"), wait=True)       # no file is there without its lock
         count = 0
         for name in sorted(os.listdir(os.path.join(self.dir, "queue"))):
             path = os.path.join(self.dir, "queue", name)
@@ -201,74 +184,55 @@ class Gate:
                 pass
             finally:
                 os.close(fd)
+        os.close(mutex)
         return count
 
     # -- the slots
     def slot_path(self, i):
         return os.path.join(self.dir, f"slot{i}")
 
-    def take_slot(self):
-        for i in range(self.args.slots):
-            fd = lock(self.slot_path(i))
-            if fd is not None:
-                self.clear_leftover(i)
-                self.slot, self.slot_fd = i, fd
-                return True
-        return False
+    def take(self, i, give_up=None):
+        """Takes slot i when it is free and nothing is left of a run whose keeper was killed."""
+        fd = lock(self.slot_path(i))
+        if fd is None:
+            return False
+        if not self.clear_leftover(i, give_up):
+            os.close(fd)
+            return False
+        self.slot, self.slot_fd = i, fd
+        return True
 
     def drop_slot(self):
         if self.slot_fd is not None:
             os.close(self.slot_fd)
         self.slot = self.slot_fd = None
 
-    def hold_path(self):
-        return self.slot_path(self.slot) + ".hold"
-
     def record(self, token, watch, name):
         """Writes down what identifies the processes of the run in the slot."""
         path = self.slot_path(self.slot) + ".run"
         with open(path + ".new", "w", encoding="utf-8") as f:
-            json.dump({"boot": self.boot, "token": token, "pid": watch and watch.pid, "start": watch and watch.start,
-                       "known": sorted(watch.known) if watch else [], "name": name}, f)
+            json.dump({"boot": self.boot, "token": token, "pid": watch.pid, "known": sorted(watch.known), "name": name},
+                      f)
         os.replace(path + ".new", path)
 
-    def stop_all(self, watch, token):
-        """Stops every process of the slot's run and returns when none is left."""
-        hold, told = self.hold_path(), time.monotonic()
-
-        def more(procs):
-            pids = marked(token) | (holders(hold) if held(hold) else set())
-            if self.reaper:
-                pids |= {p.pid for p in procs.values() if p.ppid == os.getpid()}
-            return pids - {os.getpid()}
-        watch.extra = more
-        while True:
-            watch.stop(say=self.say)
-            if not held(hold):
-                return
-            if time.monotonic() - told > 30:
-                told = time.monotonic()
-                self.say(f"a process that can't be found still has {hold} open; the slot stays taken until it ends")
-            time.sleep(0.2)
-
-    def clear_leftover(self, i):
-        """Stops what a run left in a free slot: its gate and its keeper were both killed."""
+    def clear_leftover(self, i, give_up):
+        """Stops what the slot's record names. False when that took too long. Only for one that has the slot's lock."""
         path = self.slot_path(i) + ".run"
         try:
             with open(path, encoding="utf-8") as f:
                 old = json.load(f)
         except FileNotFoundError:
-            return
+            return True
         if old["boot"] == self.boot:
-            self.slot, before = i, self.slot
-            # -2: no session has this number, so without a pid only the token and the hold file count
-            watch = procwatch.Watch(old["pid"] or -2, True, start=old["start"] or "none",
-                                    known=[tuple(k) for k in old["known"]])
-            if watch.members(procwatch.processes()) or marked(old["token"]) or held(self.hold_path()):
-                self.say(f"stopping what is left of a run whose gate was killed: {old['name']}")
-                self.stop_all(watch, old["token"])
-            self.slot = before
+            # Not by the session: its number may be another's by now
+            watch = procwatch.Watch(None, known=[tuple(k) for k in old["known"]])
+            watch.extra = lambda _procs: marked(old["token"])
+            if watch.members(procwatch.processes()):
+                self.say(f"stopping what is left of a run whose keeper was killed: {old['name']}")
+                if not watch.stop(say=self.say, give_up=give_up):
+                    return False
         os.unlink(path)
+        return True
 
     # -- admission
     def last_check(self, now, write=False):
@@ -292,67 +256,70 @@ class Gate:
         os.replace(path + ".new", path)
         return now
 
-    def attempt(self, waited):
-        """One try: None when admitted (the slot is held), else why not and the seconds until the next try."""
+    def attempt(self, give_up=None):
+        """One try: None when there is room (the slot is held), else why not and the seconds until the next try. Only
+        the first in the queue gets past the first check, so no two are in the rest at once."""
         a = self.args
         ahead = self.ahead()
         if ahead:
             return f"{ahead} waiting before this one", 1.0
-        mutex = lock(os.path.join(self.dir, "admission.lock"), wait=True)
-        try:
-            if not self.take_slot():
-                return f"all {a.slots} slots are in use", 1.0
-            now = self.clock()
-            last = self.last_check(now)
-            if last is not None and now < last + a.interval:
-                self.drop_slot()
-                return f"the load is read every {a.interval:g} s", min(1.0, last + a.interval - now)
-            self.last_check(now, write=True)
-            load, free = self.read()
-            why = []
-            if not load <= a.max_load:
-                why.append(f"load {load:.2f} per core, limit {a.max_load:g}")
-            if not free >= a.min_free:
-                why.append(f"{free:.1f} GB of memory free, at least {a.min_free:g} needed")
-            if why:
-                self.drop_slot()
-                return "; ".join(why), 1.0
-            self.say(f"starting in slot {self.slot + 1} of {a.slots} after {waited:.0f} s "
-                     f"(load {load:.2f} per core, {free:.1f} GB free)")
-            return None
-        finally:
-            os.close(mutex)
+        if not any(self.take(i, give_up) for i in range(a.slots)):
+            return f"all {a.slots} slots are in use", 1.0
+        now = self.clock()
+        last = self.last_check(now)
+        if last is not None and now < last + a.interval:
+            self.drop_slot()
+            return f"the load is read every {a.interval:g} s", min(1.0, last + a.interval - now)
+        self.last_check(now, write=True)
+        load, free = self.read()
+        why = []
+        if not load <= a.max_load:
+            why.append(f"load {load:.2f} per core, limit {a.max_load:g}")
+        if not free >= a.min_free:
+            why.append(f"{free:.1f} GB of memory free, at least {a.min_free:g} needed")
+        if why:
+            self.drop_slot()
+            return "; ".join(why), 1.0
+        self.room = f"load {load:.2f} per core, {free:.1f} GB free"
+        return None
 
     def admit(self):
         """Waits for a slot; False when --max-wait passed first."""
-        self.join()
         began = self.clock()
+        deadline = began + self.args.max_wait
+
+        def over():
+            return self.clock() >= deadline
+        self.join()
         kind, told, told_at = None, "", 0.0
         try:
             while True:
+                result = None if over() else self.attempt(over)
                 waited = self.clock() - began
-                result = self.attempt(waited)
+                if over():                  # whatever the try found: a try can take long too
+                    self.drop_slot()
+                    self.say(f"FAILED: no room within {self.args.max_wait:g} s "
+                             f"({told or result and result[0] or self.room}); the run was not started")
+                    return False
                 if result is None:
+                    self.say(f"starting in slot {self.slot + 1} of {self.args.slots} after {waited:.0f} s "
+                             f"({self.room})")
                     return True
                 why, pause = result
-                if waited >= self.args.max_wait:
-                    self.say(f"FAILED: no room after {waited:.0f} s ({told or why}); the run was not started")
-                    return False
                 # The pause between two readings is news only when there was no reading yet
                 if told and why.startswith("the load is read"):
                     why = told
                 if re.sub(r"[\d.]+", "", why) != kind or self.clock() - told_at >= 60:
                     kind, told, told_at = re.sub(r"[\d.]+", "", why), why, self.clock()
                     self.say(f"waiting, {waited:.0f} s so far: {why}")
-                self.sleep(max(0.05, pause))
+                self.sleep(max(0.05, min(pause, deadline - self.clock())))
         finally:
             self.leave()
 
     # -- the run
     def run(self, command):
-        """Runs the command in the slot under a keeper; the exit status. A second process, because either of the two can
-        be killed: the keeper stops the run when this one is gone, and this one when the keeper is."""
-        self.reaper = adopt_orphans()
+        """Runs the command in the slot under a keeper; the exit status. The slot goes to the keeper, a second process,
+        which stops the run when this one is killed."""
         lifeline, tell = os.pipe()          # a byte: the signal this process got; its end: this process is gone
         signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         sys.stdout.flush()
@@ -372,6 +339,8 @@ class Gate:
             finally:
                 os._exit(status)
         os.close(lifeline)
+        slot = self.slot
+        self.drop_slot()
         for sig in SIGNALS:
             signal.signal(sig, lambda s, _frame: os.write(tell, bytes([s])))
         signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS)
@@ -382,10 +351,12 @@ class Gate:
                 continue
             if got == pid:
                 break
-        if os.WIFEXITED(status) and os.WEXITSTATUS(status) != STATUS_KEEPER:
+        # When the keeper was killed, this stops the run now instead of when the slot is next used. After any other end
+        # there is nothing to stop, and when another gate has the slot by now, take() leaves it alone
+        if self.take(slot):
+            self.drop_slot()
+        if os.WIFEXITED(status):
             return os.WEXITSTATUS(status)
-        self.clear_leftover(self.slot)
-        self.drop_slot()
         self.say("FAILED: the run's keeper was killed; the run was stopped")
         return STATUS_KEEPER
 
@@ -418,9 +389,7 @@ class Gate:
                 print(f"slot {i + 1}: pid {run['pid']}, {run['name']}")
             except (OSError, ValueError):
                 print(f"slot {i + 1}: in use")
-        mutex = lock(os.path.join(self.dir, "queue.lock"), wait=True)
         print(f"waiting: {self.ahead()}")
-        os.close(mutex)
         return 0
 
 
@@ -467,7 +436,7 @@ class Output:
 
 
 class Keeper:
-    """Holds the slot, starts the command and stays until all its processes are gone."""
+    """Holds the slot, starts the command and stays until all processes of the run are gone."""
 
     def __init__(self, gate, command, lifeline):
         self.gate, self.args, self.command, self.lifeline = gate, gate.args, command, lifeline
@@ -479,15 +448,11 @@ class Keeper:
     def prepare(self):
         """Makes the process that will become the command, waiting for go(), and writes down whose processes are the
         run's. When this process is killed before go(), the other ends without having run anything."""
-        gate = self.gate
-        gate.record(self.token, None, self.name)
-        hold = lock(gate.hold_path())
-        if hold is None:
-            raise RuntimeError(f"{gate.hold_path()} is in use")
+        adopts = adopt_orphans()
         go, self.go_fd = os.pipe()
         self.error, error = os.pipe()
         self.pipe, out = os.pipe()
-        env = {**os.environ, INSIDE: str(gate.slot + 1), MARK: self.token, "JOBS": str(self.args.jobs)}
+        env = {**os.environ, INSIDE: str(self.gate.slot + 1), MARK: self.token, "JOBS": str(self.args.jobs)}
         self.pid = os.fork()
         if not self.pid:
             try:
@@ -498,36 +463,43 @@ class Keeper:
                 os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
                 os.dup2(out, 1)
                 os.dup2(out, 2)
-                os.set_inheritable(hold, True)
                 if os.read(go, 1):
                     os.execvpe(self.command[0], self.command, env)
             except OSError as e:
                 os.write(error, str(e).encode())
             finally:
                 os._exit(127)
-        for fd in (go, error, out, hold):
+        for fd in (go, error, out):
             os.close(fd)
         self.watch = procwatch.Watch(self.pid, True, self.args.max_time, self.args.idle_time)
-        if self.gate.reaper:
-            self.watch.extra = lambda procs: [p.pid for p in procs.values() if p.ppid == os.getpid()]
+        self.watch.extra = (lambda procs: [p.pid for p in procs.values() if p.ppid == os.getpid()]) if adopts else \
+            (lambda _procs: marked(self.token))
         self.watch.members(procwatch.processes())
-        gate.record(self.token, self.watch, self.name)
+        self.gate.record(self.token, self.watch, self.name)
 
     def go(self):
         os.write(self.go_fd, b"g")
         os.close(self.go_fd)
 
-    def reap(self):
-        """Takes the status of each child that ended, the command and adopted ones."""
-        while True:
-            try:
-                pid, status = os.waitpid(-1, os.WNOHANG)
-            except ChildProcessError:
-                return
+    def gone(self, procs):
+        """Whether every process of the run is gone; then the command's status is in self.code."""
+        if self.watch.members(procs):
+            return False
+        # The command's status is taken only now: until then no other process can get its pid, which is also the number
+        # of the run's session. From here the session doesn't count
+        if self.code is None:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
             if not pid:
-                return
-            if pid == self.pid:
-                self.code = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
+                return False
+            self.code = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
+            self.watch.pid = None
+        # On Linux the kernel has the last word: this process has no child left, so the run has no process left
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            return True
+        return False
 
     def told(self):
         """Why the gate wants the run to end, with the status, or None."""
@@ -554,10 +526,10 @@ class Keeper:
         return True
 
     def attend(self):
-        """Watches the run until it ended or has to be stopped: None, or why and the status."""
+        """Watches the run until its last process is gone or it has to be stopped: None, or why and the status."""
         a = self.args
-        sample = max(0.05, min([SAMPLE] + [t / 4 for t in (a.max_time, a.idle_time) if t]))
-        sampled, linger = 0.0, None
+        longest = max(0.05, min([SAMPLE] + [t / 4 for t in (a.max_time, a.idle_time) if t]))
+        pause, looked, open_, left = 0.05, 0.0, True, False
         while True:
             self.read(0.05)
             why = self.told()
@@ -565,23 +537,25 @@ class Keeper:
                 return why
             if self.out.broken:
                 return "nobody takes the output any more", 128 + signal.SIGPIPE
-            self.reap()
-            now = time.monotonic()
-            if self.code is not None and linger is None:
-                linger, sampled = now + LINGER, 0.0
-            if now - sampled < (0.2 if linger else sample):
+            if open_ and self.pipe is None:     # the output ends with the run, mostly
+                open_, pause, looked = False, 0.05, 0.0
+            if time.monotonic() - looked < pause:
                 continue
-            sampled = now
             procs = procwatch.processes()
+            if self.gone(procs):
+                return None
             late = self.watch.check(procs, (self.written, [Gate.stamp(p) for p in a.progress_file]))
             self.gate.record(self.token, self.watch, self.name)
-            if linger and (now >= linger or not self.watch.members(procs)):
-                return None
-            if late and not linger:
+            looked, pause = time.monotonic(), min(longest, pause * 2)
+            if late:
                 self.out.say(f"FAILED: {self.name}: {late}; stopping it. Still running:")
                 for p in self.watch.members(procs):
                     self.out.say(f"  {p.pid} {p.cmd[:150]}")
                 return late, STATUS_STOPPED
+            if self.pid not in procs and not left:
+                left = True
+                self.out.say("the command ended; the run goes on until these end: " +
+                             ", ".join(f"{p.pid} {p.cmd[:60]}" for p in self.watch.members(procs)))
 
     def run(self):
         self.prepare()
@@ -589,22 +563,12 @@ class Keeper:
         self.gate.say = self.out.say
         self.watch.began = self.watch.progress = time.monotonic()
         self.go()
-        why = None
-        try:
-            why = self.attend()
-        finally:
-            if not why:
-                left = self.watch.members(procwatch.processes())
-                if left:
-                    self.out.say("stopping what the run left: " + ", ".join(p.cmd[:60] for p in left))
-            self.gate.stop_all(self.watch, self.token)
-        while self.code is None:
-            self.reap()
-            time.sleep(0.01)
+        why = self.attend()
+        while why and not self.gone(procwatch.processes()):
+            self.watch.stop(say=self.out.say)
         # The run's processes are gone, so the slot is free for the next, whatever happens to the output
-        slot = self.gate.slot_path(self.gate.slot)
-        os.unlink(slot + ".run")
-        fcntl.flock(self.gate.slot_fd, fcntl.LOCK_UN)       # for the gate's copy of it too
+        os.unlink(self.gate.slot_path(self.gate.slot) + ".run")
+        self.gate.drop_slot()
         failed = os.read(self.error, 1000).decode()
         if failed:
             self.out.say(f"FAILED: can't start {self.command[0]}: {failed}")
@@ -652,6 +616,8 @@ def parse(argv):
     args = ap.parse_args(argv)
     if args.command[:1] == ["--"]:
         del args.command[0]
+    if not args.max_wait > 0:
+        ap.error("--max-wait must be above 0")
     args.slots = max(1, args.slots)
     if not args.jobs:
         args.jobs = max(1, (os.cpu_count() or 1) // args.slots)
@@ -742,11 +708,11 @@ def self_test():
             self.assertTrue(c.admit())
             self.assertEqual(c.slot, 0)
 
-        # rule 1
+        # admit
         def test_never_above_a_limit(self):
             for load, free, text in ((0.51, 9.0, "load 0.51 per core, limit 0.5"), (0.1, 1.9, "1.9 GB of memory free"),
                                      (float("nan"), 9.0, "load nan")):
-                for wait in ("0", "1000"):
+                for wait in ("1", "1000"):
                     with self.subTest(load=load, free=free, wait=wait):
                         self.load, self.free, self.said = load, free, []
                         self.now += 100
@@ -758,6 +724,43 @@ def self_test():
                         self.assertIn("FAILED: no room", self.said[-1])
                         self.assertEqual(os.listdir(os.path.join(self.dir, "queue")), [])
 
+        def test_nothing_starts_after_the_deadline(self):
+            slow = []
+
+            def slow_reading(_now):             # the reading is good, but the deadline passes while it is taken
+                slow.append(1)
+                self.now += 60
+                return 0.1
+            holder = self.gate("--slots", "1")
+            for case in ("slot", "load", "reading", "leftover"):
+                with self.subTest(case):
+                    self.now, self.load, self.said = self.now + 1000, 0.1, []
+                    g = self.gate("--slots", "1", "--max-wait", "50.5")
+                    end = self.now + 50.5
+                    sleep = g.sleep
+                    if case == "slot":
+                        self.assertTrue(holder.take(0))
+                        g.sleep = lambda s, sleep=sleep, end=end: (sleep(s), self.now >= end and holder.drop_slot())
+                    elif case == "load":
+                        g.args.interval = 1
+                        self.load = lambda now, end=end: 0.9 if now < end else 0.1
+                    elif case == "reading":
+                        self.load = slow_reading
+                    else:
+                        g.clear_leftover = lambda i, give_up: setattr(self, "now", self.now + 60) or not give_up()
+                    self.assertFalse(g.admit())
+                    self.assertIsNone(g.slot)
+                    self.assertIn("FAILED: no room within 50.5 s", self.said[-1])
+                    self.assertFalse(any("starting" in t for t in self.said))
+                    self.now, self.load = self.now + 1000, 0.1
+                    after = self.gate("--slots", "1", "--max-wait", "50.5")      # the next normal run
+                    self.assertTrue(after.admit())
+                    after.drop_slot()
+            self.assertEqual(slow, [1])
+            with self.assertRaises(SystemExit), open(os.devnull, "w", encoding="ascii") as null, \
+                    contextlib.redirect_stderr(null):
+                self.gate("--max-wait", "0")
+
         def test_a_long_wait_starts_once_there_is_room(self):
             self.load = lambda now: 5.0 if now < 9000 else 0.5
             self.assertTrue(self.gate().admit())
@@ -768,11 +771,11 @@ def self_test():
             a, b = self.gate(), self.gate()
             a.join()
             b.join()
-            self.assertIn("1 waiting before", b.attempt(0)[0])
-            self.assertIsNone(a.attempt(0))
+            self.assertIn("1 waiting before", b.attempt()[0])
+            self.assertIsNone(a.attempt())
             a.leave()
             self.now += 100
-            self.assertIsNone(b.attempt(0))
+            self.assertIsNone(b.attempt())
             b.leave()
 
         def test_dead_waiter_leaves_the_queue(self):
@@ -780,10 +783,10 @@ def self_test():
             a.join()
             b.join()
             os.close(a.ticket_fd)               # what the kernel does when it dies
-            self.assertIsNone(b.attempt(0))
+            self.assertIsNone(b.attempt())
             b.leave()
 
-        # rule 2
+        # the clock
         def test_the_clock(self):
             first = uptime()
             out = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {os.path.dirname(me)!r}); "
@@ -798,11 +801,11 @@ def self_test():
             args = parse(["--directory", self.dir, "--interval", "1000", "--", "x"])
             a, b = [Gate(args, lambda: (0, 99), sleep=None, say=self.said.append) for _ in range(2)]
             self.gates += [a, b]
-            self.assertIsNone(a.attempt(0))
+            self.assertIsNone(a.attempt())
             try:
                 for step in (-1, -1e6, 1e6):
                     time.time = lambda step=step: real() + step
-                    self.assertIn("the load is read every", b.attempt(0)[0])
+                    self.assertIn("the load is read every", b.attempt()[0])
             finally:
                 time.time = real
 
@@ -848,51 +851,76 @@ def self_test():
             self.assertIn("next", out)
             return out
 
-        # rule 3
+        # the slot is held until every process of the run is gone
         def test_what_a_fast_run_leaves(self):
-            python = (f"import os,sys,time\nif os.fork(): os._exit(0)\nos.setsid()\nif os.fork(): os._exit(0)\n"
+            detach = (f"import os,sys,time\nif os.fork(): os._exit(0)\nos.setsid()\nif os.fork(): os._exit(0)\n"
                       f"open('{self.dir}/n','w').write(str(os.getpid()))\n"
                       f"os.rename('{self.dir}/n','{self.dir}/pids')\n")
-            with open(os.path.join(self.dir, "keep.py"), "w", encoding="ascii") as f:
-                f.write(python + "os.execvp('sleep', ['sleep', '60'])\n")
-            with open(os.path.join(self.dir, "close.py"), "w", encoding="ascii") as f:
-                f.write(python + "os.closerange(0, 100)\ntime.sleep(60)\n")
-            for script in (f"sleep 60 > /dev/null 2>&1 & echo $! > {self.dir}/pids",
-                           f"{sys.executable} {self.dir}/keep.py", f"{sys.executable} {self.dir}/close.py"):
-                with self.subTest(script):
-                    p = self.start(script + "; exit 3")
+            scripts = {"session": f"sleep 60 > /dev/null 2>&1 & echo $! > {self.dir}/pids"}
+            # macOS can't show whose a process is that has left the session, its parent and its environment
+            for name, code in [("detached", "os.closerange(0, 100)\ntime.sleep(60)\n")] + \
+                    [("bare", "os.closerange(0, 100)\nos.execve('/bin/sleep', ['sleep', '60'], {})\n")] * \
+                    sys.platform.startswith("linux"):
+                with open(os.path.join(self.dir, name + ".py"), "w", encoding="ascii") as f:
+                    f.write(detach + code)
+                scripts[name] = f"{sys.executable} {self.dir}/{name}.py"
+            for name, script in scripts.items():
+                with self.subTest(name):
+                    p = self.start(script + "; exit 0", "--idle-time", "2")
                     pids = self.wait_for("pids")
                     self.assertFalse(set(pids) & set(self.next_starts().split()))
-                    p.communicate(timeout=30)
-                    self.assertEqual(p.returncode, 3)
+                    out = p.communicate(timeout=30)[0]
+                    self.assertEqual(p.returncode, STATUS_STOPPED, out)      # it was stopped, so no success
+                    self.assertIn("the command ended; the run goes on", out)
                     os.unlink(os.path.join(self.dir, "pids"))
 
-        def test_a_record_without_a_pid(self):
+        def test_the_time_limit_holds_after_the_command_ended(self):
+            p = self.start("(while :; do :; done) & exit 0", "--max-time", "2")
+            out = p.communicate(timeout=30)[0]
+            self.assertIn("ran longer than 2 s", out)
+            self.assertEqual(p.returncode, STATUS_STOPPED)
+            self.next_starts()
+
+        def test_the_end_of_a_run_leaves_the_next_alone(self):
+            for status in (0, STATUS_KEEPER, STATUS_STOPPED):
+                with self.subTest(status):
+                    first = self.start(f"yes | head -c 500000; > {self.dir}/first; exit {status}")
+                    self.wait_for("first")      # its slot is free now, but it can't end before its output is read
+                    second = self.start(f"echo $$ > {self.dir}/new; mv {self.dir}/new {self.dir}/pids; sleep 3; "
+                                        "echo whole")
+                    self.wait_for("pids")
+                    first.communicate(timeout=30)
+                    self.assertEqual(first.returncode, status)
+                    self.assertIsNone(second.poll())
+                    self.assertIn("whole", second.communicate(timeout=30)[0])
+                    self.assertEqual(second.returncode, 0)
+                    os.unlink(os.path.join(self.dir, "pids"))
+                    os.unlink(os.path.join(self.dir, "first"))
+
+        def test_a_record_names_no_session(self):
+            """The session's number may be another's by the time the record is read."""
+            other = subprocess.Popen(["/bin/sh", "-c", "sleep 60 & echo $!"], stdout=subprocess.PIPE,
+                                     encoding="ascii", start_new_session=True)
+            pid = int(other.stdout.readline())
+            other.wait()
             g = self.gate()
             with open(g.slot_path(0) + ".run", "w", encoding="ascii") as f:
-                json.dump({"boot": "boot-1", "token": "t", "pid": None, "start": None, "known": [], "name": "x"}, f)
-            marks = subprocess.Popen(["sleep", "60"])
-            found = []
-            stop, procwatch.Watch.stop = procwatch.Watch.stop, \
-                lambda w, **_: found.extend(w.members(procwatch.processes()))
-            try:
-                g.slot = 0
-                fd = lock(g.hold_path())        # somebody has the hold file, so the slot is cleared
-                threading.Timer(0.5, os.close, [fd]).start()
-                g.clear_leftover(0)
-            finally:
-                procwatch.Watch.stop = stop
-                marks.kill()
-                marks.wait()
-            self.assertLessEqual({p.pid for p in found}, {os.getpid()})
-            self.assertFalse(os.path.exists(g.slot_path(0) + ".run"))
+                json.dump({"boot": "boot-1", "token": "t", "pid": other.pid, "known": [[other.pid, "x"]], "name": "x"},
+                          f)
+            self.assertTrue(g.take(0))
+            self.assertEqual(self.alive([pid]), [pid])
+            os.kill(pid, signal.SIGKILL)
+            other.stdout.close()
 
         def test_what_ends_by_itself_is_not_stopped(self):
             p = self.start("(sleep 0.7; echo late) & echo early")
             out = p.communicate(timeout=30)[0]
-            self.assertIn("early\nlate\n", out)
+            self.assertRegex(out, r"(?s)early\n.*late\n")
             self.assertNotIn("stopping", out)
             self.assertEqual(p.returncode, 0)
+            p = self.start("sleep 1 > /dev/null 2>&1 & exit 3")
+            p.communicate(timeout=30)
+            self.assertEqual(p.returncode, 3)
 
         def test_nothing_runs_before_it_is_written_down(self):
             made = os.path.join(self.dir, "made")
@@ -912,7 +940,7 @@ def self_test():
                             % made], stdout=subprocess.PIPE, check=True)
             self.assertTrue(os.path.exists(made))
 
-        # rule 4
+        # the limits
         def test_limits_with_an_unread_output(self):
             for script in ("yes | head -c 1000000; sleep 60", "yes"):
                 with self.subTest(script):
@@ -1000,7 +1028,7 @@ def self_test():
             self.assertEqual(self.killed(signal.SIGKILL, "keeper")[0], STATUS_KEEPER)
 
         def test_killed_gate_and_keeper(self):
-            self.assertIn("whose gate was killed", self.killed(signal.SIGKILL, "gate keeper")[1])
+            self.assertIn("whose keeper was killed", self.killed(signal.SIGKILL, "gate keeper")[1])
 
         def test_ended_gate(self):
             self.assertEqual(self.killed(signal.SIGTERM, "gate")[0], 143)

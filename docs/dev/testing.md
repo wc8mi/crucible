@@ -129,14 +129,18 @@ python3 tools/load_gate.py --status
 | Seconds a run may take, 0 for no limit | `--max-time` | 10800 |
 | Seconds without output, a new process or CPU use before a run counts as stuck, 0 for never | `--idle-time` | 1200 |
 
-What the gate promises, each with its own tests in `tools/load_gate.py --self-test`:
+The life of a run, and the one place in the program that enforces each rule. Each rule has its own tests in
+`tools/load_gate.py --self-test`:
 
-| Rule | What it means |
+| Step | Rule |
 |---|---|
-| No run starts above a limit | A run starts only when it is the first in the queue, a slot is free, and one reading is within both limits. A run that has waited `--max-wait` seconds ends with status 75, and nothing was run. There is no exception for a long wait |
-| Intervals don't depend on the time of day | They are measured on the clock that counts from the start of the computer and is the same for all processes. Setting the time has no effect. After a restart, the first run gets a reading at once |
-| A slot is held until every process of its run is gone | The process that holds the slot starts the command, and has written down whose processes to look for before the command can do anything. Processes the run leaves behind get 2 seconds to end and are then stopped, and only then is the slot free. When the gate is killed, its run is stopped |
-| The limits don't depend on the output | One thread passes the output on, another watches the run. A run whose output nobody reads is stopped on time, and what could not be delivered is dropped |
+| Wait and admit | A run starts only when it is the first in the queue, a slot is free, and one reading is within both limits, all before `--max-wait` seconds have passed. The time is checked last, after each try, whatever the try found. A run that is too late ends with status 75, and nothing was run |
+| The clock | Intervals are measured on the clock that counts from the start of the computer and is the same for all processes. Setting the time has no effect. After a restart, the first run gets a reading at once |
+| Run | The run lasts until the last of its processes is gone, not until the command ends. `--max-time` and `--idle-time` hold for all of it, also when nobody reads the output: one thread passes the output on, another watches the run |
+| Release | One process, the run's keeper, has the slot, and gives it up when all processes of the run are gone. When the gate is killed, the keeper stops the run. When the keeper is killed, the slot's record of the run's processes is left, and whoever takes the slot next stops those first. Only the process that has the slot does so |
+
+The status is the command's only when every process of the run ended by itself. A process that the command leaves behind
+and that never ends keeps the slot until a time limit stops it, and the run then fails.
 
 Waiting runs start in the order they came. The gate prints why a run waits, again every minute.
 
@@ -149,10 +153,11 @@ running. The gate stops only processes the run started. Work done outside the ru
 shows neither CPU use nor output: name its log with `--progress-file`. All runs on a computer must use the same number
 of slots. A gate inside a gated run starts its command at once.
 
-Linux tells the gate about every process of a run. macOS has no such record, so the gate finds the run's processes by
-their session, their parents, a variable in their environment and a file they hold open. A process is missed on macOS
-only when it leaves the session, closes that file, hides its environment (as Apple's own programs do) and loses its
-parent, all between two looks.
+**Limits.** On Linux the kernel reports every process of a run to the keeper, so none is missed. macOS has no such
+record. The gate finds the run's processes there by their session, their parents and a variable in their environment. A
+process that leaves the session, loses its parent and has cleared or hides its environment (Apple's own programs hide
+theirs) can outlive its slot on macOS, and the time limits don't reach it. The same holds on Linux for a process that
+does all of this when the keeper itself is killed with SIGKILL. The test suites start no such process.
 
 ## The UI simulator and the gallery
 
