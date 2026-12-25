@@ -487,20 +487,35 @@ current channel; it stays off on a board without the hook.
 
 ### 3.4a A press held back for a tone
 
-A start tone or a talk permit played before keying holds the transmission back (4, 4.3). The rule, in every mode and for
-every PTT source: a press transmits only if PTT is still held when the tone ends, and only on the channel that was
-selected when the tone began. A release at any moment of the tone sends nothing, and through a repeater no further
-wake-up. The next press starts afresh.
+A start tone or a talk permit played before keying holds the transmission back (4, 4.3). The rule, in every mode: a
+press transmits only if PTT is still held when the tone ends, and only on the channel that was selected when it was made.
+A release at any moment of the tone sends nothing, and through a repeater no further wake-up. The next press starts
+afresh, on the channel shown.
+
+Several sources can hold PTT at once, so each one has a hold of its own (`radio_sm_t.ptt_holds`), and a release or a
+channel change ends only the hold it belongs to:
+
+| Source | Hold | Ended by |
+|---|---|---|
+| The PTT key: built-in, wired hand mic, or injected over the debug link (the input task joins them into one key) | `RADIO_HOLD_KEY` | its release; a channel change while a tone holds the keying back |
+| A program over the network (rigctld) | `RADIO_HOLD_REMOTE` | its release |
+| A host audio session (USRP) | `RADIO_HOLD_HOST` | its release, or its audio no longer coming |
+| Started by the radio: VOX, the tone burst, the emergency's open microphone, APRS, data | none | what started it, or a press that takes it over |
+
+PTT is up when the last hold ends. After a channel change, a source that still holds PTT transmits on the channel then
+shown. The host's audio is on air only while the host holds PTT, and the microphone never is for the host alone: when one
+of the two lets go, the other goes on with a transmission of its own. Power off ends every hold.
 
 The radio core enforces it in one place (`core/radio/radio_sm.c`, `ptt_follow`), before anything in a poll, a tick or a
-new press can key:
+PTT request can key:
 
 | Part | What |
 |---|---|
-| Release count | Every PTT release is counted before its request is queued (`radio_sm_ptt_released`), so a full queue can't hide it. A board whose own sound can hide the key counts the releases its key scan finds (`hal_input_t.ptt_releases`) |
-| Stamp | A PTT request carries the count at the press (`radio_sm_ptt_stamp`). Once the count has moved on, that press is over, whether or not its release request came |
-| Channel | An FM or air mode press held back ends with the error beep when the selected channel or its transmit frequency changes. A DMR call held back refuses the channel change |
-| Wait | FM and the air modes (`press_waits`) and the DMR stack (`permit_waits`, [dmr-modem.md](dmr-modem.md)) wait on the same three things: the minimum, a PTT that may be up (`hal_input_t.ptt_unsure`, or the count moved), and the tone with its 30 ms settling time. Only the tone's part has a maximum (1200 ms, longer than any tone) |
+| Release count | Every PTT release is counted for its source before its request is queued (`radio_sm_ptt_released`), so a full queue can't hide it. On a board whose own sound can hide the key, the input task counts the releases the key scan finds (`hal_input_t.ptt_releases`) for the key alone, and not while an injected key holds it (`core/input/ptt_sound.h`) |
+| Stamp | A PTT request carries its source's count at the press (`radio_sm_ptt_stamp`). Once that count has moved on, that hold is over, whether or not its release request came |
+| Channel | In FM and the air modes, the key's hold ends when the selected channel or its transmit frequency changes while the keying is held back, with the error beep if nothing else holds PTT. A DMR call held back refuses the channel change |
+| Wait | FM and the air modes (`press_waits`) and the DMR stack (`permit_waits`, [dmr-modem.md](dmr-modem.md)) wait on the same three things: the minimum, a PTT that may be up (the key is the only hold and `hal_input_t.ptt_unsure` is true, or every hold's count moved), and the tone with its 30 ms settling time. Only the tone's part has a maximum (1200 ms, longer than any tone) |
+| Takeover | A press takes over a transmission the radio started. The marks that say so (`vox_keyed` and the like) are cleared with every end of PTT, so none is left to swallow the next press |
 
 The hold and its waits are built only for a board whose tones play before keying (`BOARD_TONE_HOLD`,
 [build-config.md](../build-config.md)); the release count is in every build.

@@ -205,10 +205,28 @@
 #define RADIO_SAVE_SLEEP_MS	200
 
 typedef enum {
-	RADIO_PTT_DIRECT,     // ordinary physical key edge
-	RADIO_PTT_REMOTE,     // host or combined input edge
+	RADIO_PTT_DIRECT,     // the PTT key, physical or injected
+	RADIO_PTT_REMOTE,     // a program's PTT over the network (rigctld)
 	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
+	RADIO_PTT_KEY,        // the PTT key where calibration has its own physical edge
+	RADIO_PTT_HOST,       // a host audio session's PTT (USRP)
+	RADIO_PTT_ALL,        // up only: every one of them (power off)
 } radio_ptt_source_t;
+
+// Who holds PTT: radio_sm_t.ptt_holds. A transmission the radio starts itself (VOX, a tone burst, the emergency's open
+// microphone) has none of these and is ended only by what started it
+enum {
+	RADIO_HOLD_KEY		= 1u << 0,	// the operator, on the PTT key
+	RADIO_HOLD_REMOTE	= 1u << 1,
+	RADIO_HOLD_HOST		= 1u << 2,
+	RADIO_HOLD_ALL		= 7,
+	RADIO_HOLDS		= 3,
+};
+static inline uint8_t radio_ptt_hold(uint32_t source)
+{
+	return source == RADIO_PTT_REMOTE ? RADIO_HOLD_REMOTE : source == RADIO_PTT_HOST ? RADIO_HOLD_HOST :
+		source == RADIO_PTT_ALL ? RADIO_HOLD_ALL : RADIO_HOLD_KEY;
+}
 
 typedef enum {
 	RREQ_CH_STEP,		// arg: direction
@@ -324,7 +342,7 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 
 typedef struct {
 	uint8_t type;		// radio_req_type_t
-	uint8_t ptt_stamp;	// RREQ_PTT: radio_sm_ptt_stamp() at enqueue (fills padding before arg)
+	uint8_t ptt_stamp;	// RREQ_PTT: its source's radio_sm_ptt_stamp() at enqueue (fills padding before arg)
 #if CONFIG_PA_LEVEL_GUIDE
 	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
 #endif
@@ -474,10 +492,10 @@ typedef struct {
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
-	bool ptt_tracked;		// ... by a request, whose release radio_sm_ptt_released() counts, not by the radio itself
-	uint8_t ptt_stamp;		// that request's stamp
 	bool ptt_held;			// ... and its keying is held back for a tone; a retune that drops the hold leaves this set
-	uint32_t ptt_ch;		// the channel selected when a tone began to hold the keying back (ptt_channel)
+	uint8_t ptt_holds;		// RADIO_HOLD_*: who holds it, 0 = the radio itself
+	uint8_t ptt_stamp[RADIO_HOLDS];	// the stamp of each one's press
+	uint32_t ptt_ch;		// the channel the key was pressed on (ptt_channel)
 	uint32_t ptt_hz;
 	bool host_audio;		// this PTT is a host audio session's (USRP): its audio, not the microphone
 	uint32_t host_pushes;		// the host's audio pushes last seen, and when they last moved (the watchdog)
@@ -909,10 +927,14 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
 #endif
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
-// PTT releases, counted before the release request is queued, so a press ends even when a full queue drops the request.
-// A press carries the count it was posted at (radio_req_t.ptt_stamp): any other count means it has been let go. Any task
-void radio_sm_ptt_released(void);
-uint8_t radio_sm_ptt_stamp(void);
+// PTT releases of each source (hold: RADIO_HOLD_*), counted before the release request is queued, so a press ends even
+// when a full queue drops the request. A press carries its source's count when it was posted (radio_req_t.ptt_stamp):
+// any other count means that source has let go. Any task
+void radio_sm_ptt_released(uint8_t holds);
+uint8_t radio_sm_ptt_stamp(uint8_t hold);
+// The PTT key on a line the radio's own sound disturbs, after each key scan (input/ptt_sound.h): released, a press of it
+// ended; unsure, it may be up though it still reads pressed
+void radio_sm_ptt_key(bool released, bool unsure);
 #if CONFIG_PA_LEVEL_GUIDE
 // Sticky host-link disconnect epoch: incremented on electrical disconnect or protocol switch so an armed or keyed
 // trial is always disarmed even when the radio request queue is full.

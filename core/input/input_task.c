@@ -10,6 +10,7 @@
 #include "input/input.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
+#include "input/ptt_sound.h"
 #include "input/switch_follow.h"
 #include "radio/radio.h"
 #include "debuglink/dlog.h"
@@ -134,7 +135,7 @@ static void switch_poll(uint32_t now)
 	}
 }
 
-#if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_GUIDE || RFOUNDRY_PTT_SOUND
 static uint32_t ptt_key_mask(void)
 {
 	uint32_t mask = 0;
@@ -151,8 +152,13 @@ static void input_task(void *arg)
 {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
-#if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_GUIDE || RFOUNDRY_PTT_SOUND
 	uint32_t physical_ptt_mask = ptt_key_mask();
+#endif
+#if RFOUNDRY_PTT_SOUND
+	uint8_t ptt_releases = 0;
+#endif
+#if CONFIG_PA_LEVEL_GUIDE
 	bool physical_ptt_prev = false;
 	bool physical_ptt_held = false;
 #endif
@@ -185,10 +191,13 @@ static void input_task(void *arg)
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
-#if CONFIG_PA_LEVEL_GUIDE
+#if CONFIG_PA_LEVEL_GUIDE || RFOUNDRY_PTT_SOUND
 			physical_ptt_mask = ptt_key_mask();
 #endif
 		}
+#if RFOUNDRY_PTT_SOUND
+		ptt_sound_step(&ptt_releases, (inj_keys & physical_ptt_mask) != 0, board.input);
+#endif
 #if CONFIG_PA_LEVEL_GUIDE
 		// Debounce before merging injection so a host hold cannot hide a physical release.
 		bool physical_ptt = (keys & physical_ptt_mask) != 0;

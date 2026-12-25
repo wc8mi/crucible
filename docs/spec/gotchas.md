@@ -993,8 +993,9 @@ through the sound and 100 ms more (`SHARED_PTT_SOUND_TAIL_MS`), at most 1.5 s fr
 would key on a released PTT. So the gate also says that it can't tell (`hal_input_t.ptt_unsure`, with
 `BOARD_PTT_SOUND` in `board.mk`), and counts each press that ends (`hal_input_t.ptt_releases`) before it says that it
 can tell again. Don't wait a fixed time for the release to reach the core instead: the request queue can drop it, and a
-stale press then keys, on whatever channel is selected by then. The core compares counts, in one place, before anything
-keys ([radio-features.md](radio-features.md#34a-a-press-held-back-for-a-tone)). The sound never starts a
+stale press then keys, on whatever channel is selected by then. The count and the flag are about the key on that line
+only: a PTT held by a program, the host or an injected key goes on when the line reads a release. The core compares
+counts, in one place, before anything keys ([radio-features.md](radio-features.md#34a-a-press-held-back-for-a-tone)). The sound never starts a
 press. On a line that doesn't hear the sound (fewer than 4 characters in the press), 30 ms of quiet high ends the press
 as usual, so the radio's own PTT key works during a tone.
 

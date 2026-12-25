@@ -153,11 +153,11 @@ typedef struct {
 	bool (*ptt_line_stuck)(void);
 	// PTT is reported pressed, but the radio's own sound is on the PTT line and the key may have come up already
 	// (docs/spec/gotchas.md 16.2). True until the key has been read again or the press has ended; the board bounds it.
-	// A transmission held back for a tone doesn't key while it is true. Radio task. NULL: never. A board that sets it
-	// has BOARD_PTT_SOUND (hal/hal_traits.h) and gives ptt_releases
+	// The key's press, held back for a tone, doesn't key while it is true (input/ptt_sound.h). Input task, after the key
+	// scan. NULL: never. A board that sets it has BOARD_PTT_SOUND (hal/hal_traits.h) and gives ptt_releases
 	bool (*ptt_unsure)(void);
 	// A wrapping count of the presses of that line that have ended, moved on before ptt_unsure goes false: the core
-	// knows of a release before the scan's debounce and the request queue bring it. Any task
+	// knows of a release before the scan's debounce and the request queue bring it. Input task
 	uint8_t (*ptt_releases)(void);
 } hal_input_t;
 
