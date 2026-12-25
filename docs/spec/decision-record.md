@@ -217,29 +217,31 @@ The functions take the storage lock themselves and wait for the flash.
 
 ### Results
 
-Runs of 2026-12-24, with fixed seeds. A round is one start or one sync with everything that is checked after it. No run
+Runs of 2026-12-25, with fixed seeds. A round is one start or one sync with everything that is checked after it. No run
 that must pass failed.
 
 | Run | Rounds or lives | Faults |
 |---|---|---|
-| Named tests | 26 runs, 623,188 starts | |
-| Random lives, NOR (8 seeds of 20,000) | 5,750,162 rounds | 2,222,358 |
-| Random lives, NAND (8 seeds of 20,000) | 5,731,681 rounds | 2,051,193 |
-| Every place for one and for two faults, NOR | 133,805,892 rounds | 108,602,063 |
-| Every place for one and for two faults, NAND | 76,818,630 rounds | 66,659,692 |
-| On the real NAND layer, torn pages that read the same at each start | 10,000 lives, 400,000 starts | 213,563 cuts |
-| Rules broken on purpose | 22 of 22 found by the named test | |
+| Named tests | 34 runs, 723,564 starts | |
+| Random lives, NOR (8 seeds of 20,000) | 5,762,111 rounds | 2,208,381 |
+| Random lives, NAND (8 seeds of 20,000) | 5,773,523 rounds | 1,507,625 |
+| Every place for one and for two faults, NOR | 154,435,746 rounds | 129,041,462 |
+| Every place for one and for two faults, NAND | 45,117,460 rounds | 39,989,148 |
+| On the real NAND layer, torn pages that read the same at each start | 10,000 lives, 416,494 starts | 201,940 cuts |
+| Rules broken on purpose | 33 of 33 found by the named test | |
 
-The runs with one and two faults begin with two blank sectors, with foreign content and with zeros.
+The runs with one and two faults begin with two blank sectors, with foreign content, with zeros, and with a full list
+whose last entry that counts is an answer or a "cannot tell".
 
-`make decision-record-nand-open` fails: a wrong answer in 42 of 1,000 lives. That is the layer's open promise ([section
-4](#4-what-the-nand-layer-must-promise)).
+`make decision-record-nand-open` fails: a wrong answer in 123 of 10,000 lives (seed 1). That is the layer's open promise
+([section 4](#4-what-the-nand-layer-must-promise)).
 
 **What the runs do not cover.** The model shows five readings for each torn place, not every combination of bits. A cut at
 one place is repeated at most twice in the runs that try every place. The random lives repeat it up to 35 times. On the real
 NAND layer, places are only drawn at random. Nothing ran on a chip.
 
-If something called it, the code would take 1,838 bytes (Thumb-2).
+If something called it, the code of commit cacdf1225 would take 1,838 bytes (Thumb-2). The code has grown since, and was
+not measured again.
 
 ## 8. Writing bytes again
 
