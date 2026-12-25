@@ -19,8 +19,9 @@ void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 
 #define SECTOR		STORAGE_SECTOR
-#define NATIVE		0x30000u
+#define NATIVE		0xB2000u
 #define FLASH_SIZE	(NATIVE + STORAGE_NATIVE_PLAN + 0x4000u)
+#define OPENFW_FLASH	0x20000u
 #define J0		0x19000u	// the journal of the open-firmware images
 #define PJ0		(NATIVE + STORAGE_JOURNAL_AT)
 #define BANK_P		(NATIVE + STORAGE_BANK_P_AT)
@@ -29,7 +30,7 @@ void storage_quick_unlock(void) {}
 
 #define MAP(native_bytes) { \
 	.settings_addr = 0x11000u, .settings_size = 0x2000u, .journal_addr = J0, \
-	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = NATIVE, \
+	.openfw_eeprom = 0, .openfw_flash = OPENFW_FLASH, .openfw_end = NATIVE, \
 	.calibration_addr = CAL, .calibration_size = 0x200u, \
 	.native_addr = NATIVE, .native_size = (native_bytes) }
 static const hal_flash_map_t map = MAP(STORAGE_NATIVE_PLAN + 0x4000u);
@@ -142,8 +143,17 @@ static void test_reset(void)
 }
 
 #define SAVES 3
+// base may be in the bank in use: then the save names the address its codeplug has in the open-firmware images
 static bool save(unsigned kind, uint32_t base, const uint8_t *img, const uint8_t *e)
 {
+#if CONFIG_CODEPLUG_BANKS
+	uint32_t at = base - (storage_place() == STORAGE_PLACE_Q ? BANK_Q : BANK_P);
+	if (storage_place() > STORAGE_PLACE_A && at < STORAGE_BANK_SIZE) {
+		CHECK(at + 2u * SECTOR <= 0xB000u);	// the bank's first run of sectors: the same offset in both
+		return kind == 0 ? storage_codeplug_sector_write(at, img) :
+		       kind == 1 ? storage_codeplug_write(at + 0x40u, e, 64) : storage_codeplug_write(at + SECTOR - 32u, e, 64);
+	}
+#endif
 	return kind == 0 ? storage_sector_write(base, img) : kind == 1 ? storage_write(base + 0x40u, e, 64) :
 	       storage_write(base + SECTOR - 32u, e, 64);
 }
@@ -195,7 +205,7 @@ static bool start(storage_place_t p)
 	return storage_mount() && storage_start(p);
 }
 
-static uint8_t img_n[SECTOR], edit[64];
+static uint8_t img_n[SECTOR], edit[0x2000];
 
 static uint32_t bank_of(storage_place_t p) { return p == STORAGE_PLACE_P ? BANK_P : BANK_Q; }
 
@@ -228,7 +238,7 @@ static void wanted(unsigned kind, uint32_t base, uint8_t w[2 * SECTOR])
 	if (kind == 0) {
 		memcpy(w, img_n, SECTOR);
 	} else {
-		memcpy(w + (kind == 1 ? 0x40u : SECTOR - 32u), edit, sizeof(edit));
+		memcpy(w + (kind == 1 ? 0x40u : SECTOR - 32u), edit, 64);
 	}
 }
 
@@ -281,7 +291,15 @@ static void test_mount(void)
 static void test_guard(void)
 {
 	static const struct { uint32_t addr, len; char ok[4]; } t[] = {	// ok: on A, P, Q
-		{ 0x5000u, 64, "yyy" },
+		// The codeplug's sectors in the open-firmware images: only while they are the ones in use
+		{ 0, 8, "ynn" }, { 0x5000u, 64, "ynn" }, { 0xB000u - 8u, 8, "ynn" }, { 0xB000u - 8u, 16, "ynn" },
+		{ 0xB000u, 8, "yyy" }, { 0xE000u - 8u, 8, "yyy" }, { 0xE000u - 8u, 16, "ynn" }, { 0xE000u, 8, "ynn" },
+		{ 0xF000u - 8u, 8, "ynn" }, { 0xF000u, 8, "yyy" },
+		{ OPENFW_FLASH - 8u, 8, "yyy" }, { OPENFW_FLASH - 8u, 16, "ynn" }, { OPENFW_FLASH, 8, "ynn" },
+		{ OPENFW_FLASH + 0x1000u, 0x2000u, "ynn" }, { OPENFW_FLASH + 0x2000u, 8, "yyy" },
+		{ OPENFW_FLASH + 0x7B000u - 8u, 8, "yyy" }, { OPENFW_FLASH + 0x7B000u - 8u, 16, "ynn" },
+		{ OPENFW_FLASH + 0x7B000u, 8, "ynn" }, { OPENFW_FLASH + 0x8F000u - 8u, 8, "ynn" },
+		{ OPENFW_FLASH + 0x8F000u - 8u, 16, "ynn" }, { OPENFW_FLASH + 0x8F000u, 8, "yyy" },
 		{ CAL, 64, "yyy" },
 		{ NATIVE - 8u, 8, "yyy" },
 		{ J0, 8, "nnn" }, { J0 + 2u * SECTOR - 8u, 8, "nnn" },
@@ -290,9 +308,9 @@ static void test_guard(void)
 		{ PJ0, 8, "nnn" }, { PJ0 + SECTOR, 8, "nnn" },
 		{ NATIVE + 0x8000u, 8, "nnn" }, { BANK_P - 8u, 8, "nnn" },
 		{ BANK_P - 8u, 16, "nnn" },
-		{ BANK_P, 8, "nyn" }, { BANK_Q - 8u, 8, "nyn" },
+		{ BANK_P, 8, "nnn" }, { BANK_Q - 8u, 8, "nnn" },	// a bank only through storage_codeplug_*
 		{ BANK_Q - 8u, 16, "nnn" },
-		{ BANK_Q, 8, "nny" }, { BANK_Q + STORAGE_BANK_SIZE - 8u, 8, "nny" },
+		{ BANK_Q, 8, "nnn" }, { BANK_Q + STORAGE_BANK_SIZE - 8u, 8, "nnn" },
 		{ BANK_Q + STORAGE_BANK_SIZE - 8u, 16, "nnn" },
 		{ NATIVE + STORAGE_NATIVE_PLAN, 8, "yyy" },
 	};
@@ -315,6 +333,128 @@ static void test_guard(void)
 			CHECK(!storage_write(BANK_Q - SECTOR, NULL, 2 * SECTOR));
 		}
 	}
+}
+
+// Where each byte of a codeplug is while p is in use, written down apart from the code under test. 0: refused
+static uint32_t at_place(storage_place_t p, uint32_t addr)
+{
+	uint32_t b = p == STORAGE_PLACE_P ? BANK_P : BANK_Q, f = addr - OPENFW_FLASH;
+	if (p != STORAGE_PLACE_A) {
+		if (addr < 0xB000u) {
+			return b + addr;
+		} else if (addr >= 0xE000u && addr < 0xF000u) {
+			return b + 0xB000u + (addr - 0xE000u);
+		} else if (f < 0x2000u) {
+			return b + 0xC000u + f;
+		} else if (f >= 0x7B000u && f < 0x8F000u) {
+			return b + 0xE000u + (f - 0x7B000u);
+		}
+	}
+	return addr;
+}
+
+// The edges of the runs of sectors a bank holds, in the open-firmware images
+static const uint32_t edges[] = { 0, 0xB000u, 0xE000u, 0xF000u, OPENFW_FLASH, OPENFW_FLASH + 0x2000u,
+				  OPENFW_FLASH + 0x7B000u, OPENFW_FLASH + 0x8F000u };
+#define EDGES	(sizeof(edges) / sizeof(edges[0]))
+
+// Reads by the address in the open-firmware images, across every edge, with other content in each place
+static void test_read(void)
+{
+	static uint8_t got[0xA0000], want[0xA0000];
+
+	for (unsigned k = 0; k < 4; k++) {
+		storage_place_t p = k == 3 ? STORAGE_PLACE_NONE : (storage_place_t)(STORAGE_PLACE_A + k);
+		setup();
+		CHECK(storage_mount() && storage_start(p));
+		for (unsigned i = 0; i < EDGES; i++) {
+			static const uint32_t sizes[] = { 1, 2, 48, 4096, 0x5001u, 0x98000u };
+			for (unsigned s = 0; s < 6; s++) {
+				for (unsigned back = 0; back < 4; back++) {
+					uint32_t before = back == 0 ? 0 : back == 1 ? 1 : back == 2 ? sizes[s] / 2u : sizes[s];
+					uint32_t a = edges[i] - before, n = sizes[s];
+					if (before > edges[i] || a + n > FLASH_SIZE) {
+						continue;
+					}
+					bool touches = false;
+					for (uint32_t x = 0; x < n; x++) {
+						uint32_t t = at_place(k == 3 ? STORAGE_PLACE_P : p, a + x);
+						want[x] = sim_flash_data[t];
+						touches = touches || t != a + x;
+					}
+					memset(got, 0xA5, n);
+					bool ok = storage_codeplug_read(a, got, n);
+					if (ok != (k != 3 || !touches) || (ok && memcmp(got, want, n) != 0)) {
+						failures++;
+						printf("FAIL read of %u at %05x, place %u\n", (unsigned)n, (unsigned)a, (unsigned)p);
+					}
+				}
+			}
+		}
+		CHECK(storage_codeplug_closed(0xAFF8u, 16) == (k != 0) && !storage_codeplug_closed(0xB000u, 0x3000u));
+		CHECK(storage_codeplug_closed(0xB000u, 0x3001u) == (k != 0) && !storage_codeplug_closed(CAL, 0x200u));
+		CHECK(storage_codeplug_closed(0, FLASH_SIZE) == (k != 0));
+		CHECK(storage_codeplug_closed(OPENFW_FLASH + 0x8EFFFu, 1) == (k != 0));
+		// Past the end, and round the address space
+		CHECK(!storage_codeplug_read(FLASH_SIZE - 8u, got, 16) && !storage_codeplug_read(0xFFFFFFF0u, got, 32));
+	}
+	// A failed read anywhere fails the whole. What a bank replaces isn't read
+	setup();
+	CHECK(start(STORAGE_PLACE_Q));
+	sim_flash_bad_read(BANK_Q + 0xB000u, 1);
+	CHECK(!storage_codeplug_read(0xD000u, got, 0x1001u) && !storage_codeplug_read(0xD000u, got, 0x3000u));
+	CHECK(storage_codeplug_read(0xD000u, got, 0x1000u));
+	sim_flash_bad_read(0xE000u, 0x1000u);
+	CHECK(storage_codeplug_read(0xD000u, got, 0x3000u));
+	sim_flash_bad_read(0xF000u, 1);
+	CHECK(!storage_codeplug_read(0xD000u, got, 0x3000u));
+	sim_flash_bad_read(0, 0);
+}
+
+// Writes by the address in the open-firmware images: the bytes in the place in use change and no others
+static void test_write(void)
+{
+	for (unsigned k = 0; k < 3; k++) {
+		storage_place_t p = (storage_place_t)(STORAGE_PLACE_A + k);
+		for (unsigned i = 0; i < EDGES; i++) {
+			for (unsigned c = 0; c < 9; c++) {
+				static const struct { uint32_t before, len; } w[] = {
+					{ 0, 8 }, { 8, 8 }, { 8, 16 }, { 0, 0x1100u }, { 0x1100u, 0x1100u }, { 0x1000u, 0x2000u },
+				};
+				bool whole = c >= 6;
+				uint32_t before = whole ? (c - 6u) * SECTOR : w[c].before, n = whole ? SECTOR : w[c].len;
+				uint32_t a = edges[i] - before;
+				if (before > edges[i] || (whole && c == 8 && i == 0)) {
+					continue;
+				}
+				uint32_t t = at_place(p, a);
+				bool want = t - a == at_place(p, a + n - 1u) - (a + n - 1u);
+				setup();
+				keep();
+				CHECK(start(p));
+				bool ok = whole ? storage_codeplug_sector_write(a, img_n) : storage_codeplug_write(a, edit, n);
+				uint32_t lo = ok ? t : 0, ln = ok ? n : 0;
+				// The journal in use is the only other thing that changes
+				memcpy(&was[p > STORAGE_PLACE_A ? PJ0 : J0], &sim_flash_data[p > STORAGE_PLACE_A ? PJ0 : J0], 2 * SECTOR);
+				bool good = ok == want && same_but(lo, ln) && (!ok || memcmp(&sim_flash_data[t], whole ? img_n : edit, n) == 0);
+				if (!good) {
+					failures++;
+					printf("FAIL write of %u at %05x, place %u: %d\n", (unsigned)n, (unsigned)a, (unsigned)p, ok);
+				}
+			}
+		}
+	}
+	// Not a codeplug's: refused through these too, a bank's own address included
+	static const uint32_t no[] = { J0, NATIVE, PJ0, BANK_P, BANK_P + 0x3000u, BANK_Q, BANK_Q + 0x3000u };
+	setup();
+	CHECK(start(STORAGE_PLACE_P));
+	keep();
+	for (unsigned i = 0; i < sizeof(no) / sizeof(no[0]); i++) {
+		CHECK(!storage_codeplug_write(no[i], edit, 8) && !storage_codeplug_sector_write(no[i], img_n));
+	}
+	CHECK(same_but(0, 0) && storage_codeplug_write(0x3000u, NULL, 0));
+	CHECK(storage_mount());
+	CHECK(!storage_codeplug_write(0x3000u, edit, 8) && !storage_codeplug_sector_write(0x3000u, img_n) && same_but(0, 0));
 }
 
 // A cut at every step of a save in a bank, or in the calibration window while on a bank: the next start on that bank
@@ -481,17 +621,21 @@ static void test_no_banks(void)
 	static hal_flash_map_t over;		// the area runs into another one
 	over = map;
 	over.openfw_end = NATIVE + SECTOR;
-	static const hal_flash_map_t *const m[] = { &small, &none, &over, &map };
+	static hal_flash_map_t shorter;		// a flash image that ends before the codeplug's last sector
+	shorter = map;
+	shorter.openfw_end = OPENFW_FLASH + 0x8F000u - SECTOR;
+	static const hal_flash_map_t *const m[] = { &small, &none, &over, &shorter, &map };
 
 	fill(img_n, 201, SECTOR);
-	for (unsigned i = 0; i < 4; i++) {
+	for (unsigned i = 0; i < 5; i++) {
 		create(m[i]);
-		flash.replace = i == 3 ? replace : NULL;
+		flash.replace = i == 4 ? replace : NULL;
 		CHECK(storage_mount() && !storage_banks());
 		CHECK(!storage_start(STORAGE_PLACE_P) && storage_place() == STORAGE_PLACE_NONE);
 		CHECK(!storage_start(STORAGE_PLACE_Q) && !save(0, 0x3000u, img_n, edit));
 		CHECK(storage_start(STORAGE_PLACE_A) && save(0, 0x3000u, img_n, edit) && save(0, BANK_P, img_n, edit) &&
 		      save(1, NATIVE, img_n, edit));
+		CHECK(!storage_codeplug_closed(0, FLASH_SIZE) && storage_codeplug_write(0xE000u - 8u, edit, 16));
 	}
 	create(&map_exact);
 	CHECK(storage_mount() && storage_banks() && start(STORAGE_PLACE_Q));
@@ -507,6 +651,8 @@ int main(void)
 #if CONFIG_CODEPLUG_BANKS
 	test_mount();
 	test_guard();
+	test_read();
+	test_write();
 	test_cuts();
 	test_other_bank();
 	test_claim();

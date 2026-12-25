@@ -61,6 +61,27 @@ storage_place_t storage_place(void);
 // every other area
 bool storage_banks(void);
 #endif
+
+// --- The codeplug in use, by its addresses in the open-firmware images (docs/spec/settings-store.md 4.1) ---
+// Everything that reads or writes a codeplug uses these, with the address the byte has in the open-firmware images.
+// While a bank is in use, the 34 sectors a bank holds are read and written there; any other address stays as it is.
+// With the banks not in use they are the flash's read and the two writes below
+#if CONFIG_CODEPLUG_BANKS
+// True when all of it was read. Refused where the place isn't known and a codeplug's sector is part of the range
+bool storage_codeplug_read(uint32_t addr, void *buf, uint32_t len);
+// As storage_write. False also for a range partly in a run of the bank's sectors and partly outside
+bool storage_codeplug_write(uint32_t addr, const void *buf, uint32_t len);
+// As storage_sector_write
+bool storage_codeplug_sector_write(uint32_t addr, const uint8_t *data);
+// Whether a byte of the range is one of those 34 sectors while the open-firmware images aren't the codeplug in use:
+// the programs that write a whole codeplug there are refused, and so is every write that doesn't go through these
+bool storage_codeplug_closed(uint32_t addr, uint32_t len);
+#else
+#define storage_codeplug_read(addr, buf, len)		board.flash->read(addr, buf, len)
+#define storage_codeplug_write(addr, buf, len)		storage_write(addr, buf, len)
+#define storage_codeplug_sector_write(addr, data)	storage_sector_write(addr, data)
+#define storage_codeplug_closed(addr, len)		((void)(addr), (void)(len), false)
+#endif
 // Flash usable and the region ours: writes allowed
 bool storage_ready(void);
 // An earlier save isn't finished: the sectors it covers may hold anything, and saves are refused until it is

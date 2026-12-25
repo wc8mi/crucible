@@ -28,8 +28,9 @@ void storage_quick_unlock(void) {}
 
 #ifdef BANK_SWEEP
 // The sweeps on bank P and the banks' own journal: a native area that holds both, and a start that takes P
-#define FLASH_SIZE	0xB0000u
-#define NATIVE_AT	0x40000u
+#define FLASH_SIZE	0x120000u
+#define NATIVE_AT	0xB0000u
+#define OPENFW_END	NATIVE_AT
 #define NATIVE_SIZE	0x70000u
 static bool bank_init(void)
 {
@@ -37,8 +38,14 @@ static bool bank_init(void)
 	return storage_start(STORAGE_PLACE_P);
 }
 #define storage_init	bank_init
+// The sectors these tests save (SECTORS below) are in the bank's first run, at the open-firmware images' offsets, and a
+// save names those
+#define BANK_TO_A(addr)			((addr) - NATIVE_AT - STORAGE_BANK_P_AT)
+#define storage_sector_write(addr, data)	storage_codeplug_sector_write(BANK_TO_A(addr), data)
+#define storage_write(addr, buf, len)		storage_codeplug_write(BANK_TO_A(addr), buf, len)
 #else
 #define FLASH_SIZE	0x40000u
+#define OPENFW_END	FLASH_SIZE
 #define NATIVE_AT	0u
 #define NATIVE_SIZE	0u
 #endif
@@ -51,7 +58,7 @@ static bool bank_init(void)
 
 static const hal_flash_map_t map = {
 	.settings_addr = 0x11000u, .settings_size = RING_SIZE, .journal_addr = 0x19000u,
-	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x40000u,
+	.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = OPENFW_END,
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u, .native_addr = NATIVE_AT, .native_size = NATIVE_SIZE,
 };
 

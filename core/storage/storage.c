@@ -137,21 +137,76 @@ static bool inside(uint32_t addr, uint32_t len, uint32_t base, uint32_t size)
 	return size != 0 && addr >= base && len <= size && addr - base <= size - len;
 }
 
-// Whether len bytes at addr may be written through the journal: as range_ok, and of the reserved start of the native area
-// only the bank in use. An entry the replay finds for the other bank fails this too, so it is dropped
-static bool writable(uint32_t addr, uint32_t len)
+#if CONFIG_CODEPLUG_BANKS
+#define OPENFW_CODEPLUG_END	0x8F000u	// what follows a codeplug's last sector, from openfw_flash
+// What a bank holds, one after the other: the sectors of the open-firmware images that a codeplug uses
+static const struct {
+	uint32_t at, size;
+	bool flash;			// at counts from openfw_flash, else from openfw_eeprom
+} part[] = {
+	{ 0x00000u, 0x0B000u, false },
+	{ 0x0E000u, 0x01000u, false },
+	{ 0x00000u, 0x02000u, true },
+	{ 0x7B000u, OPENFW_CODEPLUG_END - 0x7B000u, true },
+};
+_Static_assert(0x0B000u + 0x01000u + 0x02000u + OPENFW_CODEPLUG_END - 0x7B000u == STORAGE_BANK_SIZE, "a bank's sectors");
+
+static uint32_t bank_addr(void)
+{
+	return storage_map()->native_addr + (place == STORAGE_PLACE_Q ? STORAGE_BANK_Q_AT : STORAGE_BANK_P_AT);
+}
+
+// Where the byte at *addr of the open-firmware images is, for a place other than those, into *addr, and *n cut to what
+// follows it there. False for a codeplug's byte while the place isn't known
+static bool locate(uint32_t *addr, uint32_t *n)
 {
 	const hal_flash_map_t *m = storage_map();
-#if CONFIG_CODEPLUG_BANKS
-	if (banks && overlaps(addr, len, m->native_addr, STORAGE_NATIVE_PLAN) &&
-	    (place <= STORAGE_PLACE_A ||
-	     !inside(addr, len, m->native_addr + (place == STORAGE_PLACE_P ? STORAGE_BANK_P_AT : STORAGE_BANK_Q_AT),
-		     STORAGE_BANK_SIZE))) {
+	uint32_t to = 0;
+
+	for (unsigned i = 0; i < sizeof(part) / sizeof(part[0]); i++) {
+		uint32_t from = (part[i].flash ? m->openfw_flash : m->openfw_eeprom) + part[i].at;
+		uint32_t off = *addr - from;
+		if (off < part[i].size) {
+			*n = *n < part[i].size - off ? *n : part[i].size - off;
+			*addr = bank_addr() + to + off;
+			return place != STORAGE_PLACE_NONE;
+		}
+		if (from > *addr && *n > from - *addr) {
+			*n = from - *addr;
+		}
+		to += part[i].size;
+	}
+	return true;
+}
+
+bool storage_codeplug_closed(uint32_t addr, uint32_t len)
+{
+	const hal_flash_map_t *m = storage_map();
+
+	for (unsigned i = 0; banks && place != STORAGE_PLACE_A && i < sizeof(part) / sizeof(part[0]); i++) {
+		if (overlaps(addr, len, (part[i].flash ? m->openfw_flash : m->openfw_eeprom) + part[i].at, part[i].size)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Whether len bytes at addr may be written through the journal: as range_ok, but not the open-firmware images' codeplug
+// while another is in use, and of the reserved start of the native area only the bank in use, in a write that was sent
+// there (codeplug). An entry the replay finds for the other bank fails this too, so it is dropped
+static bool writable(uint32_t addr, uint32_t len, bool codeplug)
+{
+	const hal_flash_map_t *m = storage_map();
+
+	if (!range_ok(m, addr, len) || storage_codeplug_closed(addr, len)) {
 		return false;
 	}
-#endif
-	return range_ok(m, addr, len);
+	return !banks || !overlaps(addr, len, m->native_addr, STORAGE_NATIVE_PLAN) ||
+	       (codeplug && place > STORAGE_PLACE_A && inside(addr, len, bank_addr(), STORAGE_BANK_SIZE));
 }
+#else
+#define writable(addr, len, codeplug)	range_ok(storage_map(), addr, len)
+#endif
 
 // The area whose address is word w of the flash map (its size follows): its size when it is on the flash, starts at a
 // sector and is clear of every other area, else 0
@@ -439,7 +494,7 @@ static replay_t replay(void)
 	// Not one: torn, or finished by firmware that didn't retire its entries
 	// A patch without its first staged mark hasn't touched its sectors: dropped, as its own write may have been cut
 	bool live = n != 0 && (patch() ? HEAD_BYTE(P_MARK) == 0 : head[1] % STORAGE_SECTOR == 0) &&
-		    writable(head[1], span());
+		    writable(head[1], span(), true);
 	// The same for a whole-sector entry's header and for a mark that reads as set: written again as they read, so
 	// that they stay so once a sector is erased for them
 	if (live && !put(j0_addr(), (const uint8_t *)head, P_DATA)) {
@@ -610,7 +665,8 @@ static bool mount(void)
 	}
 	ready = true;
 #if CONFIG_CODEPLUG_BANKS
-	banks = board.flash->replace == NULL && area_size(AREA(native_addr)) >= STORAGE_NATIVE_PLAN;
+	banks = board.flash->replace == NULL && area_size(AREA(native_addr)) >= STORAGE_NATIVE_PLAN &&
+		m->openfw_end - m->openfw_flash >= OPENFW_CODEPLUG_END;
 #endif
 	storage_lock();
 	region = scan_region(m);
@@ -782,9 +838,11 @@ static bool commit(const uint8_t *b, uint32_t len)
 	return renew(j0_addr(), b, len) && finish() == REPLAY_DONE && journal_retire();
 }
 
-bool storage_sector_write(uint32_t addr, const uint8_t *data)
+static bool sector_write(uint32_t addr, const uint8_t *data, bool codeplug)
 {
-	if (!storage_ready() || !journal_known() || addr % STORAGE_SECTOR != 0 || !writable(addr, STORAGE_SECTOR)) {
+	(void)codeplug;
+	if (!storage_ready() || !journal_known() || addr % STORAGE_SECTOR != 0 ||
+	    !writable(addr, STORAGE_SECTOR, codeplug)) {
 		return refused();
 	}
 	storage_lock();
@@ -804,6 +862,11 @@ bool storage_sector_write(uint32_t addr, const uint8_t *data)
 	}
 	storage_unlock();
 	return ok;
+}
+
+bool storage_sector_write(uint32_t addr, const uint8_t *data)
+{
+	return sector_write(addr, data, false);
 }
 
 uint8_t *storage_buffer_acquire(void)
@@ -837,14 +900,14 @@ bool storage_sync(void)
 	return ok;
 }
 
-bool storage_write(uint32_t addr, const void *buf, uint32_t len)
+static bool range_write(uint32_t addr, const void *buf, uint32_t len, bool codeplug)
 {
 	const uint8_t *p = buf;
 
 	if (!storage_ready() || !journal_known()) {
 		return refused();
 	}
-	if (len != 0 && !writable(addr, len)) {
+	if (len != 0 && !writable(addr, len, codeplug)) {
 		return false;
 	}
 	storage_lock();
@@ -877,7 +940,7 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 			} else {
 				memset(b + off, 0xFF, n);
 			}
-			ok = storage_sector_write(base, b);
+			ok = sector_write(base, b, codeplug);
 		}
 		addr += n;
 		len -= n;
@@ -888,6 +951,60 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 	storage_unlock();
 	return ok;
 }
+
+bool storage_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	return range_write(addr, buf, len, false);
+}
+
+#if CONFIG_CODEPLUG_BANKS
+bool storage_codeplug_read(uint32_t addr, void *buf, uint32_t len)
+{
+	uint8_t *p = buf;
+
+	if (!banks || place == STORAGE_PLACE_A) {
+		return board.flash->read(addr, buf, len);
+	}
+	if (addr + len < addr || addr + len > board.flash->size) {
+		return false;
+	}
+	while (len > 0) {
+		uint32_t at = addr, n = len;
+		if (!locate(&at, &n) || !board.flash->read(at, p, n)) {
+			return false;
+		}
+		addr += n;
+		p += n;
+		len -= n;
+	}
+	return true;
+}
+
+// Where a codeplug's len bytes at addr go, and whether that is the bank in use. False where they aren't in one piece
+static bool target(uint32_t *addr, uint32_t len, bool *bank)
+{
+	uint32_t at = *addr, n = len;
+
+	if (banks && place != STORAGE_PLACE_A && len != 0 && (!locate(&at, &n) || n != len)) {
+		return false;
+	}
+	*bank = at != *addr;
+	*addr = at;
+	return true;
+}
+
+bool storage_codeplug_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	bool bank;
+	return target(&addr, len, &bank) && range_write(addr, buf, len, bank);
+}
+
+bool storage_codeplug_sector_write(uint32_t addr, const uint8_t *data)
+{
+	bool bank;
+	return target(&addr, STORAGE_SECTOR, &bank) && sector_write(addr, data, bank);
+}
+#endif
 
 storage_native_t storage_native_erase(void)
 {
