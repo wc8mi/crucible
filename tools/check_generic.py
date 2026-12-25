@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 Open25-DM32 Authors
+# Copyright (c) 2026 David Behnke
 """Generic first (AGENTS.md rule 4): a radio's id or name appears only where that radio is the subject.
 
 A name is a board id from the registry or one of its names (board.toml model and also), matched loosely: case, an
@@ -53,6 +54,9 @@ TEXT_EXT = (".c", ".h", ".S", ".ld", ".py", ".js", ".mjs", ".sh", ".mk", ".md", 
 # every marker style tools/registry_docs.py writes (MARKERS: html, yaml, bare)
 GEN_BLOCK = re.compile(r"^[ \t]*(?:<!-- |# )?generated: tools/boards\.py docs [\w-]+;[^\n]*$.*?"
                        r"^[ \t]*(?:<!-- |# )?end generated(?: -->)?$", re.M | re.S)
+# Crucible's CHIRP driver table (tools/crucible_chirp_radios.py, ADR 017) is a generated block in this one file only
+CHIRP_DRIVER = "tools/chirp/crucible_chirp.py"
+CHIRP_BEGIN = "# generated: tools/crucible_chirp_radios.py; edit crucible.toml and boards/*/board.toml\n"		# crucible_chirp_radios.BEGIN, for the self-test
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t#]*$")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 FILE_REF = re.compile(r"[\w.+<>*-]*(?:/[\w.+<>*-]+)+/?|[\w+<>-]+\.(?:md|c|h|S|py|json|ld|mk|bin|js|mjs|toml|sh|elf|"
@@ -266,6 +270,14 @@ def check(root, radios, docs, part_of=None):
         except (OSError, UnicodeDecodeError):
             continue
         text = GEN_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+        if path == CHIRP_DRIVER:
+            # the span the generator checks, by its own rule (crucible_chirp_radios.table_span); an ambiguous one
+            # exempts nothing
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import crucible_chirp_radios
+            span = crucible_chirp_radios.table_span(text)
+            if span:
+                text = text[:span[0]] + "\n" * text[span[0]:span[1]].count("\n") + text[span[1]:]
         exempt = {}	# line number: the section entry that excuses it
         for g in sections.get(path, ()):
             span = section_lines(text, g.partition("#")[2])
@@ -341,6 +353,7 @@ def self_test():
                          "<!-- end generated -->\n")
         put("bug.yml", "  options:\n    # generated: tools/boards.py docs radios; edit boards\n    - XR-100UV\n"
                        "    # end generated\n")
+        put("tools/chirp/crucible_chirp.py", CHIRP_BEGIN + "    'XR-100UV',\n# end generated\n")
         put("PR.md", "<!-- Which radios:\ngenerated: tools/boards.py docs radios; edit boards\nXR-100UV, QB-7\n"
                      "end generated\n-->\n")
         ok(check(tmp, radios, docs) == ["boards/qb7/radio.c:1: names xr100 (AGENTS.md rule 4: name by function; or "
@@ -349,6 +362,24 @@ def self_test():
            "board fails: %s" % check(tmp, radios, docs))
         put("boards/qb7/radio.c", "// as on the other radio\n")
         ok(check(tmp, radios, docs) == [], "a clean tree: %s" % check(tmp, radios, docs))
+        put("tools/chirp/other.py", CHIRP_BEGIN + "    'XR-100UV',\n# end generated\n")
+        got = check(tmp, radios, docs)
+        ok(len(got) == 1 and got[0].startswith("tools/chirp/other.py:2:"),
+           "the CHIRP table marker hides names in the driver file only: %s" % got)
+        os.remove(os.path.join(tmp, "tools/chirp/other.py"))
+        put("tools/chirp/crucible_chirp.py", CHIRP_BEGIN + "# end generated\n" + CHIRP_BEGIN + "    'XR-100UV',\n"
+                                            "# end generated\n")
+        got = check(tmp, radios, docs)
+        ok(len(got) == 1 and got[0].startswith("tools/chirp/crucible_chirp.py:4:"),
+           "a second marked block in the driver hides nothing: %s" % got)
+        # a bare start marker in a docstring before the real block: the generator calls it ambiguous, so the
+        # checker exempts nothing either
+        put("tools/chirp/crucible_chirp.py", '"""\ngenerated: tools/crucible_chirp_radios.py; x\n    XR-100UV here\n"""\n'
+                                            + CHIRP_BEGIN + "    'XR-100UV',\n# end generated\n")
+        got = check(tmp, radios, docs)
+        ok(len(got) == 1 and got[0].startswith("tools/chirp/crucible_chirp.py:3,6:"),
+           "a fake start marker before the table hides nothing: %s" % got)
+        os.remove(os.path.join(tmp, "tools/chirp/crucible_chirp.py"))
         for path, notice, content in (
                 ("core/notice.c", "// Copyright (c) 2026 Open25-XR100 Authors", "// XR-100UV speaker timing"),
                 ("tools/notice.py", "# Copyright (c) 2026 Open25-XR100 Authors", "# XR-100UV speaker timing"),
