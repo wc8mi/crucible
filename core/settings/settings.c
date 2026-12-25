@@ -254,12 +254,13 @@ static bool have_newest;		// stats.sector / stats.slot point at the newest valid
 // Sectors no save may erase, a bit each: those holding a page of the set in force (valid_mask), and those this save
 // wrote a page to so far (save_mask)
 static uint32_t valid_mask, save_mask;
-// Those with a slot that couldn't be read at the load, until a set is saved after it: erased only when no other is left
+// Those with a slot that couldn't be read at the load, until a set is saved after it (no_erase)
 static uint32_t unread_mask;
 #define SECTORS_MAX	32u
 static uint32_t next_seq;		// the next record's sequence number: past every record in the ring
+static uint32_t save_seq;		// the first one of this save
 // The slot buffer, used only under the storage lock (kept off the small housekeeping and start-up task stacks). One is
-// enough: next_slot's scan is over before put_record reads its record back, and settings_init calls neither. The
+// enough: next_slot's scans are over before put_record reads its record back, and settings_init calls neither. The
 // record put_record builds has its own
 static uint8_t slot_buf[SLOT_SIZE];
 
@@ -835,8 +836,63 @@ void settings_end_own(uint32_t now_ms)
 	end(now_ms, true);
 }
 
+// The one rule for every erase of the ring: no sector is erased unless all of it was read and it holds no page of the
+// newest set known. A set lost to an erase and a power cut would leave an older one, whose AES counter was used past.
+// The sectors to keep, a bit each. When the load read every slot, or a set was saved after it (newer than anything
+// there), the masks say it. Else the ring is read again here: a slot may read now, and hold a newer set
+static uint32_t no_erase(void)
+{
+	uint8_t *r = slot_buf;
+	uint32_t keep = valid_mask | save_mask;
+	bool have = false;
+	uint32_t top = 0;		// the newest page 0 from before this save
+
+	if (unread_mask == 0) {
+		return keep;
+	}
+	for (uint32_t i = 0; i < (uint32_t)sectors * SLOTS; i++) {
+		slot_state_t st = read_slot((uint16_t)(i / SLOTS), (uint16_t)(i % SLOTS), r);
+		if (st == SLOT_UNREAD) {
+			keep |= 1u << (i / SLOTS);
+		} else if (st == SLOT_VALID && rec_page(r) == 0) {
+			uint32_t q = get32(&r[4]);
+			if ((int32_t)(q - save_seq) < 0 && (!have || (int32_t)(q - top) > 0)) {
+				have = true;
+				top = q;
+			}
+		}
+	}
+	// The pages of that set, and records after it: they may belong to one whose page 0 doesn't read
+	for (uint32_t i = 0; i < (uint32_t)sectors * SLOTS; i++) {
+		slot_state_t st = read_slot((uint16_t)(i / SLOTS), (uint16_t)(i % SLOTS), r);
+		if (st == SLOT_UNREAD ||
+		    (st == SLOT_VALID && (!have || (int32_t)(get32(&r[4]) - top) > -(int32_t)SETTINGS_PAGES))) {
+			keep |= 1u << (i / SLOTS);
+		}
+	}
+	return keep;
+}
+
+// The free slots at the end of a sector that couldn't be read whole: a record behind the unread ones needs no erase
+static bool slot_behind(uint16_t *sector, uint16_t *slot)
+{
+	for (uint16_t sec = 0; sec < sectors; sec++) {
+		uint16_t sl = SLOTS;
+		while ((unread_mask & (1u << sec)) != 0 && sl > 0 &&
+		       read_slot(sec, (uint16_t)(sl - 1u), slot_buf) == SLOT_FREE) {
+			sl--;
+		}
+		if (sl < SLOTS) {
+			*sector = sec;
+			*slot = sl;
+			return true;
+		}
+	}
+	return false;
+}
+
 // Where the next record goes: the first free slot after the newest one in its sector, else slot 0 of the next sector
-// that holds no page of the set in force or of this save (erased first). False when every sector does
+// that may be erased (no_erase), else behind the slots of one that couldn't be read. False when there is no such place
 static bool next_slot(uint16_t *sector, uint16_t *slot, bool *erase)
 {
 	uint8_t *r = slot_buf;
@@ -851,19 +907,17 @@ static bool next_slot(uint16_t *sector, uint16_t *slot, bool *erase)
 			return true;
 		}
 	}
+	uint32_t keep = no_erase();
 	*slot = 0;
 	*erase = true;
-	for (uint32_t keep = valid_mask | save_mask | unread_mask;; keep = valid_mask | save_mask) {
-		for (uint16_t i = 0; i < sectors; i++) {
-			*sector = have_newest ? (uint16_t)((sec + 1u + i) % sectors) : i;
-			if ((keep & (1u << *sector)) == 0) {
-				return true;
-			}
-		}
-		if (keep == (valid_mask | save_mask)) {
-			return false;
+	for (uint16_t i = 0; i < sectors; i++) {
+		*sector = have_newest ? (uint16_t)((sec + 1u + i) % sectors) : i;
+		if ((keep & (1u << *sector)) == 0) {
+			return true;
 		}
 	}
+	*erase = false;
+	return slot_behind(sector, slot);
 }
 
 // One record (page `page`, n bytes of payload) to the next free slot, retried past slots that don't read back
@@ -927,6 +981,7 @@ static bool save(settings_t *s)
 
 	storage_lock();
 	save_mask = 0;
+	save_seq = next_seq;
 	uint32_t commit_seq = next_seq + pages - 1u;
 	s->vfo_memory_stamp = extra ? vfo_memory_stamp(commit_seq) : 0;
 	s->unused_dmr_id = profiles ? pa_save_mark(commit_seq) : 0;
@@ -1024,7 +1079,9 @@ void settings_poll(uint32_t now_ms)
 		}
 	}
 	if (dirty && have_flash && gate == GATE_OPEN && !held && (now_ms - changed_ms) >= SETTINGS_SAVE_DELAY_MS) {
-		save_now();
+		if (!save_now() && unread_mask != 0) {
+			changed_ms = now_ms;	// no place for it: the whole ring was read again, so not at every poll
+		}
 	}
 }
 

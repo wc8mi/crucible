@@ -71,8 +71,9 @@ the ring is erased first. Each record is programmed, then its commit word, then 
 page 0's commit word leaves the previous set in force. A slot that doesn't read back is skipped and the next one is
 tried, up to 4 slots per record. No save erases a sector that holds a page of the set in force, or a page this save
 already wrote: the walk passes over such a sector to the next one. When every sector is protected that way the save
-fails, and the set in force stays. Erases go round the ring: 8 sectors (every board's ring today) hold 128 records,
-so with two pages a sector is erased once every 64 saves.
+fails, and the set in force stays. After a load that could not read every slot, more is protected (4.1). Erases go
+round the ring: 8 sectors (every board's ring today) hold 128 records, so with two pages a sector is erased once every
+64 saves.
 
 ### 2.1 Pages
 
@@ -460,12 +461,22 @@ its place in the ring) changes nothing. After an unread load:
 
 - The next sequence number jumps by 65,536, past every number the ring can hold. What is saved then stays the newest
   when the unread slot reads again.
-- A sector with an unread slot is spared until a set is saved, unless no other sector is left.
+- **Erase rule**: no sector of the ring is erased unless all of it was read and it holds no page of the newest set known.
+  Otherwise a cut after the erase could leave an older set as the newest, with an AES counter that was used past. When
+  the load left a slot unread, a save that needs an erase reads the ring again first, because a slot may read now and
+  hold a newer set. Without a sector to erase, the records go to free slots behind the unread ones, if they read. With
+  no such place the save fails and changes nothing, and a factory reset says that it was not saved. A change that
+  could not be saved is tried again. After a complete save the unread slots can hold only older sets, and saves erase
+  as in 2.
 - The AES counter counts as unknown (`SETTINGS_AES_REKEY`), because the unread set may have reserved more of the
   sequence ([dmr-voice.md](dmr-voice.md) 5.1.1). In RAM only, until something is saved: a start that reads the newest
   set again goes on with its counter. A set saved in that state, by a factory reset too, stores the counter as unknown,
   and only the recovery with new keys ends that.
 - A factory reset that could not be saved says so, erases nothing and doesn't restart the radio.
+- One case has no way out: at least seven of the ring's eight sectors can't be read for good. Then no settings can be
+  saved, unless the readable sector still has room after its newest record, and transmit needs the OK at every start.
+  In a ring of two sectors one such sector is enough, and a save can also fail until the next start when the sector
+  reads again.
 
 **Transmit is held.** After an unread load nothing is transmitted until the operator confirms the message at start
 (`RADIO_HOLD_SETTINGS`). `radio_core_tx_hold()` takes a mask of reasons before the radio core starts, and

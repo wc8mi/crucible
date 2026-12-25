@@ -102,6 +102,8 @@ What the radio saves after this message depends on what it could read:
 - With an older copy of your settings, the first setting you change is saved together with that older copy, and the
   settings that could not be read are given up. Try a restart before you change anything.
 - With the default settings, your changes last until you turn the radio off. Only a factory reset saves new settings.
+- When the radio can read almost none of the memory for its settings, no setting is saved. The message then returns at
+  each start.
 - When the radio can't check its storage at all, nothing is saved until the next start, channels and zones included.
 
 AES transmit is also blocked, because the radio can't tell where its AES counter stands. The counter is back when a
