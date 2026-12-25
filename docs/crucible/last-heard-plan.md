@@ -603,14 +603,32 @@ are after the review of the first build, from a clean tree.
 |  | hotspot | 543,944 | 549,368 | +5,424 | 347,656 | None |
 |  | maximal | 820,112 | 826,296 | +6,184 | 70,728 | None |
 
+After `releases/0.16` was merged in (PTT keys only the channel the screen names), with the same compiler, 2026-12-24. The
+DM-1701 no longer fit with the two drops above: the default was over by 200 bytes, the maximal by 288 and the DMR IP
+extra by 168. Dave approved one more drop for each. "Saves" is what that drop frees.
+
+| Image | One more drop | Saves | Flash | Free |
+|---|---|---|---|---|
+| DM-1701 default | Crash log screen (the crash log stays) | 3,680 | 733,820 | 3,460 |
+| DM-1701 maximal | Mic test | 3,768 | 733,824 | 3,456 |
+| DM-1701 extra: DMR IP debug link | The Last heard list; the task stacks view is back | 3,932 | 733,540 | 3,740 |
+| DM-1701 extra: bench diagnostics | None | | 735,304 | 1,976 |
+| DM-1701 hotspot | None | | 565,756 | 171,524 |
+| DM-1701 Chinese | Crash log screen, from the default image | | 723,872 | 13,408 |
+| MD-UV380 default | None | | 736,352 | 928 |
+| MD-UV380 10 W | None | | 736,392 | 888 |
+| MD-UV380 maximal | None | | 736,356 | 924 |
+| MD-UV380 hotspot | None | | 567,104 | 170,176 |
+| MD-UV380 Chinese | None | | 726,428 | 10,852 |
+
 - Measured on the first build: without a drop, the DM-1701 default is over by 364 bytes, the DM-1701 bench diagnostics
   image by 1,092, the MD-UV380 default by 1,956 and the 10 W image by 1,984. On the MD-UV380 the task stacks view
   alone is not enough. On the DM-1701 maximal image the crash log screen alone is not enough.
 - The AnyTone boards have the switch off. Shared code added 84 to 216 bytes to them in the first
   build (default and maximal images).
 - RAM grows by 144 bytes on the DM-1701 default image, 160 on the MD-9600 and about 1,120 on the DM-32UV and DM-36.
-- Q10 does not arise: both DM-1701 images fit. Stage 2 has 448 bytes on the DM-1701 default image and 68 on its
-  maximal image, so it needs more room there. Its first step is to measure.
+- Q10 does not arise: both DM-1701 images fit. Stage 2 starts from the free bytes after the
+  merge (the table above) and needs more room on the MD-UV380. Its first step is to measure.
 
 Stage 1 differs from this plan in these points: a satellite session records no calls, and an FM call with the squelch held
 open counts only when its tone matches.
