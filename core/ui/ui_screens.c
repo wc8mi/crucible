@@ -2433,7 +2433,9 @@ static __attribute__((noinline)) void draw_t3_other(const radio_view_t *v, int y
 }
 #endif
 
-#if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || CONFIG_HEARD_LIST
+// The callers: caller_callsign_rest below, and the heard list, which CONFIG_LAST_HEARD leaves out
+#if (CONFIG_CALLER_BIG && CONFIG_CALLER_DETAILS && CONFIG_DMR) || \
+	(CONFIG_HEARD_LIST && (!CONFIG_LAST_HEARD || (CONFIG_QUICK_WATCH && GFX_MAX_ROWS > 64)))
 // A callsign: letters and a digit, capitals, 3 to 10 of them with what follows a slash
 static bool ui_is_callsign(const char *s, const char *end)
 {
