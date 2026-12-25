@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air interface (docs/spec/air-interface.md): symbols with time stamps between a provider (a modem chip in its
 // physical layer mode, or the soft modem on a board's sample taps) and the framer (core/air). It knows no mode. A
 // mode describes what it needs as a profile; a provider says how well it fits and then moves symbols in air order.

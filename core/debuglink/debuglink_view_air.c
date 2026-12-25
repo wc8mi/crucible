@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air section: the air interface provider's receive counters (airp.*), the data service's TX queue
 // (docs/spec/dmr-data.md 12), its post-TX guard, and zone sharing (docs/spec/zone-share.md). "airq.built=0" without
 // the queue; "zs.built=0" without zone sharing

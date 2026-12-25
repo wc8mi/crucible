@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DAC C (boards/dm32/af_bias.h) by mode, RF section and band: DMR on UHF on the classic section takes the measured
 // level, which keeps the end of a burst followed by no carrier (hardware-dm32.md 8.10); VHF, FM and the newer section
 // keep the start-up level

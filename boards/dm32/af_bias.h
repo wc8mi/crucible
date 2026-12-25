@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DAC C, the bias of the modem's AF ADC (its N input), by mode, RF section and band (radio_dm32.c rx_tune).
 // Table-free, so the host test (boards/dm32/tests/afBiasTest.c) checks it. Measurements: hardware-dm32.md 8.10
 #ifndef DM32_AF_BIAS_H
