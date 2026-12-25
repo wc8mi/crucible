@@ -16585,6 +16585,86 @@ static void test_ysf_wx(void)
 	run(50);
 }
 
+// A Yaesu node puts its own radio's model code in byte 4 of its replies (ysf.md 9.3): status, connect and the room
+// list are read as a gateway's are. A damaged reply changes nothing, and the next request is answered
+static void test_ysf_wx_models(void)
+{
+	radio_ysf_wx_t w;
+	ysf_wx_room_t room;
+	uint8_t d[100];
+	uint32_t status, link, list;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+
+	radio_ysf_wx(&w);
+	status = w.status_serial;
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	run(700);
+	memset(d, ' ', sizeof d);
+	memcpy(d, "\x00\x5D\x51\x5F\x29" "54321N0RPT     NODE-29       15" "27299ROOM-29", 48);
+	ysf_wx_send(d, 57);
+	radio_ysf_wx(&w);
+	CHECK(w.status_serial != status && w.kind == YSF_WX_DX && w.connected && !strcmp(w.node_name, "NODE-29") &&
+	      !strcmp(w.room_id, "27299"));
+
+	link = w.link_serial;
+	radio_req_ysf_wx(YSF_WX_CONNECT, 43120, NULL);
+	run(700);
+	memcpy(d + 36, "43120ROOM-31         ", 21);
+	d[2] = 0x41;
+	d[4] = '1';
+	ysf_wx_send(d, 57);
+	radio_ysf_wx(&w);
+	CHECK(w.link_serial != link && w.kind == YSF_WX_CONNECT && w.connected && !strcmp(w.room_id, "43120") &&
+	      !strcmp(w.room_name, "ROOM-31"));
+
+	list = w.list_serial;
+	radio_req_ysf_wx(YSF_WX_ALL, 1, NULL);
+	run(700);
+	memset(d, ' ', sizeof d);
+	memcpy(d, "\x00\x5D\x46\x5F\x29" "2154321N0RPT     001001\r" "510001TEST-ROOM       002", 54);
+	d[0] = 0x61;
+	d[78] = '\r';
+	ysf_wx_send(d, 79);
+	radio_ysf_wx(&w);
+	CHECK(w.list_serial != list && w.rooms == 1 && radio_ysf_wx_room(0, &room) && !strcmp(room.id, "10001"));
+
+	// A damaged disconnect reply: the wait ends with nothing taken. Asked again, the clean one is read
+	link = w.link_serial;
+	radio_req_ysf_wx(YSF_WX_DISCONNECT, 0, NULL);
+	run(700);
+	memset(d, ' ', sizeof d);
+	memcpy(d, "\x00\x5D\x41\x5F\x29" "54321N0RPT     NODE-29       12", 36);
+	d[3] = 0x5E;
+	ysf_wx_send(d, 57);
+	run(RADIO_YSF_WX_WAIT_MS);
+	radio_ysf_wx(&w);
+	CHECK(w.link_serial == link && w.connected);
+	radio_req_ysf_wx(YSF_WX_DISCONNECT, 0, NULL);
+	run(700);
+	d[3] = 0x5F;
+	ysf_wx_send(d, 57);
+	radio_ysf_wx(&w);
+	CHECK(w.link_serial != link && w.kind == YSF_WX_DISCONNECT && !w.connected);
+
+	req(RREQ_ZONE_POS, 0);
+	run(200);
+	yfar_stop();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
 #if !RCT_HRC_AIR
 // The WIRES-X retry from hard decisions (ysf.md 9.3, CONFIG_YSF_WX_RETRY). Damage that only the soft decode fails on:
 // every symbol of a part keeps its sign and size but almost no margin, and one in wxr_every is sent wrong with full
@@ -22998,6 +23078,7 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+	test_ysf_wx_models();
 #if !RCT_HRC_AIR
 	test_ysf_wx_retry();
 #endif
