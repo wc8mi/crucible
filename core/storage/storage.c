@@ -96,7 +96,6 @@ const hal_flash_map_t *storage_map(void)
 #if CONFIG_CODEPLUG_BANKS
 static storage_place_t place;		// of the codeplug in use: which journal is, and which bank may be written
 static bool banks;			// storage_banks, looked up when the flash is mounted
-static bool unread;			// a read failed since finish() began
 
 static uint32_t j0_addr(void)
 {
@@ -109,21 +108,12 @@ static bool journal_known(void)
 {
 	return place != STORAGE_PLACE_NONE;
 }
-
-// Whether finish() stopped at a failed read, in the banks' journal: that says nothing about the sector, so it never
-// counts and nothing is erased for it. An entry of the open-firmware images is given up after three such starts, or a
-// sector that never reads again would refuse every save for good: they have no sync that erases their journal
-static bool read_failed(void)
-{
-	return place > STORAGE_PLACE_A && unread;
-}
 #else
 static uint32_t j0_addr(void)
 {
 	return storage_map()->journal_addr;
 }
 #define journal_known()	true
-#define read_failed()	false
 #endif
 
 static uint32_t j1_addr(void)
@@ -210,37 +200,68 @@ static bool fail(void)
 	return false;
 }
 
-static bool rd(uint32_t addr, void *buf, uint32_t len)
+// What a read or a compare found, and what a step made of them came to. A struct, so that no caller can take it as yes
+// or no: a failed read says nothing about what the flash holds
+typedef struct {
+	enum { GOOD, DIFFERS, UNREAD } is;	// DIFFERS: also a write or an erase that failed
+} found_t;
+static const found_t good = { GOOD };
+
+static bool is_good(found_t f)
 {
-	if (board.flash->read(addr, buf, len)) {
-		return true;
-	}
+	return f.is == GOOD;
+}
+
+// The next step of a row: done only while everything before it was good
+#define THEN(f, step)	(is_good(f) ? (step) : (f))
+
+// A write or an erase
+static found_t done(bool worked)
+{
+	return worked || fail() ? good : (found_t){ DIFFERS };
+}
+
+// What a failed read is, decided here only. On a bank it says nothing about the flash: whatever needed the read stops,
+// and nothing is written, erased or counted for it. On the open-firmware images it is a difference, by choice: an entry
+// is given up after three starts that couldn't finish it, or a sector that never reads again would refuse every save
+// for good, as they have no sync that erases their journal (docs/spec/settings-store.md 4)
+static found_t unread(void)
+{
+	(void)fail();
 #if CONFIG_CODEPLUG_BANKS
-	unread = true;
+	if (place > STORAGE_PLACE_A) {
+		return (found_t){ UNREAD };
+	}
 #endif
-	return fail();
+	return (found_t){ DIFFERS };
 }
 
-static bool wr(uint32_t addr, const void *buf, uint32_t len)
+static found_t rd(uint32_t addr, void *buf, uint32_t len)
 {
-	return board.flash->write(addr, buf, len) || fail();
+	return board.flash->read(addr, buf, len) ? good : unread();
 }
 
-static bool er(uint32_t addr)
+static found_t wr(uint32_t addr, const void *buf, uint32_t len)
 {
-	return board.flash->erase(addr) || fail();
+	return done(board.flash->write(addr, buf, len));
+}
+
+static found_t er(uint32_t addr)
+{
+	return done(board.flash->erase(addr));
 }
 
 // Read len bytes of flash at addr in chunks: into the CRC *crc, or (crc NULL) whether they are data, or erased (data
-// NULL too). False also when unreadable
-static bool scan(uint32_t addr, const uint8_t *data, uint32_t len, uint32_t *crc)
+// NULL too)
+static found_t scan(uint32_t addr, const uint8_t *data, uint32_t len, uint32_t *crc)
 {
 	uint8_t c[CHUNK];
 
 	for (uint32_t off = 0; off < len; off += CHUNK) {
 		uint32_t n = len - off < CHUNK ? len - off : CHUNK;
-		if (!rd(addr + off, c, n)) {
-			return false;
+		found_t f = rd(addr + off, c, n);
+		if (!is_good(f)) {
+			return f;
 		}
 		if (crc != NULL) {
 			*crc = storage_crc32(*crc, c, n);
@@ -248,38 +269,40 @@ static bool scan(uint32_t addr, const uint8_t *data, uint32_t len, uint32_t *crc
 		}
 		for (uint32_t i = 0; i < n; i++) {
 			if (c[i] != (data != NULL ? data[off + i] : 0xFF)) {
-				return false;
+				return (found_t){ DIFFERS };
 			}
 		}
 	}
-	return true;
+	return good;
 }
 
-static bool same(uint32_t addr, const uint8_t *data, uint32_t len)
+static found_t compare(uint32_t addr, const uint8_t *data, uint32_t len)
 {
 	return scan(addr, data, len, NULL);
 }
 
-static bool blank(uint32_t addr, uint32_t len)
+static found_t blank(uint32_t addr, uint32_t len)
 {
-	return same(addr, NULL, len);
+	return compare(addr, NULL, len);
 }
 
 // Program and read back
-static bool put(uint32_t addr, const uint8_t *data, uint32_t len)
+static found_t put(uint32_t addr, const uint8_t *data, uint32_t len)
 {
-	return wr(addr, data, len) && same(addr, data, len);
+	found_t f = wr(addr, data, len);
+	return THEN(f, compare(addr, data, len));
 }
 
 // The same for a sector that holds something else: erased first
-static bool renew(uint32_t addr, const uint8_t *data, uint32_t len)
+static found_t renew(uint32_t addr, const uint8_t *data, uint32_t len)
 {
-	return er(addr) && put(addr, data, len);
+	found_t f = er(addr);
+	return THEN(f, put(addr, data, len));
 }
 
 // Program len (up to J_RETIRE_LEN) bytes to 0. Also when they read as 0: a cut write may read differently at the next
 // start until it is written again
-static bool clear(uint32_t addr, uint32_t len)
+static found_t clear(uint32_t addr, uint32_t len)
 {
 	static const uint8_t zero[J_RETIRE_LEN];
 	return put(addr, zero, len);
@@ -303,7 +326,7 @@ static bool ours_magic(void)
 }
 
 // The data of the patch in J0 that falls in len bytes at addr, read into b over them (a whole-sector entry has none)
-static bool overlay(uint32_t addr, uint8_t *b, uint32_t len)
+static found_t overlay(uint32_t addr, uint8_t *b, uint32_t len)
 {
 	uint32_t at = head[1], lo = at, hi = patch() ? at + span() : 0;
 	if (lo < addr) {
@@ -312,25 +335,26 @@ static bool overlay(uint32_t addr, uint8_t *b, uint32_t len)
 	if (hi > addr + len) {
 		hi = addr + len;
 	}
-	return lo >= hi || rd(j0_addr() + P_DATA + (lo - at), b + (lo - addr), hi - lo);
+	return lo >= hi ? good : rd(j0_addr() + P_DATA + (lo - at), b + (lo - addr), hi - lo);
 }
 
 // Whether J1 (stage) is the sector being finished with the data of the patch in J0 over it, or that sector is source
 // with it. write: program it so first
-static bool merged(bool stage, bool write)
+static found_t merged(bool stage, bool write)
 {
 	// Whole sectors where it can: a NAND without a page buffer starts a new copy of the block for each small write
 	uint8_t *b = own_buffer ? buffer : region_slot;
 	uint32_t step = own_buffer ? STORAGE_SECTOR : STORAGE_SLOT_SIZE;
+	found_t f = good;
 
-	for (uint32_t off = 0; off < STORAGE_SECTOR; off += step) {
+	for (uint32_t off = 0; is_good(f) && off < STORAGE_SECTOR; off += step) {
 		uint32_t at = sector + off, to = stage ? j1_addr() + off : at;
-		if (!rd(stage ? at : source + off, b, step) || !overlay(at, b, step) || (write && !wr(to, b, step)) ||
-		    !same(to, b, step)) {
-			return false;
-		}
+		f = rd(stage ? at : source + off, b, step);
+		f = THEN(f, overlay(at, b, step));
+		f = THEN(f, write ? wr(to, b, step) : good);
+		f = THEN(f, compare(to, b, step));
 	}
-	return true;
+	return f;
 }
 
 // The entry in J0 (head): the bytes of J0 its header and data use, 0 if it isn't one or is torn, J_UNREADABLE
@@ -340,7 +364,7 @@ static uint32_t entry_len(void)
 	if (!ours_magic() || len > P_MAX) {
 		return 0;
 	}
-	if (!scan(j0_addr() + P_DATA, NULL, len, &crc)) {
+	if (!is_good(scan(j0_addr() + P_DATA, NULL, len, &crc))) {
 		return J_UNREADABLE;
 	}
 	return crc == head[3] ? P_DATA + len : 0;
@@ -354,7 +378,7 @@ static bool retired(void)
 // The entry in J0 is over: no erase of J0 cut half way may bring it back
 static bool journal_retire(void)
 {
-	if (!clear(j0_addr() + J_RETIRE, J_RETIRE_LEN)) {
+	if (!is_good(clear(j0_addr() + J_RETIRE, J_RETIRE_LEN))) {
 		return false;
 	}
 	stats.pending = false;
@@ -363,12 +387,12 @@ static bool journal_retire(void)
 }
 
 // The binding of J1 as it is now to the entry in head and its first or second sector (half). Little-endian in flash
-static bool bound_crc(uint8_t half, uint32_t *crc)
+static found_t bound_crc(uint8_t half, uint32_t *crc)
 {
 	*crc = storage_crc32(storage_crc32(0, head, P_MARK), &half, 1);
-	bool ok = scan(j1_addr(), NULL, STORAGE_SECTOR, crc);
+	found_t f = scan(j1_addr(), NULL, STORAGE_SECTOR, crc);
 	*crc &= P_BIND_MASK;
-	return ok;
+	return f;
 }
 
 typedef enum {
@@ -379,9 +403,9 @@ typedef enum {
 				// retired: not a failed repair
 } replay_t;
 
-static replay_t not_finished(void)
+static replay_t not_finished(found_t f)
 {
-	return read_failed() ? REPLAY_BLOCKED : REPLAY_FAILED;
+	return f.is == UNREAD ? REPLAY_BLOCKED : REPLAY_FAILED;
 }
 
 // Finish the sectors of the entry in J0: each one staged into J1 unless it was (the sector is still intact then), J1
@@ -392,10 +416,8 @@ static replay_t finish(void)
 	static uint32_t crc, bind;	// off the stack, like head
 	uint32_t mark = j0_addr() + P_MARK;
 	uint8_t half = 0;
+	found_t f;
 
-#if CONFIG_CODEPLUG_BANKS
-	unread = false;
-#endif
 	for (sector = head[1] & ~(STORAGE_SECTOR - 1u); sector < head[1] + span();
 	     sector += STORAGE_SECTOR, half++, mark += 2u) {
 		source = j1_addr();
@@ -405,12 +427,15 @@ static replay_t finish(void)
 			// sector is right still, and programmed again from itself
 			for (;; source = sector) {
 				crc = 0;
-				bool ok = scan(source, NULL, STORAGE_SECTOR, &crc);
-				if (ok && crc == head[2]) {
+				f = scan(source, NULL, STORAGE_SECTOR, &crc);
+				if (is_good(f) && crc == head[2]) {
 					break;
 				}
-				if (!ok || source == sector) {
-					return source == sector ? not_finished() : REPLAY_BLOCKED;
+				if (source == sector) {
+					return not_finished(f);
+				}
+				if (!is_good(f)) {
+					return REPLAY_BLOCKED;
 				}
 			}
 		} else if (HEAD_BYTE(P_MARK + 2u * half + 1u) == 0) {
@@ -419,30 +444,43 @@ static replay_t finish(void)
 			bool staged = HEAD_BYTE(P_MARK + 2u * half) == 0;
 			uint32_t at = j0_addr() + P_DATA + span() + 4u * half;
 
-			if (!rd(at, &bind, 4) || !bound_crc(half, &crc)) {
+			if (!is_good(rd(at, &bind, 4)) || !is_good(bound_crc(half, &crc))) {
 				return REPLAY_BLOCKED;
 			}
-			// A copy bound to this sector is whole, also when its staged mark was cut: that one may read as set
-			// at the next start, so J1 isn't staged again
-			if (!staged && ((bind != crc && (!er(j1_addr()) || !merged(true, true) || !bound_crc(half, &crc))) ||
-					!put(at, (const uint8_t *)&crc, 4) || !clear(mark, 1))) {
-				return not_finished();
+			f = good;
+			if (!staged) {
+				// A copy bound to this sector is whole, also when its staged mark was cut: that one may read
+				// as set at the next start, so J1 isn't staged again
+				if (bind != crc) {
+					f = er(j1_addr());
+					f = THEN(f, merged(true, true));
+					f = THEN(f, bound_crc(half, &crc));
+				}
+				f = THEN(f, put(at, (const uint8_t *)&crc, 4));
+				f = THEN(f, clear(mark, 1));
+			} else if (bind != crc) {
+				// Not this sector's copy. Without a binding (older firmware) J1 is proved only when it is what
+				// the sector merged with the data gives now: the sector not erased yet, or already rewritten
+				f = bind != 0xFFFFFFFFu ? (found_t){ DIFFERS } : merged(true, false);
 			}
-			// Not this sector's copy. Without a binding (older firmware) J1 is proved only when it is what the
-			// sector merged with the data gives now: the sector not erased yet, or already rewritten
-			if (staged && bind != crc && (bind != 0xFFFFFFFFu || !merged(true, false))) {
-				return not_finished();
+			if (!is_good(f)) {
+				return not_finished(f);
 			}
 		}
 		// A sector that reads right already is programmed again without an erase: its write may have been cut (bits
 		// that read right only now), or it is whole and the mark after it was cut (that mark may read as set at the
 		// next start, so the sector must not be erased any more)
-		if ((!merged(false, false) && (source == sector || read_failed() || !er(sector))) || !merged(false, true)) {
-			return not_finished();
+		f = merged(false, false);
+		if (f.is == DIFFERS && source != sector) {
+			f = er(sector);
 		}
-		stats.sector_writes++;
-		if (patch() && !clear(mark + 1u, 1)) {
-			return not_finished();
+		f = THEN(f, merged(false, true));
+		if (is_good(f)) {
+			stats.sector_writes++;
+			f = patch() ? clear(mark + 1u, 1) : good;
+		}
+		if (!is_good(f)) {
+			return not_finished(f);
 		}
 	}
 	return REPLAY_DONE;
@@ -453,7 +491,7 @@ static replay_t replay(void)
 {
 	uint32_t n = 0;
 
-	if (!rd(j0_addr(), head, P_DATA)) {
+	if (!is_good(rd(j0_addr(), head, P_DATA))) {
 		return REPLAY_BLOCKED;
 	}
 	if (HEAD_BYTE(patch() ? P_ALL : J_DONE) == 0xFF) {
@@ -468,7 +506,7 @@ static replay_t replay(void)
 		    writable(head[1], span());
 	// The same for a whole-sector entry's header and for a mark that reads as set: written again as they read, so
 	// that they stay so once a sector is erased for them
-	if (live && !put(j0_addr(), (const uint8_t *)head, P_DATA)) {
+	if (live && !is_good(put(j0_addr(), (const uint8_t *)head, P_DATA))) {
 		return REPLAY_BLOCKED;
 	}
 	replay_t r = live ? finish() : REPLAY_IDLE;
@@ -519,11 +557,11 @@ static bool journal_ready(uint32_t addr, const uint8_t *p, uint32_t len)
 	if (r == REPLAY_DONE) {
 		// finish() left sector at the end of the last one
 		uint32_t first = head[1] & ~(STORAGE_SECTOR - 1u);
-		return !overlaps(first, sector - first, addr, len) || same(addr, p, len);
+		return !overlaps(first, sector - first, addr, len) || is_good(compare(addr, p, len));
 	}
 	// J1 isn't reused before J0 surely holds no entry: one that reads as retired or torn now may read as whole later.
 	// Without the magic (blank, or a header cut in it) J0 is erased instead: a retirement alone would look foreign
-	return r == REPLAY_IDLE ? sure || (ours_magic() ? journal_retire() : (sure = er(j0_addr()))) :
+	return r == REPLAY_IDLE ? sure || (ours_magic() ? journal_retire() : (sure = is_good(er(j0_addr())))) :
 	       r == REPLAY_FAILED && journal_release();
 }
 
@@ -559,12 +597,12 @@ static void mark_ours(const hal_flash_map_t *m)
 	uint8_t *r = region_slot;
 	for (uint32_t a = m->settings_addr; a + STORAGE_SLOT_SIZE <= m->settings_addr + m->settings_size;
 	     a += STORAGE_SLOT_SIZE) {
-		if (!rd(a, r, STORAGE_SLOT_SIZE) || storage_slot_check(r) != STORAGE_SLOT_FREE) {
+		if (!is_good(rd(a, r, STORAGE_SLOT_SIZE)) || storage_slot_check(r) != STORAGE_SLOT_FREE) {
 			continue;
 		}
 		// Sequence 0 (any real record is newer), layout 0, no payload, then the CRC-32 of these
 		static const uint32_t mark[4] = { STORAGE_SLOT_MAGIC, 0, 0, 0x8F538955u };
-		if (put(a, (const uint8_t *)mark, sizeof(mark))) {
+		if (is_good(put(a, (const uint8_t *)mark, sizeof(mark)))) {
 			(void)clear(a + STORAGE_SLOT_COMMIT, 4);
 		}
 		return;
@@ -580,15 +618,15 @@ static storage_region_t scan_region(const hal_flash_map_t *m)
 
 	for (uint32_t a = m->settings_addr; a + STORAGE_SLOT_SIZE <= m->settings_addr + m->settings_size;
 	     a += STORAGE_SLOT_SIZE) {
-		storage_slot_t s = rd(a, r, STORAGE_SLOT_SIZE) ? storage_slot_check(r) : STORAGE_SLOT_OTHER;
+		storage_slot_t s = is_good(rd(a, r, STORAGE_SLOT_SIZE)) ? storage_slot_check(r) : STORAGE_SLOT_OTHER;
 		ring = ring || s == STORAGE_SLOT_VALID;
 		other = (uint16_t)(other + (s == STORAGE_SLOT_OTHER));
 	}
 	ours = ring;
 	// J0: erased, or our header (a torn one counts as ours-looking), and nothing after the entry
-	bool j0_blank = blank(m->journal_addr, STORAGE_SECTOR);
+	bool j0_blank = is_good(blank(m->journal_addr, STORAGE_SECTOR));
 	if (!j0_blank) {
-		bool hdr = rd(m->journal_addr, head, P_DATA) && ours_magic();
+		bool hdr = is_good(rd(m->journal_addr, head, P_DATA)) && ours_magic();
 		uint32_t used = hdr ? entry_len() : 0;
 		bool valid = used > J_UNREADABLE;
 		if (!valid || patch()) {
@@ -597,12 +635,12 @@ static storage_region_t scan_region(const hal_flash_map_t *m)
 			used = !patch() ? P_DATA : valid ? used + P_BIND : STORAGE_SECTOR;
 		}
 		ours = ours || valid || (hdr && retired());
-		if (!hdr || !blank(m->journal_addr + used, STORAGE_SECTOR - used)) {
+		if (!hdr || !is_good(blank(m->journal_addr + used, STORAGE_SECTOR - used))) {
 			other++;
 		}
 	}
 	// J1: a sector copy, any content, but only after our J0 header has been written at least once
-	if (j0_blank && !blank(m->journal_addr + STORAGE_SECTOR, STORAGE_SECTOR)) {
+	if (j0_blank && !is_good(blank(m->journal_addr + STORAGE_SECTOR, STORAGE_SECTOR))) {
 		other++;
 	}
 	stats.foreign_slots = other;
@@ -733,7 +771,7 @@ bool storage_claim_pending(void)
 static bool wipe(uint32_t addr, uint32_t size)
 {
 	for (uint32_t a = addr; a < addr + size; a += STORAGE_SECTOR) {
-		if (!er(a) || !blank(a, STORAGE_SECTOR)) {
+		if (!is_good(er(a)) || !is_good(blank(a, STORAGE_SECTOR))) {
 			return false;
 		}
 	}
@@ -805,7 +843,7 @@ static bool commit(const uint8_t *b, uint32_t len)
 {
 	stats.pending = true;
 	sure = false;
-	return renew(j0_addr(), b, len) && finish() == REPLAY_DONE && journal_retire();
+	return is_good(renew(j0_addr(), b, len)) && finish() == REPLAY_DONE && journal_retire();
 }
 
 bool storage_sector_write(uint32_t addr, const uint8_t *data)
@@ -814,22 +852,25 @@ bool storage_sector_write(uint32_t addr, const uint8_t *data)
 		return refused();
 	}
 	storage_lock();
-	bool ok = journal_ready(addr, data, STORAGE_SECTOR);
-	if (!ok) {
+	bool saved = journal_ready(addr, data, STORAGE_SECTOR);
+	found_t f = saved ? compare(addr, data, STORAGE_SECTOR) : good;
+	if (!saved) {
 		// refused
-	} else if (same(addr, data, STORAGE_SECTOR)) {
+	} else if (f.is == UNREAD) {
+		saved = false;
+	} else if (is_good(f)) {
 		stats.sector_skips++;
 	} else if (board.flash->replace != NULL) {
 		// Copy on write underneath: the new sector replaces the old in one step, so the journal's copy, header and
 		// the erase would only wear the flash (a NAND programs whole pages)
-		ok = (board.flash->replace(addr, data) && same(addr, data, STORAGE_SECTOR)) || fail();
-		stats.sector_writes += ok;
+		saved = (board.flash->replace(addr, data) && is_good(compare(addr, data, STORAGE_SECTOR))) || fail();
+		stats.sector_writes += saved;
 	} else {
 		header(J_MAGIC, addr, storage_crc32(0, data, STORAGE_SECTOR), NULL, 0);
-		ok = renew(j1_addr(), data, STORAGE_SECTOR) && commit((const uint8_t *)head, P_DATA);
+		saved = is_good(renew(j1_addr(), data, STORAGE_SECTOR)) && commit((const uint8_t *)head, P_DATA);
 	}
 	storage_unlock();
-	return ok;
+	return saved;
 }
 
 uint8_t *storage_buffer_acquire(void)
@@ -876,34 +917,37 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 	storage_lock();
 	// The buffer first: whoever has it may have read it from a sector that finishing a held entry changes
 	uint8_t *b = storage_buffer_acquire();
-	bool ok = b != NULL && journal_ready(addr, p, len);
-	if (ok && p != NULL && len <= P_MAX) {
+	bool saved = b != NULL && journal_ready(addr, p, len);
+	if (saved && p != NULL && len <= P_MAX) {
 		// One transaction for the one or two sectors it touches (above)
-		if (same(addr, p, len)) {
+		found_t f = compare(addr, p, len);
+		if (f.is == UNREAD) {
+			saved = false;
+		} else if (is_good(f)) {
 			stats.sector_skips++;
 		} else {
 			header(P_MAGIC, addr, len, p, len);
 			memcpy(b, head, P_DATA);
 			memcpy(b + P_DATA, p, len);
 			own_buffer = true;
-			ok = commit(b, P_DATA + len);
+			saved = commit(b, P_DATA + len);
 			own_buffer = false;
 		}
 		len = 0;
 	}
-	while (ok && len > 0) {
+	while (saved && len > 0) {
 		uint32_t base = addr & ~(STORAGE_SECTOR - 1u);
 		uint32_t off = addr - base;
 		uint32_t n = STORAGE_SECTOR - off < len ? STORAGE_SECTOR - off : len;
-		ok = rd(base, b, STORAGE_SECTOR);
-		if (ok) {
+		saved = is_good(rd(base, b, STORAGE_SECTOR));
+		if (saved) {
 			if (p != NULL) {
 				memcpy(b + off, p, n);
 				p += n;
 			} else {
 				memset(b + off, 0xFF, n);
 			}
-			ok = storage_sector_write(base, b);
+			saved = storage_sector_write(base, b);
 		}
 		addr += n;
 		len -= n;
@@ -912,7 +956,7 @@ bool storage_write(uint32_t addr, const void *buf, uint32_t len)
 		storage_buffer_release();
 	}
 	storage_unlock();
-	return ok;
+	return saved;
 }
 
 static storage_job_fn volatile job_fn;	// set last by the poster, cleared by the housekeeping task when done

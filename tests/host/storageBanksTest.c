@@ -39,6 +39,8 @@ static const hal_flash_map_t map_exact = MAP(STORAGE_NATIVE_PLAN);
 
 // The simulated flash behind a checksum of each call and its data
 static uint32_t trace, calls;
+static uint32_t reads, bad_read;	// read calls, and which of them fails (from 1; 0: none)
+static uint32_t changes, late;		// writes and erases, and those after the read that failed
 static uint32_t in_p;			// writes and erases in bank P
 static uint32_t first;			// the address of the first write or erase since it was set to 0
 static bool note(uint8_t op, uint32_t addr, uint32_t len, const void *data, bool ok)
@@ -47,14 +49,15 @@ static bool note(uint8_t op, uint32_t addr, uint32_t len, const void *data, bool
 	trace = storage_crc32(storage_crc32(trace, call, sizeof(call)), data, data != NULL ? len : 0);
 	calls++;
 	if (op != 1) {
+		changes++;
+		late += bad_read != 0 && reads >= bad_read;
 		in_p += addr - (NATIVE + STORAGE_BANK_P_AT) < STORAGE_BANK_SIZE;
 		first = first != 0 ? first : addr;
 	}
 	return ok;
 }
 static bool t_init(void) { return true; }
-static uint32_t reads, bad_read;	// read calls, and which of them fails (from 1; 0: none)
-static uint32_t weak_at;		// a write there is cut (SIM_WEAK)
+static uint32_t weak_at;		// a write there is cut (SIM_WEAK), 0: none
 static bool t_read(uint32_t a, void *b, uint32_t n)
 {
 	bool ok = ++reads != bad_read && sim_flash.read(a, b, n);
@@ -62,7 +65,7 @@ static bool t_read(uint32_t a, void *b, uint32_t n)
 }
 static bool t_write(uint32_t a, const void *b, uint32_t n)
 {
-	if (a == weak_at) {
+	if (weak_at != 0 && a == weak_at) {
 		sim_flash_fault(SIM_WEAK, 0);
 	}
 	return note(2, a, n, b, sim_flash.write(a, b, n));
@@ -100,10 +103,13 @@ static bool same_but(uint32_t addr, uint32_t len)
 // --- both builds ---
 
 #define SAVES 3
+#define ALL_SAVES 5			// with the ones longer than one transaction: data, and to erased
+static uint8_t long_e[SECTOR + 0x100u];
 static bool save(unsigned kind, uint32_t base, const uint8_t *img, const uint8_t *e)
 {
 	return kind == 0 ? storage_sector_write(base, img) : kind == 1 ? storage_write(base + 0x40u, e, 64) :
-	       storage_write(base + SECTOR - 32u, e, 64);
+	       kind == 2 ? storage_write(base + SECTOR - 32u, e, 64) :
+	       storage_write(base + 0x40u, kind == 3 ? long_e : NULL, sizeof(long_e));
 }
 
 // A radio on the open-firmware images: saves, power cuts, a failed read, a foreign region and its claim
@@ -227,6 +233,7 @@ static void setup(void)
 		fill(&sim_flash_data[BANK_Q], 160, STORAGE_BANK_SIZE);
 		memcpy(made, sim_flash_data, FLASH_SIZE);
 		fill(img_n, 201, SECTOR);
+		fill(long_e, 37, sizeof(long_e));
 		memset(edit, 0x5A, sizeof(edit));
 		have = true;
 	}
@@ -239,6 +246,10 @@ static void wanted(unsigned kind, uint32_t base, uint8_t w[2 * SECTOR])
 	memcpy(w, &was[base], 2 * SECTOR);
 	if (kind == 0) {
 		memcpy(w, img_n, SECTOR);
+	} else if (kind == 3) {
+		memcpy(w + 0x40u, long_e, sizeof(long_e));
+	} else if (kind == 4) {
+		memset(w + 0x40u, 0xFF, sizeof(long_e));
 	} else {
 		memcpy(w + (kind == 1 ? 0x40u : SECTOR - 32u), edit, sizeof(edit));
 	}
@@ -607,6 +618,10 @@ static void test_read_errors(void)
 					good = !save(1, bank_of(p) + 0x9000u, img_n, edit) && good;
 					bad_read = 0;
 				}
+				if (late != 0) {	// nothing written or erased after the failed read
+					late = 0;
+					good = false;
+				}
 				good = good && whole_again(p, kind, base, w);
 				n++;
 				if (!good && bad++ < 5) {
@@ -621,6 +636,105 @@ static void test_read_errors(void)
 }
 
 // A foreign region is claimed as today; the banks' journal isn't part of it
+// Every read of every edit of a bank fails once, for new data and for the data it holds already: the edit answers
+// false and writes and erases nothing after that read. Then the same edit works, the next one and the next start
+static void test_edit_read_errors(void)
+{
+	uint8_t w[2 * SECTOR];
+	unsigned n = 0, bad = 0;
+
+	for (unsigned c = 0; c < 2u * ALL_SAVES; c++) {
+		unsigned kind = c / 2u;
+		bool held = c % 2u != 0, hit = true;
+		for (uint32_t k = 1; hit; k++) {
+			storage_place_t p = k % 2 != 0 ? STORAGE_PLACE_P : STORAGE_PLACE_Q;
+			uint32_t base = bank_of(p) + 0x3000u;
+			setup();
+			keep();
+			wanted(kind, base, w);
+			CHECK(boot_bank(p, 0) && (!held || save(kind, base, img_n, edit)));
+			reads = changes = late = 0;
+			bad_read = k;
+			bool saved = save(kind, base, img_n, edit);
+			hit = reads >= k;
+			bad_read = 0;
+			// Read 1 is of the bank: only J0 may be erased before it, as no save went through it yet
+			bool good = saved == !hit && late == 0 && (held ? changes == 0 : k > 1 || changes <= 1);
+			// One over more than two sectors' worth is refused once when finishing its first sector was left
+			// to it (journal_ready)
+			good = good && (save(kind, base, img_n, edit) || (kind > 2 && save(kind, base, img_n, edit)));
+			good = good && holds(base, w) && rest_same(base) && boot_bank(p, 0) && holds(base, w);
+			keep();
+			wanted(kind, base, w);
+			good = good && whole_again(p, kind, base, w);
+			n++;
+			if (!good && bad++ < 5) {
+				printf("FAIL kind %u, %s data: read %u fails\n", kind, held ? "the same" : "new", (unsigned)k);
+			}
+		}
+	}
+	printf("failed reads in edits: %u runs, %u wrong\n", n, bad);
+	failures += bad != 0;
+	CHECK(n > 500 && sim_flash_violations() == 0);
+}
+
+// The mount and a claim look at the settings ring and the journal of the open-firmware images, on a bank too. A read
+// that fails there can make the region look foreign for this start; the bank, its journal and the images stay, and the
+// next start or claim works
+static void test_mount_read_errors(void)
+{
+	unsigned n = 0, bad = 0;
+	bool hit = true;
+
+	for (uint32_t k = 1; hit; k += k < 80 ? 1 : 7) {
+		setup();
+		keep();
+		reads = 0;
+		bad_read = k;
+		bool mounted = storage_mount();
+		hit = reads >= k;
+		bad_read = 0;
+		bool good = storage_start(STORAGE_PLACE_P) && !storage_pending();
+		storage_job_poll();
+		good = good && save(1, BANK_P + 0x3000u, img_n, edit) == mounted;
+		memcpy(&was[map.settings_addr], &sim_flash_data[map.settings_addr], map.settings_size);
+		good = good && (mounted || same_but(0, 0));
+		good = good && boot_bank(STORAGE_PLACE_P, 0) && save(1, BANK_P + 0x3000u, img_n, edit);
+		good = good && rest_same(BANK_P + 0x3000u);
+		n++;
+		if (!good && bad++ < 5) {
+			printf("FAIL mount: read %u fails\n", (unsigned)k);
+		}
+	}
+	hit = true;
+	for (uint32_t k = 1; hit; k += k < 5 ? 1 : 7) {
+		setup();
+		memset(&sim_flash_data[map.settings_addr], 0x33, SECTOR);
+		sim_flash_sure();
+		keep();
+		CHECK(!storage_mount() && storage_start(STORAGE_PLACE_P) && storage_claim_request());
+		reads = late = 0;
+		bad_read = k;
+		bool claimed = storage_claim();
+		hit = reads >= k;
+		bad_read = 0;
+		// The blank check of the four sectors reads 128 bytes at a time; the ring's mark after it may fail
+		bool good = claimed ? (!hit || k > 4u * SECTOR / 128u) && storage_ready() : late == 0 && storage_region() == STORAGE_REGION_FOREIGN;
+		good = good && (claimed || (storage_claim_request() && storage_claim()));
+		late = 0;
+		memcpy(&was[map.settings_addr], &sim_flash_data[map.settings_addr], map.settings_size);
+		good = good && rest_same(J0) && boot_bank(STORAGE_PLACE_P, 0) && save(1, BANK_P + 0x3000u, img_n, edit);
+		n++;
+		if (!good && bad++ < 5) {
+			printf("FAIL claim: read %u fails\n", (unsigned)k);
+		}
+	}
+	printf("failed reads at mount and in a claim: %u runs, %u wrong\n", n, bad);
+	failures += bad != 0;
+	late = 0;
+	CHECK(n > 50 && sim_flash_violations() == 0);
+}
+
 static void test_claim(void)
 {
 	setup();
@@ -698,6 +812,8 @@ int main(void)
 	test_other_bank();
 	test_target_unreadable();
 	test_read_errors();
+	test_edit_read_errors();
+	test_mount_read_errors();
 	test_claim();
 	test_no_banks();
 #endif

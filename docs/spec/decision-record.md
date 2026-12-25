@@ -342,7 +342,7 @@ On a radio whose manufacturer's firmware may have used the area, the blank check
 chips. An ID that nobody has tested stays "unknown".
 
 **If the power fails during the test,** no stored data is touched. The sector keeps the marker, and the next run cleans it
-up. Until then a factory reset would find foreign data in the area, so finish the test first.
+up. A factory reset leaves the area alone, so it does not clean it up.
 
 **What it cannot show.** A bit that reads right but is weak stays unseen; the day of waiting makes that less likely, no
 more. The test does not write over a byte whose first write was cut, which is the case the record needs most. Switching
