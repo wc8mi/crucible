@@ -368,15 +368,20 @@ static bool used[NCH + 1];
 static zone_t zone;
 
 codeplug_source_t codeplug_source(void) { return CODEPLUG_OPENFW; }
-uint32_t codeplug_serial(void) { return 1; }
+static uint32_t cp_serial = 1;	// moves on when a codeplug is written: the radio reads it again
+uint32_t codeplug_serial(void) { return cp_serial; }
 // The settings store runs from RAM here (no flash map); its locks are no-ops
 void storage_lock(void) {}
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 uint16_t codeplug_channel_count(void) { return NCH; }
+static uint16_t bad_chans;	// bit per channel number whose record can't be read
 cp_got_t codeplug_channel(uint16_t n, channel_t *out)
 {
+	if (n >= 1 && n <= NCH && used[n] && (bad_chans & (1u << n)) != 0) {
+		return cp_unread();
+	}
 	if (n < 1 || n > NCH || !used[n]) {
 		return stub_bool(false);
 	}
@@ -8854,8 +8859,199 @@ static void test_voice_area_load(void)
 }
 #endif
 
+// Channels whose records can't be read, bad at start or later (docs/spec/codeplug-settings.md 4.1). Such a channel is
+// passed over and never becomes the selected one; the channel the screen names is the one PTT transmits on, with
+// nothing of another channel under its name; and it can be selected again after a good read, without a restart.
+// `shown`: a channel loaded before its record went bad may stay, as it was read
+static bool names_what_it_is(uint16_t shown)
+{
+	const uint16_t n = sm.view.channel_number;
+
+	if (sm.view.vfo) {
+		return strcmp(sm.view.ch.name, "VFO") == 0;
+	}
+	return n >= 1 && n <= NCH && used[n] && ((bad_chans & (1u << n)) == 0 || n == shown) &&
+	       strcmp(sm.view.ch.name, chans[n].name) == 0 && sm.view.ch.rx_hz == chans[n].rx_hz &&
+	       sm.view.ch.tx_hz == chans[n].tx_hz && sm.view.ch.mode == chans[n].mode &&
+	       sm.view.ch.tx_tone.value == chans[n].tx_tone.value && sm.view.ch.contact == chans[n].contact;
+}
+
+// PTT keys the radio on what the screen names (an FM channel: a DMR one keys at its slot)
+static void ptt_is_the_named(uint16_t shown)
+{
+	CHECK(names_what_it_is(shown));
+	const bool vfo = sm.view.vfo;
+	const uint16_t n = sm.view.channel_number;
+
+	if (sm.view.ch.mode != RADIO_MODE_FM) {
+		return;
+	}
+	const int keyed = hw.tx_calls + hw.tx_ptt_calls, ended = hw.tx_off_calls;
+	req(RREQ_PTT, 1);
+	CHECK(hw.tx_calls + hw.tx_ptt_calls > keyed && hw.tx_hz == (vfo ? sm.vfo_ch.tx_hz : chans[n].tx_hz));
+	run(100);
+	CHECK(names_what_it_is(shown) && (vfo || sm.view.channel_number == n));
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(hw.tx_off_calls > ended && names_what_it_is(shown));
+}
+
+#if CONFIG_QUICK_WATCH
+#define QW_PIN(pos, number)	req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | ((uint32_t)(pos) << 8)), number)
+#endif
+
+static void test_unread_channels(void)
+{
+	enum { AT_START, LATER, LATER_READ_AGAIN, WAYS };
+
+	for (uint16_t bad = 1; bad <= 7; bad++) {
+		for (int way = AT_START; way < WAYS; way++) {
+			start();
+			if (!used[bad]) {
+				continue;
+			}
+			for (uint16_t n = 1; n <= NCH; n++) {	// each its own frequencies
+				if (used[n]) {
+					chans[n].tx_hz = chans[n].rx_hz + 5000u * n;
+				}
+			}
+			chans[3].scan_skip = false;
+			zone2 = zone;
+			strcpy(zone2.name, "Only it");
+			zone2.count = 1;
+			zone2.channels[0] = bad;
+			nzones = 2;
+			cp_serial++;
+			run(300);
+			req(RREQ_ZONE_POS, bad - 1);
+			CHECK(sm.view.channel_number == bad);
+			run(RADIO_SAVE_SLEEP_MS + 5000u);
+
+			bad_chans = (uint16_t)(1u << bad);
+			uint16_t shown = 0;
+			if (way == AT_START) {
+				settings_flush();
+				radio_sm_init(&sm, now);
+			} else if (way == LATER_READ_AGAIN) {
+				cp_serial++;
+			} else {
+				shown = bad;	// nothing asked for it again: the channel as it was read
+			}
+			run(300);
+			CHECK(!sm.view.vfo && (sm.view.channel_number == bad) == (way == LATER));
+			ptt_is_the_named(shown);
+
+			// In a list: nothing happens. In a zone of its own: the zone isn't entered on it
+			req(RREQ_ZONE_POS, bad == 1 ? 1 : 0);
+			const uint16_t other = sm.view.channel_number;
+			CHECK(other != bad);
+			req(RREQ_ZONE_POS, bad - 1);
+			CHECK(sm.view.channel_number == other);
+			ptt_is_the_named(0);
+			req(RREQ_ZONE, 1);
+			run(100);
+			ptt_is_the_named(0);
+			req(RREQ_ZONE, 0);
+			run(100);
+
+			// The knob, both ways and more than once round
+			for (int i = 0; i < 20; i++) {
+				req(RREQ_CH_STEP, i < 10 ? 1 : -1);
+				CHECK(names_what_it_is(0));
+				run(20);
+			}
+			ptt_is_the_named(0);
+#if CONFIG_SCAN
+			// A zone scan, stopped where it is and cancelled
+			for (int cancel = 0; cancel < 2; cancel++) {
+				req(RREQ_SCAN, RSCAN_ZONE);
+				CHECK(sm.view.scan == SCAN_ZONE);
+				for (int i = 0; i < 120; i++) {
+					run(25);
+					CHECK(names_what_it_is(0));
+				}
+				req(RREQ_SCAN, cancel ? RSCAN_CANCEL : RSCAN_STOP);
+				run(100);
+				ptt_is_the_named(0);
+			}
+#endif
+#if CONFIG_DUAL_WATCH
+			// Dual watch with it: not begun, or on the other channel alone
+			req2(RREQ_SCAN, RSCAN_DUAL, bad - 1u);
+			for (int i = 0; i < 40; i++) {
+				run(25);
+				CHECK(names_what_it_is(0));
+			}
+			req(RREQ_SCAN, RSCAN_STOP);
+			run(100);
+			ptt_is_the_named(0);
+#endif
+#if CONFIG_QUICK_WATCH
+			req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+			QW_PIN(bad - 1u, bad);
+			QW_PIN(0, 1u);
+			QW_PIN(1, 2u);
+			QW_PIN(4, 5u);
+			req(RREQ_SCAN, RSCAN_QUICK);
+			for (int i = 0; i < 120; i++) {
+				run(25);
+				CHECK(names_what_it_is(0));
+			}
+			req(RREQ_SCAN, RSCAN_STOP);
+			run(100);
+			ptt_is_the_named(0);
+			req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+#endif
+			// Read again: selected, with no restart
+			bad_chans = 0;
+			req(RREQ_ZONE, 0);
+			req(RREQ_ZONE_POS, bad - 1);
+			CHECK(sm.view.channel_number == bad);
+			ptt_is_the_named(0);
+		}
+	}
+
+	// None can be read: the VFO, or the channel as it was read
+	for (int way = AT_START; way < WAYS; way++) {
+		start();
+		run(300);
+		bad_chans = 0x1FE;
+		if (way == AT_START) {
+			radio_sm_init(&sm, now);
+		} else if (way == LATER_READ_AGAIN) {
+			cp_serial++;
+		}
+		run(300);
+		CHECK(sm.view.vfo == (way != LATER));
+		ptt_is_the_named(way == LATER ? sm.view.channel_number : 0);
+		req(RREQ_CH_STEP, 1);
+		req(RREQ_ZONE_POS, 1);
+		run(100);
+		ptt_is_the_named(way == LATER ? sm.view.channel_number : 0);
+		bad_chans = 0;
+	}
+
+#if CONFIG_SCAN
+	// A scan whose first channel goes bad while it runs, cancelled: it stays on the channel it is on
+	start();
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && sm.view.channel_number == 1; i++) {
+		run(5);
+	}
+	bad_chans = 1u << 1;
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	run(100);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number != 1);
+	ptt_is_the_named(0);
+	bad_chans = 0;
+#endif
+	nzones = 1;
+}
+
 int main(void)
 {
+	test_unread_channels();
 #if CONFIG_TONE_SEARCH
 	test_tone_search();
 #endif

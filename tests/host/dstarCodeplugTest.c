@@ -260,12 +260,56 @@ static void test_record_save(void)
 	CHECK(unread_as_no_length(codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw)) <= 0);
 }
 
+// One read fails, each in turn: yes is the new record; no is the old one or, when the storage layer finishes the write
+// later, the new one. The flag bit this firmware doesn't know is there in both
+static void test_record_save_unread(void)
+{
+	for (int blank = 0; blank < 2; blank++) {
+		for (uint32_t n = 0; ; n++) {
+			uint8_t raw[DSTAR_REC_BYTES + 8], want[DSTAR_REC_BYTES], was[DSTAR_REC_BYTES];
+			dstar_radio_t r;
+
+			fresh();
+			memset(&r, 0, sizeof r);
+			strcpy(r.my, "KF8S");
+			dstar_radio_encode(&r, raw);
+			raw[DSTAR_REC_FLAGS] = blank ? 0u : 0x80u;
+			set_rec(CODEPLUG_KIND_DSTAR, raw, DSTAR_REC_BYTES);
+			memcpy(was, raw, sizeof was);
+			strcpy(r.my, blank ? "" : "W1AW");
+			dstar_radio_encode(&r, want);
+			want[DSTAR_REC_FLAGS] = raw[DSTAR_REC_FLAGS];
+			sim_flash_fail_reads(n, 1);
+			bool ok = cp_done(dstar_radio_save(&r));
+			uint32_t failed = sim_flash_unread();
+			sim_flash_fail_reads(0, 0);
+			if (!ok) {	// a save left unfinished is finished at the next start
+				CHECK(storage_init());
+				codeplug_init();
+			}
+			cp_got_t g = codeplug_mode_settings(CODEPLUG_KIND_DSTAR, raw, sizeof raw);
+			bool full = cp_good(g) && cp_value(g) == (int)DSTAR_REC_BYTES;
+			bool now = blank ? cp_absent(g) : full && memcmp(raw, want, sizeof want) == 0;
+			CHECK(now || (!ok && full && memcmp(raw, was, sizeof was) == 0));
+			CHECK(ok || failed != 0);
+			CHECK(cp_done(dstar_radio_save(&r)));	// reads work again
+			if (failed == 0)
+				break;
+			if (n > 2000u) {
+				CHECK(!"the save ends");
+				break;
+			}
+		}
+	}
+}
+
 int main(void)
 {
 	test_block();
 	test_load_and_save();
 	test_record();
 	test_record_save();
+	test_record_save_unread();
 	printf("# dstarCodeplugTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;
 }

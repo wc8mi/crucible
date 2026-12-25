@@ -612,6 +612,37 @@ static void test_power_cut(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// A note left by a power cut, and a start that can't read the zones: the saved indexes and the note stay, since "no
+// zones" would be taken for the change made (or not made). The next start with the zones read finishes it
+static void test_settle_unread(void)
+{
+	for (int kind = 0; kind < CUT_KINDS; kind++) {
+		for (int made = 0; made < 2; made++) {
+			settings_t before, st;
+
+			cut_setup(kind);
+			zone_settle_begin(kind != CUT_ADD_AHEAD, kind == CUT_DELETE_IN_USE ? 3 : 1);	// the add takes index 1
+			if (made) {	// the zone write alone, as a cut right after it leaves it
+				zone_t z = zone_of("New", (const uint16_t[]){ 10 }, 1);
+				CHECK(cp_done(kind == CUT_ADD_AHEAD ? codeplug_set_zone(codeplug_zone_count(), &z) :
+					      codeplug_delete_zone(kind == CUT_DELETE_IN_USE ? 3 : 1)));
+			}
+			settings_read(&before);
+			CHECK(before.zone_jrn_kind != SETTINGS_ZONE_JRN_NONE);
+			sim_flash_bad_read(EE + 0x8010u, 32u);
+			(void)codeplug_reload();
+			zone_edit_settle();
+			settings_read(&st);
+			CHECK(st.zone_jrn_kind == before.zone_jrn_kind && st.zone_jrn_index == before.zone_jrn_index &&
+			      st.zone_jrn_count == before.zone_jrn_count && st.zone_index == before.zone_index &&
+			      memcmp(st.roam_zones, before.roam_zones, sizeof st.roam_zones) == 0);
+			sim_flash_bad_read(0, 0);
+			boot_again();
+			CHECK(cut_consistent(kind, 0, 0));
+		}
+	}
+}
+
 // Copy here of a channel of a kind: the copy written and put in the zone takes the source's tag in the same op
 static void test_add_copy_tag(void)
 {
@@ -703,6 +734,7 @@ int main(void)
 	test_log();
 	test_refusals();
 	test_power_cut();
+	test_settle_unread();
 	test_add_copy_tag();
 	test_held_bitmap();
 	if (failures) {

@@ -29,6 +29,7 @@ void storage_quick_unlock(void) {}
 #define FL		0x020000u
 #define KEYRING		(EE + 0x7C00u)
 #define BANK0_BITS	(EE + 0x3780u)
+#define BANK1_BITS	(FL + 0x7B1B0u)
 
 static const hal_flash_map_t map = {
 	.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
@@ -313,6 +314,66 @@ static void test_first_bank(void)
 	CHECK(cp_good(codeplug_quick_keys(q)) && q[0] == 0x5A5A && q[1] == 3 && q[2] == 4);
 }
 
+// A channel read while its tag can't be is shown by its record alone. Written back, it would lose its mode: refused,
+// though by then the tag can be read
+static void test_tag_unread_not_written(void)
+{
+	int seen = 0;
+
+	base();
+	channel_t p = make("Channel 5", 446000000);
+	CHECK(cp_done(p25_conv_save(5, &p, &conv)));
+	keep();
+	for (uint32_t k = 0; ; k++) {
+		channel_t c, d;
+
+		put_back();
+		sim_flash_fail_reads(k, 1);
+		cp_got_t g = codeplug_channel(5, &c);
+		bool failed = sim_flash_unread() != 0;
+		heal();
+		if (!failed) {
+			break;
+		}
+		if (!cp_good(g) || !c.tag_unread) {
+			continue;
+		}
+		seen++;
+		c.power = 1;
+		CHECK(cp_code(codeplug_set_channel(5, &c)) == CP_UNREAD);
+		CHECK(memcmp(before + FL, sim_flash_data + FL, FLASH_SIZE - FL) == 0);
+		CHECK(cp_good(codeplug_channel(5, &d)) && !d.tag_unread && d.kind == CODEPLUG_KIND_P25);
+	}
+	CHECK(seen != 0);
+}
+
+// The channel map of the second bank couldn't be read at start and nothing has read the codeplug since: the first thing
+// asked is to write a zone that names a channel of it, and that looks again
+static void test_zone_after_bank_unread(void)
+{
+	channel_t c = make("Channel 130", 446000000);
+	zone_t z, is;
+
+	base();
+	CHECK(cp_done(codeplug_set_channel(130, &c)));
+	CHECK(cp_good(codeplug_zone(0, &z)));
+	z.channels[1] = 130;
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
+	keep();
+	z.channels[1] = 2;	// 130 taken out: only the stored zone names it
+	for (int late = 0; late < 2; late++) {
+		put_back();
+		sim_flash_bad_read(BANK1_BITS, 16);
+		codeplug_reload();
+		if (late) {
+			CHECK(cp_code(codeplug_set_zone(0, &z)) == CP_UNREAD);
+		}
+		heal();
+		CHECK(cp_done(codeplug_set_zone(0, &z)));
+		CHECK(cp_good(codeplug_zone(0, &is)) && is.count == 3 && is.channels[1] == 2);
+	}
+}
+
 int main(void)
 {
 	test_save_keeps_the_tag();
@@ -321,6 +382,8 @@ int main(void)
 	test_any_tag_asked_again();
 	test_keyring_asked_again();
 	test_first_bank();
+	test_tag_unread_not_written();
+	test_zone_after_bank_unread();
 	printf("codeplugUnreadCasesTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

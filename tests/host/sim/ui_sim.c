@@ -1500,6 +1500,7 @@ static uint8_t sim_wx_fav_stage[SIM_WX_FAV_BYTES];
 static uint16_t sim_wx_fav_stage_len;
 static bool sim_wx_fav_dirty;
 static uint8_t sim_wx_fav_serial;
+static bool sim_wx_fav_unread;	// "favunread:1": the stored list can't be read
 
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 {
@@ -1524,8 +1525,11 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 	*out = sim_wx_rooms[i];
 	return true;
 }
+void ui_svc_ysf_wx_fav_refused(void) { ui_toast("Couldn't write the codeplug: not saved"); }
 cp_got_t ui_svc_ysf_wx_fav_load(uint8_t *buf, uint16_t max)
 {
+	if (sim_wx_fav_unread)
+		return cp_unread();
 	if (sim_wx_fav_dirty) {
 		uint16_t n = sim_wx_fav_stage_len < max ? sim_wx_fav_stage_len : max;
 		if (n != 0)
@@ -4388,6 +4392,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_wx_fav_stage_len = 0;
 	sim_wx_fav_dirty = false;
 	sim_wx_fav_serial = 0;
+	sim_wx_fav_unread = false;
 #endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
@@ -5929,6 +5934,10 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		changed();
 		advance(100);
+		return true;
+	}
+	if (strcmp(t, "favunread") == 0 && arg != NULL) {	// the stored favorites can't be read
+		sim_wx_fav_unread = atoi(arg) != 0;
 		return true;
 	}
 	if (strcmp(t, "wxrooms") == 0 && arg != NULL) {	// the node answers a list of N rooms (of 40)

@@ -2828,6 +2828,11 @@ CPUNREAD := $(ZIMPORT) $(CORE)/codeplug/codeplug_records.c
 codeplugUnreadCasesTest: codeplugUnreadCasesTest.c $(CPUNREAD) $(CORE)/p25/p25_codeplug.c $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -o $@ codeplugUnreadCasesTest.c $(CPUNREAD) $(CORE)/p25/p25_codeplug.c
 
+# The same for every edit and each of its reads: a seventh of the faults, "./codeplugUnreadTest all" for each
+TESTS   += codeplugUnreadTest
+codeplugUnreadTest: codeplugUnreadTest.c $(CPUNREAD) $(CORE)/codeplug/codeplug_keys.c $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -o $@ codeplugUnreadTest.c $(CPUNREAD) $(CORE)/codeplug/codeplug_keys.c
+
 TESTS   += unfinishedSaveTest
 UNFINISHED := $(CORE)/codeplug/codeplug_talk.c $(ZEDIT) $(CORE)/codeplug/codeplug_records.c $(CORE)/p25/p25_codeplug.c \
 	$(CORE)/nxdn/nxdn_codeplug.c
@@ -2840,8 +2845,9 @@ baseOwnTest: baseOwnTest.c $(UNFINISHED) $(wildcard $(CORE)/codeplug/*.h $(CORE)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -o $@ baseOwnTest.c $(UNFINISHED)
 
 run: run-cpunread
-run-cpunread: codeplugUnreadCasesTest unfinishedSaveTest baseOwnTest
+run-cpunread: codeplugUnreadCasesTest codeplugUnreadTest unfinishedSaveTest baseOwnTest
 	./codeplugUnreadCasesTest
+	./codeplugUnreadTest
 	./unfinishedSaveTest
 	./baseOwnTest
 .PHONY: run-cpunread
