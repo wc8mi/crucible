@@ -171,6 +171,13 @@ CONFIG_DIAG ?= y
 # sessions (debug link, with P25 or NXDN; docs/spec/debuglink.md) and Settings > Advanced > Backlight tests (raw PWM
 # duty, brightness and rate, on a radio with a display; docs/testing/backlight-curve.md). Untranslated
 CONFIG_BENCH_DIAG ?= n
+# bench test of the data flash chip, never for a release (docs/spec/flash-rewrite-test.md): writes over programmed bytes
+# in one reserved sector, started from the debug link (command 0x2B). Apart from BENCH_DIAG, so that no other bench
+# image can write there. Only on a board whose sector was looked into (BOARD_FLASH_REWRITE_TEST := y in its board.mk)
+CONFIG_FLASH_REWRITE_TEST ?= n
+# Bench-only switches that no release can have on (the Makefile stops at a release name). They are in no off= list, so
+# an image without one stays as it was: RFOUNDRY_OFF in the Makefile, which tools/release.py reads too
+BENCH_ONLY := FLASH_REWRITE_TEST
 # 16x32 font, only useful on 240 px and wider displays
 CONFIG_FONT_XL ?= n
 # anti-aliased fonts from 6x12 up (JetBrains Mono Bold, 2 bits a pixel) instead of the bitmap ones: smooth text on color
@@ -517,7 +524,7 @@ CONFIG_CLOCK ?= $(if $(and $(filter y,$(CONFIG_SATELLITE_TLE)),$(filter y,$(CONF
 
 
 FEATURES := RX_AGC USB_SERIAL_REQUEST FM SUBTONE TONE_SEARCH MODE_SEARCH REPEATER_OPERATION DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG FONT_LATIN1 LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR THEME_PACKS UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY QUICK_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT HOTSPOT_M17 HOTSPOT_NXDN HOTSPOT_YSF HOTSPOT_DSTAR DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FLASH_REWRITE_TEST FONT_XL FONT_AA FONT_BIG FONT_LATIN1 LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR THEME_PACKS UI_SETTINGS SCAN DUAL_WATCH ZONE_PRIORITY QUICK_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
 	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO PA_TUNE PA_LEVEL_GUIDE FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE APRS_SENT GPS_SKY GPS_UTM SATELLITE_TLE CLOCK KEY_ASSIGN LCD_CLOCK TX_POWER_MENU CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT TX_MIC_LIMITER P25 P25_ID_LOOKUP CALLER_DETAILS SIGNAL_METER RSSI_GRAPH BATTERY_GRAPH MENU_GRID CALLER_BIG SIGNAL_SLOPE HOME_COLORS HEARD_LIST HOME_KEYS TX_DC_BLOCK TX_AGC2 TX_DEESS TX_RUMBLE_FILTER MIC_TEST MIC_AUTO AUDIO_AGC_ON_UPDATE SQL_TONE_HOLD P25_TX_AGC P25_RX_SMOOTHING P25_PARROT P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER NXDN_ID_LOOKUP AIR_RX_ADAPT YSF YSF_VW YSF_POSITION YSF_WX_RETRY DSTAR MBE2400 DSTAR_TX M17 M17_TX_CAPTURE MDC1200 MDC1200_RX VOICE_PROMPTS
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
@@ -654,6 +661,7 @@ $(if $(and $(call feature_on,HOTSPOT_YSF),$(if $(and $(call feature_on,HOTSPOT),
 $(if $(and $(call feature_on,HOTSPOT_DSTAR),$(if $(and $(call feature_on,HOTSPOT),$(call feature_on,DSTAR),$(call feature_on,AIR)),,x)),$(error CONFIG_HOTSPOT_DSTAR=y needs CONFIG_HOTSPOT=y, CONFIG_DSTAR=y and CONFIG_AIR=y (core/dstar codes the header; the air interface carries D-STAR)))
 $(if $(and $(call feature_on,TX_MIC_LIMITER),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_MIC_LIMITER=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,M17_TX_CAPTURE),$(if $(call feature_on,M17),,x)),$(error CONFIG_M17_TX_CAPTURE=y needs CONFIG_M17=y))
+$(if $(and $(call feature_on,FLASH_REWRITE_TEST),$(if $(and $(call feature_on,DEBUGLINK),$(filter y,$(BOARD_FLASH_REWRITE_TEST))),,x)),$(error CONFIG_FLASH_REWRITE_TEST=y needs CONFIG_DEBUGLINK=y and a board whose board.mk sets BOARD_FLASH_REWRITE_TEST := y))
 $(if $(and $(call feature_on,TX_DC_BLOCK),$(if $(call feature_on,DMR),,x)),$(error CONFIG_TX_DC_BLOCK=y needs CONFIG_DMR=y))
 $(if $(and $(call feature_on,TX_AGC2),$(if $(and $(call feature_on,TX_MIC_LIMITER),$(call feature_on,TX_DC_BLOCK)),,x)),$(error CONFIG_TX_AGC2=y needs CONFIG_TX_MIC_LIMITER=y and CONFIG_TX_DC_BLOCK=y))
 $(if $(and $(call feature_on,TX_DEESS),$(if $(call feature_on,TX_AGC2),,x)),$(error CONFIG_TX_DEESS=y needs CONFIG_TX_AGC2=y))

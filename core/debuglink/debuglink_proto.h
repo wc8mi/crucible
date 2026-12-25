@@ -44,6 +44,7 @@ enum {
 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
 	DL_CMD_PATUNE		= 0x29,	// transmit power tuning (CONFIG_PA_TUNE; debuglink_patune.c, 3.31)
+	DL_CMD_FLASH_REWRITE	= 0x2B,	// the data flash rewrite test (CONFIG_FLASH_REWRITE_TEST; debuglink_flash_rewrite.c, 3.33)
 	DL_CMD_LINK_HOLD	= 0x2A,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31; upstream's 0x29)
 };
 
@@ -126,6 +127,17 @@ enum {
 	DL_HWOPT_OP_LIST	= 0,	// none -> key=value text: hwopt.count, hwopt.<i>.name / value / restart / choices
 	DL_HWOPT_OP_SET		= 1,	// option u8, choice u8 -> none (refused: the board didn't store it, or on air)
 };
+
+// DL_CMD_FLASH_REWRITE operations (first payload byte; docs/spec/debuglink.md 3.33). None takes a flash address
+enum {
+	DL_FLASH_REWRITE_OP_STATUS	= 0,	// none -> key=value text
+	DL_FLASH_REWRITE_OP_READ	= 1,	// offset in the test sector u16, length u16 (<= DL_FLASH_REWRITE_READ_MAX) -> the bytes
+	DL_FLASH_REWRITE_OP_START	= 2,	// host time u32, seconds -> none; the outcome is in STATUS, as for the ones below
+	DL_FLASH_REWRITE_OP_CHECK	= 3,	// none -> none
+	DL_FLASH_REWRITE_OP_CLEAN	= 4,	// none -> none
+	DL_FLASH_REWRITE_OP_DISCARD	= 5,	// none -> none
+};
+#define DL_FLASH_REWRITE_READ_MAX	256u
 
 // DL_CMD_PATUNE operations (first payload byte; docs/spec/debuglink.md 3.31)
 enum {

@@ -192,6 +192,9 @@
 #ifndef CONFIG_BENCH_DIAG
 #define CONFIG_BENCH_DIAG		0
 #endif
+#ifndef CONFIG_FLASH_REWRITE_TEST
+#define CONFIG_FLASH_REWRITE_TEST	0
+#endif
 // The bench diagnostics' parts, the parts of other features (DMR_TALKER_ALIAS, DMR_SIGNALING, BATTERY_SAVE,
 // CRASH_REPORT) and their hardware facts are set by config/features.mk; these defaults are for the host tests
 #ifndef CONFIG_BACKLIGHT_TEST
@@ -877,6 +880,9 @@
 #endif
 #if CONFIG_M17_TX_CAPTURE && !CONFIG_M17
 #error "CONFIG_M17_TX_CAPTURE needs CONFIG_M17"
+#endif
+#if CONFIG_FLASH_REWRITE_TEST && !CONFIG_DEBUGLINK
+#error "CONFIG_FLASH_REWRITE_TEST needs CONFIG_DEBUGLINK"
 #endif
 #if CONFIG_DSTAR && !(CONFIG_P25 && CONFIG_MBE2400)
 #error "CONFIG_DSTAR needs CONFIG_P25 and CONFIG_MBE2400"

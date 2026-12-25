@@ -52,6 +52,11 @@
     rfoundry_debug.py storage info                   the settings / journal region: ours or foreign, its addresses
     rfoundry_debug.py storage dump --out DIR         the region and the calibration copy (SPI flash) to files outside git
     rfoundry_debug.py storage claim --out DIR        dump, then the firmware erases a foreign region or ID range and uses it
+    rfoundry_debug.py flash-rewrite status [--out DIR]    the data flash bench test (CONFIG_FLASH_REWRITE_TEST builds;
+                                                docs/testing/flash-rewrite-test.md): what its sector holds
+    rfoundry_debug.py flash-rewrite start|check|clean [--discard] --out DIR
+                                                save the sector to a file outside git, then run the test, check its
+                                                pattern a day later, or erase the sector
     rfoundry_debug.py aprobe OP [ARG...]             audio probe (CONFIG_BENCH_DIAG builds; docs/spec/hardware-dm1701.md 21.3):
                                                 status | reg PAGE REG | wreg PAGE REG VAL | start [HZ [AMP [spk]]] |
                                                 stop | samples [-o FILE.raw] | ram PAGE ADDR LEN [-o FILE] |
@@ -126,6 +131,11 @@ AIR = 0x24                          # the air interface on the bench (CONFIG_AIR
 AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
+FLASH_REWRITE = 0x2B                # the data flash bench test (CONFIG_FLASH_REWRITE_TEST; docs/spec/debuglink.md 3.33)
+FLASH_REWRITE_OP_STATUS, FLASH_REWRITE_OP_READ, FLASH_REWRITE_OP_START, FLASH_REWRITE_OP_CHECK, \
+    FLASH_REWRITE_OP_CLEAN, FLASH_REWRITE_OP_DISCARD = range(6)
+FLASH_REWRITE_READ_MAX = 256
+FLASH_REWRITE_SECTOR = 4096
 PATUNE = 0x29                       # transmit power tuning (CONFIG_PA_TUNE; docs/spec/debuglink.md 3.31)
 PATUNE_OP_INFO, PATUNE_OP_GET, PATUNE_OP_ROW, PATUNE_OP_CLEAR, PATUNE_OP_COMMIT = range(5)
 PATUNE_OP_GUIDED_GET = 5
@@ -416,7 +426,7 @@ def find_cables():
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
 READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "patune": ("show",), "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
-             "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
+             "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "flash-rewrite": ("status",), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
 
 
@@ -2982,6 +2992,243 @@ def storage_dump(link, out_dir, info=None):
     return paths
 
 
+# What flash-rewrite says for the firmware's rewrite.holds, .refused and .result (debuglink.md 3.33)
+FLASH_REWRITE_HOLDS = {
+    "unreadable": "no usable test sector, or it can't be read",
+    "blank": "blank",
+    "cut_run": "a run of this test that was cut: start runs it again, clean erases it",
+    "waiting": "a finished run's pattern: leave the radio off for a day, then check",
+    "passed": "the pass mark of a check. Only check itself says PASS: run it again if you did not see that. "
+              "clean erases it",
+    "failed": "a run that failed, or whose marks changed: keep the output; clean erases it. A clean that was cut leaves "
+              "this too",
+    "other": "data this test does not know: another program's, or its own after a power cut in the marker or an erase. "
+             "Only clean --discard erases it",
+}
+FLASH_REWRITE_REFUSED = {
+    "sector": "this board's flash map, its flash or a native codeplug rules out the test sector",
+    "no_id": "the flash chip's ID is not known, and a result counts only for one chip type",
+    "not_saved": "the sector was not read out since it last changed",
+    "content": "the sector does not hold what this command works on, or this session's run failed",
+    "not_restarted": "the radio was not switched off since the pattern was written",
+    "other_chip": "the pattern was written on a chip with another ID",
+}
+FLASH_REWRITE_RESULT = {
+    "none": "no result",
+    "waiting": "all rounds passed. Turn the radio off for a day, then run check: the test has not passed before that",
+    "pass": "PASS",
+    "cleaned": "the sector is blank",
+    "differs": "FAIL: a byte read back wrong",
+    "neighbor": "FAIL: a sector beside the test sector changed",
+    "error": "FAIL: the flash did not carry out a read, a write or an erase",
+}
+FLASH_REWRITE_DAY = 24 * 3600
+FLASH_REWRITE_LOST = 15		# this many status requests in a row without an answer (about 2 s each) end the wait
+
+
+def flash_rewrite_status(link):
+    try:
+        return parse_kv(link.request(FLASH_REWRITE, bytes([FLASH_REWRITE_OP_STATUS]))[1].decode("ascii", "replace"))
+    except DebugLinkError as e:
+        if e.status == 1:               # unknown command
+            raise DebugLinkError("this firmware has no flash rewrite test (a CONFIG_FLASH_REWRITE_TEST build has)",
+                                 e.status) from None
+        raise
+
+
+def flash_rewrite_text(kv):
+    """The status as the lines a person reads, and the ones the result file keeps"""
+    def v(key):
+        return kv.get("rewrite." + key, "")
+    chip = v("chip")
+    lines = [f"flash chip  {'not known' if chip == '000000' else chip} (JEDEC ID; a result counts for this chip type only)"]
+    if "rewrite.holds" in kv:
+        lines.append(f"sector      {v('sector')}, {FLASH_REWRITE_SECTOR} bytes")
+        lines.append(f"holds       {FLASH_REWRITE_HOLDS.get(v('holds'), v('holds'))}")
+        lines.append(f"not FF      {v('not_ff')} bytes" + (f", the first: {v('first').replace('|', ' ')}" if v("first") else ""))
+        if v("written_at") not in ("", "0"):
+            lines.append("written     " + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(v("written_at")))))
+    else:
+        lines.append(f"running     {v('running')}, round {v('round')} of {v('rounds')}")
+    if v("refused") not in ("", "no"):
+        lines.append(f"refused     {FLASH_REWRITE_REFUSED.get(v('refused'), v('refused'))}")
+    if v("result") not in ("", "none"):
+        at = "" if v("round") in ("", "0") else f"round {v('round')} of {v('rounds')}, "
+        lines.append(f"counts      {at}{v('writes')} writes, {v('reads')} whole reads, "
+                     f"{v('erases')} erases")
+        if v("result") == "differs":
+            lines.append(f"difference  at {v('diff_at')}: wrote {v('diff_want')}, read {v('diff_got')} (step {v('diff_step')})")
+        lines.append(f"result      {FLASH_REWRITE_RESULT.get(v('result'), v('result'))}")
+    return "\n".join(lines)
+
+
+def flash_rewrite_early(kv, now):
+    """Why it is too early to check the pattern, or None"""
+    age = int(now) - int(kv.get("rewrite.written_at", "0"))
+    if age < 0:
+        return "the pattern is from the future: this computer's clock is wrong, or was when the test ran"
+    if age < FLASH_REWRITE_DAY:
+        left = (FLASH_REWRITE_DAY - age + 59) // 60
+        return f"the pattern needs a day: {left // 60} h {left % 60:02d} min to go. Turn the radio off until then"
+    return None
+
+
+def flash_rewrite_save(link, path):
+    """The test sector to a file, read twice and compared. The firmware wants it read before every job"""
+    import hashlib
+
+    def read():
+        return b"".join(link.request(FLASH_REWRITE, struct.pack("<BHH", FLASH_REWRITE_OP_READ, off, FLASH_REWRITE_READ_MAX))[1]
+                        for off in range(0, FLASH_REWRITE_SECTOR, FLASH_REWRITE_READ_MAX))
+    data = read()
+    if len(data) != FLASH_REWRITE_SECTOR or read() != data:
+        raise DebugLinkError("two reads of the test sector differ: nothing saved, nothing written")
+    with open(path, "xb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    # From the file, not from memory: it is the only copy once the job begins
+    with open(path, "rb") as f:
+        if f.read() != data:
+            raise DebugLinkError(f"{path} does not hold what was written to it: nothing written to the radio")
+    blank = "all FF" if data == b"\xFF" * len(data) else f"{len(data) - data.count(0xFF)} bytes not FF"
+    return f"{path}: {len(data)} bytes ({blank}), sha256 {hashlib.sha256(data).hexdigest()}"
+
+
+def flash_rewrite_usage(a):
+    """What is wrong with the command line, or None. Asked before the port is opened"""
+    if a.discard and a.op != "clean":
+        return "--discard goes with clean"
+    if not a.out:
+        return None if a.op == "status" else "flash-rewrite start, check and clean need --out DIR (outside any git tree)"
+    if os.path.exists(a.out) and not os.path.isdir(a.out):
+        return f"--out {a.out} is a file, not a directory"
+    ok, why = dump_path_ok(a.out)
+    return None if ok else why
+
+
+def flash_rewrite_next(kv, out):
+    """The way on after a failure or a refusal, from what the sector holds"""
+    where = f" --out {out or 'DIR'}"
+    return {
+        "unreadable": "turn the radio off and on, then: flash-rewrite status" + where,
+        "waiting": "leave the pattern for its check, or give it up: flash-rewrite clean --discard" + where,
+        "other": "if this test was the last thing that ran: flash-rewrite clean --discard" + where,
+    }.get(kv.get("rewrite.holds"), "keep the files, then: flash-rewrite clean" + where)
+
+
+def flash_rewrite_base(out, chip, name):
+    """A file name without its extension that nothing in the directory has yet"""
+    base = os.path.join(out, f"flash_rewrite_{chip}_{time.strftime('%Y%m%d-%H%M%S')}_{name}")
+    n, free = 1, base
+    while os.path.lexists(free + ".bin") or os.path.lexists(free + ".txt"):
+        n += 1
+        free = f"{base}-{n}"
+    return free
+
+
+def flash_rewrite_note(base, name, saved, text, kv):
+    """The summary: on the screen first, then on file"""
+    print(text)
+    try:
+        with open(base + ".txt", "x") as f:
+            f.write(f"flash-rewrite {name}, {time.strftime('%Y-%m-%d %H:%M:%S')}\n" +
+                    (f"sector before: {saved}\n" if saved else "") + text + "\n\n" +
+                    "".join(f"{k}={v}\n" for k, v in (kv or {}).items()))
+    except OSError as e:
+        print(f"rfoundry_debug: the summary is not on file ({e}): copy the text above", file=sys.stderr)
+        return
+    print(f"saved to {base}.txt")
+
+
+def flash_rewrite_wait(link, rounds, sleep):
+    """The status once the job is over. Raises when the radio is gone (OSError, the cable) or silent for long; a lost
+    answer in between is no news: the job runs without the host"""
+    shown, lost = "0", 0
+    while True:
+        try:
+            kv = flash_rewrite_status(link)
+        except DebugLinkError as e:
+            lost += 1
+            if e.status is not None or lost == FLASH_REWRITE_LOST:
+                raise
+            sleep(1.0)
+            continue
+        lost = 0
+        if kv.get("rewrite.running") == "none":
+            return kv
+        if rounds and kv.get("rewrite.round") != shown:
+            shown = kv.get("rewrite.round")
+            print(f"round {shown} of {kv.get('rewrite.rounds')}", flush=True)
+        sleep(1.0)
+
+
+def cmd_flash_rewrite(link, a, sleep=time.sleep, now=time.time):
+    """0: done (start: the pattern waits), 1: refused, failed or not known. flash_rewrite_usage came first"""
+    kv = flash_rewrite_status(link)
+    if a.op == "status":
+        if a.out:
+            os.makedirs(a.out, exist_ok=True)
+            flash_rewrite_note(flash_rewrite_base(a.out, kv.get("rewrite.chip", ""), "status"), "status", None,
+                               flash_rewrite_text(kv), kv)
+        else:
+            print(flash_rewrite_text(kv))
+        return 0
+    if kv.get("rewrite.running") != "none":
+        print(flash_rewrite_text(kv))
+        print("rfoundry_debug: a job runs already; see it with flash-rewrite status", file=sys.stderr)
+        return 1
+    name = "discard" if a.discard else a.op
+    holds = kv.get("rewrite.holds")
+    fits = {"start": ("blank", "cut_run"), "check": ("waiting", "passed"),
+            "clean": ("blank", "cut_run", "passed", "failed"),
+            "discard": tuple(h for h in FLASH_REWRITE_HOLDS if h != "unreadable")}
+    early = flash_rewrite_early(kv, now()) if name == "check" and holds in fits["check"] else None
+    if holds not in fits[name] or early:
+        print(flash_rewrite_text(kv))
+        print(f"rfoundry_debug: {name} refused, nothing written: {early or 'the sector does not hold what it works on'}",
+              file=sys.stderr)
+        if not early:
+            if name == "check":
+                print("If start said that all rounds passed and nothing but status ran since, this is a FAIL: the marks "
+                      "changed while the radio was off. Keep the output", file=sys.stderr)
+            print(f"The way on: {flash_rewrite_next(kv, a.out)}", file=sys.stderr)
+        return 1
+    os.makedirs(a.out, exist_ok=True)
+    base = flash_rewrite_base(a.out, kv.get("rewrite.chip", ""), name)
+    saved = flash_rewrite_save(link, base + ".bin")
+    print(f"sector before: {saved}")
+    op = {"start": FLASH_REWRITE_OP_START, "check": FLASH_REWRITE_OP_CHECK, "clean": FLASH_REWRITE_OP_CLEAN,
+          "discard": FLASH_REWRITE_OP_DISCARD}[name]
+    before = flash_rewrite_status(link)
+    asked = True
+    try:
+        try:
+            link.request(FLASH_REWRITE, bytes([op]) + (struct.pack("<I", int(now())) if name == "start" else b""))
+        except DebugLinkError as e:
+            if e.status is not None:
+                raise
+            asked = False		# no answer: the radio may have the job all the same, and the status tells
+        kv = flash_rewrite_wait(link, name == "start", sleep)
+    except (DebugLinkError, OSError) as e:
+        flash_rewrite_note(base, name, saved, f"result      not known: {e}", None)
+        print("rfoundry_debug: the radio finishes the job without the cable. Connect it again and run: flash-rewrite status "
+              f"--out {a.out}", file=sys.stderr)
+        return 1
+    if not asked and kv == before:
+        flash_rewrite_note(base, name, saved, "result      the radio did not get the request: nothing written", kv)
+        print(f"rfoundry_debug: run {a.op}{' --discard' if a.discard else ''} again", file=sys.stderr)
+        return 1
+    flash_rewrite_note(base, name, saved, flash_rewrite_text(kv), kv)
+    good = {"start": "waiting", "check": "pass", "clean": "cleaned", "discard": "cleaned"}[name]
+    if kv.get("rewrite.result") == good:
+        return 0
+    if kv.get("rewrite.refused", "no") == "no":
+        print("rfoundry_debug: stop here. Keep the files, and do not repeat the test to get a pass", file=sys.stderr)
+    print(f"The way on: {flash_rewrite_next(kv, a.out)}", file=sys.stderr)
+    return 1
+
+
 def cmd_storage(link, a):
     info = link.storage_info()
     # claim: the region, else a range of the flash kept unmounted for foreign data (the NAND ID database range,
@@ -3606,6 +3853,192 @@ def self_test_rx2():
     return not fails
 
 
+def flash_rewrite_self_test():
+    """flash-rewrite against a simulated radio (the firmware's side is tests/host/flashRewriteTest)"""
+    import argparse
+    import contextlib
+    import io
+    import tempfile
+    import unittest.mock
+    fails = []
+
+    def check(cond, what):
+        print("%s %s" % ("ok  " if cond else "FAIL", what))
+        if not cond:
+            fails.append(what)
+
+    class Radio:
+        def __init__(self, holds, result, refused="no", flaky=False, silent=(), end=None, **kv):
+            self.kv = {"chip": "C84018", "running": "none", "sector": "0xFFE000", "holds": holds, "not_ff": "0",
+                       "first": "", "written_at": "0", "refused": "no", "result": "none", "round": "0", "rounds": "11",
+                       "writes": "0", "reads": "0", "erases": "0", **kv}
+            self.after, self.jobs, self.reads, self.left, self.flaky = (result, refused), [], [], 0, flaky
+            # silent: the requests after the save that get no answer, 0 the job's, or "unplug" at one; end: what it holds then
+            self.silent, self.asked, self.end = silent, -1, end
+
+        def request(self, cmd, payload=b""):
+            assert cmd == FLASH_REWRITE
+            op = payload[0]
+            if op == FLASH_REWRITE_OP_READ:
+                off, n = struct.unpack("<HH", payload[1:])
+                self.reads.append(off)
+                return ST_OK, bytes([len(self.reads) // 17 if self.flaky else 0xFF]) * n
+            if op != FLASH_REWRITE_OP_STATUS:
+                self.asked = 0
+                if self.silent == "not sent":
+                    raise DebugLinkError("no answer")
+                self.jobs.append((bytes(payload), len(self.reads)))
+                self.left = 2
+                self.lose()
+                return ST_OK, b""
+            if self.asked >= 0:
+                self.asked += 1
+                self.lose()
+            kv = dict(self.kv)
+            if self.left:
+                self.left -= 1
+                kv.update(running="start", round=str(2 - self.left))
+                del kv["holds"]
+                if not self.left:
+                    self.kv.update(result=self.after[0], refused=self.after[1], writes="7")
+                    self.kv.update({"holds": self.end} if self.end else {})
+            return ST_OK, "".join(f"rewrite.{k}={v}\n" for k, v in kv.items()).encode()
+
+        def lose(self):
+            if self.silent == "unplug" and self.asked:
+                raise OSError("device reports readiness to read but returned no data")
+            if self.silent not in ("unplug", "not sent") and self.asked in self.silent:
+                raise DebugLinkError("no answer")
+
+    def run(radio, op, out, discard=False, at=1700000000):
+        a = argparse.Namespace(op=op, out=out, discard=discard)
+        o, e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            try:
+                rc = cmd_flash_rewrite(radio, a, sleep=lambda s: None, now=lambda: at + 0.5)  # a float, as time.time() is
+            except DebugLinkError as x:
+                rc = str(x)
+        return rc, o.getvalue(), e.getvalue()
+
+    day = FLASH_REWRITE_DAY
+    with tempfile.TemporaryDirectory() as top:
+        n = 0
+
+        def out():
+            nonlocal n
+            n += 1
+            return os.path.join(top, str(n))
+
+        def files(d):
+            return sorted(os.path.splitext(f)[1] for f in os.listdir(d)) if os.path.isdir(d) else []
+
+        r, d = Radio("blank", "waiting"), out()
+        rc, o, _ = run(r, "start", d)
+        check(rc == 0 and r.jobs == [(struct.pack("<BI", FLASH_REWRITE_OP_START, 1700000000), 32)] and
+              files(d) == [".bin", ".txt"] and "C84018" in o and "not passed before" in o,
+              "start: the sector read twice and saved first, the chip ID with the result")
+        saved = [os.path.join(d, f) for f in sorted(os.listdir(d))]
+        check(open(saved[0], "rb").read() == b"\xFF" * 4096 and "result=waiting" in open(saved[1]).read(),
+              "start: the 4,096 bytes and the result on file")
+        r, d = Radio("blank", "waiting", flaky=True), out()
+        rc, _, _ = run(r, "start", d)
+        check("two reads" in str(rc) and not r.jobs and files(d) == [], "start: reads that differ stop it")
+        for holds in ("waiting", "passed", "failed", "other", "unreadable"):
+            r, d = Radio(holds, "waiting"), out()
+            check(run(r, "start", d)[0] == 1 and not r.jobs, f"start on {holds}: refused")
+        r, d = Radio("blank", "differs", diff_at="100", diff_want="00", diff_got="10", diff_step="4"), out()
+        rc, o, e = run(r, "start", d)
+        check(rc == 1 and "FAIL" in o and "at 100: wrote 00, read 10" in o and "do not repeat" in e and
+              files(d) == [".bin", ".txt"], "a difference: failed, on file, and not to be repeated")
+        r, d = Radio("waiting", "pass", written_at="1700000000"), out()
+        rc, _, e = run(r, "check", d, at=1700000000 + day - 60)
+        check(rc == 1 and "0 h 01 min" in e and not r.jobs, "check: not before a day has passed")
+        check(run(r, "check", d, at=1699999999)[0] == 1 and not r.jobs, "check: not with a clock that is wrong")
+        rc, o, _ = run(r, "check", d, at=1700000000 + day)
+        check(rc == 0 and "PASS" in o and r.jobs[0][0] == bytes([FLASH_REWRITE_OP_CHECK]), "check: passes after a day")
+        r, d = Radio("waiting", "none", "not_restarted", written_at="1700000000"), out()
+        rc, o, e = run(r, "check", d, at=1700000000 + day)
+        check(rc == 1 and "not switched off" in o and "do not repeat" not in e, "check: the radio's refusal told")
+        r, d = Radio("other", "cleaned"), out()
+        check(run(r, "clean", d)[0] == 1 and not r.jobs, "clean on foreign data: refused")
+        check(run(r, "clean", d, discard=True)[0] == 0 and r.jobs == [(bytes([FLASH_REWRITE_OP_DISCARD]), 32)] and
+              ".bin" in files(d), "clean --discard: saved, then erased")
+        check(run(Radio("passed", "cleaned"), "clean", out())[0] == 0, "clean after a pass")
+        # A pass is said by check alone, and a run whose marks changed is a failure with a way on
+        check(run(Radio("passed", "pass", written_at="1700000000"), "check", out(), at=1700000000 + day)[0] == 0,
+              "check: again on a passed run")
+        for holds, way in (("failed", "flash-rewrite clean --out"), ("cut_run", "flash-rewrite clean --out"),
+                           ("other", "clean --discard --out"), ("unreadable", "off and on")):
+            r = Radio(holds, "pass")
+            rc, o, e = run(r, "check", out())
+            check(rc == 1 and not r.jobs and "this is a FAIL" in e and way in e and "PASS" not in o.replace("says PASS", ""),
+                  f"check on {holds}: a failure after a good start, and the way on")
+        for holds, way in (("failed", "flash-rewrite clean --out"), ("other", "clean --discard --out"),
+                           ("waiting", "clean --discard --out"), ("blank", "flash-rewrite clean --out")):
+            rc, _, e = run(Radio("blank", "error", end=holds), "start", out())
+            check(rc == 1 and way in e, f"a failed start that leaves {holds}: the way on")
+        # Answers that get lost: the job runs on, and it is never asked for twice
+        for silent, what in (((0,), "the request's"), ((1, 2, 5), "some of the status"), (range(1, 15), "14 in a row")):
+            r, d = Radio("blank", "waiting", silent=silent), out()
+            rc, o, _ = run(r, "start", d)
+            check(rc == 0 and len(r.jobs) == 1 and "all rounds passed" in o and files(d) == [".bin", ".txt"],
+                  f"answers lost, {what}: the result all the same")
+        r, d = Radio("blank", "waiting", silent="not sent"), out()
+        rc, o, e = run(r, "start", d)
+        check(rc == 1 and "did not get the request" in o and "start again" in e and files(d) == [".bin", ".txt"],
+              "a request the radio never got: said so")
+        for silent, what in ((range(1, 99), "silent for good"), ("unplug", "unplugged")):
+            r, d = Radio("blank", "waiting", silent=silent), out()
+            rc, o, e = run(r, "start", d)
+            check(rc == 1 and len(r.jobs) == 1 and "not known" in o and f"flash-rewrite status --out {d}" in e and
+                  files(d) == [".bin", ".txt"], f"{what}: no result, the summary on file, and how to see it")
+        # Files
+        d = out()
+        os.makedirs(d)
+        with unittest.mock.patch("time.strftime", return_value="T"):
+            rcs = [run(Radio("blank", "waiting"), "start", d)[0] for _ in range(2)]
+            rcs += [run(Radio("waiting", "x"), "status", d)[0] for _ in range(2)]
+        check(rcs == [0] * 4 and sorted(os.listdir(d)) == sorted(
+            [f"flash_rewrite_C84018_T_{n}" for n in ("start.bin", "start.txt", "start-2.bin", "start-2.txt",
+                                                     "status.txt", "status-2.txt")]),
+              "files that exist are kept; status --out writes its text")
+
+        class Full:
+            """A summary that can't be written"""
+            def __call__(self, path, mode="r", *rest):
+                if str(path).endswith(".txt"):
+                    raise OSError("no space left on device")
+                return io.open(path, mode, *rest)
+        with unittest.mock.patch(f"{__name__}.open", Full(), create=True):
+            rc, o, e = run(Radio("blank", "waiting"), "start", out())
+        check(rc == 0 and "all rounds passed" in o and "not on file" in e, "a summary that can't be written: on the screen")
+
+        # The command line, before any port is opened
+        def usage(*args):
+            e = io.StringIO()
+            with contextlib.redirect_stderr(e), unittest.mock.patch(f"{__name__}.DebugLink") as port:
+                try:
+                    main(["--port", "/nonexistent/debug", "flash-rewrite", *args])
+                except SystemExit as x:
+                    return x.code == 2 and not port.called and e.getvalue()
+            return ""
+        note = os.path.join(top, "a file")
+        open(note, "w").close()
+        check("--out DIR" in usage("start") and "with clean" in usage("start", "--out", top, "--discard") and
+              "is a file" in usage("check", "--out", note) and
+              "git work tree" in usage("start", "--out", os.path.dirname(os.path.abspath(__file__))),
+              "usage errors: told before the port is opened")
+        e = io.StringIO()
+        with contextlib.redirect_stderr(e), unittest.mock.patch(f"{__name__}.DebugLink") as port:
+            port.return_value.__enter__.return_value = Radio("blank", "x")
+            port.return_value.__exit__.return_value = False
+            port.return_value.__enter__.return_value.request = unittest.mock.Mock(side_effect=OSError("Device not configured"))
+            rc = main(["--port", "/nonexistent/debug", "flash-rewrite", "status"])
+        check(rc == 2 and e.getvalue() == "rfoundry_debug: Device not configured\n", "a cable that comes off: one line")
+    print(f"rfoundry_debug flash-rewrite self-test {'PASSED' if not fails else 'FAILED'} ({len(fails)} failures)")
+    return not fails
+
+
 def self_test():
     """The packed screenshot reader against a simulated radio (the firmware's side is tests/host/debuglinkTest)."""
     stubtool = stubtool_module()
@@ -3798,7 +4231,7 @@ def self_test():
 
 def main(argv=None):
     if (sys.argv[1:] if argv is None else argv) == ["--self-test"]:
-        return self_test()
+        return self_test() or (0 if flash_rewrite_self_test() else 1)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", help="serial port (default: the radio with USB ID 1FC9:0094, or $RFOUNDRY_PORT)")
     ap.add_argument("--timeout", type=float, default=1.0, help="seconds to wait for each answer")
@@ -3974,6 +4407,11 @@ def main(argv=None):
     p = sub.add_parser("storage", help="the settings / journal region: info, dump, claim (docs/spec/settings-store.md 5)")
     p.add_argument("op", choices=["info", "dump", "claim"])
     p.add_argument("--out", help="dump directory outside any git tree (required for dump and claim)")
+    p = sub.add_parser("flash-rewrite", help="bench test of the data flash (CONFIG_FLASH_REWRITE_TEST builds; "
+                       "docs/testing/flash-rewrite-test.md)")
+    p.add_argument("op", choices=["status", "start", "check", "clean"])
+    p.add_argument("--out", help="directory outside any git tree for the saved sector and the result (status: optional, the text only)")
+    p.add_argument("--discard", action="store_true", help="clean: erase the test sector whatever it holds")
     p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_BENCH_DIAG builds)")
     p.add_argument("op", choices=["status", "reg", "wreg", "start", "stop", "samples", "ram", "wram", "watch", "music",
                                      "mod"])
@@ -3992,6 +4430,8 @@ def main(argv=None):
         ap.error("--rx2 rx2: the second SoC has no SoC behind it (rx2 info|restart go to the first)")
     if a.cmd == "ptt" and not 0 < a.seconds <= INJECT_MAX_S:
         ap.error(f"--seconds must be > 0 and <= {INJECT_MAX_S:g}")
+    if a.cmd == "flash-rewrite" and flash_rewrite_usage(a):
+        ap.error(flash_rewrite_usage(a))
     try:
         port = a.port if a.port else pick_port(None, changes_radio(a))
         with DebugLink(port, a.timeout, rx2=a.rx2, dmrip_key=a.dmrip_key) as link:
@@ -4061,6 +4501,8 @@ def main(argv=None):
                 return cmd_air(link, a)
             elif a.cmd == "storage":
                 return cmd_storage(link, a)
+            elif a.cmd == "flash-rewrite":
+                return cmd_flash_rewrite(link, a)
             elif a.cmd == "rx2":
                 if a.op == "restart":
                     link.rx2_restart()
@@ -4157,6 +4599,9 @@ def main(argv=None):
     except DebugLinkError as e:
         print(f"rfoundry_debug: {e}", file=sys.stderr)
         return 1 if e.status is not None else 2
+    except OSError as e:                # the cable came off, or a file can't be written
+        print(f"rfoundry_debug: {e}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         return 130
     return 0

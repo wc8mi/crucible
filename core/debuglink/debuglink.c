@@ -913,6 +913,10 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 	case DL_CMD_PATUNE:
 		return debuglink_cmd_patune(req, len, out, cap);
 #endif
+#if CONFIG_FLASH_REWRITE_TEST
+	case DL_CMD_FLASH_REWRITE:
+		return debuglink_cmd_flash_rewrite(req, len, out, cap);
+#endif
 	case DL_CMD_SATELLITE:
 		return debuglink_cmd_satellite(req, len, out, cap);
 #if CONFIG_AIR_RAW

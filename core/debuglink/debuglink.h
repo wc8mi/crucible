@@ -330,6 +330,8 @@ void debuglink_watchdog_service(void);
 size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // PATUNE (debuglink_patune.c, 3.31): transmit power tuning through board.pa_tune
 size_t debuglink_cmd_patune(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// FLASH_REWRITE (debuglink_flash_rewrite.c, 3.33): the bench test of the data flash (CONFIG_FLASH_REWRITE_TEST)
+size_t debuglink_cmd_flash_rewrite(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
 size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 

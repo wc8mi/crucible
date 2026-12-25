@@ -41,17 +41,21 @@ def make_print(board_id, goal, variant=None, options=()):
     """The words a make print-* goal prints for the build"""
     cmd = (["make", "-s", "-C", ROOT, "BOARD=" + board_id, goal] + (["VARIANT=" + variant] if variant else [])
            + ["%s=%s" % o for o in sorted(dict(options).items())])
-    return subprocess.run(cmd, capture_output=True, text=True).stdout.split()
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("release: %s failed: %s" % (" ".join(cmd), r.stderr.strip()))
+    return r.stdout.split()
 
 
-def features(board_id, variant=None, options=(), value="y"):
-    """The switches the build has at value (y: on, n: off) as a comma list (make print-config). Off leaves out what the
-    board can't have (BOARD_UNSUPPORTED, BOARD_NOT_WRITTEN), as the radio's VERSION off= does (Makefile RFOUNDRY_OFF)"""
-    names = [kv.split("=")[0] for kv in make_print(board_id, "print-config", variant, options) if kv.endswith("=" + value)]
-    if value == "n":
-        never = {n for goal in ("print-unsupported", "print-not-written") for n in make_print(board_id, goal, variant, options)}
-        names = [n for n in names if n not in never]
-    return ",".join(names)
+def features(board_id, variant=None, options=()):
+    """The switches the build has on, as a comma list (make print-config)"""
+    return ",".join(kv.split("=")[0] for kv in make_print(board_id, "print-config", variant, options) if kv.endswith("=y"))
+
+
+def off(board_id, variant=None, options=()):
+    """The switches the build has off, as a comma list: the Makefile's own (RFOUNDRY_OFF), which the radio answers as its
+    VERSION off=. The web flasher matches one against the other"""
+    return "".join(make_print(board_id, "print-off", variant, options))
 
 
 def toolchain(board_id):
@@ -144,7 +148,7 @@ def main(argv=None):
     # every switch the build has off: with features, the switches this release knew, so the web flasher's update tells
     # a feature added since from one a custom build left on (site/static/js/flasher/update.js)
     if args.features is None:
-        man["off"] = features(board.id, variant, options, "n")
+        man["off"] = off(board.id, variant, options)
     # the commit's time, which the web editor compares with a radio's git_time= to offer this release to a build that
     # isn't one (docs/dev/codeplug-editor.md)
     try:

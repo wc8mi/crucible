@@ -84,6 +84,7 @@ is `tools/bringup.py list --radio <id>`.
 | `ysf_position` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `m17_tx_capture` | off | off | off | off | off | off | off | off | off | off | off |
+| `flash_rewrite_test` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar_tx` | off | off | off | off | off | off | off | off | off | off | off |
 | `dstar_heard` | off | off | off | off | off | off | off | off | off | off | off |
@@ -329,6 +330,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `VFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `DIAG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `BENCH_DIAG` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| `FLASH_REWRITE_TEST` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `FONT_XL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
 | `FONT_AA` | ● | ○ | ○ | ○ | ○ | ○ | ✕ | ● | ○ | ✕ | ● |
 | `FONT_BIG` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
@@ -646,6 +648,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | Audio path probe (debug link 0x10) | `AUDIO_PROBE` | 1,176* | — | Bench only, never in a release |
 | Air interface bench: raw symbols and tap samples (debug link 0x24) | `AIR_RAW` | 3,560* | — | Bench only, never in a release ([debuglink.md](spec/debuglink.md) 3.28) |
 | Bench diagnostics: the audio path probe (debug link 0x10), raw air interface sessions (debug link 0x24), backlight test pages | `BENCH_DIAG` | 6,056* | 1,196* | Bench only, never in a release. The sum of its parts, each measured on its own: the probe 1,176, raw air sessions 3,560, the backlight pages 1,320 ([debuglink.md](spec/debuglink.md) 3.14 and 3.28, [backlight-curve.md](testing/backlight-curve.md)) |
+| Data flash rewrite test: a second write to the same bytes, on one reserved sector (debug link 0x2B) | `FLASH_REWRITE_TEST` | — | — | Bench only, never in a release. Only on a board whose board.mk sets `BOARD_FLASH_REWRITE_TEST` ([flash-rewrite-test.md](spec/flash-rewrite-test.md)) |
 | Debug link over the air (UDP 3335 over DMR IP) and the detour (debug link 0x27, 0x28) | `DEBUGLINK_DMRIP` | 6,836* | 6,524* | Bench only, never in a release. About 0.8 KB RAM ([debuglink.md](spec/debuglink.md) 7). The DM-1701 extra keeps Quick Watch on and leaves RSSI graph and Battery graph off so that image fits |
 | M17 transmit capture: 64 frames of the encoder's PCM, its frames and the frames the engine sent, read with READ_MEM | `M17_TX_CAPTURE` | — | — | Bench only, never in a release. About 21 KB RAM, so only on a chip whose READ_MEM reaches RAM and that has the room: DM-32UV +336 bytes flash ([m17.md](spec/m17.md) 7.4) |
 | Voice capture for receive tests: the next 32 voice frames received, read over the debug link | `VOICE_CAPTURE` | 264* | 284* | Bench only, never in a release ([debuglink](spec/debuglink.md)) |

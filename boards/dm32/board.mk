@@ -17,6 +17,11 @@ MCU_DEFS   += -DBOARD_BANDS_ALT	# bands.h: one table per RF section
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_SAFE_AREA=1 -DGFX_MAX_ROWS=320u
 # Transmit power tuning (pa_tune_dm32.c): own bytes for the calibration rows and radio levels, stored at 0x71F000
 BOARD_PA_TUNE := y
+# The bench test of the data flash (flash-rewrite-test.md) may use its sector, 0xFFE000: hardware-dm32.md 10.1.
+# For this board alone, not for one that includes this file
+ifeq ($(BOARD),dm32)
+BOARD_FLASH_REWRITE_TEST := y
+endif
 # Opt-in DM-32 bench image. Only one-shot FM trials can exceed factory High.
 ifeq ($(DM32_PA_BENCH),y)
 MCU_DEFS += -DDM32_PA_BENCH=1

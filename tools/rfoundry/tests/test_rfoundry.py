@@ -7,6 +7,7 @@ and end-to-end runs against the fake bootloader. No USB, no radio, no real key o
     python3 -m unittest discover -s tools/rfoundry/tests -v        (tools/ci.sh runs this)
 """
 import collections
+import concurrent.futures
 import contextlib
 import hashlib
 import io
@@ -16,6 +17,7 @@ import random
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -514,6 +516,50 @@ class Manifests(unittest.TestCase):
         bad["codec"]["profile"] = "dm1701-v0206-csv"	# a release from before the codec moved
         with self.assertRaises(mf.ManifestError):
             mf.verify(bad, img)
+
+    def test_the_switches_of_each_build(self):
+        """The manifest's features and off of each shipped image, and the board's switches, sort every switch the
+        Makefile has: on, off, never on this board, or bench-only and in no list. Read from make; nothing is built"""
+        tools = os.path.join(HERE, "..", "..")
+        sys.path.insert(0, tools)
+        import crucible
+        import release
+        shipped = sorted(crucible.built_ids() or boards.BOARDS)
+        images = [(b, None) for b in shipped] + [(v["board"], v["id"]) for v in crucible.variants()]
+
+        def query(image):
+            words = dict(w.split("=", 1) for w in release.make_print(image[0], "print-config", image[1]))
+            never = {n for goal in ("print-unsupported", "print-not-written") for n in release.make_print(image[0], goal, image[1])}
+            return words, never, release.features(*image).split(","), release.off(*image).split(",")
+
+        with open(os.path.join(tools, "..", "config", "features.mk")) as f:
+            bench = set(re.search(r"^BENCH_ONLY := (.*)$", f.read(), re.M).group(1).split())
+        self.assertTrue(bench)
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            for image, (words, never, on, off) in zip(images, pool.map(query, images)):
+                with self.subTest(image=image):
+                    self.assertEqual(set(on), {n for n, v in words.items() if v == "y"})
+                    self.assertFalse(bench & set(on + off))
+                    self.assertLessEqual(bench, set(words))
+                    self.assertEqual(set(off), set(words) - set(on) - never - bench)
+                    self.assertEqual(off, sorted(off))
+
+    def test_the_flash_rewrite_test_is_for_boards_that_ask_for_it(self):
+        """A board that includes another's board.mk does not get its flash test: each names itself, or has none"""
+        root = os.path.join(HERE, "..", "..", "..")
+
+        def build(board):
+            r = subprocess.run(["make", "-s", "-C", root, "BOARD=" + board, "CONFIG_FLASH_REWRITE_TEST=y",
+                                "print-vars", "VARS=BOARD_FLASH_REWRITE_TEST"], capture_output=True, text=True)
+            return r.returncode, r.stdout.strip(), r.stderr
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            for board, (rc, out, err) in zip(sorted(boards.BOARDS), pool.map(build, sorted(boards.BOARDS))):
+                with self.subTest(board=board), open(os.path.join(root, "boards", board, "board.mk")) as f:
+                    if re.search(r"^BOARD_FLASH_REWRITE_TEST := y$", f.read(), re.M):
+                        self.assertEqual((rc, out), (0, "BOARD_FLASH_REWRITE_TEST=y"))
+                    else:
+                        self.assertNotEqual(rc, 0)
+                        self.assertIn("CONFIG_FLASH_REWRITE_TEST=y needs", err)
 
     def test_generate_refuses_codec_overlap(self):
         with self.assertRaises(mf.ManifestError):
