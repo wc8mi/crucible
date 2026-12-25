@@ -697,7 +697,9 @@ bool storage_ready(void)
 
 bool storage_pending(void)
 {
-	return stats.pending;
+	// Unreadable: nobody looked at the journal, so the save before the start may have been cut. Foreign needs no such
+	// care: every read worked and no entry of ours was there
+	return stats.pending || region == STORAGE_REGION_UNREADABLE;
 }
 
 storage_region_t storage_region(void)

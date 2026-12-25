@@ -30,7 +30,9 @@ void storage_quick_unlock(void);
 bool storage_init(void);
 // Flash usable and the region ours: writes allowed
 bool storage_ready(void);
-// An earlier save isn't finished: the sectors it covers may hold anything, and saves are refused until it is
+// An earlier save isn't finished: the sectors it covers may hold anything, and saves are refused until it is. Also true
+// when that can't be known, as the region is unreadable (STORAGE_REGION_UNREADABLE): then any sector may be covered,
+// until the next start. storage_stats_t.pending is only the first: an entry the journal is known to hold
 bool storage_pending(void);
 
 // --- Foreign region guard (docs/spec/settings-store.md 5) ---

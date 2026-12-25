@@ -956,8 +956,21 @@ static void test_journal_stale_header(void)
 	CHECK(!storage_init() && storage_region() == STORAGE_REGION_UNREADABLE);
 	CHECK(!storage_claim_request() && !storage_claim());
 	CHECK(sim_flash_units() == 0);
+	CHECK(storage_pending());	// a save cut before this start can't be ruled out
 	sim_flash_bad_read(0, 0);
 	CHECK(!storage_init() && storage_region() == STORAGE_REGION_FOREIGN && sim_flash_units() == 0);
+	CHECK(!storage_pending());	// every read worked and none showed an entry of ours
+
+	// A save really was cut and the start can't read the area: possible, not none. The next start finishes it
+	journal_setup();
+	sim_flash_cut_after(STORAGE_SECTOR + 600u);
+	CHECK(!storage_write(SEC_A, img_n, STORAGE_SECTOR));
+	sim_flash_power_on();
+	sim_flash_bad_read(map.settings_addr, sim_flash.size - map.settings_addr);
+	CHECK(!storage_init() && storage_region() == STORAGE_REGION_UNREADABLE && storage_pending());
+	CHECK(!storage_write(0, NULL, 0) && storage_pending());		// nor can this start finish it
+	sim_flash_bad_read(0, 0);
+	CHECK(storage_init() && !storage_pending());
 }
 
 static void test_journal_old_entries(void)
