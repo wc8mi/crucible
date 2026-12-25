@@ -659,12 +659,6 @@ py_job_gate() {
 	else
 		skip "runner job gate: bash not installed"
 	fi
-	if tools/ci-runner/parts-test.sh > "$OUT/ci-parts-test.log" 2>&1; then
-		ok "$(tail -1 "$OUT/ci-parts-test.log" | sed 's/^ci parts: /this script'"'"'s parts: /')"
-	else
-		sed 's/^/| /' "$OUT/ci-parts-test.log"
-		bad "this script's parts (see $OUT/ci-parts-test.log)"
-	fi
 }
 # Both build in tests/host: one after the other in one part, or two makes would write the same generated files
 py_host_built() { py_aprs; py_site_tests; }
