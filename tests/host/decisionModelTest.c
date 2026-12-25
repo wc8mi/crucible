@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// Every order of power cuts, read errors and repeated syncs over core/storage/decision_record.c, with the program that is
-// to use it (docs/spec/decision-record.md 6): two private banks, the caller ID list with a record of its own, the
-// journal of an edit on the radio, and unfinished work of older firmware. decisionRecordRuns.py runs it.
+// core/storage/decision_record.c against a model of the flash (docs/spec/decision-record.md 7). The model knows the three
+// functions of the record and the format of a newer entry, nothing of the rest of the layout. It keeps what the flash
+// may show, and which results the next start may give. A result that a start gave without a flash error is the only one
+// allowed from then on, until something is written.
 //
-//   decisionModelTest <plan> <program rule broken or 0> <cut limit, 0 none, -1 the plan's> <1: keep every content apart>
+//   decisionModelTest lives <nor|nand> <lives> <seed>
+//	random lives of 2 to 9 stages of cuts and errors, up to 35 times the same one, then syncs that must work
+//   decisionModelTest faults <nor|nand> <faults> <clean> <blank|foreign|zeros> <part> <parts>
+//	every place for up to <faults> faults, with up to <clean> rounds without a fault after each. The part splits the
+//	work by the flash content after the first fault
 //
-// The record's code is the firmware's. Only the flash below it and the program above it are a model. A sector is the
-// SET of contents it may show, and each start picks one:
-//   NOR   a cut write leaves the bytes of that write old, new or junk; nothing else changes. A finished write acts on
-//         every content of the set. A cut erase leaves each field on its own old, junk or blank.
-//   NAND  every write is a new copy of the whole sector, and a cut one leaves the old or the new content. Writing what
-//         is already there writes nothing, so it finishes nothing. A start that passes over a newer copy writes the
-//         older content again. At most four cut writes of one sector without a start in between.
-// A checksummed body never becomes valid by chance.
+// NOR: a cut write leaves each byte old or new, a cut erase leaves anything between the old content and blank. A byte may
+// show another one at each start until it is written or erased to the end. NAND: a cut one leaves the whole sector old or
+// new, and each start may pick again until something new is written there.
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,985 +22,872 @@
 #include "storage/decision_record.h"
 #include "storage/storage.h"
 
-typedef uint8_t u8;
+#define SECTOR		STORAGE_SECTOR
+#define GROUPS		7u	// cut operations on a NOR sector whose bytes are still open. A bit each in nor_t.erases
+#define CONTENTS	5u	// contents a NAND sector may show
+#define TOP_ANSWER	6u
+enum { RESULT_NONE, RESULT_UNKNOWN = 7, RESULT_NEWER };		// 1 to TOP_ANSWER: an answer
+// A record cut this often in a row may say "cannot tell" after an answer (limit 1), and refuse a sync (limit 2)
+#define LIMIT_SETTLE	28u
+#define LIMIT_LISTS	60u
 
-// --- What the firmware's code needs around it ---
+typedef struct {
+	uint8_t high[SECTOR], low[SECTOR];	// the two contents. The same: certain
+	uint8_t group[SECTOR];			// the cut operation that left the byte open, 0: certain
+	uint8_t groups, erases;			// how many, and a bit for each that was an erase
+} nor_t;
+typedef struct {
+	uint8_t contents, content[CONTENTS][SECTOR];
+} nand_t;
+typedef struct {
+	union { nor_t nor; nand_t nand; } sector[2];
+	struct {
+		uint16_t allowed;		// a bit for each result the next start may give
+		uint8_t last;			// the last answer written
+		uint8_t clean, faults;		// rounds since the last fault, and faults so far (every place)
+		uint8_t newer;			// the sector with a newer format, from 1
+		uint8_t row;			// rounds with a fault since a sync worked
+	} c;
+} world_t;
 
-static bool flash_read(uint32_t a, void *buf, uint32_t n);
-static bool flash_write(uint32_t a, const void *buf, uint32_t n);
-static bool flash_erase(uint32_t a);
-static hal_flash_t flash = { .erase_size = STORAGE_SECTOR, .size = 0x10000u, .read = flash_read, .write = flash_write,
-			     .erase = flash_erase };
-const board_t board = { .flash = &flash };
+// The fault of one round. LIE: a write or erase that reports success and did nothing
+typedef enum { NO_FAULT, CUT, CHANGE_ERROR, READ_ERROR, LIE } fault_t;
+// How a sector is unreadable: at the start only, all the time, all the time and it takes no writes. Or only the last
+typedef enum { BAD_START, BAD_READ, BAD_ALL, BAD_WRITE } bad_t;
+static struct {
+	fault_t fault;
+	long at;			// the n-th read or change, from 0. Below 0: the n-th erase
+	int land;			// what a write that failed shows
+	int sector;			// the bad one, 2: both, -1: none
+	bad_t bad;
+	long erase_cut;			// this erase is cut as well, -1: none
+} plan;
+
+static world_t w;
+static bool nand;
+static uint8_t pick[2][GROUPS + 1u];	// what this start shows of each cut operation: 0 high, 1 low, else a mix
+static unsigned shown[2];		// and of a NAND sector
+static uint32_t mix_seed;
+static bool starting, off, hit, saw_newer;
+static long reads, changes, erases, wrote;	// of this round. wrote: that changed something
+static const char *reason;
+static jmp_buf stop;
+
+static char trace[60000];
+static int trace_len;
+#define NOTE(...)	do { \
+		if (trace_len > 59000) { \
+			memmove(trace, trace + 30000, (size_t)trace_len - 29999u); \
+			trace_len -= 30000; \
+		} \
+		trace_len += snprintf(trace + trace_len, 900, __VA_ARGS__); \
+	} while (0)
+
+static void fail(const char *why)
+{
+	reason = why;
+	longjmp(stop, 1);
+}
+
+static uint32_t mix(uint32_t x)
+{
+	x ^= x >> 16;
+	x *= 0x7FEB352Du;
+	x ^= x >> 15;
+	x *= 0x846CA68Bu;
+	return x ^ (x >> 16);
+}
+
 void storage_lock(void) {}
 void storage_unlock(void) {}
-
+static uint8_t buffer[SECTOR];
+uint8_t *storage_buffer_acquire(void) { return buffer; }
+void storage_buffer_release(void) {}
 uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len)
 {
 	static uint32_t table[256];
-	const u8 *p = buf;
-	if (table[1] == 0) {
-		for (uint32_t i = 0; i < 256; i++) {
-			uint32_t c = i;
-			for (int k = 0; k < 8; k++) {
-				c = (c & 1u) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-			}
-			table[i] = c;
+	const uint8_t *p = buf;
+	for (uint32_t i = 1; table[255] == 0 && i < 256; i++) {	// table[0] is 0
+		uint32_t c = i;
+		for (unsigned k = 0; k < 8; k++) {
+			c = (c >> 1) ^ (c & 1u ? 0xEDB88320u : 0);
 		}
+		table[i] = c;
 	}
 	crc = ~crc;
 	while (len--) {
-		crc = table[(crc ^ *p++) & 0xFFu] ^ (crc >> 8);
+		crc = table[(crc ^ *p++) & 255u] ^ (crc >> 8);
 	}
 	return ~crc;
 }
 
-// --- The state ---
-
-enum { BLANK, ENTRY, PART, JUNK, ZEROS, NEWER };	// PART: a cut write of this very entry. NEWER: a later format
-enum { ANS_P = 1, ANS_Q, NOTVALID, VALID };
-#define MAXC	1600
-typedef struct { uint16_t steps, nsteps; u8 body, num, ans, id, seal, note; } content_t;	// steps: a bit per step
-typedef struct { int n; content_t v[MAXC]; } sector_t;
-
-typedef struct {
-	sector_t rec[2][2];		// [codeplug, caller ID list][sector]
-	struct {
-		u8 bank[3];		// the identity in A (always 1), P and Q; 0: mixed or empty
-		u8 list;		// the identity of the caller ID list, 1: the list from before, 0: mixed
-		u8 oldwork;		// traces of old unfinished work: the list may be mixed
-		u8 jbank, jid;		// the journal: a finished edit for this bank, made on this codeplug
-		u8 cur, maybe;		// what the radio used last; the sync whose decision has begun
-		u8 lcur, lmaybe, lnone;	// the same for the list, 0: no names; lnone: "not valid" may have begun
-		u8 doubt;		// a read error has happened: "cannot tell" is allowed
-		u8 told, ltold;		// the identity the program was told is done
-	} w;
-	u8 cuts;			// since a sync last finished; with read errors: in all
-} state_t;
-
-static const struct plan { const char *name; int nand, errors, foreign, list, oldwork, newer, cuts; } plans[] = {
-	{ "NOR", 0, 0, 0, 0, 0, 0, 0 },
-	{ "NOR, foreign bytes", 0, 0, 1, 0, 0, 0, 0 },
-	{ "NOR, unreadable", 0, 1, 0, 0, 0, 0, 5 },
-	{ "NOR, foreign, unreadable", 0, 1, 1, 0, 0, 0, 5 },
-	{ "NOR, list", 0, 0, 0, 1, 0, 0, 3 },
-	{ "NOR, list, old work", 0, 0, 1, 1, 1, 0, 3 },
-	{ "NOR, list, unreadable", 0, 1, 0, 1, 0, 0, 4 },
-	{ "NOR, newer format", 0, 0, 0, 0, 0, 1, 0 },
-	{ "NAND", 1, 0, 0, 0, 0, 0, 0 },
-	{ "NAND, foreign bytes", 1, 0, 1, 0, 0, 0, 0 },
-	{ "NAND, unreadable", 1, 1, 0, 0, 0, 0, 5 },
-	{ "NAND, foreign, unreadable", 1, 1, 1, 0, 0, 0, 5 },
-	{ "NAND, list", 1, 0, 0, 1, 0, 0, 4 },
-	{ "NAND, list, old work", 1, 0, 1, 1, 1, 0, 4 },
-	{ "NAND, list, unreadable", 1, 1, 0, 1, 0, 0, 4 },
-	{ "NAND, newer format", 1, 0, 0, 0, 0, 1, 0 },
-};
-// Rules of the program, not of the record: decisionRecordRuns.py breaks those in a copy of the source
-enum { KEPT, FILL_FIRST, SAME_BANK, JOURNAL_KEPT, LIST_LATE, LIST_EARLY, LIST_NO_MARK, OLDWORK_KEPT, OLDWORK_LATE, TOLD_EARLY,
-       NO_SKIP };
-
-static struct plan P;
-static int bad;
-static bool apart;
-static state_t s;
-
-// One start is one list of choices; the search counts them up like a number
-#define MAXPICK	400
-static int pick[MAXPICK], lim[MAXPICK], npick, at;
-
-static int choose(int n)
-{
-	if (n <= 1) {
-		return 0;
-	}
-	if (at == npick) {
-		if (npick == MAXPICK) {
-			abort();
-		}
-		pick[npick++] = 0;
-	}
-	lim[at] = n;
-	return pick[at++];
-}
-
-enum { CUT = 1, PRUNE, FAULT };		// how a start ends before its time
-static jmp_buf out;
-static const char *fault;
-static void leave(int how) { longjmp(out, how); }
-static void wrong(const char *why) { fault = why; leave(FAULT); }
-
-// --- Sets of contents ---
-
-static const content_t blank;
-static const content_t foreign = { 2, 2, JUNK, 0, 0, 0, 1, JUNK };
-
-static bool same(const content_t *a, const content_t *b) { return memcmp(a, b, sizeof(*a)) == 0; }
-static void only(sector_t *q, content_t c) { q->n = 1; q->v[0] = c; }
-
-static void push(sector_t *q, content_t c)
-{
-	if (q->n == MAXC) {
-		abort();
-	}
-	q->v[q->n++] = c;
-}
-
-static void insert(sector_t *q, content_t c)		// sorted, each once
-{
-	int lo = 0, hi = q->n;
-	while (lo < hi) {
-		int m = (lo + hi) / 2, d = memcmp(&q->v[m], &c, sizeof(c));
-		if (d == 0) {
-			return;
-		}
-		if (d < 0) {
-			lo = m + 1;
-		} else {
-			hi = m;
-		}
-	}
-	if (q->n == MAXC) {
-		abort();
-	}
-	memmove(&q->v[lo + 1], &q->v[lo], (size_t)(q->n - lo) * sizeof(c));
-	q->v[lo] = c;
-	q->n++;
-}
-
-static void copy(sector_t *to, const sector_t *from)
-{
-	to->n = from->n;
-	memcpy(to->v, from->v, (size_t)from->n * sizeof(content_t));
-}
-
-static void copy_state(state_t *to, const state_t *from)
-{
-	for (int i = 0; i < 4; i++) {
-		copy(&to->rec[i / 2][i % 2], &from->rec[i / 2][i % 2]);
-	}
-	to->w = from->w;
-	to->cuts = from->cuts;
-}
-
-static int high(int w)
-{
-	int h = 0;
-	for (int i = 1; i < 16; i++) {
-		h = (w >> i & 1) ? i : h;
-	}
-	return h;
-}
-
 // --- The flash ---
 
-#define USED	384u			// the bytes of a unit the record may touch
-static content_t now[2][2];		// what each sector shows at this start
-static bool err[2][2];			// or that it can't be read
-static u8 img[2][2][USED];		// now, as bytes
-static bool off;			// the power is off
-
-static void put32(u8 *p, uint32_t v)
+static uint8_t nor_byte(int u, uint32_t i)
 {
-	for (int i = 0; i < 4; i++) {
-		p[i] = (u8)(v >> (8 * i));
+	const nor_t *o = &w.sector[u].nor;
+	unsigned g = o->group[i], m = pick[u][g];
+
+	if (g == 0 || m == 0) {
+		return o->high[i];
 	}
+	if (m == 1) {
+		return o->low[i];
+	}
+	if (o->erases >> g & 1u) {
+		// A cut erase in every 32 bytes: old, blank or mixed. Marks after a body are drawn byte by byte
+		uint32_t r = mix(mix_seed + m * 977u + (i >> 5) * 31u);
+		if ((i & 127u) < 32u && r % 3u < 2u) {
+			return r % 3u ? o->high[i] : o->low[i];
+		}
+		return mix(r + i) & 1u ? o->high[i] : o->low[i];
+	}
+	return mix(mix_seed + m * 77u + i) & 1u ? o->high[i] : o->low[i];
 }
 
-static void entry_bytes(u8 b[32], const content_t *c)
+static bool unreadable(int u)
 {
-	memset(b, 0, 32);
-	memcpy(b, "CFDC", 4);
-	b[4] = c->body == NEWER ? 2 : 1;
-	b[5] = c->ans;
-	put32(&b[8], c->num);
-	b[12] = c->id;
-	put32(&b[28], storage_crc32(0, b, 28));
-}
-
-static void render(int r, int x)
-{
-	const content_t *c = &now[r][x];
-	u8 *b = img[r][x];
-
-	memset(b, 0xFF, USED);
-	if (c->body == ENTRY || c->body == NEWER || c->body == PART) {
-		entry_bytes(b, c);
-		if (c->body == PART) {
-			memset(b + 24, 0xFF, 8);
-		}
-	} else if (c->body != BLANK) {
-		memset(b, c->body == ZEROS ? 0 : 0x42, 32);
-	}
-	for (int h = 1; h < 16; h++) {
-		if (c->steps >> h & 1) {
-			b[64 + h - 1] = 0;
-		}
-		if (c->nsteps >> h & 1) {
-			b[320 + h - 1] = 0;
-		}
-	}
-	if (c->seal) {
-		memset(b + 128, 0, 4);
-	}
-	if (c->note != BLANK) {
-		memcpy(b + 256, "CFDN", 4);
-		put32(b + 260, storage_crc32(0, b + 256, 4));
-		if (c->note == PART) {
-			memset(b + 262, 0xFF, 2);
-		} else if (c->note != ENTRY) {
-			memset(b + 256, c->note == ZEROS ? 0 : 0x42, 8);
-		}
-	}
-}
-
-typedef enum { BODY, STEP, SEAL, NOTE, NSTEP, ZERO, ZERON } field_t;
-
-static content_t put(content_t c, field_t f, const content_t *e, bool part)
-{
-	bool mine;
-	switch (f) {
-	case STEP: c.steps |= e->steps; break;
-	case SEAL: c.seal = 1; break;
-	case NSTEP: c.nsteps |= e->nsteps; break;
-	case ZERON: c.note = part ? JUNK : ZEROS; break;
-	case ZERO: c.body = part ? JUNK : ZEROS; c.num = c.ans = c.id = 0; break;
-	case NOTE:
-		if (c.note == BLANK || c.note == PART) {
-			c.note = part ? PART : ENTRY;
-		}
-		break;
-	case BODY:
-		mine = c.num == e->num && c.ans == e->ans && c.id == e->id;
-		if (c.body == BLANK || (c.body == PART && mine)) {
-			c.body = part ? PART : ENTRY;
-			c.num = e->num;
-			c.ans = e->ans;
-			c.id = e->id;
-		} else if (!(c.body == ENTRY && mine)) {
-			c.body = JUNK;
-			c.num = c.ans = c.id = 0;
-		}
-		break;
-	}
-	return c;
-}
-
-// 0 finished, 1 cut in it, 2 cut before it. With the list, a write of the codeplug's record is never cut inside: the
-// plans without the list do that
-static int fate(int r)
-{
-	int k = choose(P.list && r == 0 ? 2 : 3);
-	return P.list && r == 0 && k ? 2 : k;
-}
-
-static void newest(sector_t *q, content_t c)		// NAND: the oldest first
-{
-	if (q->n >= 5) {
-		leave(PRUNE);
-	}
-	if (!same(&q->v[q->n - 1], &c)) {
-		push(q, c);
-	}
-}
-
-static bool program(int r, int x, field_t f, const content_t *e)
-{
-	static sector_t o;
-	sector_t *q = &s.rec[r][x];
-	content_t w = put(now[r][x], f, e, false);
-
-	if (P.nand && same(&w, &now[r][x])) {
-		return true;
-	}
-	int k = fate(r);
-	if (k == 0) {
-		if (P.nand) {
-			only(q, w);
-		} else {
-			o.n = 0;
-			for (int i = 0; i < q->n; i++) {
-				insert(&o, put(q->v[i], f, e, false));
-			}
-			copy(q, &o);
-		}
-		now[r][x] = w;
-		render(r, x);
-		return true;
-	}
-	if (k == 1 && P.nand) {
-		newest(q, w);
-	} else if (k == 1) {
-		copy(&o, q);
-		for (int i = 0; i < o.n; i++) {
-			insert(q, put(o.v[i], f, e, true));
-			insert(q, put(o.v[i], f, e, false));
-		}
-	}
-	off = true;
-	return false;
-}
-
-static bool flash_erase(uint32_t a)
-{
-	static sector_t o;
-	int r = (int)(a >> 15), x = (int)(a >> 12 & 7u);
-	if (a % STORAGE_SECTOR || r > 1 || x > 1) {
-		wrong("an erase outside the record");
-	}
-	if (off) {
-		return false;
-	}
-	sector_t *q = &s.rec[r][x];
-	int k = fate(r);
-	if (k == 0) {
-		only(q, blank);
-		now[r][x] = blank;
-		err[r][x] = false;
-		render(r, x);
-		return true;
-	}
-	if (k == 1 && P.nand) {
-		newest(q, blank);
-	} else if (k == 1) {
-		copy(&o, q);
-		for (int i = 0; i < o.n; i++) {
-			const content_t *c = &o.v[i];
-			for (int v = 0; v < 60; v++) {
-				int b = v / 20, l = v / 5 % 4, n = v % 5;
-				content_t d = blank;
-				d.seal = l & 1;
-				d.steps = l & 2 ? 6 : 2;	// a step word may say anything
-				if (b == 1 && (c->body == ENTRY || c->body == NEWER)) {
-					d.body = c->body;
-					d.num = c->num;
-					d.ans = c->ans;
-					d.id = c->id;
-				} else {
-					d.body = b ? JUNK : BLANK;
-				}
-				d.note = n == 0 ? BLANK : n < 3 ? JUNK : c->note == PART || c->note == ZEROS ? JUNK : c->note;
-				d.nsteps = n & 1 ? 2 : 6;
-				insert(q, d);
-			}
-		}
-	}
-	off = true;
-	return false;
+	return plan.bad != BAD_WRITE && (plan.sector == u || plan.sector == 2) && (plan.bad != BAD_START || starting);
 }
 
 static bool flash_read(uint32_t a, void *buf, uint32_t n)
 {
-	int r = (int)(a >> 15), x = (int)(a >> 12 & 7u);
-	uint32_t at_unit = a % STORAGE_SECTOR;
-	if (r > 1 || x > 1 || at_unit + n > USED) {
-		wrong("a read outside the record");
+	int u = (int)(a / SECTOR);
+	uint8_t *b = buf;
+
+	a %= SECTOR;
+	if (u > 1 || a + n > SECTOR) {
+		fail("reads outside its sectors");
 	}
-	if (off || err[r][x]) {
+	if (off) {
 		return false;
 	}
-	memcpy(buf, &img[r][x][at_unit], n);
+	long k = reads++;
+	if (unreadable(u)) {
+		return false;
+	}
+	if (plan.fault == READ_ERROR && k == plan.at) {
+		hit = true;
+		return false;
+	}
+	for (uint32_t i = 0; i < n; i++) {
+		b[i] = nand ? w.sector[u].nand.content[shown[u]][a + i] : nor_byte(u, a + i);
+	}
+	if (w.c.newer != 0 && u == w.c.newer - 1 && a == 0 && n >= 32 && memcmp(b, "CFDC\2", 5) == 0) {
+		saw_newer = true;
+	}
 	return true;
 }
 
-static bool all_zero(const u8 *p, uint32_t n)
+typedef enum { DONE, IS_CUT, ERROR_OLD, ERROR_NEW, NOTHING } landing_t;
+
+static landing_t landing(int u, bool erase)	// of the next change of this sector
 {
-	while (n > 0 && p[n - 1] == 0) {
-		n--;
+	long k = changes++;
+
+	wrote++;
+	if (saw_newer && u == w.c.newer - 1) {
+		fail("changes a newer format");
 	}
-	return n == 0;
+	if (erase && plan.erase_cut >= 0 && erases == plan.erase_cut) {
+		erases++;
+		hit = true;
+		return IS_CUT;
+	}
+	if (plan.at < 0) {
+		k = erase ? -1 - erases : 1;
+	}
+	erases += erase;
+	if (k != plan.at || plan.fault == NO_FAULT || plan.fault == READ_ERROR) {
+		return DONE;
+	}
+	hit = true;
+	return plan.fault == CUT ? IS_CUT : plan.fault == LIE ? NOTHING : plan.land & 1 ? ERROR_NEW : ERROR_OLD;
+}
+
+static bool nand_put(int u, const uint8_t *data, landing_t how)
+{
+	nand_t *s = &w.sector[u].nand;
+
+	if (how == DONE) {
+		memmove(s->content[0], data, SECTOR);
+		s->contents = 1;
+		shown[u] = 0;
+	}
+	if (how == DONE || how == NOTHING) {
+		return true;
+	}
+	if (s->contents == CONTENTS) {		// drop the one in the middle, keep the first and the latest
+		memmove(s->content[1], s->content[2], (CONTENTS - 2u) * SECTOR);
+		s->contents--;
+		shown[u] -= shown[u] > 1;
+	}
+	memcpy(s->content[s->contents++], data, SECTOR);
+	if (how == ERROR_NEW) {
+		shown[u] = s->contents - 1u;
+	}
+	off = how == IS_CUT;
+	return false;
+}
+
+static unsigned nor_open(int u, landing_t how, bool erase)	// a group for the bytes this change leaves open
+{
+	nor_t *o = &w.sector[u].nor;
+
+	o->groups += o->groups < GROUPS;
+	o->erases = (uint8_t)((o->erases & ~(1u << o->groups)) | (erase ? 1u << o->groups : 0));
+	pick[u][o->groups] = how == IS_CUT ? 0 : (uint8_t)(plan.land % 3);
+	return o->groups;
 }
 
 static bool flash_write(uint32_t a, const void *buf, uint32_t n)
 {
-	int r = (int)(a >> 15), x = (int)(a >> 12 & 7u);
-	uint32_t f = a % STORAGE_SECTOR;
-	const u8 *b = buf;
-	content_t e = blank;
-	bool z = all_zero(b, n);
+	int u = (int)(a / SECTOR);
+	const uint8_t *b = buf;
 
-	if (r > 1 || x > 1) {
-		wrong("a write outside the record");
+	a %= SECTOR;
+	if (u > 1 || a + n > SECTOR) {
+		fail("writes outside its sectors");
+	}
+	if (off || (plan.bad == BAD_WRITE && plan.sector == u)) {
+		return false;
+	}
+	NOTE(" w%d:%u,%u", u, (unsigned)a, (unsigned)n);
+	if (nand) {
+		static uint8_t t[SECTOR];
+		bool same = true;
+		if (unreadable(u)) {
+			return false;
+		}
+		memcpy(t, w.sector[u].nand.content[shown[u]], SECTOR);
+		for (uint32_t i = 0; i < n; i++) {
+			same = same && (t[a + i] & b[i]) == t[a + i];
+			t[a + i] &= b[i];
+		}
+		return same || nand_put(u, t, landing(u, false));	// the same: the layer writes nothing
+	}
+	if (unreadable(u) && plan.bad == BAD_ALL) {
+		return false;
+	}
+	nor_t *o = &w.sector[u].nor;
+	landing_t how = landing(u, false);
+	unsigned g = how == DONE || how == NOTHING ? 0 : nor_open(u, how, false);
+	for (uint32_t i = a; how != NOTHING && i < a + n; i++, b++) {
+		o->low[i] &= *b;
+		o->high[i] &= g ? 0xFF : *b;
+		o->group[i] = o->high[i] == o->low[i] ? 0 : g ? (uint8_t)g : o->group[i];
+	}
+	off = how == IS_CUT;
+	return g == 0;
+}
+
+static bool flash_erase(uint32_t a)
+{
+	int u = (int)(a / SECTOR);
+	bool ok;
+
+	if (u > 1 || a % SECTOR != 0) {
+		fail("erases outside its sectors");
 	}
 	if (off) {
 		return false;
 	}
-	if (P.nand && err[r][x]) {
-		return false;		// the layer reads the sector first
-	}
-	if (now[r][x].body == NEWER) {
-		wrong("a newer format is changed");
-	}
-	if (n == 1 && z && ((f >= 64 && f < 128) || (f >= 320 && f < 384))) {
-		uint32_t h = f % 64u + 1u;
-		if (h > 14) {
-			leave(PRUNE);	// the full word is decisionRecordTest's
+	NOTE(" E%d", u);
+	if (nand) {
+		static uint8_t t[SECTOR];
+		memset(t, 0xFF, SECTOR);
+		if (!unreadable(u) && memcmp(t, w.sector[u].nand.content[shown[u]], SECTOR) == 0) {
+			return true;
 		}
-		e.steps = e.nsteps = (uint16_t)(1u << h);
-		return program(r, x, f < 128 ? STEP : NSTEP, &e);
+		landing_t how = landing(u, true);
+		ok = nand_put(u, t, how);
+		plan.sector = how == DONE && plan.sector == u ? -1 : plan.sector;
+		return ok;
 	}
-	if (f == 0 && n == 32 && z) {
-		return program(r, x, ZERO, &e);
+	nor_t *o = &w.sector[u].nor;
+	landing_t how = landing(u, true);
+	unsigned g = how == DONE || how == NOTHING ? 0 : nor_open(u, how, true);
+	if (how == DONE) {
+		memset(o->high, 0xFF, SECTOR);
+		memset(o->low, 0xFF, SECTOR);
+		memset(o->group, 0, SECTOR);
+		o->groups = o->erases = 0;
+		plan.sector = plan.sector == u ? -1 : plan.sector;
 	}
-	if (f == 256 && n == 8 && z) {
-		return program(r, x, ZERON, &e);
-	}
-	if (f == 128 && n == 4 && z) {
-		return program(r, x, SEAL, &e);
-	}
-	if (f == 256 && n == 8) {
-		return program(r, x, NOTE, &e);
-	}
-	if (f == 0 && n == 32) {
-		u8 want[32];
-		e.body = ENTRY;
-		e.ans = b[5];
-		e.num = b[8];
-		e.id = b[12];
-		entry_bytes(want, &e);
-		if (memcmp(b, want, 32) != 0) {
-			wrong("an entry that isn't one");
+	for (uint32_t i = 0; g != 0 && i < SECTOR; i++) {
+		if (o->low[i] != 0xFF) {
+			o->high[i] = 0xFF;
+			o->group[i] = (uint8_t)g;
 		}
-		return program(r, x, BODY, &e);
 	}
-	wrong("a write the record doesn't have");
-	return false;
+	off = how == IS_CUT;
+	return g == 0;
 }
 
-// --- The radio and the program ---
-
-enum { NEVER = 100, UNKNOWN, NEWERFMT };
-static decision_t rec[2];
-
-static int answer(int r)
+static bool flash_replace(uint32_t a, const void *data)
 {
-	switch (rec[r].state) {
-	case DECISION_NONE: return NEVER;
-	case DECISION_MADE: return rec[r].answer;
-	case DECISION_NEWER: return NEWERFMT;
-	default: return UNKNOWN;
-	}
-}
+	int u = (int)(a / SECTOR);
 
-static void cut_here(void)
-{
-	if (choose(2)) {
-		leave(CUT);
-	}
-}
-
-static bool prepare(int r)
-{
-	bool ok = decision_prepare(&rec[r]);
 	if (off) {
-		if (ok) {
-			wrong("a cut in decision_prepare is told as done");
-		}
-		leave(CUT);
+		return false;
 	}
+	NOTE(" R%d", u);
+	bool ok = nand_put(u, data, landing(u, false));
+	plan.sector = ok && plan.sector == u ? -1 : plan.sector;
 	return ok;
 }
 
-static void decide(int r, int ans, int id)
+static hal_flash_t flash = { .erase_size = SECTOR, .size = 2u * SECTOR, .read = flash_read, .write = flash_write,
+			     .erase = flash_erase };
+const board_t board = { .flash = &flash };
+
+// Drop the groups that no byte has any more, and number the others by place, so that equal contents compare equal
+static void tidy(void)
 {
-	u8 b[DECISION_ID_LEN] = { (u8)id };
-	bool ok = decision_write(&rec[r], (uint8_t)ans, b);
-	if (off) {
-		if (ok) {
-			wrong("a cut in decision_write is told as done");
+	for (int u = 0; !nand && u < 2; u++) {
+		nor_t *o = &w.sector[u].nor;
+		uint8_t to[GROUPS + 1u] = { 0 }, n = 0, e = 0;
+		for (uint32_t i = 0; i < SECTOR; i++) {
+			uint8_t g = o->group[i];
+			if (g != 0 && to[g] == 0) {
+				to[g] = ++n;
+				e |= (uint8_t)((o->erases >> g & 1u) << n);
+			}
+			o->group[i] = to[g];
 		}
-		leave(CUT);
-	}
-	if (!ok) {
-		wrong("the entry does not read back");
+		o->groups = n;
+		o->erases = e;
 	}
 }
 
-static void set_list(int ans, int id)
+static void show(uint32_t how)		// what this start sees: 0 all old, 1 all new, else a mix by number
 {
-	if (!prepare(1)) {
-		leave(CUT);
-	}
-	decide(1, ans, id);
-}
-
-static void look(void)			// the radio starts to use what the records say
-{
-	int a = answer(0), l = answer(1);
-
-	if (a == UNKNOWN) {
-		if (!s.w.doubt) {
-			wrong("cannot tell after nothing but power cuts");
+	mix_seed = how;
+	for (unsigned u = 0; u < 2; u++) {
+		for (unsigned g = 1; g <= GROUPS; g++) {
+			pick[u][g] = (uint8_t)(how < 2 ? how : mix(how * 41u + u * 7u + g) % 4u);
 		}
-	} else if (a != NEWERFMT) {
-		int b = a == NEVER ? 0 : a, id = b <= ANS_Q ? s.w.bank[b] : 0;
-		if (!id) {
-			wrong("a half-written codeplug is used");
+		if (nand) {
+			unsigned n = w.sector[u].nand.contents;
+			shown[u] = how == 0 ? 0 : how == 1 ? n - 1u : mix(how * 41u + u) % n;
 		}
-		if (a != NEVER && rec[0].id[0] != id) {
-			wrong("the bank does not hold what the record says");
-		}
-		if (id != s.w.cur && id != s.w.maybe) {
-			wrong("the answer went back or changed");
-		}
-		if (s.w.told && id != s.w.told) {
-			wrong("the program was told done, the radio uses another codeplug");
-		}
-		if (s.w.jbank && s.w.jbank == b && s.w.jid != id) {
-			wrong("an old edit goes into the new codeplug");
-		}
-		s.w.cur = (u8)id;
-		s.w.maybe = 0;
-	} else if (!P.newer) {
-		wrong("newer format from nowhere");
-	}
-	if (P.newer && a != NEWERFMT) {
-		wrong("a newer format is not seen");
-	}
-	if (l == UNKNOWN && !s.w.doubt) {
-		wrong("list: cannot tell after nothing but power cuts");
-	}
-	int names = l == NEVER || l == VALID ? s.w.list : 0;
-	if (l == NEVER && (a == ANS_P || a == ANS_Q) && s.w.oldwork) {
-		wrong("names from a list that old work may have mixed");
-	}
-	if ((l == VALID || l == NEVER) && !s.w.list) {
-		wrong("names from a half-written list");
-	}
-	if (l == VALID && rec[1].id[0] != s.w.list) {
-		wrong("list: not what the record says");
-	}
-	if (l != UNKNOWN) {
-		if (names != s.w.lcur && !(names && names == s.w.lmaybe) && !(!names && s.w.lnone)) {
-			wrong("list: the answer went back or changed");
-		}
-		if (s.w.ltold && names != s.w.ltold) {
-			wrong("list: told done, but not used");
-		}
-		s.w.lcur = (u8)names;
-		s.w.lmaybe = s.w.lnone = 0;
 	}
 }
 
-static void old_list_not_valid(void)
+static bool open_bytes(void)
 {
-	s.w.lnone = 1;
-	set_list(NOTVALID, 0);
-	s.w.lcur = s.w.lnone = 0;
+	return nand ? w.sector[0].nand.contents > 1 || w.sector[1].nand.contents > 1 :
+	       w.sector[0].nor.groups != 0 || w.sector[1].nor.groups != 0;
 }
 
-static void sync_list(int id)
+static void fresh(uint8_t fill)
 {
-	if (answer(1) == VALID && rec[1].id[0] == id) {
-		s.w.ltold = (u8)id;
-		return;
-	}
-	if (bad == LIST_LATE) {
-		s.w.list = 0;
-		cut_here();
-	}
-	s.w.lnone = 1;
-	if (bad != LIST_NO_MARK) {
-		if (!prepare(1)) {
-			return;
+	memset(&w, 0, sizeof(w));
+	for (unsigned u = 0; u < 2; u++) {
+		if (nand) {
+			memset(w.sector[u].nand.content[0], fill, SECTOR);
+			w.sector[u].nand.contents = 1;
+		} else {
+			memset(w.sector[u].nor.high, fill, SECTOR);
+			memset(w.sector[u].nor.low, fill, SECTOR);
 		}
-		decide(1, NOTVALID, 0);
-		s.w.lcur = s.w.lmaybe = s.w.lnone = 0;
 	}
-	if (bad == LIST_EARLY) {
-		s.w.lmaybe = (u8)id;
-		set_list(VALID, id);
-	}
-	s.w.list = 0;
-	cut_here();
-	s.w.list = (u8)id;
-	cut_here();
-	s.w.lmaybe = (u8)id;
-	if (bad != LIST_EARLY) {
-		set_list(VALID, id);
-	}
-	s.w.lcur = (u8)id;
-	s.w.lmaybe = s.w.lnone = 0;
-	s.w.ltold = (u8)id;
+	w.c.allowed = 1u << RESULT_NONE;
 }
 
-static void sync(int id, bool with_list)
+static void newer_format(int u)			// as newer firmware would leave it
 {
-	int a = answer(0), cid = a == ANS_P || a == ANS_Q ? rec[0].id[0] : 0;
-	bool old = a == NEVER && s.w.oldwork && answer(1) == NEVER;
+	uint8_t b[SECTOR];
 
-	if (cid == id && bad != NO_SKIP) {
-		s.w.told = (u8)id;
+	memset(b, 0xFF, sizeof(b));
+	memset(b, 0, 32);
+	memcpy(b, "CFDC\2", 5);
+	b[8] = 9;
+	uint32_t crc = storage_crc32(0, b, 28);
+	for (unsigned i = 0; i < 4; i++) {
+		b[28 + i] = (uint8_t)(crc >> (8u * i));
+	}
+	b[64] = 0;
+	w.c.newer = (uint8_t)(u + 1);
+	if (nand) {
+		memcpy(w.sector[u].nand.content[0], b, SECTOR);
+		w.sector[u].nand.contents = 1;
 	} else {
-		int b = bad == SAME_BANK ? ANS_P : bad == NO_SKIP && cid == id ? a : a == ANS_P ? ANS_Q : ANS_P;
-		if (old && bad != OLDWORK_KEPT && bad != OLDWORK_LATE) {
-			old_list_not_valid();
+		memset(&w.sector[u], 0, sizeof(w.sector[u]));
+		memcpy(w.sector[u].nor.high, b, SECTOR);
+		memcpy(w.sector[u].nor.low, b, SECTOR);
+	}
+}
+
+// --- One start, and one sync after it ---
+
+typedef enum { FAULT_FOUND = -1, NOT_DONE, SYNCED } round_t;
+
+static void bump(void)
+{
+	w.c.row += w.c.row < 200;
+}
+
+static round_t one_round(bool with_sync)
+{
+	decision_t d;
+	const uint8_t id[DECISION_ID_LEN] = { 3 };
+
+	off = hit = saw_newer = false;
+	reads = changes = erases = wrote = 0;
+	if (setjmp(stop) != 0) {
+		return FAULT_FOUND;
+	}
+	starting = true;
+	decision_start(&d, 0);
+	starting = false;
+	unsigned r = d.state == DECISION_NONE ? RESULT_NONE : d.state == DECISION_MADE ? d.answer :
+		     d.state == DECISION_NEWER ? RESULT_NEWER : RESULT_UNKNOWN;
+	bool error = hit || plan.sector >= 0;
+	NOTE(" =%u%s\n", r, off ? " off" : "");
+	if (off) {
+		bump();
+		return NOT_DONE;
+	}
+	if (hit && wrote != 0) {
+		bump();
+	}
+	if (r == RESULT_UNKNOWN && w.c.row >= LIMIT_SETTLE) {
+		w.c.allowed |= 1u << RESULT_UNKNOWN;
+	}
+	if (saw_newer != (r == RESULT_NEWER)) {
+		fail(saw_newer ? "a newer format that was read is not reported" : "a newer format from nowhere");
+	}
+	if (r == RESULT_NEWER) {
+		if (decision_prepare(&d)) {
+			fail("goes on over a newer format");
 		}
-		if (bad == FILL_FIRST) {
-			s.w.bank[b] = 0;
-			cut_here();
+		return NOT_DONE;
+	}
+	if (w.c.newer == 0) {
+		bool tells = r != RESULT_UNKNOWN || (!error && w.c.row < LIMIT_SETTLE);
+		if (!(w.c.allowed >> r & 1u) && !(r == RESULT_UNKNOWN && error)) {
+			NOTE(" result %u, allowed %x\n", r, w.c.allowed);
+			fail("a result that is not allowed");
 		}
-		if (!prepare(0)) {
-			if (a != NEWERFMT && !(err[0][0] && err[0][1])) {
-				wrong("no way to recover");
+		if (tells) {
+			w.c.allowed = (uint16_t)(1u << r);
+		}
+	}
+	if (!with_sync) {
+		return NOT_DONE;
+	}
+	long before = wrote;
+	bool ready = decision_prepare(&d);
+	error = error || hit || plan.sector >= 0;
+	if (!ready) {
+		bump();
+		if (!off && !error && d.state != DECISION_NEWER && w.c.row < LIMIT_LISTS) {
+			fail("a sync is refused without an error");
+		}
+		if (wrote != before && r == RESULT_UNKNOWN) {
+			w.c.allowed |= 1u << RESULT_UNKNOWN;
+		}
+		before = wrote;
+		if (!off && (decision_prepare(&d) || decision_write(&d, 1, id) || wrote != before)) {
+			fail("goes on after an error");
+		}
+		return NOT_DONE;
+	}
+	if (saw_newer) {
+		fail("goes on over a newer format");
+	}
+	w.c.newer = 0;				// it could not be read, and it is gone
+	if (r == RESULT_UNKNOWN) {
+		w.c.allowed = 1u << RESULT_UNKNOWN;
+	}
+	do {
+		w.c.last = (uint8_t)(w.c.last % TOP_ANSWER + 1u);
+	} while (w.c.allowed >> w.c.last & 1u);
+	if (decision_write(&d, w.c.last, id)) {
+		w.c.allowed = (uint16_t)(1u << w.c.last);
+		w.c.row = 0;
+		return SYNCED;
+	}
+	bump();
+	if (!hit && plan.sector < 0) {
+		fail("a write is refused without an error");
+	}
+	w.c.allowed |= (uint16_t)(1u << w.c.last);
+	before = wrote;
+	if (!off && (decision_prepare(&d) || wrote != before)) {
+		fail("goes on after an error");
+	}
+	return NOT_DONE;
+}
+
+static void no_fault(void)
+{
+	memset(&plan, 0, sizeof(plan));
+	plan.sector = -1;
+	plan.erase_cut = -1;
+}
+
+// --- Random lives ---
+
+static uint32_t rng;
+static unsigned long rounds, faults;
+
+static uint32_t rnd(uint32_t n)
+{
+	rng ^= rng << 13;
+	rng ^= rng >> 17;
+	rng ^= rng << 5;
+	return rng % n;
+}
+
+static void random_plan(bool prone, bool *with_sync)
+{
+	unsigned k = rnd(5);
+
+	no_fault();
+	*with_sync = rnd(8) != 0;
+	if (rnd(3) == 0) {
+		plan.sector = (int)rnd(2);
+		plan.bad = (bad_t)rnd(4);
+	}
+	if (rnd(12) != 0) {
+		plan.fault = k == 0 ? READ_ERROR : k == 1 ? CHANGE_ERROR : k == 4 ? LIE : k == 2 || prone ? CUT : NO_FAULT;
+	}
+	plan.at = (long)(plan.fault == READ_ERROR ? rnd(rnd(2) ? 40 : 250) : rnd(rnd(2) ? 9 : 60));
+	plan.land = (int)rnd(3);
+	if (plan.fault != READ_ERROR && rnd(3) == 0) {
+		plan.at = -1 - (long)rnd(rnd(2) ? 1 : 4);
+	}
+	if (rnd(10) == 0) {
+		plan.sector = 2;
+		plan.bad = rnd(4) ? BAD_START : BAD_READ;
+	}
+	plan.erase_cut = rnd(3) ? -1 : (long)rnd(3);
+	if (rnd(12) == 0) {			// a sector that refuses its zeros, then an erase that is cut
+		no_fault();
+		plan.sector = (int)rnd(2);
+		plan.bad = BAD_WRITE;
+		plan.erase_cut = 0;
+		*with_sync = true;
+	}
+}
+
+static bool one_life(void)
+{
+	static const uint8_t fill[] = { 0x42, 0 };
+	trace_len = 0;
+	fresh(rnd(5) == 0 ? fill[rnd(2)] : 0xFF);
+	bool prone = rnd(3) != 0;
+	for (unsigned stages = 2u + rnd(8); stages > 0; stages--) {
+		bool with_sync;
+		random_plan(prone, &with_sync);
+		__typeof__(plan) p = plan;
+		uint32_t how = rnd(3) ? rnd(2) : 2u + rnd(1000);
+		if (w.c.newer == 0 && w.c.row < 3 && rnd(60) == 0) {
+			newer_format((int)rnd(2));
+			NOTE("newer format in %d\n", w.c.newer - 1);
+		}
+		for (unsigned n = rnd(4) ? 1u : rnd(2) ? 1u + rnd(6) : 24u + rnd(12); n > 0; n--) {
+			plan = p;
+			show(how);
+			NOTE("sync %d, sector %d bad %d, fault %d at %ld, show %u:", with_sync, p.sector, p.bad, p.fault, p.at,
+			     (unsigned)how);
+			rounds++;
+			if (one_round(with_sync) == FAULT_FOUND) {
+				return false;
 			}
-			return;
+			faults += hit;
+			tidy();
 		}
-		if (a == NEWERFMT) {
-			wrong("a newer format is overwritten");
-		}
-		if (bad != JOURNAL_KEPT) {
-			cut_here();
-			s.w.jbank = s.w.jid = 0;
-		}
-		s.w.bank[b] = 0;
-		cut_here();
-		s.w.bank[b] = (u8)id;
-		if (bad == TOLD_EARLY) {
-			s.w.told = (u8)id;
-		}
-		s.w.maybe = (u8)id;		// from here on the answer may be "not known yet"
-		cut_here();
-		decide(0, b, id);
-		s.w.cur = (u8)id;
-		s.w.maybe = 0;
-		s.w.told = (u8)id;
-		if (old && bad == OLDWORK_LATE) {
-			cut_here();
-			old_list_not_valid();
-		}
-	}
-	cut_here();
-	if (with_list) {
-		sync_list(id);
-	}
-}
-
-static void one_start(void)
-{
-	off = false;
-	for (int i = 0; i < 4; i++) {
-		int r = i / 2, x = i % 2;
-		sector_t *q = &s.rec[r][x];
-		int k = choose(q->n);
-		now[r][x] = q->v[k];
-		if (P.nand && k + 1 < q->n) {
-			only(q, now[r][x]);
-		}
-		err[r][x] = false;
-		render(r, x);
-	}
-	if (P.errors) {
-		int k = choose(4);
-		if (k) {
-			err[P.list][0] = k & 1;
-			err[P.list][1] = k >> 1;
-			s.w.doubt = 1;
-			if (P.cuts && ++s.cuts > P.cuts) {
-				leave(PRUNE);
+		for (unsigned n = rnd(4) ? 0 : 3; n > 0; n--) {		// starts alone: always the same result
+			no_fault();
+			show(n > 1 ? n - 2u : 2u + rnd(1000));
+			NOTE("start:");
+			rounds++;
+			if (one_round(false) == FAULT_FOUND) {
+				return false;
 			}
+			tidy();
 		}
 	}
-	for (int r = 0; r < 2; r++) {
-		decision_start(&rec[r], (uint32_t)r << 15);
-		if (off) {
-			leave(CUT);
+	unsigned bad = rnd(3);
+	for (unsigned i = 0; i < 5; i++) {	// syncs that must work. On NAND one with a sector that must be erased first
+		no_fault();
+		if (i == 1 && bad != 0 && nand) {
+			plan.sector = (int)bad - 1;
+			plan.bad = BAD_READ;
 		}
-	}
-	look();
-	int a = answer(0);
-	switch (choose(P.list ? 5 : 4)) {
-	case 0:					// switched off
-		return;
-	case 1:					// an edit whose journal entry stays
-		if (a == ANS_P || a == ANS_Q) {
-			s.w.jbank = (u8)a;
-			s.w.jid = s.w.bank[a];
+		show(i & 1u ? 0 : 1u + rnd(9));
+		NOTE("last %u, sector %d:", i, plan.sector);
+		rounds++;
+		round_t r = one_round(i < 4);
+		if (r == FAULT_FOUND) {
+			return false;
 		}
-		return;
-	case 2:					// a new sync, both parts
-		s.w.told = s.w.ltold = 0;
-		sync(200, P.list);
-		break;
-	case 3: {				// the last sync sent again
-		int id = s.w.maybe ? s.w.maybe : s.w.cur;
-		if (id <= 1) {
-			return;
+		if (i < 4 && r != SYNCED && w.c.newer == 0 && w.c.row < LIMIT_LISTS) {
+			reason = "no way to recover";
+			return false;
 		}
-		s.w.told = s.w.ltold = 0;
-		sync(id, P.list);
-		break;
+		tidy();
 	}
-	default:				// the codeplug alone
-		s.w.told = s.w.ltold = 0;
-		sync(200, false);
-		break;
-	}
-	if (!P.errors) {
-		s.cuts = 0;
-	}
-	look();
+	return true;
 }
 
-// --- The search ---
+// --- Every place ---
 
-static u8 *arena;			// every state found, one after the other: length, key
-static size_t arena_len, arena_cap;
-static struct { size_t key; int cuts, from; } *found;
-static uint32_t nfound, cap_found, *table, ntable;
+#define ROOM		((size_t)1500u << 20)
+#define MAX_STATES	6000000
+#define TABLE		16000057	// prime, more than twice as many
+static uint8_t *room;
+static size_t room_used, *state_at;
+static long states;
+static uint64_t *table;
+static bool room_full;
+static uint8_t packed[2u * (CONTENTS * SECTOR * 4u + 64u)];
 
-static uint32_t hash(const u8 *p, uint32_t n)
+static uint8_t *pack_bytes(uint8_t *p, const uint8_t *b, uint8_t usual)	// runs of bytes that are not the usual one
 {
-	uint64_t h = 14695981039346656037ull;
-	while (n--) {
-		h = (h ^ *p++) * 1099511628211ull;
+	for (uint32_t i = 0; i < SECTOR; ) {
+		uint32_t e = i;
+		if (b[i] == usual) {
+			i++;
+			continue;
+		}
+		while (e < SECTOR && b[e] != usual && e - i < 250u) {
+			e++;
+		}
+		*p++ = (uint8_t)(e - i);
+		*p++ = (uint8_t)i;
+		*p++ = (uint8_t)(i >> 8);
+		memcpy(p, b + i, e - i);
+		p += e - i;
+		i = e;
 	}
-	return (uint32_t)(h ^ h >> 32);
-}
-
-static void *grow(void *p, size_t n)
-{
-	p = realloc(p, n);
-	if (p == NULL) {
-		abort();
-	}
+	*p++ = 0;
 	return p;
 }
 
-static void visit(const u8 *k, uint32_t n, int cuts, int from)
+static const uint8_t *unpack_bytes(const uint8_t *p, uint8_t *b, uint8_t usual)
 {
-	if (nfound * 2u >= ntable) {
-		ntable = ntable ? ntable * 2u : 1u << 16;
-		table = grow(table, ntable * sizeof(*table));
-		memset(table, 0xFF, ntable * sizeof(*table));
-		for (uint32_t i = 0; i < nfound; i++) {
-			uint32_t len, h;
-			memcpy(&len, arena + found[i].key, 4);
-			for (h = hash(arena + found[i].key + 4, len); table[h % ntable] != ~0u; h++) {}
-			table[h % ntable] = i;
+	memset(b, usual, SECTOR);
+	while (*p != 0) {
+		memcpy(b + (p[1] | (uint32_t)p[2] << 8), p + 3, *p);
+		p += 3u + *p;
+	}
+	return p + 1;
+}
+
+static void remember(void)			// a state that is new
+{
+	uint8_t *p = packed;
+	uint64_t h = 1469598103934665603ull;
+
+	tidy();
+	memcpy(p, &w.c, sizeof(w.c));
+	p += sizeof(w.c);
+	for (unsigned u = 0; u < 2; u++) {
+		const nor_t *o = &w.sector[u].nor;
+		const nand_t *s = &w.sector[u].nand;
+		*p++ = nand ? s->contents : o->groups;
+		*p++ = nand ? 0 : o->erases;
+		for (unsigned i = 0; nand && i < s->contents; i++) {
+			p = pack_bytes(p, s->content[i], 0xFF);
+		}
+		if (!nand) {
+			p = pack_bytes(p, o->high, 0xFF);
+			p = pack_bytes(p, o->low, 0xFF);
+			p = pack_bytes(p, o->group, 0);
 		}
 	}
-	uint32_t h;
-	for (h = hash(k, n); table[h % ntable] != ~0u; h++) {
-		uint32_t i = table[h % ntable], len;
-		memcpy(&len, arena + found[i].key, 4);
-		if (len == n && memcmp(arena + found[i].key + 4, k, n) == 0) {
-			if (found[i].cuts > cuts) {
-				found[i].cuts = -cuts - 1;	// again, with fewer cuts behind it
-				found[i].from = from;
-			}
+	size_t n = (size_t)(p - packed);
+	for (size_t i = 0; i < n; i++) {
+		h = (h ^ packed[i]) * 1099511628211ull;
+	}
+	h |= h == 0;
+	size_t t = (size_t)(h % TABLE);
+	while (table[t] != 0) {
+		if (table[t] == h) {
 			return;
 		}
+		t = (t + 1u) % TABLE;
 	}
-	table[h % ntable] = nfound;
-	if (arena_len + n + 4u > arena_cap) {
-		arena_cap = arena_cap * 2u + n + (1u << 20);
-		arena = grow(arena, arena_cap);
+	if (states == MAX_STATES || room_used + n > ROOM) {
+		room_full = true;
+		return;
 	}
-	if (nfound == cap_found) {
-		cap_found = cap_found * 2u + 4096u;
-		found = grow(found, cap_found * sizeof(*found));
-	}
-	memcpy(arena + arena_len, &n, 4);
-	memcpy(arena + arena_len + 4, k, n);
-	found[nfound].key = arena_len;
-	found[nfound].cuts = -cuts - 1;			// below 0: not tried yet
-	found[nfound].from = from;
-	arena_len += n + 4u;
-	nfound++;
+	table[t] = h;
+	state_at[states++] = room_used;
+	memcpy(room + room_used, packed, n);
+	room_used += n;
 }
 
-static u8 names[256];
-static int nnames;
-static void name(u8 *v)
+static void recall(long q)
 {
-	if (names[*v] == 255) {
-		names[*v] = (u8)nnames++;
-	}
-	*v = names[*v];
-}
+	const uint8_t *p = room + state_at[q];
 
-// States every start treats alike get one key: identities by first use, the entry numbers moved down together (never
-// below 2), and the steps of a sector moved down in twos. Unless apart, a content without an entry is a blank one, as
-// the record always wipes it before use
-static uint32_t make_key(state_t *q, u8 *k)
-{
-	u8 *k0 = k, *ids[] = { &q->w.bank[1], &q->w.bank[2], &q->w.list, &q->w.jid, &q->w.cur, &q->w.maybe, &q->w.lcur,
-			       &q->w.lmaybe, &q->w.told, &q->w.ltold };
-	static sector_t o;
-
-	memset(names, 255, sizeof(names));
-	names[0] = 0;
-	names[1] = 1;
-	nnames = 2;
-	for (unsigned i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
-		name(ids[i]);
-	}
-	for (int r = 0; r < 2; r++) {
-		int lo = 99;
-		for (int x = 0; x < 2; x++) {
-			for (int i = 0; i < q->rec[r][x].n; i++) {
-				int n = q->rec[r][x].v[i].num;
-				lo = n && n < lo ? n : lo;
+	memset(&w, 0, sizeof(w));
+	memcpy(&w.c, p, sizeof(w.c));
+	p += sizeof(w.c);
+	for (unsigned u = 0; u < 2; u++) {
+		nor_t *o = &w.sector[u].nor;
+		nand_t *s = &w.sector[u].nand;
+		uint8_t a = *p++, b = *p++;
+		if (nand) {
+			s->contents = a;
+			for (unsigned i = 0; i < a; i++) {
+				p = unpack_bytes(p, s->content[i], 0xFF);
 			}
-		}
-		for (int x = 0; x < 2; x++) {
-			sector_t *t = &q->rec[r][x];
-			bool sealed = true;
-			int sl = 99, nl = 99;
-			for (int i = 0; i < t->n; i++) {
-				const content_t *c = &t->v[i];
-				if (c->body == ENTRY) {
-					sealed = sealed && c->seal;
-					sl = high(c->steps) < sl ? high(c->steps) : sl;
-				}
-				if (c->note == ENTRY || c->body == ENTRY) {
-					nl = high(c->nsteps) < nl ? high(c->nsteps) : nl;
-				}
-			}
-			sl = sl < 3 ? 0 : (sl - 1) / 2 * 2;
-			nl = nl < 3 ? 0 : (nl - 1) / 2 * 2;
-			o.n = 0;
-			for (int i = 0; i < t->n; i++) {
-				content_t c = t->v[i];
-				if (c.body == ENTRY) {
-					int h = high(c.steps);
-					c.steps = (uint16_t)(h ? 1 << (sealed ? 2 - h % 2 : h - sl) : 0);
-				} else if (!apart && c.body != NEWER) {
-					content_t w = blank;
-					if (c.note == ENTRY) {
-						w.note = c.note;
-						w.nsteps = c.nsteps;
-					}
-					c = w;
-				}
-				if (c.num && lo > 2) {
-					c.num = (u8)(c.num - (lo - 2));
-				}
-				name(&c.id);
-				if (c.note == ENTRY || c.body == ENTRY) {
-					int h = high(c.nsteps);
-					c.nsteps = (uint16_t)(h ? 1 << (h - nl) : 0);
-				} else if (!apart) {
-					c.nsteps = 0;
-				}
-				if (!P.nand) {
-					insert(&o, c);
-				} else if (o.n == 0 || !same(&o.v[o.n - 1], &c)) {
-					push(&o, c);
-				}
-			}
-			copy(t, &o);
-			memcpy(k, &t->n, sizeof(t->n));
-			k += sizeof(t->n);
-			memcpy(k, t->v, (size_t)t->n * sizeof(content_t));
-			k += (size_t)t->n * sizeof(content_t);
+		} else {
+			o->groups = a;
+			o->erases = b;
+			p = unpack_bytes(p, o->high, 0xFF);
+			p = unpack_bytes(p, o->low, 0xFF);
+			p = unpack_bytes(p, o->group, 0);
 		}
 	}
-	memcpy(k, &q->w, sizeof(q->w));
-	return (uint32_t)(k + sizeof(q->w) - k0);
 }
 
-static void load_key(uint32_t i, state_t *q)
+static world_t from;
+
+static round_t again(uint32_t how, int bad, bool with_sync)	// from the state in hand. bad -1: every sector is good
 {
-	const u8 *k = arena + found[i].key + 4;
-	for (int j = 0; j < 4; j++) {
-		sector_t *t = &q->rec[j / 2][j % 2];
-		memcpy(&t->n, k, sizeof(t->n));
-		k += sizeof(t->n);
-		memcpy(t->v, k, (size_t)t->n * sizeof(content_t));
-		k += (size_t)t->n * sizeof(content_t);
+	w = from;
+	no_fault();
+	if (bad >= 0) {
+		plan.sector = bad % 2;
+		plan.bad = (bad_t)(bad / 2);
 	}
-	memcpy(&q->w, k, sizeof(q->w));
+	show(how);
+	trace_len = 0;
+	NOTE("show %u, bad %d, sync %d:", (unsigned)how, bad, with_sync);
+	rounds++;
+	return one_round(with_sync);
 }
 
-static void show(const state_t *q)
+// The state in hand with every fault at every place of the next start and sync
+static bool every_place(unsigned max_faults, unsigned max_clean, uint32_t how, int bad)
 {
-	static const char *const bodies[] = { "blank", "entry", "part", "junk", "zeros", "newer" };
-	for (int i = 0; i < 4; i++) {
-		const sector_t *t = &q->rec[i / 2][i % 2];
-		printf("  %s %d:", i / 2 ? "list" : "codeplug", i % 2);
-		for (int j = 0; j < t->n && j < 6; j++) {
-			const content_t *c = &t->v[j];
-			printf(" [%s n%u a%u #%u step %d%s note %s %d]", bodies[c->body], c->num, c->ans, c->id, high(c->steps),
-			       c->seal ? " sealed" : "", bodies[c->note], high(c->nsteps));
+	bool more = from.c.faults < max_faults;
+
+	if (bad < 0 && open_bytes()) {
+		if (again(how, bad, false) == FAULT_FOUND) {
+			return false;
 		}
-		printf(t->n > 6 ? " and %d more\n" : "\n", t->n - 6);
+		remember();
 	}
-	printf("  P=%u Q=%u list=%u in use=%u maybe=%u names=%u\n\n", q->w.bank[1], q->w.bank[2], q->w.list, q->w.cur,
-	       q->w.maybe, q->w.lcur);
+	round_t r = again(how, bad, true);
+	if (r == FAULT_FOUND) {
+		return false;
+	}
+	if (bad < 0 && r != SYNCED && w.c.newer == 0 && from.c.newer == 0) {
+		reason = "no way to recover";
+		return false;
+	}
+	const long places[] = { [CUT] = changes, [CHANGE_ERROR] = changes, [READ_ERROR] = reads };
+	w.c.faults = (uint8_t)(from.c.faults + (bad >= 0));
+	w.c.clean = bad < 0 ? (uint8_t)(from.c.clean + 1u) : 0;
+	if (w.c.clean <= max_clean) {
+		remember();
+	}
+	for (fault_t f = CUT; more && f <= READ_ERROR; f++) {
+		for (long at = 0; at < places[f]; at++) {
+			for (int n = 0; n < (f == READ_ERROR ? 1 : 2); n++) {	// a cut twice, an error both ways
+				world_t first = w;
+				w = from;
+				if (f == CUT && n == 1) {
+					w = first;		// what the first one left
+				}
+				no_fault();
+				plan.sector = bad < 0 ? -1 : bad % 2;
+				plan.bad = bad < 0 ? BAD_START : (bad_t)(bad / 2);
+				plan.fault = f;
+				plan.at = at;
+				plan.land = n;
+				show(how);
+				trace_len = f == CUT && n == 1 ? trace_len : 0;
+				NOTE("show %u, bad %d, fault %d at %ld:", (unsigned)how, bad, f, at);
+				rounds++;
+				if (one_round(true) == FAULT_FOUND) {
+					return false;
+				}
+				if (!hit) {
+					break;
+				}
+				faults++;
+				w.c.faults = (uint8_t)(from.c.faults + 1u);
+				w.c.clean = 0;
+				remember();
+			}
+		}
+	}
+	return true;
+}
+
+static bool every_state(unsigned max_faults, unsigned max_clean, uint8_t fill, uint32_t part, uint32_t parts)
+{
+	room = malloc(ROOM);
+	state_at = malloc(MAX_STATES * sizeof(*state_at));
+	table = calloc(TABLE, sizeof(*table));
+	if (room == NULL || state_at == NULL || table == NULL) {
+		reason = "no memory";
+		return false;
+	}
+	fresh(fill);
+	remember();
+	for (long q = 0; q < states; q++) {
+		recall(q);
+		from = w;
+		if (from.c.faults == 1 && mix((uint32_t)q) % parts != part) {
+			continue;
+		}
+		uint32_t shows = open_bytes() ? 5 : 1;
+		for (uint32_t how = 0; how < shows; how++) {
+			for (int bad = -1; bad < (from.c.faults < max_faults ? 6 : 0); bad++) {
+				w = from;
+				if (!every_place(max_faults, max_clean, how, bad)) {
+					return false;
+				}
+			}
+		}
+		for (int u = 0; from.c.faults <= 1 && max_faults > 1 && from.c.newer == 0 && u < 2; u++) {
+			w = from;			// newer firmware was here in between
+			newer_format(u);
+			w.c.faults = (uint8_t)(max_faults - 1u);
+			remember();
+		}
+	}
+	return true;
 }
 
 int main(int argc, char **argv)
 {
-	static state_t q;
-	static u8 key[4 * MAXC * sizeof(content_t) + 256];
-	const int nplans = (int)(sizeof(plans) / sizeof(plans[0]));
-	unsigned long starts = 0;
-	volatile int hit = -1;
-	volatile bool again = true;
+	bool lives = argc == 5 && strcmp(argv[1], "lives") == 0, ok = true;
 
-	if (argc != 5 || atoi(argv[1]) < 0 || atoi(argv[1]) >= nplans) {
-		fprintf(stderr, "usage: decisionModelTest <plan 0..%d> <broken rule> <cut limit> <apart>\n", nplans - 1);
+	if (!lives && !(argc == 8 && strcmp(argv[1], "faults") == 0)) {
+		fprintf(stderr, "decisionModelTest: see the top of decisionModelTest.c\n");
 		return 2;
 	}
-	P = plans[atoi(argv[1])];
-	bad = atoi(argv[2]);
-	P.cuts = atoi(argv[3]) < 0 ? P.cuts : atoi(argv[3]);
-	apart = atoi(argv[4]) != 0 || bad != KEPT;
-	for (int i = 0; i < 4; i++) {
-		only(&q.rec[i / 2][i % 2], P.foreign ? foreign : blank);
-	}
-	if (P.newer) {
-		only(&q.rec[0][0], (content_t){ 2, 0, NEWER, 5, 9, 0, 1, BLANK });
-	}
-	q.w.bank[0] = q.w.cur = q.w.list = q.w.lcur = 1;
-	q.w.oldwork = (u8)P.oldwork;
-	visit(key, make_key(&q, key), 0, -1);
-	while (again && hit < 0) {			// a state found again with fewer cuts is tried again
-		again = false;
-		for (volatile uint32_t i = 0; i < nfound && hit < 0; i++) {
-			if (found[i].cuts >= 0) {
-				continue;
-			}
-			again = true;
-			found[i].cuts = -found[i].cuts - 1;
-			static state_t from;
-			load_key(i, &from);
-			from.cuts = (u8)found[i].cuts;
-			npick = 0;
-			do {
-				copy_state(&s, &from);
-				at = 0;
-				starts++;
-				int how = setjmp(out);
-				if (how == 0) {
-					one_start();
-				}
-				if (how == FAULT) {
-					hit = (int)i;
-					break;
-				}
-				bool go = how != PRUNE && !(how == CUT && P.cuts && ++s.cuts > P.cuts);
-				if (go) {
-					visit(key, make_key(&s, key), s.cuts, (int)i);
-				}
-				npick = at;
-				while (npick > 0 && pick[npick - 1] + 1 >= lim[npick - 1]) {
-					npick--;
-				}
-				if (npick > 0) {
-					pick[npick - 1]++;
-				}
-			} while (npick > 0);
+	nand = strcmp(argv[2], "nand") == 0;
+	flash.replace = nand ? flash_replace : NULL;
+	if (lives) {
+		rng = 1u + (uint32_t)strtoul(argv[4], NULL, 0) * 7919u;
+		for (unsigned long n = strtoul(argv[3], NULL, 0); ok && n > 0; n--) {
+			ok = one_life();
+		}
+	} else {
+		ok = every_state((unsigned)atoi(argv[3]), (unsigned)atoi(argv[4]),
+				 argv[5][0] == 'b' ? 0xFF : argv[5][0] == 'f' ? 0x42 : 0, (uint32_t)atoi(argv[6]),
+				 (uint32_t)atoi(argv[7]));
+		if (ok && room_full) {
+			ok = false;
+			reason = "no room for every state";
 		}
 	}
-	printf("%s: %u states, %lu starts, %s\n", P.name, nfound, starts, hit < 0 ? "no fault" : fault);
-	if (hit >= 0 && getenv("TRACE") != NULL) {
-		for (int i = hit; i >= 0; i = found[i].from) {
-			load_key((uint32_t)i, &q);
-			show(&q);
-		}
+	if (!ok) {
+		printf("%s\nFAULT %s\n", trace_len > 2600 ? trace + trace_len - 2600 : trace, reason);
 	}
-	return hit < 0 ? 0 : 1;
+	printf("decisionModelTest: %s %s: %lu rounds, %lu faults, %ld states, %s\n", argv[1], argv[2], rounds, faults, states,
+	       ok ? "ok" : "failed");
+	return ok ? 0 : 1;
 }

@@ -1,768 +1,645 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 David Behnke
-// core/storage/decision_record.c byte by byte, on a simulated NOR flash and on drivers/flash/nand_sectors over a
-// simulated NAND (docs/spec/decision-record.md 6). A power cut or a flash error at every flash call of a start, a
-// prepare and a write, then a second fault in the start after it, then a sync that must succeed. More than a hundred
-// faults in a row at one place, foreign bytes, a newer format, sectors that can't be read, and seeded random walks.
+// core/storage/decision_record.c: one named test for each fault that a review of its first version found, and for each
+// limit (docs/spec/decision-record.md 7). Each test makes the fault, looks at the starts after it, and then does the
+// next valid thing: a sync that works and stays, or a clear refusal that changes nothing.
 //
-// NOR: the bits a cut write or erase was changing are weak: they read old, new or mixed, differently at each start, until
-// they are written or erased again. NAND: a cut page program leaves a page that is blank, half there or fails its
-// ECC, and stays that way.
+//   decisionRecordTest           every test
+//   decisionRecordTest <name>    one test
 //
-//   decisionRecordTest [weak | full | first] [walks] [seed]
-//
-// full: every draw of both faults on the NAND as well (make decision-record-full); without it, one draw for each fault.
-// first: stop at the first failure, for the runs with a broken rule (decisionRecordRuns.py).
-// weak: a cut NAND page reads differently at each start as well. The layer below
-// passes that on today: a sector of it can change between two starts. The record has to stand it
-// (docs/spec/nand-sectors.md), so those runs are not part of "make test".
+// The flash is two sectors. Each byte has two contents, before and after a cut, and each start shows one of them or a
+// mix. On copy-on-write flash (NAND) a whole sector shows one or the other.
+#include <setjmp.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include "board.h"
-#include "flash/nand_sectors/nand_sectors.h"
 #include "storage/decision_record.h"
 #include "storage/storage.h"
 
+#define SECTOR		STORAGE_SECTOR
+#define SIZE		(2u * SECTOR)
+#define SLOT		128u
+#define SLOTS		32u
+enum { UNKNOWN = 100, NEWER, NONE = 0 };	// results that are not an answer
+#define MIXES		24			// ways to show what a cut left: 0 before, 1 after, else a mix
+
+static uint8_t before[SIZE], after[SIZE], now[SIZE];
+static bool nand, off;
+static int unread;				// a sector that can't be read, 2: both, -1: none
+static int refuse;				// a sector whose writes fail
+static long changes, cut_at;			// writes and erases so far, and the one that is cut
+static long read_at, read_nth;			// the read of this address fails: the nth one, 0: all of them
+static long erase_only;			// a cut erase changes this byte alone, -1: every byte
+static decision_t d;
+static unsigned long starts;
+static const char *test;
+static jmp_buf out;
+
+static void check(bool ok, const char *what)
+{
+	if (!ok) {
+		printf("FAIL %s, %s: %s\n", test, nand ? "NAND" : "NOR", what);
+		longjmp(out, 1);
+	}
+}
+
 void storage_lock(void) {}
 void storage_unlock(void) {}
+static uint8_t buffer[SECTOR];
+uint8_t *storage_buffer_acquire(void) { return buffer; }
+void storage_buffer_release(void) {}
 uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len)
 {
-	return ~nand_sectors_crc(~crc, buf, len);
-}
-
-static uint32_t rng;
-static uint32_t rnd(uint32_t n)
-{
-	rng = rng * 1103515245u + 12345u;
-	return (rng >> 8) % n;
-}
-
-#define SECTORS	4u			// the record is the middle two; the others must never change
-#define BASE	STORAGE_SECTOR
-#define AT_NOTE	256u
-#define SIZE	(SECTORS * STORAGE_SECTOR)
-
-typedef enum { DRAW_OLD, DRAW_NEW, DRAW_MIX, DRAWS } draw_t;
-static bool on_nand, weak_pages, full, first;
-static bool off;			// no power
-static bool unreadable[SECTORS];
-
-// --- NOR ---
-
-static uint8_t nor[SIZE], nor_old[SIZE], nor_new[SIZE], nor_weak[SIZE];
-
-static void nor_draw(uint32_t i, draw_t how)
-{
-	uint8_t v = how == DRAW_OLD ? nor_old[i] : how == DRAW_NEW ? nor_new[i] : (uint8_t)rnd(256);
-	nor[i] = (uint8_t)((nor[i] & ~nor_weak[i]) | (v & nor_weak[i]));
-}
-
-static void nor_write(uint32_t a, const uint8_t *p, uint32_t n, bool cut)
-{
-	for (uint32_t i = a; i < a + n; i++, p++) {
-		uint8_t clear = (uint8_t)~*p, was = nor[i];
-		if (cut) {
-			uint8_t moving = clear & (was | nor_weak[i]);
-			nor_old[i] = was;
-			nor_new[i] = was & *p;
-			nor_weak[i] |= moving;
-		} else {
-			nor[i] &= *p;
-			nor_weak[i] &= *p;
+	const uint8_t *p = buf;
+	crc = ~crc;
+	while (len--) {
+		crc ^= *p++;
+		for (unsigned i = 0; i < 8; i++) {
+			crc = (crc >> 1) ^ (crc & 1u ? 0xEDB88320u : 0);
 		}
 	}
-}
-
-static void nor_erase(uint32_t a, bool cut)
-{
-	for (uint32_t i = a; i < a + STORAGE_SECTOR; i++) {
-		nor_old[i] = nor[i];
-		nor_new[i] = 0xFF;
-		nor_weak[i] = cut ? 0xFF : 0;
-		nor[i] = cut ? nor[i] : 0xFF;
-	}
-}
-
-// --- NAND ---
-
-#define BLOCKS	8u
-#define PPB	8u
-#define PAGES	(BLOCKS * PPB)
-#define RAW	(NAND_SECTORS_PAGE + 64u)
-static struct {
-	uint8_t data[PAGES][RAW], full[PAGES][RAW];	// full: what a cut program was to write
-	bool ecc[PAGES], weak[PAGES];
-	uint32_t cut_in;				// the operation that is torn, 0: none
-} nand;
-
-static void page_draw(uint32_t p, draw_t how)
-{
-	unsigned k = how == DRAW_OLD ? 0 : how == DRAW_NEW ? 1 : 2 + rnd(2);
-	memcpy(nand.data[p], nand.full[p], RAW);
-	if (k == 0) {
-		memset(nand.data[p], 0xFF, RAW);
-	} else if (k == 3) {				// the spare area made it, half of the data didn't
-		memset(nand.data[p] + NAND_SECTORS_PAGE / 2u, 0xFF, NAND_SECTORS_PAGE / 2u);
-	}
-	nand.ecc[p] = k == 2;
-}
-
-static bool torn(void)
-{
-	return nand.cut_in != 0 && --nand.cut_in == 0;
-}
-
-static bool page_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len)
-{
-	(void)ctx;
-	if (off || nand.ecc[page]) {
-		return false;
-	}
-	memcpy(buf, &nand.data[page][column], len);
-	return true;
-}
-
-static nand_result_t page_program(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n)
-{
-	uint8_t *b = nand.full[page];
-	(void)ctx;
-	if (off) {
-		return NAND_ERROR;
-	}
-	if (src == NAND_SECTORS_NO_PAGE) {
-		memset(b, 0xFF, RAW);
-	} else {
-		memmove(b, nand.data[src], RAW);
-	}
-	for (unsigned i = 0; i < n; i++) {
-		memcpy(b + chunks[i].column, chunks[i].data, chunks[i].len);
-	}
-	if (torn()) {
-		off = true;
-		nand.weak[page] = weak_pages;
-		page_draw(page, (draw_t)rnd(DRAWS));
-		return NAND_ERROR;
-	}
-	memcpy(nand.data[page], b, RAW);
-	return NAND_OK;
-}
-
-static nand_result_t block_erase(void *ctx, uint16_t block)
-{
-	(void)ctx;
-	if (off) {
-		return NAND_ERROR;
-	}
-	bool cut = torn();
-	for (uint32_t p = block * PPB; p < (block + 1u) * PPB; p++) {
-		if (!cut || rnd(2)) {
-			memset(nand.data[p], 0xFF, RAW);
-			nand.ecc[p] = nand.weak[p] = false;
-		}
-	}
-	off = cut;
-	return cut ? NAND_ERROR : NAND_OK;
-}
-
-static bool block_bad(void *ctx, uint16_t block, bool *is_bad)
-{
-	(void)ctx;
-	(void)block;
-	*is_bad = false;
-	return !off;
-}
-
-static void mark_bad(void *ctx, uint16_t block)
-{
-	(void)ctx;
-	(void)block;
-}
-
-static const nand_dev_t dev = { .pages_per_block = PPB, .blocks = BLOCKS, .spare_size = 64, .read = page_read,
-				.program = page_program, .erase = block_erase, .block_bad = block_bad, .mark_bad = mark_bad };
-static uint16_t ns_map[SECTORS];
-static uint8_t ns_live[BLOCKS], ns_flags[BLOCKS];
-static uint32_t ns_order[BLOCKS];
-static nand_sectors_t ns = { .dev = &dev, .sectors = SECTORS, .map = ns_map, .live = ns_live, .flags = ns_flags,
-			     .order = ns_order };
-
-// --- What the record sees: calls that can be cut or fail ---
-
-typedef enum { CUT, ERROR } fault_t;
-static uint32_t calls, fault_at;	// the call the fault hits, 0: none
-static fault_t fault;
-static uint32_t erase_cut;		// a sector whose erase was cut, 0: none
-
-static bool hit(void)
-{
-	calls++;
-	return fault_at != 0 && calls == fault_at;
+	return ~crc;
 }
 
 static bool flash_read(uint32_t a, void *buf, uint32_t n)
 {
-	if (hit()) {
-		off = fault == CUT;
+	check(a + n <= SIZE, "reads outside its sectors");
+	if (off || unread == 2 || unread == (int)(a / SECTOR)) {
 		return false;
 	}
-	if (off || unreadable[a / STORAGE_SECTOR]) {
+	if ((long)a == read_at && read_nth == 0) {
 		return false;
 	}
-	if (on_nand) {
-		return nand_sectors_read(&ns, a, buf, n);
+	if ((long)a == read_at && --read_nth == 0) {
+		read_at = -1;
+		return false;
 	}
-	memcpy(buf, &nor[a], n);
+	memcpy(buf, &now[a], n);
 	return true;
 }
 
-static bool flash_change(uint32_t a, const void *buf, uint32_t n)	// buf NULL: erase
+static bool cut(void)
 {
-	bool now = hit() && !off, cut = now && fault == CUT, ok;
-	uint32_t sector = a / STORAGE_SECTOR;
-
-	if (off || (on_nand && buf != NULL && unreadable[sector])) {
-		return false;
-	}
-	if (now && rnd(3) == 0) {				// before anything happened
-		off = cut;
-		return false;
-	}
-	if (on_nand) {
-		nand.cut_in = cut ? 1u + rnd(2) : 0;
-		ok = buf ? nand_sectors_write(&ns, a, buf, n) : nand_sectors_erase(&ns, a);
-		nand.cut_in = 0;
-		erase_cut = off && buf == NULL ? sector : 0;
-		unreadable[sector] = unreadable[sector] && !(ok && buf == NULL);
-		off = off || cut;
-		return ok && !now;
-	}
-	if (buf != NULL) {
-		nor_write(a, buf, n, now);
-	} else {
-		nor_erase(a, now);
-		unreadable[sector] = false;
-	}
-	off = cut;
-	for (uint32_t i = a; now && !cut && i < a + (buf ? n : STORAGE_SECTOR); i++) {
-		nor_draw(i, DRAW_MIX);
-	}
-	return !now;
+	off = changes++ == cut_at;
+	return off;
 }
 
-static bool flash_write(uint32_t a, const void *buf, uint32_t n) { return flash_change(a, buf, n); }
-static bool flash_erase(uint32_t a) { return flash_change(a, NULL, 0); }
-static hal_flash_t flash = { .erase_size = STORAGE_SECTOR, .size = SIZE, .read = flash_read, .write = flash_write,
+// The whole sector at once, on copy-on-write flash
+static bool renew(uint32_t sector, const uint8_t *data)
+{
+	uint8_t *is = &now[sector * SECTOR], *old = &before[sector * SECTOR], *new = &after[sector * SECTOR];
+	bool torn = cut();
+	memcpy(new, data, SECTOR);
+	memcpy(old, torn ? is : data, SECTOR);
+	memcpy(is, old, SECTOR);
+	return !torn;
+}
+
+static bool flash_write(uint32_t a, const void *buf, uint32_t n)
+{
+	const uint8_t *p = buf;
+	uint32_t sector = a / SECTOR;
+
+	check(a + n <= SIZE, "writes outside its sectors");
+	if (off || refuse == (int)sector) {
+		return false;
+	}
+	if (nand) {
+		static uint8_t b[SECTOR];
+		memcpy(b, &now[sector * SECTOR], SECTOR);
+		for (uint32_t i = 0; i < n; i++) {
+			b[a % SECTOR + i] &= p[i];
+		}
+		// Nothing to change: nothing is written, and what a cut left stays open
+		return memcmp(b, &now[sector * SECTOR], SECTOR) == 0 || renew(sector, b);
+	}
+	bool torn = cut();
+	for (uint32_t i = 0; i < n; i++) {
+		before[a + i] &= torn ? 0xFF : p[i];
+		after[a + i] &= p[i];
+		now[a + i] = before[a + i];
+	}
+	return !torn;
+}
+
+static bool flash_erase(uint32_t a)
+{
+	uint8_t *is = &now[a];
+
+	check(a % SECTOR == 0 && a < SIZE, "erases outside its sectors");
+	if (off) {
+		return false;
+	}
+	if (nand) {
+		static uint8_t b[SECTOR];
+		memset(b, 0xFF, SECTOR);
+		if (unread != (int)(a / SECTOR) && memcmp(b, is, SECTOR) == 0) {
+			return true;
+		}
+		bool ok = renew(a / SECTOR, b);
+		unread = ok && unread == (int)(a / SECTOR) ? -1 : unread;
+		return ok;
+	}
+	bool torn = cut();
+	for (uint32_t i = a; i < a + SECTOR; i++) {
+		if (torn && erase_only >= 0 && erase_only != (long)i) {
+			continue;
+		}
+		after[i] = torn ? after[i] : 0xFF;
+		before[i] = now[i] = 0xFF;
+	}
+	return !torn;
+}
+
+static bool flash_replace(uint32_t a, const void *data)
+{
+	check(nand && a % SECTOR == 0 && a < SIZE, "replaces outside its sectors");
+	return !off && renew(a / SECTOR, data);
+}
+
+static hal_flash_t flash = { .erase_size = SECTOR, .size = SIZE, .read = flash_read, .write = flash_write,
 			     .erase = flash_erase };
 const board_t board = { .flash = &flash };
 
-// --- The radio, and what it may answer ---
+// --- Steps of a test ---
 
-static decision_t rec;
-static struct {
-	uint8_t may[8];			// the identities the next start may answer, 0: none yet
-	unsigned n;
-	bool doubt;			// a sector was unreadable, or a step word may be full: "cannot tell" is allowed
-	uint8_t next;			// the identity of the next sync
-} radio;
-static unsigned long runs, faults;
-static const char *what = "";
-static char where[160];
-
-static bool fail(const char *why)
-{
-	faults++;
-	if (faults <= 5 && !weak_pages) {
-		printf("FAIL %s, %s: %s (%s)\n", on_nand ? "NAND" : "NOR", what, why, where);
-	}
-	if (first) {
-		exit(1);
-	}
-	return false;
-}
-
-static void arm(uint32_t at, fault_t how)
-{
-	calls = 0;
-	fault_at = at;
-	fault = how;
-}
-
-// Weak pages: how often a sector of the record reads differently at a second start with nothing written between, and how
-// often it then has no content or can't be read. This shows that the runs do meet the layer's gap
-static unsigned long flickers, lost;
-
-static void look(uint32_t crc[2], bool blank[2])
-{
-	static uint8_t b[STORAGE_SECTOR];
-	for (uint32_t u = 0; u < 2; u++) {
-		bool got = nand_sectors_read(&ns, BASE + u * STORAGE_SECTOR, b, sizeof(b));
-		crc[u] = got ? storage_crc32(0, b, sizeof(b)) : 0;
-		blank[u] = !got || (b[0] == 0xFF && b[AT_NOTE] == 0xFF);
-	}
-}
-
-static bool layer_on(draw_t how)
-{
-	for (uint32_t p = 0; p < PAGES; p++) {
-		if (nand.weak[p]) {
-			page_draw(p, how == DRAW_MIX ? (draw_t)rnd(DRAWS) : how);
-		}
-	}
-	return nand_sectors_mount(&ns);
-}
-
-static bool power_on(draw_t how)
+static void no_faults(void)
 {
 	off = false;
-	fault_at = 0;
-	for (uint32_t i = 0; !on_nand && i < SIZE; i++) {
-		if (nor_weak[i]) {
-			nor_draw(i, how);
-		}
-	}
-	if (on_nand) {
-		uint32_t was[2], is[2];
-		bool none[2], now[2];
-		if (weak_pages && layer_on(DRAW_MIX)) {
-			look(was, none);
-		}
-		if (!layer_on(how)) {
-			return fail("the layer does not mount");
-		}
-		if (weak_pages) {
-			look(is, now);
-			for (unsigned u = 0; u < 2; u++) {
-				flickers += is[u] != was[u];
-				lost += is[u] != was[u] && now[u] && !none[u];
-			}
-		}
-		if (erase_cut != 0) {			// the sector is the old one, still unreadable, or blank
-			uint8_t b[64];
-			nand_sectors_read(&ns, erase_cut * STORAGE_SECTOR, b, sizeof(b));
-			unreadable[erase_cut] = unreadable[erase_cut] && b[0] != 0xFF;
-			erase_cut = 0;
-		}
-	}
-	return true;
+	unread = refuse = -1;
+	cut_at = read_at = erase_only = -1;
+	read_nth = 0;
 }
 
-// The answer is one the radio may give. clean: no fault hit since the start began
-static bool check(bool clean)
+static void blank_flash(void)
 {
-	static const uint8_t none[DECISION_ID_LEN];
-	uint8_t id = rec.id[0];
-
-	switch (rec.state) {
-	case DECISION_NEWER:
-		return fail("newer format from nowhere");
-	case DECISION_UNKNOWN:
-		return !clean || radio.doubt || fail("cannot tell after nothing but power cuts");
-	case DECISION_NONE:
-		id = 0;
-		if (memcmp(rec.id, none, sizeof(none)) != 0) {
-			return fail("an identity without a decision");
-		}
-		break;
-	default:
-		if (rec.answer != (uint8_t)(id ^ 0x5A) || rec.id[DECISION_ID_LEN - 1u] != id) {
-			return fail("not an answer anyone wrote");
-		}
-		break;
-	}
-	for (unsigned i = 0; i < radio.n; i++) {
-		if (radio.may[i] == id) {
-			radio.may[0] = id;
-			radio.n = 1;
-			return true;
-		}
-	}
-	return fail("the answer went back or changed");
+	no_faults();
+	flash.replace = nand ? flash_replace : NULL;
+	memset(before, 0xFF, SIZE);
+	memset(after, 0xFF, SIZE);
+	memset(now, 0xFF, SIZE);
 }
 
-// One start with a fault at one of its calls (0: none). *fired: the fault came
-static bool start(draw_t how, uint32_t at, fault_t kind, bool *fired)
+static int result(void)
 {
-	if (!power_on(how)) {
-		return false;
-	}
-	arm(at, kind);
-	decision_start(&rec, BASE);
-	bool f = at != 0 && calls >= at;
-	fault_at = 0;
-	if (fired != NULL) {
-		*fired = f;
-	}
-	return off || check(!f);
+	return d.state == DECISION_NONE ? NONE : d.state == DECISION_MADE ? d.answer : d.state == DECISION_NEWER ? NEWER : UNKNOWN;
 }
 
-// One sync with a fault at one of its calls (0: none). A fault comes in decision_prepare or decision_write
-static bool sync(uint32_t at, fault_t kind, bool *fired)
+// One start, with a sector that can't be read (-1: none)
+static int start(int mix, int bad)
+{
+	no_faults();
+	unread = bad;
+	for (uint32_t i = 0; i < SIZE; i++) {
+		uint32_t n = nand ? i / SECTOR : i;
+		// One byte takes the one content or the other, or each bit on its own
+		uint8_t draw = (uint8_t)((n * 2654435761u) >> (mix % 24)), byte = draw & 1u ? 0xFF : 0;
+		uint8_t m = mix < 2 ? (mix ? 0 : 0xFF) : nand || mix % 3 ? byte : draw;
+		now[i] = (uint8_t)((before[i] & m) | (after[i] & ~m));
+	}
+	starts++;
+	decision_start(&d, 0);
+	unread = -1;
+	return result();
+}
+
+static bool sync_cut(uint8_t answer, long at)	// at: which write or erase is cut, -1: none
 {
 	uint8_t id[DECISION_ID_LEN];
-	bool both = unreadable[1] && unreadable[2];
-
-	// A recovery says "cannot be trusted" until it is done, also when an error that is gone now made it necessary
-	radio.doubt = radio.doubt || rec.state == DECISION_UNKNOWN;
-	radio.next = (uint8_t)(radio.next % 250u + 1u);
-	memset(id, radio.next, sizeof(id));
-	arm(at, kind);
-	bool ok = decision_prepare(&rec);
-	if (ok) {
-		if (radio.n == sizeof(radio.may)) {
-			memmove(radio.may, radio.may + 1, --radio.n);
-		}
-		radio.may[radio.n++] = radio.next;
-		ok = decision_write(&rec, (uint8_t)(radio.next ^ 0x5A), id);
-	}
-	bool f = at != 0 && calls >= at;
-	fault_at = 0;
-	if (fired != NULL) {
-		*fired = f;
-	}
-	if (ok) {				// whatever happened, done is done
-		radio.may[0] = radio.next;
-		radio.n = 1;
-		radio.doubt = false;
-	}
-	if (ok && !off && (rec.state != DECISION_MADE || rec.id[0] != radio.next)) {
-		return fail("done, but not the answer");
-	}
-	if (!ok && !f && !both) {
-		return fail("no way to recover");
-	}
-	if (!ok && !off && rec.failed && (decision_prepare(&rec) || decision_write(&rec, 1, id))) {
-		return fail("goes on after a flash error");
-	}
-	return true;
+	memset(id, answer, sizeof(id));
+	changes = 0;
+	cut_at = at;
+	return decision_prepare(&d) && decision_write(&d, answer, id);
 }
 
-// Whatever happened before: the next sync succeeds and stays
-static bool ends_well(void)
+static void sync_works(uint8_t answer)
 {
-	if (!start(DRAW_MIX, 0, CUT, NULL) || !sync(0, CUT, NULL)) {
-		return false;
+	check(sync_cut(answer, -1), "a sync without a fault does not work");
+}
+
+// Whatever a cut left shows, every start now says this. Nobody but the start writes
+static void stays(int want)
+{
+	for (int mix = 0; mix < MIXES; mix++) {
+		check(start(mix, -1) == want, "the result changes at a later start");
 	}
-	for (unsigned i = 0; i < DRAWS; i++) {
-		if (!start((draw_t)i, 0, CUT, NULL)) {
-			return false;
+}
+
+// The next valid action: a sync, which works and stays
+static void recovers(void)
+{
+	sync_works(50);
+	stays(50);
+}
+
+static void refuses(void)			// and changes nothing
+{
+	static uint8_t was[3][SIZE];
+	const uint8_t id[DECISION_ID_LEN] = { 0 };
+	changes = 0;
+	memcpy(was[0], before, SIZE);
+	memcpy(was[1], after, SIZE);
+	memcpy(was[2], now, SIZE);
+	check(!decision_prepare(&d) && !decision_write(&d, 1, id), "goes on where it must refuse");
+	check(changes == 0 && !memcmp(was[0], before, SIZE) && !memcmp(was[1], after, SIZE) && !memcmp(was[2], now, SIZE),
+	      "changes the flash where it must refuse");
+}
+
+static void put(uint32_t a, const void *p, uint32_t n)	// certain content
+{
+	memcpy(&before[a], p, n);
+	memcpy(&after[a], p, n);
+}
+
+static void put_entry(unsigned sector, unsigned slot, uint8_t format, uint8_t kind, uint8_t zero, uint32_t number)
+{
+	uint8_t b[SLOT];
+	memset(b, 0xFF, sizeof(b));
+	memset(b, 0, 32);
+	memcpy(b, "CFDC", 4);
+	b[4] = format;
+	b[5] = 7;
+	b[6] = kind;
+	b[7] = zero;
+	for (unsigned i = 0; i < 4; i++) {
+		b[8 + i] = (uint8_t)(number >> (8u * i));
+	}
+	uint32_t crc = storage_crc32(0, b, 28);
+	for (unsigned i = 0; i < 4; i++) {
+		b[28 + i] = (uint8_t)(crc >> (8u * i));
+	}
+	memset(&b[32], 0, 4);
+	b[64] = 0;
+	put(sector * SECTOR + slot * SLOT, b, SLOT);
+}
+
+// --- The tests ---
+
+// Blockers 1, 5 and 6 of the review (threshold, threshold_minimal, nstep64_wipe, nstep64_line266, nand_rollback_63):
+// recoveries and syncs that are cut again and again at one place, any place, use up whatever counts them. The next sync
+// must work, its answer must stay, and an older one must never return
+static void repeated_cuts(void)
+{
+	for (long at = 0; at < (nand ? 14 : 104); at++) {
+		for (int mix = 0; mix < 5; mix++) {
+			blank_flash();
+			start(0, -1);
+			sync_works(1);
+			sync_works(2);
+			check(start(0, 0) == UNKNOWN, "a sector that can't be read is passed over");
+			unread = nand ? 0 : -1;
+			int r = UNKNOWN;
+			for (int i = 0; r == UNKNOWN && i < 58; i++) {
+				bool ok = sync_cut(3, at);
+				r = start(mix, -1);
+				check(r == UNKNOWN || r == 3 || (r == 2 && !ok), "an answer that is not allowed");
+			}
+			stays(r);
+			recovers();
 		}
 	}
-	for (uint32_t i = 0; i < 64u; i++) {		// the sectors next to the record
-		uint8_t b[2];
-		if (on_nand) {
-			nand_sectors_read(&ns, i * 64u, &b[0], 1);
-			nand_sectors_read(&ns, 3u * STORAGE_SECTOR + i * 64u, &b[1], 1);
+}
+
+// Blocker 2 (cancellation, raise_note_flap): one cut at every place of a sync and of a recovery. The next start may say
+// the old result or the new one. After that nothing may change it but a sync
+static void one_cut(void)
+{
+	for (int recovery = 0; recovery < 2; recovery++) {
+		bool done = false;
+		for (long at = 0; !done; at++) {
+			for (int mix = 0; mix < MIXES; mix++) {
+				blank_flash();
+				start(0, -1);
+				sync_works(1);
+				start(0, recovery ? 0 : -1);
+				done = sync_cut(2, at);
+				int r = start(mix, -1);
+				check(r == 2 || (!done && r == (recovery ? UNKNOWN : 1)) || (recovery && !done && r == 1),
+				      "an answer that is not allowed");
+				stays(r);
+				recovers();
+			}
+		}
+		check(changes >= 5, "the sync ended too early for this test");
+	}
+}
+
+// Blocker 3 (newer_read_error, newer_overwrite): a read error at any one place, once or for good, never hides a newer
+// format that could be read, and nothing changes. The next valid action is newer firmware: a sync is refused
+static void newer_format(void)
+{
+	for (uint32_t a = 0; a < SIZE; a += 32) {
+		for (int nth = 0; nth < 3; nth++) {
+			for (unsigned slot = 0; slot < 3; slot++) {
+				uint32_t body = SECTOR + slot * SLOT;
+				if (a == body) {
+					continue;		// then nobody can know
+				}
+				blank_flash();
+				put_entry(0, 0, 1, 0, 0, 1);
+				memset(&before[32], 0xFF, 4);	// not settled yet, so a start would write
+				memset(&after[32], 0xFF, 4);
+				put_entry(1, slot, 2, 0, 0, 2);
+				memcpy(now, before, SIZE);
+				changes = 0;
+				read_at = a;
+				read_nth = nth;
+				decision_start(&d, 0);
+				check(result() == NEWER && changes == 0, "a newer format is hidden by a read error");
+				refuses();
+				stays(NEWER);
+			}
+		}
+	}
+}
+
+// Blocker 4 (blind_wipe, blind_wipe_nstep7), and known limit 3. NOR: a sector that can't be read is never erased. The
+// sync is refused, and works once the sector can be read again. Zeros that the chip refuses stop the erase too
+static void unreadable_sector(void)
+{
+	for (int bad = 0; bad < 2; bad++) {
+		blank_flash();
+		start(0, -1);
+		sync_works(1);
+		sync_works(2);
+		for (int i = 0; i < 3; i++) {
+			check(start(0, bad) == UNKNOWN, "a sector that can't be read is passed over");
+			unread = bad;
+			if (!nand) {
+				refuses();
+			}
+		}
+		if (nand) {			// there an erase is old or new, so the sector is erased and used
+			sync_works(3);
+			stays(3);
 		} else {
-			b[0] = nor[i * 64u];
-			b[1] = nor[3u * STORAGE_SECTOR + i * 64u];
+			stays(2);
 		}
-		if (b[0] != 0xA5 || b[1] != 0xA5) {
-			return fail("a sector next to the record changed");
-		}
+		start(0, -1);
+		refuse = 1 - d.live;
+		changes = 0;
+		check(!decision_prepare(&d) && (nand || changes == 0) && d.failed, "erases a sector that refused its zeros");
+		stays(nand ? 3 : 2);
+		recovers();
 	}
-	return true;
 }
 
-// --- Where a run begins ---
-
-typedef enum { EMPTY, FOREIGN, DECIDED, DECIDED2, LOST0, LOST1, LOST_FIRST, LOST_BOTH, SCENES } scene_t;
-static const char *const scene_name[] = { "blank", "foreign bytes", "one decision", "two decisions",
-					  "answer's sector unreadable", "other sector unreadable",
-					  "unreadable, never decided", "both sectors unreadable" };
-
-static bool raw_write(uint32_t a, const void *p, uint32_t n)
+// Blocker 7, and prepare_both_err_not_failed: a read error at each single place of a sync or a recovery, with the power
+// on. After an error everything is refused until the next start
+static void read_errors(void)
 {
-	fault_at = 0;
-	return flash_change(a, p, n);
-}
-
-static void make_scene(scene_t k)
-{
-	static uint8_t b[STORAGE_SECTOR];
-
-	off = false;
-	fault_at = erase_cut = 0;
-	memset(unreadable, 0, sizeof(unreadable));
-	memset(&radio, 0, sizeof(radio));
-	radio.n = 1;
-	if (on_nand) {
-		memset(&nand, 0, sizeof(nand));
-		memset(nand.data, 0xFF, sizeof(nand.data));
-		nand_sectors_mount(&ns);
-	} else {
-		memset(nor, 0xFF, sizeof(nor));
-		memset(nor_weak, 0, sizeof(nor_weak));
-	}
-	memset(b, 0xA5, sizeof(b));
-	raw_write(0, b, sizeof(b));
-	raw_write(3u * STORAGE_SECTOR, b, sizeof(b));
-	if (k == FOREIGN) {
-		for (uint32_t i = 0; i < sizeof(b); i++) {
-			b[i] = (uint8_t)rnd(256);
+	blank_flash();
+	start(0, -1);
+	sync_works(1);
+	unread = 2;
+	check(!decision_prepare(&d) && d.failed, "an error on both sectors does not stop the sync");
+	unread = -1;
+	refuses();
+	stays(1);
+	recovers();
+	for (int recovery = 0; recovery < 2; recovery++) {
+		for (uint32_t a = 0; a < SIZE; a += 32) {
+			for (int nth = 1; nth < 5; nth++) {
+				blank_flash();
+				start(0, -1);
+				sync_works(1);
+				start(0, recovery ? 0 : -1);
+				read_at = a;
+				read_nth = nth;
+				bool ok = sync_cut(2, -1), hit = read_at < 0;
+				check(ok || hit, "a sync without a fault does not work");
+				if (!ok) {
+					refuses();
+				}
+				int r = start(0, -1);
+				check(r == 2 || (!ok && (r == 1 || (recovery && r == UNKNOWN))), "an answer that is not allowed");
+				stays(r);
+				recovers();
+			}
 		}
-		raw_write(BASE, b, sizeof(b));
-		memset(b, 0, sizeof(b));
-		raw_write(BASE + STORAGE_SECTOR, b, sizeof(b));
 	}
-	start(DRAW_OLD, 0, CUT, NULL);
-	for (unsigned i = 0; i < (k == DECIDED || k == LOST_BOTH ? 1u : k == DECIDED2 || k == LOST0 || k == LOST1 ? 2u : 0u); i++) {
-		sync(0, CUT, NULL);
-	}
-	if (k >= LOST0) {
-		radio.doubt = true;
-		unreadable[1] = k == LOST_BOTH || (k == LOST0 ? rec.live == 0 : k == LOST1 ? rec.live == 1 : true);
-		unreadable[2] = k == LOST_BOTH || (k != LOST_FIRST && !unreadable[1]);
-	}
-	start(DRAW_OLD, 0, CUT, NULL);
 }
 
-static void scene(scene_t k)			// made once, then copied
+// Known limit 2, and the list that is full on one side only. Each sector starts with `used` cut "cannot tell" entries
+static void fill(unsigned sector, unsigned used, uint8_t kind)
 {
-	static struct {
-		bool made;
-		uint8_t nor[SIZE], live[BLOCKS], flags[BLOCKS];
-		__typeof__(nand) nand;
-		uint16_t map[SECTORS];
-		uint32_t order[BLOCKS];
-		nand_sectors_t ns;
-		bool unreadable[SECTORS];
-		__typeof__(radio) radio;
-		decision_t rec;
-	} kept[2][SCENES], *c;
+	for (unsigned i = 0; i < used; i++) {
+		put_entry(sector, i, 1, kind, 0, 1);
+	}
+}
 
-	c = &kept[on_nand][k];
-	runs++;
-	what = scene_name[k];
-	if (!c->made) {
-		make_scene(k);
-		c->made = true;
-		memcpy(c->nor, nor, sizeof(nor));
-		c->nand = nand;
-		memcpy(c->live, ns_live, sizeof(ns_live));
-		memcpy(c->flags, ns_flags, sizeof(ns_flags));
-		memcpy(c->map, ns_map, sizeof(ns_map));
-		memcpy(c->order, ns_order, sizeof(ns_order));
-		c->ns = ns;
-		memcpy(c->unreadable, unreadable, sizeof(unreadable));
-		c->radio = radio;
-		c->rec = rec;
+// NOR, one list full: recoveries cut at the same place until all 32 places of one sector say "cannot tell". The next
+// start still says "cannot tell", and the next sync goes on without a new entry, because the one there is certain
+static void full_list(void)
+{
+	if (nand) {
 		return;
 	}
-	off = false;
-	fault_at = erase_cut = 0;
-	if (on_nand) {
-		nand = c->nand;
-		memcpy(ns_live, c->live, sizeof(ns_live));
-		memcpy(ns_flags, c->flags, sizeof(ns_flags));
-		memcpy(ns_map, c->map, sizeof(ns_map));
-		memcpy(ns_order, c->order, sizeof(ns_order));
-		ns = c->ns;
-	} else {
-		memcpy(nor, c->nor, sizeof(nor));
-		memset(nor_weak, 0, sizeof(nor_weak));
-	}
-	memcpy(unreadable, c->unreadable, sizeof(unreadable));
-	radio = c->radio;
-	rec = c->rec;
-}
-
-// --- The runs ---
-
-static void every_fault(void)			// two faults, everywhere
-{
-	for (scene_t k = 0; k < SCENES; k++) {
-		if (k == LOST_BOTH) {
-			continue;
-		}
-		const bool all = full || weak_pages || !on_nand;
-		for (unsigned m = 0; m < 4u * (all ? DRAWS * DRAWS : 1u); m++) {
-			fault_t f1 = (fault_t)(m & 1u), f2 = (fault_t)(m >> 1 & 1u);
-			draw_t d1 = (draw_t)(m / 4u % DRAWS), d2 = (draw_t)(m / 4u / DRAWS);
-			bool one = true;
-			for (uint32_t at = 1; one; at++) {
-				bool two = true;
-				for (uint32_t then = 1; two; then++) {
-					scene(k);
-					if (!all) {
-						d1 = (draw_t)rnd(DRAWS);
-						d2 = (draw_t)rnd(DRAWS);
-					}
-					snprintf(where, sizeof(where), "call %u %s, then call %u %s, draws %u %u", (unsigned)at,
-						 f1 == CUT ? "cut" : "fails", (unsigned)then, f2 == CUT ? "cut" : "fails", d1, d2);
-					if (!sync(at, f1, &one) || !start(d1, then, f2, &two) || !start(d2, 0, CUT, NULL) ||
-					    !ends_well()) {
-						break;
-					}
-				}
+	for (long at = 3; at < 37; at++) {		// after the new entry, while the other sector is wiped
+		for (int mix = 0; mix < 5; mix++) {
+			blank_flash();
+			start(0, -1);
+			sync_works(1);			// in sector 1
+			int r = start(0, 0);
+			for (unsigned i = 0; i < SLOTS - 1u; i++) {
+				check(r == UNKNOWN && !sync_cut(2, at), "a cut recovery is not \"cannot tell\"");
+				r = start(mix, -1);
 			}
+			check(now[2u * SECTOR - SLOT] == 'C', "the list is not full, so this tests nothing");
+			stays(UNKNOWN);			// the next start
+			check(!sync_cut(2, 5) && start(mix, -1) == UNKNOWN, "a cut with a full list is not \"cannot tell\"");
+			stays(UNKNOWN);
+			recovers();			// the next sync
 		}
 	}
+	// Full, but the last entry is an answer and not "cannot tell": there is no place to say it, so nothing is touched
+	blank_flash();
+	fill(0, SLOTS, 0);
+	put_entry(1, 0, 1, 0, 0, UINT32_MAX);
+	check(start(0, -1) == UNKNOWN, "a list with the last number answers");
+	for (unsigned i = 1; i < SLOTS; i++) {
+		put_entry(1, i, 1, 0, 0, UINT32_MAX);
+	}
+	start(0, -1);
+	refuses();
+	stays(UNKNOWN);
 }
 
-static void one_place(void)			// the same fault again and again: the step and note words fill up
+// Known limit 2: both lists full. The sync is refused, now and after every later start, and nothing changes. It takes
+// more than 60 recoveries in a row, all of them cut
+static void both_lists_full(void)
 {
-	for (scene_t k = 0; k < SCENES; k++) {
-		if (k == LOST_BOTH) {
-			continue;
-		}
-		for (uint32_t at = 1; at < 40u; at++) {
-			for (unsigned d = on_nand && !full ? DRAW_MIX : DRAW_OLD; d < DRAWS; d++) {
-				bool ok = true, fired;
-				scene(k);
-				snprintf(where, sizeof(where), "120 syncs cut at call %u, draw %u", (unsigned)at, d);
-				for (unsigned i = 0; ok && i < 120u; i++) {
-					ok = sync(at, CUT, &fired) && start((draw_t)d, 0, CUT, NULL);
-				}
-				// Then the sector that answers goes bad: the note has to find room once more
-				if (ok && ends_well()) {
-					unreadable[1u + rec.live] = radio.doubt = true;
-					ends_well();
-				}
-			}
-		}
+	if (nand) {
+		return;
 	}
-	for (uint32_t at = 2; at < 100u; at++) {
-		for (uint32_t then = 1; then < 24u; then += on_nand && !full ? 5u : 1u) {
-			bool ok = true;
-			scene(at & 1u ? DECIDED : DECIDED2);
-			snprintf(where, sizeof(where), "a sync cut at call %u, then 100 starts cut at call %u", (unsigned)at / 2u,
-				 (unsigned)then);
-			ok = sync(at / 2u, CUT, NULL);
-			radio.doubt = true;		// after some 30 the step word is full
-			for (unsigned i = 0; ok && i < 100u; i++) {
-				ok = start((draw_t)rnd(DRAWS), then, CUT, NULL);
-			}
-			// Such an entry can stay "cannot tell". A sync ends that for good: no doubt after it
-			ok = ok && ends_well();
-		}
+	blank_flash();
+	start(0, -1);
+	sync_works(1);
+	start(0, 0);
+	unsigned n = 0;
+	for (bool wrote = true; wrote; n++) {
+		// First once both sectors say "cannot tell", then each time after one more entry
+		sync_cut(2, n == 0 ? 39 : 3);
+		wrote = changes > 0;
+		check(start(0, -1) == UNKNOWN, "a cut recovery is not \"cannot tell\"");
+		check(n < 200, "goes on with both lists full");
+	}
+	check(n > 60, "fewer than 60 cut recoveries fill both lists");
+	for (int i = 0; i < 3; i++) {
+		refuses();
+		stays(UNKNOWN);
 	}
 }
 
-static void both_unreadable(void)
+// Remark (wrap): the last number is never followed by 0. A recovery starts the numbers again
+static void last_number(void)
 {
-	scene(LOST_BOTH);
-	snprintf(where, sizeof(where), "both sectors");
-	if (rec.state != DECISION_UNKNOWN || decision_prepare(&rec)) {
-		fail("goes on without either sector");
+	blank_flash();
+	put_entry(1, 0, 1, 0, 0, UINT32_MAX);
+	check(start(0, -1) == UNKNOWN, "the last number answers");
+	recovers();
+	check(d.number == 1, "the numbers do not start again");
+	blank_flash();
+	put_entry(1, 0, 1, 0, 0, UINT32_MAX - 1u);
+	check(start(0, -1) == 7, "the number before the last does not answer");
+	sync_works(8);
+	stays(UNKNOWN);
+	recovers();
+}
+
+// Never written, so never a guess. A sync ends each
+static void strange_content(void)
+{
+	static const struct { uint8_t format, kind, zero; } odd[] = { { 0, 0, 0 }, { 1, 2, 0 }, { 1, 0, 1 } };
+	for (unsigned i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {
+		blank_flash();
+		put_entry(0, 0, 1, 0, 0, 1);
+		put_entry(1, 0, odd[i].format, odd[i].kind, odd[i].zero, 2);
+		check(start(0, -1) == UNKNOWN, "an entry that nobody writes is used or passed over");
+		stays(UNKNOWN);
+		recovers();
+	}
+	blank_flash();
+	put_entry(0, 0, 1, 0, 0, 5);
+	put_entry(1, 0, 1, 0, 0, 5);
+	check(start(0, -1) == UNKNOWN, "one of two equal numbers is picked");
+	recovers();
+	for (int fill_with = 0; fill_with < 2; fill_with++) {
+		blank_flash();
+		memset(before, fill_with ? 0x42 : 0, SIZE);
+		memset(after, fill_with ? 0x42 : 0, SIZE);
+		check(start(0, -1) == NONE, "foreign bytes are a decision");
+		recovers();
 	}
 }
 
-static void refusals(void)			// no write without a prepare, one write for each
+// A sector that could not be read at the start was not settled, so a sync does not rely on it, also when it can be read
+// again. The next start settles it, and then a sync works
+static void unsettled_sector(void)
+{
+	bool done = false;
+	for (long at = 0; !done; at++) {
+		blank_flash();
+		start(0, -1);
+		sync_works(1);
+		done = sync_cut(2, at);
+		check(start(0, 2) == UNKNOWN, "two sectors that can't be read give an answer");
+		refuses();
+		int r = start(1, -1);
+		check(r == 2 || (r == 1 && !done), "an answer that is not allowed");
+		stays(r);
+		recovers();
+	}
+}
+
+// A "cannot tell" that a cut left without its step, and that the start then settled as not counting (steps 1 and 2). A
+// cut erase can take step 2 away again and leave all the rest. The zeros over every body, not only the first, stop that
+static void ended_entry(void)
+{
+	static const uint8_t zero;
+	for (unsigned slot = 1; slot < SLOTS; slot++) {
+		bool done = false;
+		for (long at = 0; !done; at++) {
+			blank_flash();
+			put_entry(0, 0, 1, 0, 0, 5);
+			put_entry(0, slot, 1, 1, 0, 0);
+			put(slot * SLOT + 65u, &zero, 1);
+			put_entry(1, 0, 1, 0, 0, 6);
+			check(start(0, -1) == 7 && d.live == 1, "an entry that does not count is used");
+			erase_only = (long)(slot * SLOT + 65u);
+			done = sync_cut(2, at);
+			int r = start(0, -1);
+			check(r == 2 || (r == 7 && !done), "a cut erase brings an ended entry back");
+			stays(r);
+			recovers();
+		}
+	}
+}
+
+static void order_of_calls(void)
 {
 	const uint8_t id[DECISION_ID_LEN] = { 1 };
-	scene(DECIDED);
-	snprintf(where, sizeof(where), "order of the calls");
-	if (decision_write(&rec, 1, id)) {
-		fail("writes without a prepare");
+	blank_flash();
+	start(0, -1);
+	changes = 0;
+	check(!decision_write(&d, 1, id) && changes == 0, "writes without a prepare");
+	start(0, -1);
+	sync_works(1);
+	changes = 0;
+	check(!decision_write(&d, 2, id) && changes == 0, "writes twice for one prepare");
+	stays(1);
+	for (int i = 0; i < 100; i++) {
+		check(decision_prepare(&d), "a second prepare does not work");
 	}
-	sync(0, CUT, NULL);
-	if (decision_write(&rec, 1, id)) {
-		fail("writes twice for one prepare");
-	}
-	ends_well();
+	check(decision_write(&d, 2, id), "a write after two prepares does not work");
+	stays(2);
+	recovers();
 }
 
-static void equal_numbers(void)			// never written, so never a guess. A sync ends it
+static void bad_place(void)			// never a call into flash that can't hold the record
 {
-	static uint8_t b[STORAGE_SECTOR];
-	scene(DECIDED2);
-	snprintf(where, sizeof(where), "equal numbers");
-	flash_read(BASE + rec.live * STORAGE_SECTOR, b, sizeof(b));
-	raw_write(BASE + (1u - rec.live) * STORAGE_SECTOR, NULL, 0);
-	raw_write(BASE + (1u - rec.live) * STORAGE_SECTOR, b, sizeof(b));
-	radio.doubt = true;
-	start(DRAW_OLD, 0, CUT, NULL);
-	if (rec.state != DECISION_UNKNOWN) {
-		fail("picks one of two equal numbers");
+	static const uint32_t base[] = { 1, SECTOR - 1u, SECTOR, SIZE, 0xFFFFF000u };
+	for (unsigned i = 0; i < 7; i++) {
+		blank_flash();
+		flash.erase_size = i == 5 ? 65536u : SECTOR;
+		flash.size = i == 6 ? SECTOR : SIZE;
+		decision_start(&d, i < 5 ? base[i] : 0);
+		bool ok = result() == UNKNOWN;
+		refuses();
+		flash.erase_size = SECTOR;
+		flash.size = SIZE;
+		check(ok, "a place outside the flash gives an answer");
 	}
-	ends_well();
+	start(0, -1);
+	recovers();
 }
 
-static void newer_format(void)			// not a byte changes, whatever is in the other sector
-{
-	static uint8_t before[2u * STORAGE_SECTOR], after[2u * STORAGE_SECTOR];
-
-	for (unsigned u = 0; u < 2; u++) {
-		for (uint32_t at = 0; at < 60u; at++) {		// what a sync cut there left in the other sector
-			uint8_t b[32] = { 'C', 'F', 'D', 'C', 2 };
-			uint32_t crc = storage_crc32(0, b, 28);
-			for (unsigned i = 0; i < 4; i++) {
-				b[28 + i] = (uint8_t)(crc >> (8u * i));
-			}
-			scene(DECIDED2);
-			snprintf(where, sizeof(where), "newer format in sector %u", u);
-			sync(at, CUT, NULL);
-			power_on(DRAW_NEW);
-			flash_change(BASE + u * STORAGE_SECTOR, NULL, 0);
-			raw_write(BASE + u * STORAGE_SECTOR, b, sizeof(b));
-			flash_read(BASE, before, STORAGE_SECTOR);
-			flash_read(BASE + STORAGE_SECTOR, before + STORAGE_SECTOR, STORAGE_SECTOR);
-			decision_start(&rec, BASE);
-			bool wrote = rec.state != DECISION_NEWER || decision_prepare(&rec) || decision_write(&rec, 1, b);
-			flash_read(BASE, after, STORAGE_SECTOR);
-			flash_read(BASE + STORAGE_SECTOR, after + STORAGE_SECTOR, STORAGE_SECTOR);
-			if (wrote || memcmp(before, after, sizeof(before)) != 0) {
-				fail("a newer format is not left alone");
-			}
-		}
-	}
-}
-
-static void walks(unsigned n)			// anything after anything, seeded
-{
-	for (unsigned w = 0; w < n; w++) {
-		bool ok = true;
-		uint32_t seed = rng;
-		scene((scene_t)rnd(LOST_BOTH));
-		snprintf(where, sizeof(where), "walk %u, seed %u", w, (unsigned)seed);
-		for (unsigned i = 0; ok && i < 40u; i++) {
-			if (rnd(12) == 0 && !unreadable[1] && !unreadable[2]) {
-				unreadable[1u + rnd(2)] = radio.doubt = true;
-			}
-			ok = start((draw_t)rnd(DRAWS), rnd(3) ? 0 : 1u + rnd(20), (fault_t)rnd(2), NULL);
-			if (ok && !off && rnd(4) != 0) {
-				ok = sync(rnd(4) ? 1u + rnd(40) : 0, (fault_t)rnd(2), NULL);
-			}
-		}
-		if (ok) {
-			ends_well();
-		}
-	}
-}
+static const struct { const char *name; void (*run)(void); } tests[] = {
+	{ "repeated_cuts", repeated_cuts }, { "one_cut", one_cut }, { "newer_format", newer_format },
+	{ "unreadable_sector", unreadable_sector }, { "read_errors", read_errors }, { "full_list", full_list },
+	{ "both_lists_full", both_lists_full }, { "last_number", last_number }, { "strange_content", strange_content },
+	{ "unsettled_sector", unsettled_sector }, { "ended_entry", ended_entry },
+	{ "order_of_calls", order_of_calls }, { "bad_place", bad_place },
+};
 
 int main(int argc, char **argv)
 {
-	int arg = 1;
-	weak_pages = argc > arg && strcmp(argv[arg], "weak") == 0;
-	full = argc > arg && strcmp(argv[arg], "full") == 0;
-	first = argc > arg && strcmp(argv[arg], "first") == 0;
-	arg += weak_pages || full || first;
-	unsigned n = argc > arg ? (unsigned)strtoul(argv[arg], NULL, 0) : 1000u;
-	uint32_t seed = argc > arg + 1 ? (uint32_t)strtoul(argv[arg + 1], NULL, 0) : 20261224u;
-	unsigned long all = 0;
-
-	for (unsigned k = weak_pages; k < 2; k++) {
-		clock_t from = clock();
-		on_nand = k == 1;
-		rng = seed;
-		runs = faults = 0;
-		every_fault();
-		one_place();
-		both_unreadable();
-		refusals();
-		equal_numbers();
-		newer_format();
-		walks(n);
-		printf("decisionRecordTest: %s%s: %lu runs, %lu failed, %.0f s\n", on_nand ? "NAND" : "NOR",
-		       weak_pages ? ", weak pages" : "", runs, faults,
-		       (double)(clock() - from) / CLOCKS_PER_SEC);
-		if (weak_pages) {
-			printf("  a sector read differently at the next start %lu times, %lu of them blank or unreadable\n", flickers,
-			       lost);
+	unsigned ran = 0, failed = 0;
+	for (unsigned i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+		if (argc > 1 && strcmp(argv[1], tests[i].name) != 0) {
+			continue;
 		}
-		all += faults;
+		test = tests[i].name;
+		for (int k = 0; k < 2; k++) {
+			nand = k == 1;
+			ran++;
+			if (setjmp(out) == 0) {
+				tests[i].run();
+			} else {
+				failed++;
+			}
+		}
 	}
-	return all ? 1 : 0;
+	printf("decisionRecordTest: %u runs, %u failed, %lu starts\n", ran, failed, starts);
+	return ran == 0 || failed ? 1 : 0;
 }

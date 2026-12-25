@@ -1,130 +1,151 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 David Behnke
-"""The runs of decisionModelTest and decisionRecordTest over core/storage/decision_record.c.
+"""The runs of core/storage/decision_record.c (docs/spec/decision-record.md 7), started by the Makefile here.
 
-  decisionRecordRuns.py            for each pull request: the plans up to a cut limit, then every broken rule
-  decisionRecordRuns.py --full     every plan as deep as it is declared (make decision-record-full)
+  decisionRecordRuns.py            random lives in the model, and every rule of the record broken once
+  decisionRecordRuns.py --lives    the random lives only (the sanitized run: the same code, fewer lives)
+  decisionRecordRuns.py --full     many more lives, and every place for one and for two faults (about two hours of
+                                   processor time)
 
-A broken rule is one change in a copy of the source. Its run must end in a fault: a rule nothing notices is a rule the
-tests do not check. Each old text must be in the source exactly once, so a change of the code cannot disarm a run."""
+A broken rule is a copy of decision_record.c with one text replaced. It names the test that has to fail and what that
+test has to say, so a copy that fails for another reason is an error here. CC and CFLAGS come from the Makefile.
+"""
 import argparse
+import concurrent.futures
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-NAND = ROOT / "drivers/flash/nand_sectors/nand_sectors.c"
-SRC = ROOT / "core/storage/decision_record.c"
-TIMEOUT = 3600
+ROOT = HERE.parent.parent
+SOURCE = ROOT / "core/storage/decision_record.c"
+LIVES = 1500    # for a broken rule
 
-# Plan numbers of decisionModelTest.c, with the cut limit of the short runs (0: no limit)
-PLANS = {0: 0, 1: 0, 2: 2, 3: 2, 4: 1, 5: 1, 6: 2, 7: 0, 8: 0, 9: 0, 10: 2, 11: 2, 12: 1, 13: 1, 14: 2, 15: 0}
-
-SETTLE = "firm(a + AT_STEP, s->step)"
-CANT = "\t\tif (!s[u].readable || raised(&s[u])) {\n\t\t\treturn;\n\t\t}"
-ZERO = "!put(a, zeros, BODY_LEN) ||\n\t\t   !put(a + AT_NOTE, zeros, NOTE_LEN)"
-# name, plan of the model or None for decisionRecordTest, [(old text, new text)]
-RECORD = [
-    ("nothing settled", 0, [("if (s[u].valid && !s[u].sealed) {", "if (false) {")]),
-    ("settled on the step that was read", 8, [(SETTLE, "(s->step == 0 || step(a + AT_STEP, s->step))")]),
-    ("settled one step above", 0, [(SETTLE, "((s->step == 0 || step(a + AT_STEP, s->step)) && "
-                                            "step(a + AT_STEP, s->step + ((s->step & 1u) ? 2u : 1u)))")]),
-    ("the step that was read not written again", 0, [(SETTLE, "step(a + AT_STEP, s->step + 2u)")]),
-    ("seal before the step", 0, [("step(a + AT_STEP, 1) && put(a + AT_SEAL, zeros, SEAL_LEN)",
-                                  "put(a + AT_SEAL, zeros, SEAL_LEN) && step(a + AT_STEP, 1)")]),
-    ("step before the body", 0, [("put(a, b, BODY_LEN) && step(a + AT_STEP, 1)",
-                                  "step(a + AT_STEP, 1) && put(a, b, BODY_LEN)")]),
-    ("erased without zeros first", 0, [(ZERO, "false")]),
-    ("a note next to half an entry", 3, [("(raised(&s) ? put(a, zeros, BODY_LEN) : wipe(d, u, false))",
-                                          "(raised(&s) ? put(a, zeros, BODY_LEN) : true)")]),
-    ("half an entry next to a raised note", 2, [("(raised(&s) ? put(a, zeros, BODY_LEN) : wipe(d, u, false))",
-                                                 "(raised(&s) || wipe(d, u, false))")]),
-    ("note raised one step above", 2, [("h + 3u <= NOTE_TOP ? firm(word, h) && step(word, h + 3u)",
-                                        "h + 1u <= NOTE_TOP ? step(word, h + 1u)")]),
-    ("raised note left on the step that was read", 10, [("h == NOTE_TOP ? step(word, h) : firm(word, h)", "step(word, h)")]),
-    ("canceled note not certain before the erase", 2, [("!firm(a + AT_NSTEP, s.nstep)", "false")]),
-    ("no note in a recovery", 2, [("raise_note(d, o) && wipe(d, d->target, true)", "wipe(d, d->target, true)")]),
-    ("note after the erase", 2, [("raise_note(d, o) && wipe(d, d->target, true)",
-                                  "wipe(d, d->target, true) && raise_note(d, o)")]),
-    ("number used again", 0, [("d->number + 1u", "d->number")]),
-    ("newer format overwritten", 7, [("d->failed || d->state == DECISION_NEWER", "d->failed"),
-                                     ("any && !s[0].newer && !s[1].newer", "any")]),
-    ("one unreadable unit passed over", 2, [(CANT, "\t\tif ((!s[0].readable && !s[1].readable) || raised(&s[u])) {\n"
-                                                   "\t\t\treturn;\n\t\t}\n\t\tif (!s[u].readable) {\n\t\t\tcontinue;\n\t\t}")]),
-    ("an unreadable unit taken as never decided", 2,
-     [(CANT, "\t\tif (!s[u].readable || raised(&s[u])) {\n\t\t\td->state = raised(&s[u]) ? d->state : DECISION_NONE;\n"
-             "\t\t\treturn;\n\t\t}")]),
-    ("a step that could not be settled believed", None, [("s[u].readable = false;", ";")]),
-    ("a half-raised note left when a sync begins", None,
-     [("(!l->note || l->nstep > NOTE_MOVE || firm(unit_addr(d, d->live) + AT_NSTEP, l->nstep)) &&", "")]),
-    ("an entry whose steps are used up kept", None, [("(!s.valid || s.sealed || put(a, zeros, BODY_LEN))", "true")]),
-    ("the note never moves", None, [("if (ok && s[o].nstep > NOTE_MOVE) {", "if (false) {")]),
-    ("the last note steps used up", None, [("h == NOTE_TOP ? step(word, h) : firm(word, h)", "firm(word, h) && h < NOTE_TOP")]),
-    ("settled beside a newer format", None, [("u < 2 && !s[0].newer && !s[1].newer; u++", "u < 2; u++")]),
-    ("one of two equal numbers picked", None, [("if (live >= 0 && s[u].number == s[live].number) {", "if (false) {")]),
-    ("write without a prepare", None, [("if (!d->ready || d->failed) {", "if (d->failed) {")]),
+# (name, [(old, new), ...], test, what it says). test: a test of decisionRecordTest and the flash, or "lives nor", "lives
+# nand" for random lives. Not here: the zero write before an erase on NAND, which no run needs (decision-record.md 4)
+RULES = [
+    ("the kept sector's own entry is trusted, not raised again",
+     [("	bool empty = !s->counts && !s->unsure;\n", "	bool empty = !s->counts && !s->unsure;\n	if (cannot_tell(s)) return true;\n")],
+     "lives nand", "a result that is not allowed"),
+    ("a recovery wipes without a \"cannot tell\" on the other sector",
+     [("raise_unit(d, k, &s[k], &s[x]) && wipe(d, x)", "wipe(d, x)")], "repeated_cuts, NOR", "the result changes at a later start"),
+    ("no zeros before an erase on NOR", [("s.ok && i < (whole ? 1u : SLOTS)", "s.ok && whole && i < 1u")], "lives nor", "a result that is not allowed"),
+    ("the zeros are not checked", [("		if (!put(a + i * SLOT_LEN, zeros, BODY_LEN)) {\n			return false;\n		}\n",
+                                  "		(void)put(a + i * SLOT_LEN, zeros, BODY_LEN);\n")], "unreadable_sector, NOR", "erases a sector that refused its zeros"),
+    ("the start settles nothing", [("			if (!settle(a, h)) {", "			if (0 && !settle(a, h)) {")], "one_cut, NOR", "the result changes at a later start"),
+    ("no second step above the settled one", [(" && (h == STEPS || step(a, h + 2u))", "")], "one_cut, NOR", "the result changes at a later start"),
+    ("\"cannot tell\" does not beat the other sector", [(" || cannot_tell(&s[u]) ||", " ||")], "one_cut, NOR", "an answer that is not allowed"),
+    ("a newer format is looked for after the steps", [("		if (valid && b[4] > FORMAT) {", "		if (valid && b[4] > FORMAT && !bad && board.flash->read(a + AT_STEP, steps, STEPS)) {")], "newer_format, NOR", "a newer format is hidden by a read error"),
+    ("a failure does not stop the calls after it",
+     [("	if (d->failed || d->state == DECISION_NEWER) {", "	if (d->state == DECISION_NEWER) {"),
+      ("	if (!d->ready || d->failed) {", "	if (!d->ready) {")], "read_errors, NOR", "goes on where it must refuse"),
+    ("a sector is wiped before \"cannot tell\" is on the other one",
+     [("raise_unit(d, k, &s[k], &s[x]) && wipe(d, x) && append_cannot_tell(d, x, 0);\n	return d->settled[x] && wipe(d, k);",
+       "raise_unit(d, k, &s[k], &s[x]) && wipe(d, x) && wipe(d, k) && append_cannot_tell(d, x, 0);\n	return d->settled[x];")],
+     "one_cut, NOR", "the result changes at a later start"),
+    ("a NOR sector that can't be read is erased anyway",
+     [("(!s.ok && !whole)", "false"), ("(!s[x].ok && board.flash->replace == NULL)", "false")], "unreadable_sector, NOR", "changes the flash where it must refuse"),
+    ("an entry that can't be settled is passed over", [("s[u].unsure || ", ""), ("&& !s->unsure && s->body", "&& s->body")], "strange_content, NOR", "an entry that nobody writes is used or passed over"),
+    ("only the first entry gets zeros on NOR", [("(whole ? 1u : SLOTS)", "1u")], "ended_entry, NOR", "a cut erase brings an ended entry back"),
+    ("a sector is kept that the start could not settle", [("	if (!d->settled[k] || !s[k].ok", "	if (!s[k].ok")], "unsettled_sector, NOR", "goes on where it must refuse"),
+    ("the erase is not checked", [("	return s.ok && s.next == 0;", "	return true;")], "lives nand", "a result that is not allowed"),
+    ("a full list on NOR is always taken as certain", [("		return cannot_tell(s) && other->ok && !cannot_tell(other);", "		return true;")], "full_list, NOR", "goes on where it must refuse"),
+    ("a full list on NOR is certain whatever the other sector holds",
+     [("		return cannot_tell(s) && other->ok && !cannot_tell(other);", "		return cannot_tell(s);")], "both_lists_full, NOR", "goes on with both lists full"),
+    ("a sector that can't be read counts as empty", [("if (!s[u].ok || s", "if (s")], "unreadable_sector, NOR", "a sector that can't be read is passed over"),
+    ("an entry that nobody writes is used", [("valid && (b[4] != FORMAT || b[6] > KIND_CANNOT_TELL || b[7] != 0)", "false")], "strange_content, NOR", "an entry that nobody writes is used or passed over"),
+    ("the last number is used", [(" || (s[u].counts && n == UINT32_MAX)", "")], "last_number, NOR", "the last number answers"),
+    ("the place is not checked", [("board.flash == NULL || board.flash->erase_size != STORAGE_SECTOR", "board.flash == NULL"),
+                                 ("base % STORAGE_SECTOR != 0 ||\n	    board.flash->size < 2u * STORAGE_SECTOR || base > board.flash->size - 2u * STORAGE_SECTOR", "false")], "bad_place, NOR", "reads outside its sectors"),
+    ("two equal numbers: the first sector answers", [("			if (live >= 0 && n == get32(&s[live].body[8])) {\n				return;\n			}\n", "")], "strange_content, NOR", "one of two equal numbers is picked"),
 ]
-# Rules of the program that uses the record: name, plan. Their numbers are decisionModelTest.c's, from 1
-PROGRAM = [("bank filled before the unit is freed", 2), ("the same bank again", 0), ("journal kept", 0),
-           ("list written before it is marked", 4), ("list called valid too early", 4), ("list not marked at all", 4),
-           ("list of older firmware's work kept", 5), ("and marked too late", 5), ("done told too early", 0),
-           ("the same codeplug written again", 0)]
 
 
-def build(out, test, src):
-    cc = os.environ.get("CC", "cc").split()
-    subprocess.run([*cc, "-std=gnu99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", f"-I{ROOT}/core",
-                    f"-I{ROOT}/hal", f"-I{ROOT}/drivers", f"-I{HERE}", "-o", str(out), *map(str, test), str(src), str(NAND)], check=True)
-    return str(out)
+def build(out, program, source=SOURCE, extra=()):
+    """One program, with the flags of the Makefile, so that SANITIZE=1 reaches it"""
+    command = shlex.split(os.environ.get("CC", "cc")) + shlex.split(os.environ.get("CFLAGS", "-std=gnu99")) + [
+        "-O2", "-U_FORTIFY_SOURCE", f"-I{ROOT}/core", f"-I{ROOT}/hal", f"-I{ROOT}/drivers", f"-I{ROOT}/boards"]
+    binary = out / (pathlib.Path(source).stem + "-" + program)
+    subprocess.run(command + ["-o", str(binary), str(HERE / f"{program}.c"), str(source), *extra], check=True)
+    return binary
 
 
-def broken_copy(folder, n, changes):
-    text = SRC.read_text(encoding="utf-8")
-    for old, new in changes:
-        if text.count(old) != 1:
-            raise SystemExit(f"{SRC.name}: the text a broken rule changes is there {text.count(old)} times: {old!r}")
-        text = text.replace(old, new)
-    path = folder / f"broken{n}.c"
-    path.write_text(text, encoding="utf-8")
-    return path
+def run(command):
+    done = subprocess.run([str(c) for c in command], capture_output=True, text=True, check=False)
+    return done.returncode, done.stdout + done.stderr
 
 
-def run(job):
-    name, cmd, expect = job
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
-    # 1 is a fault the test found. Anything else (a crash, a wrong argument) is never the expected end
-    return name, p.stdout.strip().splitlines()[-1:] or [p.stderr.strip()[-200:]], p.returncode == expect
+def broken(out, number, rule):
+    """Break one rule and run the test that has to see it. Returns (what went wrong or None, a line to print)"""
+    name, edits, test, text = rule
+    source = SOURCE.read_text()
+    for old, new in edits:
+        if source.count(old) != 1:
+            return f"rule {number} ({name}): its text is not in decision_record.c exactly once", ""
+        source = source.replace(old, new)
+    copy = out / f"rule{number}.c"
+    copy.write_text(source)
+    # A broken copy may leave a function or a variable unused
+    quiet = ("-Wno-unused-function", "-Wno-unused-variable", "-Wno-unused-but-set-variable", "-Wno-unused-parameter")
+    if test.startswith("lives "):
+        code, said = run([build(out, "decisionModelTest", copy, quiet), "lives", test.split()[1], LIVES, 1])
+        want = f"FAULT {text}"
+    else:
+        code, said = run([build(out, "decisionRecordTest", copy, quiet), test.split(",")[0]])
+        want = f"FAIL {test}: {text}"
+    if code != 1 or want not in said.splitlines():
+        return f"rule {number} ({name}): not found by {test} as \"{text}\"\n{said[-1500:]}", ""
+    return None, f"  broken: {name}. Found by {test}"
+
+
+def model(binary, *args):
+    code, said = run([binary, *args])
+    return (None if code == 0 else said[-3000:]), "  " + said.strip().splitlines()[-1]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--full", action="store_true", help="every plan to its declared depth")
-    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--lives", action="store_true")
+    ap.add_argument("--full", action="store_true")
+    ap.add_argument("--jobs", type=int, default=int(os.environ.get("DECISION_JOBS", "4")))
     args = ap.parse_args()
-    good = True
-    with tempfile.TemporaryDirectory(prefix="decision-") as tmp, ThreadPoolExecutor(args.jobs) as pool:
-        tmp = pathlib.Path(tmp)
-        model, record = [HERE / "decisionModelTest.c"], [HERE / "decisionRecordTest.c"]
-        exe = build(tmp / "model", model, SRC)
-        full = build(tmp / "record", record, SRC)
-        jobs = [("", [full, "full", "20000"], 0)] if args.full else []
-        jobs += [("", [exe, str(p), "0", "-1" if args.full else str(c), "0"], 0) for p, c in PLANS.items()]
-        broken = list(pool.map(lambda t: (f"broken: {t[1][0]}", t[1][1], build(
-            tmp / f"m{t[0]}", record if t[1][1] is None else model, broken_copy(tmp, t[0], t[1][2]))), enumerate(RECORD)))
-        for name, plan, prog in broken:
-            jobs.append((name, [prog, "first"] if plan is None else [prog, str(plan), "0", "-1", "1"], 1))
-        for i, (name, plan) in enumerate(PROGRAM):
-            jobs.append((f"broken: {name}", [exe, str(plan), str(i + 1), "-1", "1"], 1))
-        for name, last, ok in pool.map(run, jobs):
-            print(f"{'ok' if ok else 'FAIL'}  {name + ': ' if name else ''}{last[0]}", flush=True)
-            good = good and ok
-    print("decisionRecordRuns: all runs ended as expected" if good else "decisionRecordRuns: FAILED")
-    return 0 if good else 1
+    lives, seeds = (1000, 1) if args.lives else (20000, 8) if args.full else (5000, 1)
+
+    with tempfile.TemporaryDirectory() as d, concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        out = pathlib.Path(d)
+        binary = build(out, "decisionModelTest")
+        jobs = [pool.submit(model, binary, "lives", kind, lives, seed)
+                for kind in ("nor", "nand") for seed in range(1, seeds + 1)]
+        if not args.lives:
+            jobs += [pool.submit(broken, out, n, rule) for n, rule in enumerate(RULES)]
+        if args.full:
+            for fill in ("blank", "foreign", "zeros"):
+                for kind, parts in (("nor", 60), ("nand", 1)):
+                    jobs.append(pool.submit(model, binary, "faults", kind, 1, 2, fill, 0, 1))
+                    jobs += [pool.submit(model, binary, "faults", kind, 2, 2, fill, part, parts) for part in range(parts)]
+        bad, totals = 0, {}
+        for job in jobs:
+            wrong, line = job.result()
+            if wrong:
+                bad += 1
+                print(f"FAIL {wrong}", flush=True)
+                continue
+            found = re.match(r"  decisionModelTest: (\w+ \w+): (\d+) rounds, (\d+) faults", line)
+            if found:
+                total = totals.setdefault(found[1], [0, 0, 0])
+                for i, value in enumerate((1, int(found[2]), int(found[3]))):
+                    total[i] += value
+            else:
+                print(line, flush=True)
+    for what, (runs, rounds, faults) in totals.items():
+        print(f"  {what}: {runs} runs, {rounds} rounds, {faults} faults, nothing found")
+    print(f"decisionRecordRuns: {len(jobs)} runs, {bad} failed")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
