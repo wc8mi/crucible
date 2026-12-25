@@ -257,7 +257,7 @@ enum {
 
 // DL_CMD_STORAGE operations (first payload byte; docs/spec/debuglink.md 3.13)
 enum {
-	DL_STORAGE_OP_INFO = 0,		// -> region u8 (0 none, 1 ours, 2 foreign), claim pending u8, then u32 pairs (address,
+	DL_STORAGE_OP_INFO = 0,		// -> region u8 (0 none, 1 ours, 2 foreign, 3 unreadable), claim pending u8, then u32 pairs (address,
 					// size): settings ring, journal, calibration copy
 	DL_STORAGE_OP_READ,		// address u32, length u16 (<= DL_MEM_READ_MAX) -> address u32, the bytes. SPI flash, only
 					// inside the three ranges

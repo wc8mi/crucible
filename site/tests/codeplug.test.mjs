@@ -347,7 +347,7 @@ import { concat } from "../static/js/flasher/bytes.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
 import { CONVERTERS } from "../static/js/flasher/codeplug.js";
-import { FastLink, FastError } from "../static/js/codeplug/fastlink.js";
+import { FastLink, FastError, REASON } from "../static/js/codeplug/fastlink.js";
 import { encodeBlock, decodeBlock } from "../static/js/flasher/lz4.js";
 import { Link, browserErrorKey } from "../static/js/flasher/link.js";
 import { updateFor } from "../static/js/flasher/version.js";
@@ -653,6 +653,30 @@ test("a radio still holding another firmware's settings data is prepared, then w
 	const want = encode(rich());
 	const res = await tr.write(want, null);
 	await tr.verify(want, res.plan);
+});
+
+test("a radio that could not read its settings area at its start says restart, not prepare", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", region: 3 });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	assert.equal((await tr.storage()).region, "unreadable");
+	await assert.rejects(tr.write(encode(rich()), null), (e) => e.code === "storage_unread");
+	await assert.rejects(tr.claimStorage(), /status 4/);
+	assert.equal(radio.claims, undefined, "nothing erased");
+	for (const l of ["en", "es", "it", "zh"]) {
+		const s = JSON.parse(readFileSync(new URL(`../i18n/${l}.json`, import.meta.url), "utf8"));
+		assert.ok(s["editor.radio_err.storage_unread"] && s["flash.storage.unread"], l);
+	}
+});
+
+test("the fast protocol's storage refusal names the area it could not read", async () => {
+	const tr = new CpsSerial(new FakeCpsRadio({ board: "DM-1701" }).stream());
+	const refuse = { begin: async () => { throw new FastError("begin", 7, REASON.STORAGE); }, abort: async () => {} };
+	for (const [region, code] of [["unreadable", "storage_unread"], ["foreign", "storage_foreign"]]) {
+		tr.fl = refuse;
+		tr.storage = async () => ({ region });
+		await assert.rejects(tr.fastSession(false, [], {}), (e) => e.code === code);
+	}
 });
 
 test("an ID database range holding foreign data is claimed through the same op; an older build reports none", async () => {

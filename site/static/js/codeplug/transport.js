@@ -365,8 +365,9 @@ export class CpsSerial {
 		return { plan, bytes };
 	}
 
-	// The radio's settings region (debuglink.md 3.13): {region: "ours" | "foreign" | "none", ...}, or null when the
-	// radio doesn't say. A foreign region (another firmware's data still there) makes the radio refuse every write
+	// The radio's settings region (debuglink.md 3.13): {region: "ours" | "foreign" | "none" | "unreadable", ...}, or null
+	// when the radio doesn't say. A foreign region (another firmware's data still there) makes the radio refuse every
+	// write, and so does one the radio could not read at its start, until its next start
 	async storage() {
 		try {
 			return await this.link.storageInfo();
@@ -396,8 +397,9 @@ export class CpsSerial {
 		if (await this.link.cpsWriteParts(this.base + sector, parts)) return;
 		const fail = this.link.writeFailure || first || {};
 		if (fail.result === "no answer") throw new TransportError("write_no_answer", { addr: sector, step: fail.what });
-		const st = await this.storage();
-		if (st?.region === "foreign") throw new TransportError("storage_foreign", { addr: sector });
+		const region = (await this.storage())?.region;
+		if (region === "foreign") throw new TransportError("storage_foreign", { addr: sector });
+		if (region === "unreadable") throw new TransportError("storage_unread", { addr: sector });
 		throw new TransportError("write_refused", { addr: sector, step: fail.what });
 	}
 
@@ -625,7 +627,14 @@ export class CpsSerial {
 	}
 
 	async fastSession(staged, blocks, { signal, step, refused }) {
-		await this.fl.begin(staged);
+		try {
+			await this.fl.begin(staged);
+		} catch (e) {
+			// the radio says here, before any block, that its settings region takes no write
+			if (!(e instanceof FastError && e.reason === REASON.STORAGE)) throw e;
+			const unread = (await this.storage())?.region === "unreadable";
+			throw new TransportError(unread ? "storage_unread" : "storage_foreign", { addr: 0 });
+		}
 		try {
 			for (const [a, b, base] of blocks) {
 				if (signal?.aborted) throw new TransportError("stopped");
@@ -644,7 +653,6 @@ export class CpsSerial {
 			await this.fl.abort();
 			if (e instanceof FastError) {
 				if (e.status === "no answer") throw new TransportError("write_no_answer", { addr: 0, step: e.what });
-				if (e.reason === REASON.STORAGE) throw new TransportError("storage_foreign", { addr: 0 });
 				throw new TransportError("write_refused", { addr: 0, step: `${e.what} (${e.message})` });
 			}
 			throw e;

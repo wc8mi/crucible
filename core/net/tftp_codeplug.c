@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // codeplug.bin over TFTP (tftp_codeplug.h, docs/spec/tftp.md 3-4).
 //
 // The staging area (hal_flash_map_t.staging_*): sector 0 is the commit record, written only once the whole image is
@@ -256,7 +257,7 @@ static int open_write(uint32_t tsize, const char **msg)
 		return TFTP_FAIL(TFTP_ERR_ACCESS);
 	}
 	if (!storage_ready()) {
-		*msg = "the radio's flash isn't writable (foreign settings region?)";
+		*msg = "the radio's flash isn't writable (foreign or unreadable settings region?)";
 		return TFTP_FAIL(TFTP_ERR_ACCESS);
 	}
 	if (!staging_ok()) {

@@ -1135,6 +1135,8 @@ async function ensureStorage(c) {
 	if (c.storage?.region === "ours" && (!c.storage.rangeForeign || c.rangeTried)) return true;
 	c.storage = await c.transport.storage();
 	diag.note("storage region", c.storage);
+	// the radio could not read the area at its start: nothing to prepare, a restart is the way on
+	if (c.storage?.region === "unreadable") throw new TransportError("storage_unread");
 	if (c.storage?.region === "foreign" && !await claimRegion(c)) return false;
 	if (c.storage?.region === "ours" && c.storage.rangeForeign && !c.rangeTried) {
 		// the ID database's range holds foreign data: claimed without asking, as the flasher does after an update; until
@@ -1162,7 +1164,10 @@ async function claimRegion(c) {
 		return c.transport.claimStorage();
 	});
 	diag.note("storage claim", { done });
-	if (!done) throw new TransportError("storage_claim_failed");
+	if (!done) {
+		const unread = (await c.transport.storage())?.region === "unreadable";
+		throw new TransportError(unread ? "storage_unread" : "storage_claim_failed");
+	}
 	c.storage = (await c.transport.storage()) ?? { region: "ours" };
 	say(t("editor.storage.done", { radio: c.radio.name }), "ok");
 	c.prepared = true;	// said again with the write's outcome, which replaces this message

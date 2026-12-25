@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 David Behnke
 """dm32_migrate: move a Baofeng DM-32UV from its stock firmware to RadioFoundry, keeping the channels, zones,
 contacts, RX group lists and your DMR ID, and adding the DMR ID (callsign) database. Untested on a radio.
 
@@ -504,6 +505,10 @@ def step_prepare_rfoundry(sess, args):
         if not sess.ask("Give the settings area to RadioFoundry now?"):
             raise MigrateError("stopped: codeplug writes are refused until the area is RadioFoundry's")
         sess.rfoundry_debug("storage", "claim", "--out", sess.path("storage-before-claim"))
+    elif region == "unreadable":
+        raise MigrateError("the radio could not read its settings area when it started, so it saves nothing until the "
+                           "next start. Switch it off and on, then run this step again. If this message returns, the "
+                           "memory chip may be faulty. Your backup is in %s" % sess.workdir)
     elif region != "ours":
         raise MigrateError("unexpected storage state %r" % region)
     sess.say("   the settings area is RadioFoundry's")

@@ -14,7 +14,8 @@ export class FakeCpsRadio {
 	// (IDDB_COMPACT for a radio that reads a format C ID database; no CPS_FAST: this radio speaks only the CPS).
 	// release: VERSION's release, for a radio that runs one. gitTime: VERSION's git_time, 0 for none. noMap: a memory chip
 	// smaller than the board's flash map needs: no settings region (STORAGE answers unavailable). region: the STORAGE
-	// INFO region byte instead of ours or foreign (0: a map whose flash didn't start). radioInfo: area 9
+	// INFO region byte instead of ours or foreign (0: a map whose flash didn't start, 3: an area the radio could not read
+	// at its start, which refuses writes and claims). radioInfo: area 9
 	// answered, with the chip's size (core/cps/cps_openfw.c). views: optional GET_VIEW sections, indexed by section number.
 	// patune: a FakePaTune (fakepatune.js) that answers PATUNE; without one PATUNE is an unknown command. keys, off: VERSION's
 	// keys= (the key functions the firmware knows) and off= (the switches its build left off); null: not sent.
@@ -60,7 +61,7 @@ export class FakeCpsRadio {
 				return ok(this.region ?? (this.foreign ? 2 : 1), 0, ...new Uint8Array(24), ...(this.rangeForeign === null ? [] : [range ? 1 : 0]));
 			}
 			if (f?.cmd === 0x0F && f.payload[0] === 2) {
-				const any = this.foreign || range;
+				const any = this.region !== 3 && (this.foreign || range);
 				if (!any || f.payload[1] !== this.uid) return frame(0x8F, f.seq, new Uint8Array([any ? 7 : 4, 1]));
 				if (this.foreign) this.foreign = false;
 				else this.rangeForeign = false;
@@ -87,7 +88,7 @@ export class FakeCpsRadio {
 		}
 		if (req[0] === 0x58) {
 			if (req[1] === 1) {
-				if (this.foreign || this.sector) {
+				if (this.foreign || this.region === 3 || this.sector) {
 					this.sector = null;	// a sector still pending is dropped with the refusal, as the radio does
 					return new Uint8Array([0x2D]);
 				}

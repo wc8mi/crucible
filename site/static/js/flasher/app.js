@@ -2861,9 +2861,13 @@ async function prepareStorage(box) {
 			const line = notice(t("flash.storage.preparing"));
 			box.append(line);
 			const ok = await link.storageClaim();
-			line.replaceWith(notice(t(ok ? "flash.storage.done" : "flash.storage.failed"), ok ? "ok" : "bad"));
+			st = await link.storageInfo().catch(() => null);
+			const failed = st?.region === "unreadable" ? "flash.storage.unread" : "flash.storage.failed";
+			line.replaceWith(notice(t(ok ? "flash.storage.done" : failed), ok ? "ok" : "bad"));
 			if (!ok) return;
-			st = await link.storageInfo();
+		} else if (st?.region === "unreadable") {
+			box.append(notice(t("flash.storage.unread"), "bad"));	// the radio takes no claim until its next start
+			return;
 		}
 		await claimRange(link, st);
 	} catch (e) {
@@ -3500,23 +3504,28 @@ function doneView() {
 			// what the radio still needs from a person goes first, where the eye lands
 			const ask = await hwoptPrompt(link);
 			if (ask) status.prepend(ask);
+			// the radio could not read its settings area at this start: no claim and no codeplug until the next one
+			const region = S.task === "update" || S.task === "install" ? await storageRegion(link) : null;
+			const unread = region === "unreadable";
+			if (unread) status.append(notice(t("flash.storage.unread"), "bad"));
 			const channels = () => bringChannels(status, { finish });
+			const next = unread ? () => S.forward(finish()) : channels;
 			// a plain update never claims the storage area: a radio still holding another firmware's data there keeps no
 			// settings and refuses every codeplug write. Explained, a backup offered, then claimed with the user's OK
-			if (S.task === "update" && await storageRegion(link) === "foreign") {
+			if (S.task === "update" && region === "foreign") {
 				S.now = { ...S.now, probe: S.now?.kind === "rfoundry" ? p : S.now?.probe, after: p,
 					afterOffer: f4Board() ? await Stub.rfoundryOffer(link) : null };
-				status.append(storageClaimStep({ link: connectSerial, forward: S.forward, next: channels,
+				status.append(storageClaimStep({ link: connectSerial, forward: S.forward, next,
 					backup: ({ onDone, onFail, actions }) => backupNow({ when: "after", claim: false, only: "all", onDone, onFail, actions }) }));
 			} else if (!S.backupDone) {
 				S.now = { ...S.now, probe: S.now?.kind === "rfoundry" ? p : S.now?.probe, after: p,
 					afterOffer: f4Board() ? await Stub.rfoundryOffer(link) : null };
-				status.append(backupNow({ when: "after", onDone: channels,
-					actions: (b) => S.forward([button(t("flash.nav.finish_no_backup"), channels, { quiet: true }), b]) }));
+				status.append(backupNow({ when: "after", claim: !unread, onDone: next,
+					actions: (b) => S.forward([button(t("flash.nav.finish_no_backup"), next, { quiet: true }), b]) }));
 			} else {
 				// the other open firmware's backup holds the whole memory chip: its data in RadioFoundry's settings area can go
-				if (openfwRecognizedNow() && openfw.complete(S.openfwRead)) await prepareStorage(status);
-				await channels();
+				if (!unread && openfwRecognizedNow() && openfw.complete(S.openfwRead)) await prepareStorage(status);
+				await next();
 			}
 		} catch (e) {
 			await dropSerial();
@@ -3572,8 +3581,10 @@ async function bringChannels(status, { finish, converted = null }) {
 	try {
 		link = await connectSerial();
 		// a memory chip too small for the board's flash map: RadioFoundry stores nothing there, so no channels to bring
-		if ((await link.storageInfo().catch(() => null))?.region === "nomap") {
-			say(notice(t("flash.channels.no_storage"), "info"));
+		// (nor does a radio that could not read its settings area at this start, until the next one)
+		const region = await storageRegion(link);
+		if (region === "nomap" || region === "unreadable") {
+			say(region === "nomap" ? notice(t("flash.channels.no_storage"), "info") : notice(t("flash.storage.unread"), "bad"));
 			S.forward(finish());
 			return;
 		}

@@ -64,7 +64,7 @@ enum {
 enum {
 	CPSF_R_NONE = 0,
 	CPSF_R_RANGE,		// outside the image, or a block that touches the radio's own areas
-	CPSF_R_STORAGE,		// the flash can't be written (no flash, or a foreign settings region)
+	CPSF_R_STORAGE,		// the flash can't be written (no flash, or a settings region foreign or unreadable)
 	CPSF_R_NO_STAGING,	// staged mode on a radio without a staging area
 	CPSF_R_STAGE_FULL,	// more blocks than the staging area holds
 	CPSF_R_STAGE_BUSY,	// the staging area is in use (a TFTP write, or a commit record waiting for the next boot)

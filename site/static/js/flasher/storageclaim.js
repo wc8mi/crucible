@@ -56,6 +56,14 @@ export function storageClaimStep({ link, backup, forward, next }) {
 			next();
 			return;
 		}
+		// the radio could not read the area again before the erase: no claim until its next start, so no second try here
+		if (await link().then(storageRegion).catch(() => null) === "unreadable") {
+			box.replaceChildren(status);
+			status.replaceChildren(notice(t("flash.storage.unread"), "bad"));
+			show();
+			next();
+			return;
+		}
 		status.replaceChildren(notice(t("flash.storage.failed"), "bad"));
 		show();
 		forward([notNow(), button(t("flash.storage.claim.retry"), claim, { primary: true })]);

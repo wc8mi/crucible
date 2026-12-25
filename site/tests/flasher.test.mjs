@@ -783,6 +783,20 @@ test("after the backup, the stock data in RadioFoundry's settings area is claime
 	assert.ok(radio.events.includes("storage claimed"));
 });
 
+test("an area the radio could not read takes no claim, and a claim that finds one ends at once", async () => {
+	const { radio } = await simulated("rfoundry");
+	const link = new Link(radio.serialStream());
+	const spi = radio.spi.slice();
+	radio.storageUnread = "claim";
+	assert.equal((await link.storageInfo()).region, "foreign");
+	const t0 = Date.now();
+	assert.equal(await link.storageClaim(), false);
+	assert.ok(Date.now() - t0 < 5000, "no wait for the timeout");
+	assert.equal((await link.storageInfo()).region, "unreadable");
+	await assert.rejects(link.storageClaim({ timeout: 600 }), /status 4/);
+	assert.deepEqual(radio.spi, spi);
+});
+
 test("a foreign ID database range is claimed after the settings area; a build without the flags byte has none", async () => {
 	const { radio } = await simulated("rfoundry");
 	radio.rangeForeign = true;

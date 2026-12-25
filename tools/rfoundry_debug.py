@@ -49,7 +49,8 @@
     rfoundry_debug.py pin PIN [--dangerous in|low|high]
                                                 a pin's direction and level (PIN: the platform's index, or PTB9
                                                 on the HR_C7000); with --dangerous make it an input or drive it
-    rfoundry_debug.py storage info                   the settings / journal region: ours or foreign, its addresses
+    rfoundry_debug.py storage info                   the settings / journal region: ours, foreign or unreadable, its
+                                                addresses
     rfoundry_debug.py storage dump --out DIR         the region and the calibration copy (SPI flash) to files outside git
     rfoundry_debug.py storage claim --out DIR        dump, then the firmware erases a foreign region or ID range and uses it
     rfoundry_debug.py aprobe OP [ARG...]             audio probe (CONFIG_BENCH_DIAG builds; docs/spec/hardware-dm1701.md 21.3):
@@ -217,7 +218,8 @@ PROBE_RAM_CHUNK = 56          # bytes per RAM_WRITE request (request payload 64:
 PROBE_RAM_READ_MAX = 1000
 PROBE_NO_RAM = 0xFFFF
 PROBE_BLOCK = 160
-REGIONS = {0: "none", 1: "ours", 2: "foreign"}
+REGIONS = {0: "none", 1: "ours", 2: "foreign", 3: "unreadable"}
+UNREADABLE_HINT = "the radio could not read the region at its start and saves nothing until the next one: restart the radio"
 DATA_OP_SMS, DATA_OP_CALL_ALERT, DATA_OP_RADIO_CHECK, DATA_OP_SETTINGS, DATA_OP_INBOX, DATA_OP_MARK_READ = range(1, 7)
 DATA_OP_EMERGENCY, DATA_OP_EMERGENCY_SETTINGS = 7, 8
 DATA_OP_IP_SETTINGS, DATA_OP_IP_SEND, DATA_OP_TX_SPACING, DATA_OP_IP_CONFIRMED_RATE = 9, 10, 11, 12
@@ -2992,6 +2994,8 @@ def cmd_storage(link, a):
         return 2
     if a.op == "info":
         print(f"region   {info['region']}{' (claim pending)' if info['claim_pending'] else ''}")
+        if info["region"] == "unreadable":
+            print(f"note     {UNREADABLE_HINT}")
         if info["range_foreign"]:
             print("range    foreign (the ID database range: `storage claim` takes it)")
         for name, (addr, size) in info["ranges"].items():
@@ -3000,6 +3004,9 @@ def cmd_storage(link, a):
     if a.op == "dump":
         storage_dump(link, a.out, info)
         return 0
+    if info["region"] == "unreadable":
+        print(f"rfoundry_debug: no claim: {UNREADABLE_HINT}", file=sys.stderr)
+        return 1
     if info["region"] != "foreign" and not rng:
         print(f"rfoundry_debug: the region is {info['region']}: nothing to claim", file=sys.stderr)
         return 1
@@ -3018,6 +3025,9 @@ def cmd_storage(link, a):
     while time.monotonic() < end:
         time.sleep(0.5)
         now = link.storage_info()
+        if now["region"] == "unreadable":
+            print(f"rfoundry_debug: nothing was erased: {UNREADABLE_HINT}", file=sys.stderr)
+            return 1
         if rng:
             if not now["claim_pending"]:
                 if not now["range_foreign"]:

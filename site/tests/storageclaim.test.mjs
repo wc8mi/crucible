@@ -156,3 +156,14 @@ test("a failed backup gives the choices back, the claim still not made", async (
 		[en["flash.storage.claim.not_now"], en["flash.storage.claim.skip_backup"], "Back Up Now"]);
 	assert.equal(await storageRegion(s.link), "foreign");
 });
+
+test("a claim that finds the area unreadable says restart, offers no second try and goes on", async () => {
+	const s = await setup();
+	s.radio.storageUnread = "claim";
+	press(s, "flash.storage.claim.skip_backup");
+	await until(() => s.nexts === 1);
+	assert.equal(await storageRegion(s.link), "unreadable");
+	assert.ok(!s.radio.events.includes("storage claimed"));
+	assert.equal(s.box.textContent, en["flash.storage.unread"]);
+	assert.ok(!s.bar.some((b) => b.textContent === en["flash.storage.claim.retry"]));
+});

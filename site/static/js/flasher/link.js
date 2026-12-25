@@ -678,14 +678,15 @@ export class Link {
 			throw e;
 		}
 		if (r.length < 2) return null;
-		const region = ["none", "ours", "foreign"][r[0]] || String(r[0]);
+		const region = ["none", "ours", "foreign", "unreadable"][r[0]] || String(r[0]);
 		const range = (o) => (r.length >= o + 8 ? { addr: u32le(r, o), size: u32le(r, o + 4) } : null);
 		return { region, pending: !!r[1], rangeForeign: r.length > 26 && !!(r[26] & 1), settings: range(2), journal: range(10), calibration: range(18) };
 	}
 
 	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), or, with the region ours,
 	// the foreign blocks of its ID database range; then the poll sees it ours. The token is the chip UID's low word, so
-	// only a client that read INFO_CHIP can ask. True once it is ours; false when the claim ended without that
+	// only a client that read INFO_CHIP can ask. True once it is ours; false when the claim ended without that (the region
+	// "unreadable": the radio could not read the area again before the erase, and takes no claim until its next start)
 	async storageClaim({ timeout = 20000 } = {}) {
 		const chip = await this.chip();
 		if (!chip) throw new LinkError("no chip info");
@@ -698,6 +699,7 @@ export class Link {
 			await sleep(500);
 			const i = await this.storageInfo().catch(() => null);
 			if (!range && i?.region === "ours") return true;
+			if (i?.region === "unreadable") return false;
 			if (range && i && !i.pending) return !i.rangeForeign;
 		}
 		return false;

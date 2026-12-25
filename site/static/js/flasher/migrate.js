@@ -138,7 +138,9 @@ const countsOf = (img) => {
 // {written, ok, have}: have the counts the radio holds afterwards (before, when nothing was written)
 export async function writeConverted(tr, radios, conv, { ask = async () => true, progress = () => {} } = {}) {
 	await tr.identify(radios);
-	if ((await tr.storage())?.region === "foreign" && !(await tr.claimStorage())) throw new Error("the settings area could not be claimed");
+	const region = (await tr.storage())?.region;
+	if (region === "unreadable") throw new Error("the radio could not read its settings area at its start: restart the radio");
+	if (region === "foreign" && !(await tr.claimStorage())) throw new Error("the settings area could not be claimed");
 	const have = await tr.read({ iddb: false, progress: (d, n) => progress("reading", d, n) });
 	const now = countsOf(have);
 	if (now?.channels && !(await ask(now))) return { written: false, ok: false, have: now };
