@@ -68,8 +68,16 @@ or platform test stays in `tests/host/`, named by what it tests, even when one r
 | `make -C tests/host run` | The plain recipes, one after another in the Makefile's order, stopping at the first failure |
 | `make -C tests/host run-<area>` | One group |
 
-The Makefile stays the only list of suites. The runner has make build the tests and write down the commands of the
-`run`, `run-*` and `check-run` targets, then runs the commands itself:
+The Makefile stays the only list of suites, and make gives the only verdict:
+
+1. `make run` builds the tests with a shell that writes down each command of the `run`, `run-*` and `check-run`
+   targets, with its environment, instead of running it.
+2. The runner runs those commands, unchanged, several at once.
+3. `make run` goes through the recipes again, one after another. Its shell answers each command with the status that
+   command had in step 2, and runs a command that has none. The status of this make is the result.
+
+So the same exit statuses give the same result as plain `make run`. What the runner reads from a command's text decides
+when it starts, never whether it passed:
 
 | Command in a `run-*` recipe | Starts |
 |---|---|
@@ -84,25 +92,22 @@ and names the file as an argument. Two suites that write the same file go in `SH
 Each suite's output is printed in one piece when the suite ends, with its result and time. A failure doesn't stop the
 others. The end of the output names every failed suite.
 
-The run passes only on proof that each test ran:
+As under plain make, the recipe judges its programs. `./fooTest; true` passes whatever `fooTest` does, and so does a
+script that hides the failure of a program it starts. Write a recipe so that its status says whether the test passed.
+`check-run` fails when a program in `TESTS` is in no recipe.
 
-| What happens | Result |
+The runner differs from plain make in this:
+
+| What | Here |
 |---|---|
-| Every command ends with status 0, and each program it names started and ended with status 0 | Pass |
-| A command is written down incompletely, or has no result | Fail |
-| A command ends with status 0 but never started a program it names (`if`, `&&` or a script went around it) | Fail |
-| A program fails or is cut off and its command hides that (`./fooTest; true`) | Fail |
-| A program in `TESTS` is run by no target | Fail |
-| A suite with real-time limits (`ALONE`) | Never runs beside another suite |
+| A suite takes longer than `HOST_SUITE_MAX` seconds (default 1200) | Stopped with every process it started, and the run fails, even if the recipe ignores its status |
+| A suite neither writes nor uses the CPU for `HOST_SUITE_IDLE` seconds (default 300) | The same |
+| The build takes longer than `HOST_BUILD_MAX` seconds (default 3600) | The same |
+| Suites run beside each other | Real-time limits and shared files matter: use `ALONE` and `SHARED` |
+| A suite fails | The others still run |
+| A suite leaves processes running | They run on, as under make, and are stopped at the end |
 
-The proof comes from the programs, not from the text of the recipe: the runner starts each `./program` through a small
-script that notes its start and its exit status. A program given to a script (`python3 check.py ./fooSim`) is noted when
-the script starts it; how it ends is for the script to judge.
-
-When a suite ends, the processes it left running are stopped before it counts as done. A suite is also stopped, with
-every process it started, and fails when it takes longer than `HOST_SUITE_MAX` seconds
-(default 1200), or when it neither writes nor uses the CPU for `HOST_SUITE_IDLE` seconds (default 300). The build may
-take `HOST_BUILD_MAX` seconds (default 3600). 0 turns a limit off, for example under a debugger.
+0 turns a time limit off, for example under a debugger.
 
 ### Sharing a computer between test runs
 
