@@ -40,7 +40,7 @@ what each level is for and where a new test goes.
 | `stubs/` | Stand-ins for services a test doesn't exercise |
 
 The Makefile groups the tests into `run-*` targets (`run-core`, `run-ui`, `run-call`, `run-mmdvm`, `run-settings`,
-`run-cps`, ...); `make -C tests/host` runs them all, [several at once](#running-the-suites-in-parallel). Each test compiles the firmware's own sources with the host
+`run-cps`, ...); `make -C tests/host` runs them all, and `-jN` runs them [in parallel](#running-the-tests-in-parallel). Each test compiles the firmware's own sources with the host
 compiler, so a test exercises the code that ships. Test vectors come from the standards or are recorded from real
 radios and the stock codec, never from other firmware.
 
@@ -57,108 +57,64 @@ in its prerequisites, and its recipes use `$<` and `$^`, since `HERE` changes wi
 The firmware build only compiles the `*.c` directly in a board's directory, so these never reach an image. A driver
 or platform test stays in `tests/host/`, named by what it tests, even when one radio needed it first.
 
-### Running the suites in parallel
+### Running the tests in parallel
 
-`make -C tests/host` builds the tests and runs their suites several at once (`tests/host/run_suites.py`).
+`make -C tests/host -j8` runs up to 8 compiles and `run-*` targets at once. It is make's own parallel mode, so the
+result is make's:
 
-| Command | Runs |
+| Expected | How |
 |---|---|
-| `make -C tests/host` | Everything. As many compiles and suites at once as `JOBS`, else make's `-jN` (GNU make 4), else the CPU count |
-| `make -C tests/host JOBS=1` | Everything, one at a time |
-| `make -C tests/host run` | The plain recipes, one after another in the Makefile's order, stopping at the first failure |
-| `make -C tests/host run-<area>` | One group |
+| The same tests run as without `-j` | The recipes are the same. `check-run` fails when a test in `TESTS` is in no recipe |
+| A failing test fails the run | Its target fails, make starts nothing new, waits for the targets that are running and ends with an error. Without `-j` it stops at once. `-k` runs the other targets too, except the frame timing check |
+| The next run works, also after a failure or Ctrl-C | The `run-*` targets are phony, so each one runs every time. Only finished binaries are kept: make deletes a target it was building when interrupted, and a compiler that fails leaves none |
 
-The Makefile stays the only list of suites, and make gives the only verdict:
+Rules for a recipe, since targets run side by side and in any order:
 
-1. `make run` builds the tests with a shell that writes down each command of the `run`, `run-*` and `check-run`
-   targets, with its environment, instead of running it.
-2. The runner runs those commands, unchanged, several at once.
-3. `make run` goes through the recipes again, one after another. Its shell answers each command with the status that
-   command had in step 2, and runs a command that has none. The status of this make is the result.
+- Only one target writes a given file. A test that reads another's file, or writes the same one, goes after it in the
+  same recipe, which make runs line by line (`gfxTest` and `gfxTestZh`, a test and the `tshark` check of its pcap).
+- A port or a temporary directory is unique to the process (`snmp_peer_check.sh`, Python's `tempfile`).
+- A test with real-time limits allows for a busy machine. The one that can't, `stubtool_frame_check.py`, is the recipe
+  of `run` itself. make starts that recipe after every `run-*` target has passed, so nothing runs beside it. By itself:
+  `make -C tests/host run-stubtool-frame`.
+- A test that takes 30 seconds or more gets a target of its own.
 
-So the same exit statuses give the same result as plain `make run`. What the runner reads from a command's text decides
-when it starts, never whether it passed:
+GNU make 4 prints each target's output in one piece when the target ends (`--output-sync=target`, set in the Makefile).
+The make 3.81 of macOS can't, so there the output of targets that run together is mixed; the result is the same.
 
-| Command in a `run-*` recipe | Starts |
+## Sharing a computer between test runs
+
+`python3 tools/load_gate.py -- <command>` starts a test run when the computer has room for it (Linux and macOS). What
+the person who starts a run can expect:
+
+| Case | What happens |
 |---|---|
-| `./fooTest`, `./fooTest --flag`, `$(call summary,fooTest)` | As soon as a job is free |
-| Any other (a file argument, a pipeline, a script) | After every command before it in its target |
-| A program that is already running, or one of a `SHARED` set | When the other has ended |
-| One that matches `ALONE` (it has real-time limits of its own) | By itself, after the others |
+| There is room | The command starts. At most two runs go side by side, a fixed number |
+| The load is high (over 0.75 per core), or two runs are going | The run waits, says why, and looks again every 120 s (`--interval`) |
+| Several runs wait | At most one starts per interval, because the load average shows a new run only after a while |
+| No room within 4 hours (`--max-wait`) | Status 75. The command was not started, and never starts later |
+| The wait is cancelled (Ctrl-C, a signal, kill -9), or the program that asked for the run is gone | The command never starts |
+| The command runs | The gate has become the command (exec): the status, the output and the signals are the command's own |
+| A run is cancelled, times out or is killed | The slot is free as soon as the run's processes are gone, also after kill -9. The next run starts as usual, with nothing to clean up |
+| A run is held for over 3 hours (`--long`), or uses no CPU for 20 minutes (`--stuck`) | The runs that wait say so, with its pid and command. Nothing is stopped: a person decides |
 
-Targets don't wait for each other. So a suite that needs a file another one writes goes after it in the same target,
-and names the file as an argument. Two suites that write the same file go in `SHARED` in `run_suites.py`.
+`--status` shows the runs and the load. The time limit and the cancelled wait are checked in one place, `Gate.launch`,
+just before the command starts.
 
-Each suite's output is printed in one piece when the suite ends, with its result and time. A failure doesn't stop the
-others. The end of the output names every failed suite.
+Not handled:
 
-As under plain make, the recipe judges its programs. `./fooTest; true` passes whatever `fooTest` does, and so does a
-script that hides the failure of a program it starts. Write a recipe so that its status says whether the test passed.
-`check-run` fails when a program in `TESTS` is in no recipe.
-
-The runner differs from plain make in this:
-
-| What | Here |
-|---|---|
-| A suite takes longer than `HOST_SUITE_MAX` seconds (default 1200) | Stopped with every process it started, and the run fails, even if the recipe ignores its status |
-| A suite neither writes nor uses the CPU for `HOST_SUITE_IDLE` seconds (default 300) | The same |
-| The build takes longer than `HOST_BUILD_MAX` seconds (default 3600) | The same |
-| Suites run beside each other | Real-time limits and shared files matter: use `ALONE` and `SHARED` |
-| A suite fails | The others still run |
-| A suite leaves processes running | They run on, as under make, and are stopped at the end |
-
-0 turns a time limit off, for example under a debugger.
-
-### Sharing a computer between test runs
-
-`tools/load_gate.py` starts a test run only when the computer has room for it, on Linux and macOS:
-
-```
-python3 tools/load_gate.py -- tools/ci.sh --steps host,python
-python3 tools/load_gate.py --status
-```
-
-| Limit | Option (or `CRUCIBLE_LOAD_GATE_<OPTION>`) | Default |
-|---|---|---|
-| Runs at once | `--slots` | 2 |
-| Seconds between two readings of the load and the free memory; at most one waiting run starts at each | `--interval` | 120 |
-| The highest load average per core | `--max-load` | 0.75 |
-| The least free memory, in GB | `--min-free` | 3 |
-| The run's `JOBS`: its share of the cores | `--jobs` | cores / slots |
-| Seconds a run may wait | `--max-wait` | 14400 |
-| Seconds a run may take, 0 for no limit | `--max-time` | 10800 |
-| Seconds without output, a new process or CPU use before a run counts as stuck, 0 for never | `--idle-time` | 1200 |
-
-The life of a run, and the one place in the program that enforces each rule. Each rule has its own tests in
-`tools/load_gate.py --self-test`:
-
-| Step | Rule |
-|---|---|
-| Wait and admit | A run starts only when it is the first in the queue, a slot is free, and one reading is within both limits, all before `--max-wait` seconds have passed. The time is checked last, after each try, whatever the try found, and nothing comes between that check and the start. A run that is too late ends with status 75, and nothing was run |
-| The clock | Intervals are measured on the clock that counts from the start of the computer and is the same for all processes. Setting the time has no effect. After a restart, the first run gets a reading at once |
-| Run | The run lasts until the last of its processes is gone, not until the command ends. `--max-time` and `--idle-time` hold for all of it |
-| Output | A thread of its own delivers the run's output and the gate's messages. When nobody reads them, the queue, the slots, the start and the time limits go on as usual |
-| Release | One process, the run's keeper, waits in the queue and has the slot, and gives it up when all processes of the run are gone. When the gate is killed, the keeper stops the run. When the keeper is killed, the slot's record of the run's processes is left, and whoever takes the slot next stops those first. Only the process that has the slot does so |
-
-The status is the command's only when every process of the run ended by itself. A process that the command leaves behind
-and that never ends keeps the slot until a time limit stops it, and the run then fails.
-
-Waiting runs start in the order they came. The gate prints why a run waits, again every minute.
-
-The load average follows a new run with a delay, and the interval's default comes from that: 4 busy processes started on
-an 8 core Linux computer showed 40 % of their load after 30 s, 65 % after 60 s and 84 % after 120 s. A shorter interval
-can let a run in on a reading that misses much of the last one.
-
-A stopped run ends with status 124, never as a success; the gate prints its limit and the processes that were still
-running. The gate stops only processes the run started. Work done outside the run's processes, such as in a container,
-shows neither CPU use nor output: name its log with `--progress-file`. All runs on a computer must use the same number
-of slots. A gate inside a gated run starts its command at once.
-
-**Limits.** On Linux the kernel reports every process of a run to the keeper, so none is missed. macOS has no such
-record. The gate finds the run's processes there by their session, their parents and a variable in their environment. A
-process that leaves the session, loses its parent and has cleared or hides its environment (Apple's own programs hide
-theirs) can outlive its slot on macOS, and the time limits don't reach it. The same holds on Linux for a process that
-does all of this when the keeper itself is killed with SIGKILL. The test suites start no such process.
+- Runs that wait have no order: the next look that finds room gets the slot, so a run can be overtaken.
+- A run started without the gate counts only through the load.
+- Something a run leaves behind keeps the slot, and is reported, while it holds the slot's file open. A leftover that
+  closed that file (Python's `subprocess` closes it for its children) no longer counts, and shows only in the load.
+- A Docker container is not a child of the run. The slot counts the `docker run` command, and a container whose client
+  was killed goes on without a slot.
+- Stuck means no CPU use at all. A run that loops forever is reported only as long, and one that waits for a slow
+  download can look stuck.
+- A long or stuck run is reported by runs that wait. When none waits, only `--status` shows a long one.
+- When nobody reads the output of a waiting run, its message can block. That run starts later or not at all, but never
+  after its time limit.
+- The time between the last check and the start (one system call) is not covered.
+- Memory and disk space are not checked. Each user of a computer has their own slots.
 
 ## The UI simulator and the gallery
 

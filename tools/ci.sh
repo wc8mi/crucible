@@ -207,9 +207,11 @@ fi
 # ── 1. host tests ────────────────────────────────────────────────────────────
 if step host; then
 echo "== host tests"
-if make -C tests/host JOBS="$JOBS" > "$OUT/host-tests.log" 2>&1; then
+if make -C tests/host -j"$JOBS" > "$OUT/host-tests.log" 2>&1; then
 	ok "host tests ($(grep -cE 'PASS|passed' "$OUT/host-tests.log") suites reported passing)"
 else
+	# with -j the failing test's output can be above that of tests still running
+	grep -B 20 '\*\*\* \[' "$OUT/host-tests.log" | tail -60
 	tail -30 "$OUT/host-tests.log"
 	bad "host tests (see $OUT/host-tests.log)"
 fi
@@ -220,7 +222,7 @@ fi
 if [ "${RFOUNDRY_CI_SANITIZE:-0}" = 1 ]; then
 	# the binaries don't depend on the flags: clean before and after, so later steps get normal builds
 	make -s -C tests/host clean > /dev/null
-	if make -C tests/host JOBS="$JOBS" SANITIZE=1 > "$OUT/host-sanitize.log" 2>&1; then
+	if make -C tests/host -j"$JOBS" SANITIZE=1 > "$OUT/host-sanitize.log" 2>&1; then
 		ok "host tests under ASan and UBSan"
 	else
 		grep -E -A12 'ERROR: AddressSanitizer|runtime error:' "$OUT/host-sanitize.log" | head -40
@@ -376,7 +378,7 @@ for f in sys.argv[1:]:
 	# stack check have their own steps below (a WAV from the host tests, numpy)
 	selftests=""
 	python3 -W ignore -m unittest discover -s tools/rfoundry/tests > "$OUT/rfoundry-tests.log" 2>&1 && st_ok=1 || st_ok=""
-	for t in $(grep -l -e '"--self-test"' tools/*.py tools/*/*.py stub/*.py tests/host/*.py | grep -v -e aprs_afsk_check -e stack_check); do
+	for t in $(grep -l -e '"--self-test"' tools/*.py tools/*/*.py stub/*.py | grep -v -e aprs_afsk_check -e stack_check); do
 		[ -n "$st_ok" ] || break
 		echo "== $t --self-test" >> "$OUT/rfoundry-tests.log"
 		python3 "$t" --self-test >> "$OUT/rfoundry-tests.log" 2>&1 || { st_ok=""; echo "FAILED: $t" >> "$OUT/rfoundry-tests.log"; }
