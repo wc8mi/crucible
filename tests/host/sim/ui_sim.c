@@ -2332,11 +2332,11 @@ void radio_req_power(int8_t dir)
 	changed();
 }
 // What the UI said the screen names (radio_req_shown)
-static radio_shown_t sim_shown[RADIO_SHOWN_MAX];
+static radio_shown_t sim_shown;
 
-bool radio_req_shown(uint8_t i, uint16_t number, uint32_t id)
+bool radio_req_shown(uint16_t number, uint32_t id)
 {
-	sim_shown[i] = (radio_shown_t){ id, number };
+	sim_shown = (radio_shown_t){ id, number };
 	return true;
 }
 
@@ -5248,14 +5248,13 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
 	else if (strcmp(key, "drawn") == 0) {	// the channel PTT is for, as the UI reported it drawn: "now" as stored
-#if CONFIG_DUAL_WATCH
-		const radio_shown_t *d = &sim_shown[view.scan == SCAN_DUAL ? 1u + view.dual_sel : 0u];
-#else
-		const radio_shown_t *d = &sim_shown[0];
-#endif
 		channel_t c;
-		strcpy(got, codeplug_channel(d->number, &c) && codeplug_channel_id(&c) == d->id ? "now" : "old");
+		strcpy(got, sim_shown.id == 0 ? "none" : sim_shown.number == 0 ? "vfo" :
+			codeplug_channel(sim_shown.number, &c) && codeplug_channel_id(&c) == sim_shown.id ? "now" : "old");
 	}
+	else if (strcmp(key, "shownch") == 0) snprintf(got, sizeof got, "%u", sim_shown.number);	// ... its number
+	else if (strcmp(key, "shownid") == 0)	// ... and the one the radio core would load compares equal
+		snprintf(got, sizeof got, "%u", sim_shown.number == view.channel_number && sim_shown.id == radio_talk_id(&view));
 	else if (strcmp(key, "avfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].vfo);
 	else if (strcmp(key, "bfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_st.dual.pane[1].rx_hz);
 	// What the UI works from (ui_view): in dual watch, the selected channel wherever the receiver is

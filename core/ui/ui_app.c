@@ -3036,12 +3036,12 @@ static uint8_t ptt_refused_seen;	// view.ptt_refused_seq as last shown
 static uint32_t theme_seen;	// theme_area_serial() of the pack loaded
 #endif
 
-static radio_shown_t shown[RADIO_SHOWN_MAX], told[RADIO_SHOWN_MAX];
+static radio_shown_t shown, told;	// the talk channel drawn, and what the radio core was told
 
 void ui_app_init(void)
 {
-	memset(shown, 0, sizeof shown);	// as the radio core's at power on
-	memset(told, 0, sizeof told);
+	memset(&shown, 0, sizeof shown);	// as the radio core's at power on
+	memset(&told, 0, sizeof told);
 #if CONFIG_LAST_HEARD
 	ptt_refused_seen = 0;	// as the radio core's at power on
 #endif
@@ -4536,6 +4536,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	return d;
 }
 
+// The channel PTT is for on the frame drawn next. The last one stays while the screen names none: a menu is open, or the
+// radio looks for a call (a search, a look at the priority channel, a roaming search)
 void ui_app_shown_take(void)
 {
 #if CONFIG_DUAL_WATCH
@@ -4543,26 +4545,39 @@ void ui_app_shown_take(void)
 #else
 	const radio_view_t *v = view;
 #endif
-	if (v == NULL)
+	if (v == NULL || (!ui_resting() && !(v->sat_session && stack[sp].scr == SCR_SATELLITE)))
 		return;
-#if CONFIG_QUICK_WATCH
-	if (ui_quickwatch_active())
-		ui_quickwatch_shown(&shown[1]);
-#endif
 #if CONFIG_DUAL_WATCH
-	for (uint8_t i = 0; ui_st.dual.on && i < 2; i++)
-		shown[1u + i] = (radio_shown_t){ ui_st.dual.pane[i].id, ui_st.dual.pane[i].number };
+	if (ui_st.dual.on && !v->sat_session) {
+		const ui_dual_pane_t *p = &ui_st.dual.pane[ui_st.dual.sel];
+		shown = (radio_shown_t){ p->id, p->number };
+		return;
+	}
 #endif
-	if (v->scan != SCAN_DUAL && v->scan != SCAN_QUICK)	// those two hop between channels, and use the places above
-		shown[0] = (radio_shown_t){ v->ch_id, v->channel_number };
+#if CONFIG_QUICK_WATCH
+	if (ui_quickwatch_active()) {
+		ui_quickwatch_shown(&shown);
+		return;
+	}
+#endif
+	bool hops = v->scan == SCAN_QUICK || (CONFIG_DUAL_WATCH && v->scan == SCAN_DUAL);	// its slots or panes come next
+	if (v->scan != SCAN_OFF && (hops || (v->scan_phase != SCAN_PH_HOLD && v->scan_phase != SCAN_PH_RESUME)))
+		return;
+#if CONFIG_DMR_ROAMING
+	if (v->roam.state == RROAM_STATE_SEARCH)
+		return;
+#endif
+	shown = (radio_shown_t){ radio_talk_id(v), v->channel_number };
 }
 
-void ui_app_shown_send(void)
+bool ui_app_shown_send(void)
 {
-	for (uint8_t i = 0; i < RADIO_SHOWN_MAX; i++)
-		if ((shown[i].id != told[i].id || shown[i].number != told[i].number) &&
-		    radio_req_shown(i, shown[i].number, shown[i].id))
-			told[i] = shown[i];
+	if (shown.id == told.id && shown.number == told.number)
+		return true;
+	if (!radio_req_shown(shown.number, shown.id))
+		return false;
+	told = shown;
+	return true;
 }
 
 static bool strip_ok, volbar_top;

@@ -30,6 +30,7 @@
 #define HEARD_PICK(i)	sm.heard[i].number
 #endif
 #include "radio/radio_sm.h"
+#include "screen_drawn.h"
 #include "radio/radio_deadline.h"
 #include "radio/scan.h"
 #include "radio/beep.h"
@@ -4432,7 +4433,13 @@ static void test_key_wait_channel(void)
 	cp_serial++;
 	run(100);
 	CHECK(sm.view.channel_number == 2 && sm.view.ch.tx_hz != 147120000);
+	// The key's channel was drawn, then its frequency changed: refused, and sent on once drawn as stored (2.2d)
+	int calls = hw.tx_calls;
 	keys_done(1, 0);
+	run(100);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == calls && sm.view.channel_number == 2 && sm.view.ch.tx_hz == 147120000);
+	press_after(RREQ_PTT, false, 1, 0, false);
+	press_after(RREQ_PTT, true, 1, 0, false);
 	run(100);
 	CHECK(sm.ptt && sm.view.state == RS_TX && sm.view.ch.tx_hz == 147120000 && hw.tx_hz == 147120000);
 	press_after(RREQ_PTT, false, 1, 0, false);
@@ -4538,16 +4545,7 @@ static void qw_end(void)
 }
 #endif
 
-// The screen redrawn, as the UI reports it (radio_req_shown): the channel loaded on the main screen ...
-static void drawn(void) { req2(RREQ_SHOWN, sm.view.channel_number, sm.view.ch_id); }
-
-// ... and the stored record of a pane or a slot
-#if CONFIG_DUAL_WATCH || CONFIG_QUICK_WATCH
-static void drawn_place(uint8_t place, uint16_t number)
-{
-	req2(RREQ_SHOWN, (int32_t)((uint32_t)place << 16 | number), used[number] ? codeplug_channel_id(&chans[number]) : 0);
-}
-#endif
+static void drawn(void) { screen_drawn(&sm, now); }	// a frame of the screen (screen_drawn.h)
 
 // A press and its release: keyed on this transmit frequency (0: refused, with the deny light)
 static bool ptt_sends(uint32_t hz)
@@ -4663,6 +4661,7 @@ static void test_scan_ptt_origin_gone(void)
 			run(10);
 		}
 		CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 5);
+		screen_auto = false;
 		if (how >= 2) {
 			zone_remove_first();	// the start channel is still there, one position up (3: not read yet)
 		} else {
@@ -4677,6 +4676,7 @@ static void test_scan_ptt_origin_gone(void)
 		CHECK(ptt_sends(0));
 		drawn();
 		CHECK(on != from && ptt_sends(chans[on].tx_hz) && sm.view.channel_number == on);
+		screen_auto = true;
 	}
 }
 
@@ -9095,11 +9095,13 @@ static void test_plain_ptt_codeplug_changed(void)
 			}
 			CHECK(sm.view.state != RS_TX && sm.codeplug_serial != cp_serial && strcmp(sm.view.ch.name, "Edited") != 0);
 			CHECK(hw.tx_calls == tx + 1);
-			if (end == BURST) {
-				req(RREQ_TONE_BURST, 1);
-			} else {
-				req(RREQ_PTT, 1);
-			}
+			// This press reads it, and the screen still has the channel from before the edit
+			req(end == BURST ? RREQ_TONE_BURST : RREQ_PTT, 1);
+			run(400);
+			CHECK(sm.view.state != RS_TX && hw.tx_calls == tx + 1);
+			req(end == BURST ? RREQ_TONE_BURST : RREQ_PTT, 0);
+			run(1000);
+			req(end == BURST ? RREQ_TONE_BURST : RREQ_PTT, 1);
 			// The transmitter is set up again for it: a DMR channel doesn't go out on the frequency still armed
 			CHECK(sm.view.ch.tx_hz == hz && strcmp(sm.view.ch.name, "Edited") == 0 && sm.view.channel_number == number);
 			run(400);
@@ -9889,6 +9891,7 @@ static void test_scan_ptt_ending_codeplug(void)
 		}
 		CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
 		drawn();
+		screen_auto = false;
 		const uint32_t id = sm.view.ch_id;
 		hw.sig[0].hz = 0;
 		int tx = hw.tx_calls, off = hw.tx_off_calls;
@@ -9916,6 +9919,7 @@ static void test_scan_ptt_ending_codeplug(void)
 			drawn();
 		}
 		CHECK(ptt_sends(chans[sm.view.channel_number].tx_hz));
+		screen_auto = true;
 	}
 }
 #endif
@@ -9929,6 +9933,14 @@ static void shown_replace(uint16_t number)
 	chans[number].rx_hz = chans[number].tx_hz = NEW_HZ;
 }
 
+// Nothing goes out before the screen shows the channel loaded, however often PTT is pressed. The first press after does
+static bool shown_first(uint32_t hz)
+{
+	bool ok = ptt_sends(0) && ptt_sends(0);
+	drawn();
+	return ok && ptt_sends(hz);
+}
+
 enum { KEY_PTT, KEY_HOST, KEY_BURST, KEY_VOX, KEY_WAYS };
 
 static void shown_key(int way, bool on)
@@ -9938,6 +9950,59 @@ static void shown_key(int way, bool on)
 	case KEY_HOST: req2(RREQ_PTT, on, RADIO_PTT_REMOTE); break;
 	case KEY_BURST: req(RREQ_TONE_BURST_KEY, on); break;
 	default: hw.mic = on ? 90 : 0; break;
+	}
+}
+
+// Every key, on a channel the radio went to that the screen doesn't show: nothing goes out, not even with it drawn while
+// the key is down. After that frame the next press goes out on what it shows
+static bool shown_refused(int way, uint16_t number)
+{
+	const int tx = hw.tx_calls;
+	shown_key(way, true);
+	run(way == KEY_VOX ? 1000 : 300);
+	bool ok = hw.tx_calls == tx && sm.view.state != RS_TX && !scan_on(&sm.scan) && sm.view.channel_number == number;
+	// A reception counts as a pause in the voice (vox_poll), so VOX after one is a new press as soon as it is drawn
+	const bool heard = way == KEY_VOX && sm.view.last_rx_ms != 0;
+	if (!heard) {
+		drawn();
+		run(300);
+		ok = ok && hw.tx_calls == tx;
+	}
+	shown_key(way, false);
+	run(3000);
+	ok = ok && hw.tx_calls == tx;
+	drawn();
+	shown_key(way, true);
+	run(300);
+	ok = ok && hw.tx_calls == tx + 1 && sm.view.state == RS_TX && sm.view.channel_number == number &&
+	     hw.tx_hz == (number != 0 ? chans[number].tx_hz : sm.view.ch.tx_hz);
+	shown_key(way, false);
+	run(3000);
+	settings(set_vox_off);
+	return ok;
+}
+
+static bool shown_way(int way)
+{
+	if (way == KEY_VOX) {
+#if CONFIG_VOX
+		settings(set_vox_all);
+#else
+		return false;
+#endif
+	}
+	return true;
+}
+
+// Nothing drawn yet, as after power on: no key sends
+static void test_shown_first_frame(void)
+{
+	for (int way = 0; way < KEY_WAYS; way++) {
+		plain_start(1);
+		sm.shown = (radio_shown_t){ 0 };
+		if (shown_way(way)) {
+			CHECK(shown_refused(way, 1));
+		}
 	}
 }
 
@@ -10017,11 +10082,10 @@ static void test_shown_same(void)
 	cp_serial++;
 	CHECK(ptt_sends(146520000) && sm.view.ch.tx_tone.value == 1000 && sm.view.ch.tot_s == 45 && sm.view.ch.power == 1);
 	req(RREQ_ZONE_POS, 1);			// the knob, then PTT before the screen shows it
-	CHECK(ptt_sends(146940000));
-	drawn();
+	CHECK(shown_first(146940000));
 	req(RREQ_ZONE_POS, 0);
 	cp_serial++;				// ... with a write that keeps it
-	CHECK(ptt_sends(146520000));
+	CHECK(shown_first(146520000));
 	// A digital channel: talkgroup, color code and slot
 	plain_start(6);
 	drawn();
@@ -10176,12 +10240,7 @@ static void test_shown_scan_search(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(shown_reach(5));
 	req(RREQ_SCAN, RSCAN_STOP);
-	CHECK(sm.view.channel_number == 5 && ptt_sends(0));
-	drawn();
-	CHECK(ptt_sends(145500000));
-	// The user's own channel change after it is the user's: at once
-	req(RREQ_ZONE_POS, 0);
-	CHECK(ptt_sends(146520000));
+	CHECK(sm.view.channel_number == 5 && shown_first(145500000));
 }
 
 #if CONFIG_ZONE_PRIORITY
@@ -10218,6 +10277,67 @@ static void test_shown_priority(void)
 }
 #endif
 
+#if CONFIG_ZONE_PRIORITY
+// The held channel deleted during the look: the scan can't go back to it and searches on, so a press goes to the start
+// channel, which the screen left long ago
+static void test_shown_priority_gone(void)
+{
+	for (int c = 0; c < KEY_WAYS * 2; c++) {
+		const int way = c % KEY_WAYS;
+		plain_start(5);
+		drawn();
+		zone.priority = sm.zone.priority = 2;
+		signal_on(0, 146520000, 30, no_tone);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		for (int i = 0; i < 2000 && !(sm.view.channel_number == 1 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+			run(5);
+		}
+		drawn();
+		for (int i = 0; i < 1000 && sm.scan.peek_from == SCAN_NO_PEEK; i++) {
+			run(5);
+		}
+		CHECK(sm.scan.peek_from == 0 && sm.view.channel_number == 2);
+		used[1] = false;
+		if (c >= KEY_WAYS) {
+			cp_serial++;
+		}
+		hw.sig[0].hz = 0;
+		// Quiet FM is left at the first poll: another tone keeps the search on a channel while VOX listens
+		signal_on(0, way == KEY_VOX ? 146940000 : 0, 30, no_tone);
+		if (shown_way(way)) {
+			for (int i = 0; i < 400 && sm.view.scan_phase != SCAN_PH_LISTEN; i++) {
+				run(5);
+			}
+			CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_phase == SCAN_PH_LISTEN && sm.shown.number == 1);
+			drawn();		// a frame of the search changes nothing
+			CHECK(sm.shown.number == 1);
+			CHECK(shown_refused(way, 5));
+		}
+	}
+}
+#endif
+
+// The search goes on after a hold: PTT is for the start channel again, and the screen last had the held one
+static void test_shown_after_hold(void)
+{
+	plain_start(1);
+	drawn();
+	signal_on(0, 145500000, 30, no_tone);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && !(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(10);
+	}
+	drawn();
+	CHECK(sm.shown.number == 5);
+	hw.sig[0].hz = 0;
+	for (int i = 0; i < 4000 && sm.view.scan_phase != SCAN_PH_LISTEN; i++) {
+		run(5);
+	}
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_phase == SCAN_PH_LISTEN);
+	drawn();
+	CHECK(shown_refused(KEY_PTT, 1));
+}
+
 #if CONFIG_VFO
 // From the VFO back to the channel under it
 static void test_shown_vfo(void)
@@ -10236,7 +10356,7 @@ static void test_shown_vfo(void)
 			run(60);
 		}
 		req(RREQ_VFO, 0);
-		CHECK(!sm.view.vfo && shown_after_return(1, !(c & 1)));
+		CHECK(!sm.view.vfo && shown_first(c & 1 ? NEW_HZ : 146520000) && sm.view.channel_number == 1);
 	}
 }
 #endif
@@ -10274,10 +10394,11 @@ static void test_shown_quickwatch_end(void)
 		drawn();
 		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | (4u << 8)), 5);
 		req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_CH | ((stay ? 0u : 6u) << 8)), stay ? 1 : 7);
-		drawn_place(1, 5);
-		drawn_place(2, stay ? 1 : 7);
+		drawn();
 		req(RREQ_SCAN, RSCAN_QUICK);
 		CHECK(shown_reach(5));
+		drawn();
+		const uint16_t marked = sm.shown.number;	// the slot PTT is for, not always the channel the watch ends on
 		if (replaced) {
 			shown_replace(1);
 			cp_serial++;
@@ -10290,7 +10411,8 @@ static void test_shown_quickwatch_end(void)
 			CHECK(sm.view.scan == SCAN_QUICK);
 		}
 		req(RREQ_SCAN, stay ? RSCAN_STOP : RSCAN_CANCEL);
-		CHECK(sm.view.scan == SCAN_OFF && shown_after_return(1, !replaced));
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 1);
+		CHECK(marked == 1 && !replaced ? ptt_sends(146520000) : shown_first(replaced ? NEW_HZ : 146520000));
 		req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
 	}
 }
@@ -10304,8 +10426,7 @@ static void test_shown_dual_end(void)
 	for (int c = 0; c < 4; c++) {
 		start();
 		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
-		drawn_place(1, 1);
-		drawn_place(2, 5);
+		drawn();
 		CHECK(shown_reach(5) && sm.view.scan == SCAN_DUAL);
 		if (c & 1) {
 			shown_replace(1);
@@ -10317,6 +10438,72 @@ static void test_shown_dual_end(void)
 }
 #endif
 
+#if CONFIG_DUAL_WATCH
+// The selected pane's channel deleted with the receiver on the other pane, and the watch over: the radio is on the pane
+// the screen never named for PTT
+static void test_shown_dual_gone(void)
+{
+	for (int c = 0; c < KEY_WAYS * 8; c++) {
+		const int way = c % KEY_WAYS;
+		const uint8_t sel = c / KEY_WAYS & 1;
+		const bool polled = c / (KEY_WAYS * 2) & 1, serial = c / (KEY_WAYS * 4) & 1;
+		const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+		const uint16_t gone = sel ? 5 : 1, other = sel ? 1 : 5;
+		start();
+		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, sel == 0), radio_dual_arg(&b, sel == 1));
+		drawn();
+		CHECK(shown_reach(other) && sm.view.scan == SCAN_DUAL && sm.dual_sel == sel && sm.shown.number == gone);
+		used[gone] = false;
+		cp_serial += serial;
+		if (polled) {
+			run(60);
+		}
+		req2(RREQ_DUAL, 0, 0);
+		CHECK(sm.view.scan == SCAN_OFF);
+		if (shown_way(way)) {
+			CHECK(sm.view.channel_number != gone && shown_refused(way, sm.view.channel_number));
+		}
+	}
+}
+#endif
+
+#if CONFIG_QUICK_WATCH
+// The same of Quick Watch: stopped with the receiver on another slot than the marked one, a channel or a VFO
+static void test_shown_quickwatch_gone(void)
+{
+	for (int c = 0; c < KEY_WAYS * 8; c++) {
+		const int way = c % KEY_WAYS;
+		const bool pin_vfo = c / KEY_WAYS & 1, polled = c / (KEY_WAYS * 2) & 1, gone = c / (KEY_WAYS * 4) & 1;
+		if (pin_vfo && !CONFIG_VFO) {
+			continue;
+		}
+		qw_start(1, pin_vfo ? 0 : 5);
+		if (pin_vfo) {
+			req2(RREQ_QUICKWATCH, (int32_t)((uint32_t)RQW_PIN_VFO | ((uint32_t)RADIO_MODE_FM << 16)), 145550000);
+		}
+		drawn();
+		CHECK(sm.shown.number == 1 && sm.quickwatch.ptt_at == 0);
+		for (int i = 0; i < 4000 && !(pin_vfo ? sm.view.vfo : sm.view.channel_number == 5); i++) {
+			run(5);
+		}
+		CHECK(sm.view.scan == SCAN_QUICK && (pin_vfo ? sm.view.vfo : sm.view.channel_number == 5));
+		if (gone) {
+			used[1] = false;
+			cp_serial++;
+		}
+		req(RREQ_SCAN, RSCAN_STOP);
+		if (polled) {
+			run(60);
+		}
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number != 1);
+		if (shown_way(way)) {
+			CHECK(shown_refused(way, sm.view.channel_number));
+		}
+		req2(RREQ_QUICKWATCH, RQW_CLEAR, 0);
+	}
+}
+#endif
+
 #if CONFIG_QUICK_WATCH
 // The marked slot, the receiver on it or on the other one, before and after the serial moved
 static void test_shown_quickwatch(void)
@@ -10324,8 +10511,7 @@ static void test_shown_quickwatch(void)
 	for (int tuned = 0; tuned < 2; tuned++) {
 		for (int serial = 0; serial < 2; serial++) {
 			qw_start(1, 5);
-			drawn_place(1, 1);
-			drawn_place(2, 5);
+			drawn();
 			if (!tuned) {
 				for (int i = 0; i < 1000 && sm.view.channel_number != 5; i++) {
 					run(10);
@@ -10339,10 +10525,11 @@ static void test_shown_quickwatch(void)
 				cp_serial++;
 			}
 			CHECK(ptt_sends(0) && sm.view.scan == SCAN_QUICK);
-			drawn_place(1, 1);
+			drawn();
 			CHECK(ptt_sends(NEW_HZ) && sm.view.scan == SCAN_QUICK && strcmp(sm.view.ch.name, "New") == 0);
-			// The other slot, unchanged, sends at once
+			// The other slot, unchanged
 			qw_mark(1, false);
+			drawn();
 			CHECK(ptt_sends(145500000));
 			qw_end();
 		}
@@ -10359,8 +10546,7 @@ static void test_shown_dual(void)
 	for (int serial = 0; serial < 2; serial++) {
 		start();
 		req2(RREQ_DUAL, (int32_t)radio_dual_arg(&a, true), radio_dual_arg(&b, false));
-		drawn_place(1, 1);
-		drawn_place(2, 5);
+		drawn();
 		for (int i = 0; i < 400 && sm.view.channel_number != 5; i++) {
 			run(10);
 		}
@@ -10368,7 +10554,7 @@ static void test_shown_dual(void)
 		shown_replace(1);
 		cp_serial += serial;
 		CHECK(ptt_sends(0) && sm.view.scan == SCAN_DUAL);
-		drawn_place(1, 1);
+		drawn();
 		CHECK(ptt_sends(NEW_HZ) && sm.view.scan == SCAN_DUAL);
 		req2(RREQ_DUAL, 0, 0);
 	}
@@ -11750,6 +11936,7 @@ static void test_lock_dmr_target(void)
 
 int main(void)
 {
+	screen_reads = &ch_reads;
 #if CONFIG_TONE_SEARCH
 	test_tone_search();
 #endif
@@ -11821,25 +12008,44 @@ int main(void)
 	test_plain_ptt_codeplug_changed();
 	test_plain_ptt_ending();
 	test_plain_ptt_refused();
+	screen_auto = false;
+	test_shown_first_frame();
 	test_shown_plain();
 	test_shown_same();
+	screen_auto = true;
 #endif
+	screen_auto = false;
 	test_shown_scan();
 	test_shown_scan_search();
+	test_shown_after_hold();
+	screen_auto = true;
 #if CONFIG_ZONE_PRIORITY
+	screen_auto = false;
 	test_shown_priority();
+	test_shown_priority_gone();
+	screen_auto = true;
 #endif
 #if CONFIG_VFO
+	screen_auto = false;
 	test_shown_vfo();
+	screen_auto = true;
 #endif
+	screen_auto = false;
 	test_shown_heard();
+	screen_auto = true;
 #if CONFIG_QUICK_WATCH
+	screen_auto = false;
 	test_shown_quickwatch();
 	test_shown_quickwatch_end();
+	test_shown_quickwatch_gone();
+	screen_auto = true;
 #endif
 #if CONFIG_DUAL_WATCH
+	screen_auto = false;
 	test_shown_dual();
 	test_shown_dual_end();
+	test_shown_dual_gone();
+	screen_auto = true;
 #endif
 	test_scan_ptt_origin_gone();
 	test_scan_ptt_ending_codeplug();

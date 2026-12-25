@@ -9,6 +9,7 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#include "screen_drawn.h"
 #include "radio/roam.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
@@ -1281,13 +1282,7 @@ static void test_ptt_aborts_search(void)
 	CHECK(on_ch() == 3 && sm.roam.state == ROAM_WATCH && RV->home == 2);
 }
 
-// The screen redrawn, as the UI reports it: the view it draws from (radio_sm_shown_view)
-static void drawn(void)
-{
-	radio_view_t v = sm.view;
-	radio_sm_shown_view(&sm, &v);
-	req2(RREQ_SHOWN, v.channel_number, v.ch_id);
-}
+static void drawn(void) { screen_drawn(&sm, now); }	// a frame of the screen (screen_drawn.h)
 
 // A press and its release: keyed on this transmit frequency (0: refused)
 static bool ptt_sends(uint32_t hz)
@@ -1321,7 +1316,7 @@ static void test_shown_search(void)
 		req(RREQ_ROAM, RROAM_NOW);
 		run(ROAM_SETTLE_MS + 200);
 		CHECK(sm.roam.state == ROAM_SEARCH && on_ch() == 2);
-		drawn();		// a search shows the site it visits
+		drawn();		// a search: the site it visits isn't one to talk on
 		if (replaced) {
 			replace_site(A);
 		}
@@ -1649,7 +1644,9 @@ int main(void)
 	test_hysteresis_stays();
 	test_block_list();
 	test_ptt_aborts_search();
+	screen_auto = false;
 	test_shown_search();
+	screen_auto = true;
 	test_tx_fail_trigger();
 	test_wake_probe();
 	test_lock_and_roam_now();
@@ -1657,7 +1654,9 @@ int main(void)
 	test_rc_defaults_and_store();
 	test_rc_survey();
 	test_rc_survey_ptt_and_traffic();
+	screen_auto = false;
 	test_rc_survey_shown();
+	screen_auto = true;
 	printf("# roamTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

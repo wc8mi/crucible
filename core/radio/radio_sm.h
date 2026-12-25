@@ -306,7 +306,7 @@ typedef enum {
 	RREQ_PA_STORE_HOLD, // positive sequence claims an idle frequency, negative releases it
 	RREQ_LH_ROW,		// Last heard: arg2 = the entry highlighted (its serial), 0 none; arg = the answer's view.lh_ack
 	RREQ_KEYS_DONE,		// the UI has handled the key events counted in keys (key_order.h)
-	RREQ_SHOWN,		// radio_req_shown: arg = place << 16 | channel number, arg2 = its codeplug_channel_id()
+	RREQ_SHOWN,		// radio_req_shown: arg = channel number, arg2 = its radio_talk_id()
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -402,7 +402,6 @@ typedef struct {
 	bool vfo;			// where it was: the VFO, or zone / position
 	uint16_t zone, pos;
 	uint32_t rx_hz, tx_hz;		// for the restored check
-	uint32_t id, vfo_home_id;	// the records there (shown_id)
 #if CONFIG_SCAN
 	uint8_t scan_kind;		// the scan or dual watch running (scan_kind_t), started again on the return
 	uint8_t dual_sel;
@@ -426,9 +425,7 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
-	radio_shown_t shown[RADIO_SHOWN_MAX];	// radio_req_shown
-	bool moved;			// a reload, not the user, took the radio to another channel (shown_loaded)
-	uint32_t vfo_home_id;		// in the VFO: the record the channel under it had (shown_id)
+	radio_shown_t shown;		// radio_req_shown: the talk channel the screen last drew (talk_shown)
 #if CONFIG_LAST_HEARD || CONFIG_VOX
 	bool vox_refused;		// VOX was refused: not again before the voice stops
 #endif
@@ -623,10 +620,6 @@ typedef struct {
 #if CONFIG_SCAN
 	scan_t scan;
 	uint16_t scan_origin_ch;	// SCAN_ZONE: the number of the channel it started on (scan.origin_pos)
-	uint32_t scan_origin_id;	// ... and its record (shown_id), Quick Watch too
-#if CONFIG_ZONE_PRIORITY
-	uint32_t scan_peek_id;		// the record of the held channel, during a look at the priority channel
-#endif
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
 #if CONFIG_DUAL_WATCH
 	uint16_t dual_ch[2];		// ... their numbers when the pair was set (0: the VFO)
@@ -881,7 +874,6 @@ typedef struct {
 	channel_t roam_shown_ch;	// ... that site's channel
 	uint16_t roam_shown_pos, roam_shown_number;
 	uint32_t roam_shown_id;
-	uint32_t roam_home_id;		// the record of the site a search or a survey left (shown_id)
 #endif
 #if CONFIG_DMR_EMERGENCY
 	bool em_keyed;			// the emergency hot mic keyed the transmitter (not PTT)

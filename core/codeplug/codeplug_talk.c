@@ -26,6 +26,12 @@ uint32_t codeplug_channel_id(const channel_t *ch)
 	return h != 0 ? h : 1u;
 }
 
+uint32_t codeplug_vfo_id(uint32_t rx_hz, uint32_t tx_hz, uint8_t mode)
+{
+	uint32_t h = mix(mix(mix(2166136261u, rx_hz), tx_hz), mode);
+	return h != 0 ? h : 1u;
+}
+
 #if CONFIG_DMR
 
 uint16_t codeplug_channel_talk_contact(const channel_t *ch)

@@ -174,9 +174,9 @@ static bool send(const radio_req_t *req, TickType_t wait)
 	return true;
 }
 
-bool radio_req_shown(uint8_t i, uint16_t number, uint32_t id)
+bool radio_req_shown(uint16_t number, uint32_t id)
 {
-	const radio_req_t req = { .type = RREQ_SHOWN, .arg = (int32_t)i << 16 | number, .arg2 = id };
+	const radio_req_t req = { .type = RREQ_SHOWN, .arg = number, .arg2 = id };
 	return requests != NULL && xQueueSend(requests, &req, 0) == pdTRUE;	// the UI sends it again: not lost
 }
 

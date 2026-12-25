@@ -13,6 +13,7 @@
 #undef board
 extern board_t board;	// what the core's inline helpers read (ref_trim.h): the writable one, defined below
 #include "radio/radio_sm.h"
+#include "screen_drawn.h"
 #include "codeplug/codeplug_modes.h"
 #if CONFIG_APRS
 #include "aprs/aprs_beacon.h"	// APRS_WHY_*
@@ -1206,12 +1207,7 @@ static void req(uint8_t type, int32_t arg)
 	radio_sm_request(&sm, &r, now);
 }
 
-// The main screen redrawn, as the UI reports it (radio_req_shown)
-static void drawn(void)
-{
-	radio_req_t r = { .type = RREQ_SHOWN, .arg = sm.view.channel_number, .arg2 = sm.view.ch_id };
-	radio_sm_request(&sm, &r, now);
-}
+static void drawn(void) { screen_drawn(&sm, now); }	// a frame of the screen (screen_drawn.h)
 
 #if CONFIG_LAST_HEARD
 static void req2(uint8_t type, int32_t arg, uint32_t arg2)
@@ -1893,8 +1889,13 @@ static void test_satellite_vfo_scan_origin(void)
 	radio_sm_request(&sm, &range, now);
 	CHECK(sm.view.scan == SCAN_VFO && !sm.view.sat_session && sm.view.ch.rx_hz == 437800000);
 	// The next queued PTT can arrive before the satellite service ticks.
+	// The screen had the satellite when the search began, so this press only goes back to the VFO; the next one sends
+	int calls = hw.tx_calls;
 	req(RREQ_PTT, 1);
-	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.state == RS_TX && hw.tx_hz == tx);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == rx && sm.view.state != RS_TX && hw.tx_calls == calls);
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.ch.rx_hz == rx && sm.view.state == RS_TX && hw.tx_hz == tx);
 	req(RREQ_PTT, 0);
 }
 #endif
@@ -17052,8 +17053,7 @@ static void test_ysf_ptt_ending_codeplug(void)
 				}
 				hz = chans[2].tx_hz;
 				// The screen shows the channel the reload went to
-				radio_req_t shown = { .type = RREQ_SHOWN, .arg = sm.view.channel_number, .arg2 = sm.view.ch_id };
-				radio_sm_request(&sm, &shown, now);
+				drawn();
 			}
 			tx = hw.tx_calls;
 			req(RREQ_PTT, 1);
@@ -19339,8 +19339,9 @@ static void test_air_held_codeplug(void)
 	run(50);
 }
 
-// The stored channel is edited (name, frequencies, talk target and code) while a digital call is on the air, and the
-// call ends: the next press, however early, goes out on the channel as edited, all of it, and the screen shows it
+// The stored channel is edited while a digital call is on the air, and the call ends. The talk target and the code only:
+// the next press, however early, goes out on the channel as edited. Its name and frequencies too: that is another channel
+// to the user (radio-features.md 2.2d), so the press loads all of it and is refused, and the next one, drawn, sends
 enum {
 	HE_TOT,		// timed out; released and pressed again before the next tick or poll
 	HE_RELEASE,	// released; pressed again after the call's last tick, before the next poll
@@ -19352,18 +19353,24 @@ enum {
 	HE_ENDS
 };
 
-static void hr_edit_all(int mode)
+static void hr_edit_all(int mode, bool whole)
 {
-	chans[3].rx_hz = chans[3].tx_hz = 446200000;
-	strcpy(chans[3].name, "Edited");
+	if (whole) {
+		chans[3].rx_hz = chans[3].tx_hz = 446200000;
+		strcpy(chans[3].name, "Edited");
+	}
 	hr_edit(mode);
 }
 
-static bool hr_edited(int mode)
+static bool hr_loaded(bool whole)
 {
-	return sm.view.state == RS_TX && hw.keyed && hw.tx_hz == 446200000 && sm.view.ch.tx_hz == 446200000 &&
-	       sm.view.channel_number == 3 && strcmp(sm.view.ch.name, "Edited") == 0 && hr_heard(mode, true) &&
-	       sm.codeplug_serial == cp_serial;
+	return sm.view.ch.tx_hz == (whole ? 446200000 : 446100000) && sm.view.channel_number == 3 &&
+	       strcmp(sm.view.ch.name, whole ? "Edited" : "Digital") == 0 && sm.codeplug_serial == cp_serial;
+}
+
+static bool hr_edited(int mode, bool whole)
+{
+	return sm.view.state == RS_TX && hw.keyed && hw.tx_hz == sm.view.ch.tx_hz && hr_loaded(whole) && hr_heard(mode, true);
 }
 
 static void hr_until_off(bool ended)
@@ -19376,10 +19383,12 @@ static void hr_until_off(bool ended)
 static void test_air_ended_codeplug(void)
 {
 	for (int mode = 0; mode < HR_MODES; mode++) {
-		for (int how = 0; how < HE_ENDS; how++) {
+		for (int c = 0; c < 2 * HE_ENDS; c++) {
+			const int how = c / 2;
+			const bool whole = c & 1;
 			if (!hr_setup(mode))
 				continue;
-			printf("# edited on air, pressed after the end: mode %d end %d\n", mode, how);
+			printf("# edited on air, pressed after the end: mode %d end %d whole %d\n", mode, how, whole);
 			int tx = hw.tx_calls;
 			tx_fail = how == HE_REFUSED;
 			req(RREQ_PTT, 1);
@@ -19391,7 +19400,7 @@ static void test_air_ended_codeplug(void)
 			} else {
 				CHECK(sm.view.state == RS_TX && hw.tx_calls == tx + 1 && hr_heard(mode, false));
 			}
-			hr_edit_all(mode);
+			hr_edit_all(mode, whole);
 			switch (how) {
 			case HE_TOT:
 			case HE_EARLY:
@@ -19434,7 +19443,12 @@ static void test_air_ended_codeplug(void)
 				if (how == HE_EARLY)
 					CHECK(sm.ptt && sm.air_tx && hw.tx_calls == tx + 1);
 				run(1500);
-				CHECK(hw.tx_calls == tx + 2 && hr_edited(mode));
+				if (whole) {
+					CHECK(hw.tx_calls == tx + 1 && sm.view.state != RS_TX && !hw.keyed && hr_loaded(true));
+					tx--;
+				} else {
+					CHECK(hw.tx_calls == tx + 2 && hr_edited(mode, false));
+				}
 				req(RREQ_PTT, 0);
 				run(1000);
 				CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_calls == tx + 2);
@@ -19442,7 +19456,7 @@ static void test_air_ended_codeplug(void)
 			// The next press as usual
 			req(RREQ_PTT, 1);
 			run(1000);
-			CHECK(hw.tx_calls == tx + 3 && hr_edited(mode));
+			CHECK(hw.tx_calls == tx + 3 && hr_edited(mode, whole));
 			req(RREQ_PTT, 0);
 			run(1000);
 			CHECK(sm.view.state != RS_TX && !hw.keyed);
@@ -19453,18 +19467,24 @@ static void test_air_ended_codeplug(void)
 		}
 	}
 #if CONFIG_YSF
-	// A room command transmits too: on the channel as edited
-	if (hr_setup(HR_YSF)) {
+	// A room command transmits too, by the same rule
+	for (int whole = 0; whole < 2; whole++) {
+		CHECK(hr_setup(HR_YSF));
 		req(RREQ_PTT, 1);
 		run(1000);
-		hr_edit_all(HR_YSF);
+		hr_edit_all(HR_YSF, whole);
 		sm.view.tot_s = 1;
 		hr_until_off(true);
 		req(RREQ_PTT, 0);
 		int tx = hw.tx_calls;
 		radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
-		CHECK(hw.tx_calls == tx + 1 && hw.tx_hz == 446200000 && strcmp(sm.view.ch.name, "Edited") == 0 &&
-		      sm.codeplug_serial == cp_serial);
+		if (whole) {
+			CHECK(hw.tx_calls == tx && !hw.keyed && hr_loaded(true));
+			run(20);
+			CHECK(hw.tx_calls == tx);
+			radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+		}
+		CHECK(hw.tx_calls == tx + 1 && hw.tx_hz == sm.view.ch.tx_hz && hr_loaded(whole));
 		run(1000);
 		CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_calls == tx + 1);
 		hr_end(HR_YSF);
@@ -23236,10 +23256,12 @@ static void test_mic(void)
 }
 
 // The talk gate after a detour (radio-features.md 2.2d): home by its number, sent on at once only when that is still the
-// channel the screen showed
+// channel the screen has: not another record, and not while it shows the detour's channel
 static void test_detour_shown(void)
 {
-	for (int replaced = 0; replaced < 2; replaced++) {
+	screen_auto = false;
+	for (int c = 0; c < 4; c++) {
+		const bool replaced = c & 1, redrawn = c & 2;
 		sim_flash_create(0x40000u, &reset_map);
 		CHECK(storage_init());
 		settings_init();
@@ -23251,7 +23273,9 @@ static void test_detour_shown(void)
 		req(RREQ_ZONE_POS, 0);
 		run(50);
 		CHECK(sm.view.detour.armed && sm.view.channel_number == 1);
-		drawn();
+		if (redrawn) {
+			drawn();
+		}
 		if (replaced) {
 			strcpy(chans[4].name, "Replacement");
 		}
@@ -23260,7 +23284,7 @@ static void test_detour_shown(void)
 		int before = hw.tx_calls;
 		req(RREQ_PTT, 1);
 		run(200);
-		CHECK((hw.tx_calls > before) == !replaced);
+		CHECK((hw.tx_calls > before) == (!replaced && !redrawn));
 		req(RREQ_PTT, 0);
 		run(2000);
 		drawn();
@@ -23271,6 +23295,7 @@ static void test_detour_shown(void)
 		req(RREQ_PTT, 0);
 		run(2000);
 	}
+	screen_auto = true;
 }
 
 static void test_detour(void)
@@ -23648,11 +23673,6 @@ static void shown_send(uint8_t type, int32_t arg, uint32_t arg2)
 	radio_sm_request(&sm, &r, now);
 }
 
-static void shown_pane(uint8_t pane, uint16_t number)
-{
-	shown_send(RREQ_SHOWN, (int32_t)((1u + pane) << 16 | number), codeplug_channel_id(&chans[number]));
-}
-
 // PTT or a WIRES-X request while a zone scan searches: back on the start channel, whose number another one may have
 static void test_shown_search(void)
 {
@@ -23668,13 +23688,13 @@ static void test_shown_search(void)
 		codec_present = true;
 		memset(fair, 0, sizeof(fair));
 		start();
-		shown_send(RREQ_SHOWN, 1, sm.view.ch_id);
+		drawn();
 		req(RREQ_SCAN, RSCAN_ZONE);
 		for (int i = 0; i < 1000 && sm.view.channel_number != 3; i++) {
 			poll_for(5);
 		}
 		CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 3);
-		shown_send(RREQ_SHOWN, 3, sm.view.ch_id);
+		drawn();
 		if (replaced) {
 			strcpy(chans[1].name, "Replacement");
 			chans[1].rx_hz = chans[1].tx_hz = 446300000;
@@ -23690,7 +23710,7 @@ static void test_shown_search(void)
 		shown_talk_end(wx);
 		CHECK(sm.view.state != RS_TX && hw.tx_calls == before + !replaced);
 		if (replaced) {
-			shown_send(RREQ_SHOWN, 1, sm.view.ch_id);
+			drawn();
 			shown_talk(wx);
 			CHECK(hw.tx_calls == before + 1 && hw.tx_hz == 446300000 && strcmp(sm.view.ch.name, "Replacement") == 0);
 			shown_talk_end(wx);
@@ -23721,8 +23741,7 @@ static void test_shown_dual(void)
 		}
 		shown_send(RREQ_DUAL, (int32_t)radio_dual_arg(sel ? &b : &a, !sel), radio_dual_arg(sel ? &a : &b, sel));
 		CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == (tuned ? 1 : 3) && sm.view.ch.mode == RADIO_MODE_YSF);
-		shown_pane(sel, 1);
-		shown_pane(!sel, 3);
+		drawn();
 		switch (edit) {
 		case REORDERED: zones[0].channels[0] = 2; zones[0].channels[1] = 1; break;
 		case SLOT_REPLACED: zones[0].channels[0] = 4; break;
@@ -23750,17 +23769,18 @@ static void test_shown_dual(void)
 		CHECK(sm.view.state != RS_TX && hw.tx_calls == before + keys);
 		if (edit == NUMBER_REUSED) {
 			// Drawn again: the same pane and the same key go out on the channel now shown
-			shown_pane(sel, 1);
+			drawn();
 			before = hw.tx_calls;
 			shown_talk(wx);
 			CHECK(hw.tx_calls == before + 1 && hw.tx_hz == 446300000 && strcmp(sm.view.ch.name, "Replacement") == 0);
 			CHECK(sm.view.scan == SCAN_DUAL && sm.dual_sel == sel);
 			shown_talk_end(wx);
 		}
-		// The other channel, which nothing changed: selected, it sends at once
+		// The other channel, which nothing changed
 		shown_send(RREQ_DUAL, 0, 0);
 		req(RREQ_ZONE_POS, 2);
 		poll_for(RADIO_POLL_MS);
+		drawn();
 		before = hw.tx_calls;
 		shown_talk(wx);
 		CHECK(hw.tx_calls == before + 1 && hw.tx_hz == 446200000 && strcmp(sm.view.ch.name, "Other") == 0);
@@ -24048,8 +24068,10 @@ int main(void)
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_dual();
+	screen_auto = false;
 	test_shown_dual();
 	test_shown_search();
+	screen_auto = true;
 #endif
 #endif
 #if CONFIG_M17
