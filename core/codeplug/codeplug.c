@@ -132,6 +132,7 @@ static uint8_t used[CH_MAX / 8];	// bit set = channel record passed the checks
 // comes back without a restart (look_again). Until then a write that depends on it is refused
 static uint8_t banks_unread;	// bit per bank whose in-use bitmap wasn't read: which of its channels exist isn't known
 static bool zones_unread;	// the zone layout byte or in-use bitmap
+static bool none_read;		// every record marked in use that isn't erased: a codeplug, or a blank flash
 static cp_got_t keyring;	// another editor's keyring (below), UNREAD until its place was read
 // The evidence that couldn't be read: how many records it may hold, and the first failed read, which is tried again
 static uint16_t ev_unread;
@@ -182,16 +183,38 @@ static bool have_flash(void)
 	return board.flash != NULL && board.flash->size != 0;
 }
 
+bool codeplug_flash_read(uint32_t addr, void *buf, uint32_t len)
+{
+	if (!have_flash()) {
+		return false;
+	}
+	storage_lock();
+	bool ok = storage_unfinished(addr, len) != STORAGE_UNFINISHED && board.flash->read(addr, buf, len);
+	storage_unlock();
+	return ok;
+}
+
 static bool flash_read(uint32_t addr, void *buf, uint32_t len)
 {
-	return have_flash() && board.flash->read(addr, buf, len);
+	return codeplug_flash_read(addr, buf, len);
+}
+
+static bool save_left;		// an edit's save isn't finished: the index is of before it, and right until it is
+
+void codeplug_save_failed(void)
+{
+	save_left |= storage_pending();
 }
 
 // The one place a save's answer comes from storage: any failure there is NOT_SAVED (the old data, the new, or finished
 // later from the journal)
 static cp_put_t flash_write(uint32_t addr, const void *buf, uint32_t len)
 {
-	return cp_put(storage_write(addr, buf, len) ? CP_DONE : CP_NOT_SAVED);
+	if (storage_write(addr, buf, len)) {
+		return cp_put(CP_DONE);
+	}
+	codeplug_save_failed();
+	return cp_put(CP_NOT_SAVED);
 }
 
 static uint16_t le16(const uint8_t *p)
@@ -477,6 +500,7 @@ static void find_max(void)
 static void index_channels(void)
 {
 	uint8_t r[CH_SIZE];
+	bool good = false;
 
 	for (unsigned bank = 0; bank < CH_BANKS; bank++) {
 		uint8_t *bits = &used[bank * (CH_PER_BANK / 8u)];
@@ -501,10 +525,16 @@ static void index_channels(void)
 				ev_bad += all_ff(r, sizeof(r)) ? 0u : 1u;
 			} else {
 				named(&r[CH_NAME]);
+				good = true;
 			}
 		}
 	}
 	find_max();
+	none_read = channel_max > 0 && !good;
+	if (none_read) {
+		memset(used, 0, sizeof(used));	// shown as a blank one, until one of them can be read
+		channel_max = 0;
+	}
 }
 
 static void index_zones(void)
@@ -611,6 +641,8 @@ cp_got_t codeplug_other_keyring(void)
 }
 
 static bool index_held;		// index_all read the flash while an earlier save wasn't finished (storage_pending)
+static bool seen_less;		// ... and it was made again since: what the operator saw was less than there is. Or the
+				// zone numbers mean other zones now
 
 static codeplug_source_t index_all(void)
 {
@@ -620,11 +652,12 @@ static codeplug_source_t index_all(void)
 	fl_base = m != NULL ? m->openfw_flash : DEFAULT_FLASH_BASE;
 	memset(used, 0, sizeof(used));
 	banks_unread = 0;
-	zones_unread = false;
+	zones_unread = none_read = false;
 	channel_max = 0;
 	zone_count = 0;
 	ev_good = ev_bad = ev_unread = 0;
 	index_held = storage_pending();
+	save_left = seen_less = false;
 	index_builtin();
 	if (have_flash()) {
 		index_channels();
@@ -643,7 +676,25 @@ static codeplug_source_t index_all(void)
 	} else {
 		source = CODEPLUG_BUILTIN;
 	}
+	if (storage_unfinished(0, 0) == STORAGE_UNKNOWN) {
+		// Any sector may be half done, so what looks unused may be a channel or a zone. What reads right is shown
+		banks_unread = (uint8_t)((1u << CH_BANKS) - 1u);
+		zones_unread = true;
+	}
 	return source;
+}
+
+// The index is made again once a save it was made during, or that an edit left unfinished, is finished: whoever asks
+// next, or the housekeeping task, notices. Every copy made from the old one is made again. Under storage_lock
+static void index_fresh(void)
+{
+	if ((index_held || save_left) && !storage_pending()) {
+		bool less = index_held;
+		uint32_t zones = storage_crc32(0, zone_slot, zone_count);
+		index_all();
+		seen_less = less || zones != storage_crc32(0, zone_slot, zone_count);
+		serial++;
+	}
 }
 
 // A part of the index that wasn't read (len bytes at addr failed): read again, and when that works now the whole index
@@ -652,7 +703,8 @@ static void look_again(uint32_t addr, uint8_t len)
 {
 	uint8_t b[CH_SIZE];
 	_Static_assert(sizeof(b) >= sizeof(((channel_t *)0)->name) && CH_PER_BANK / 8u <= sizeof(b), "an index read fits");
-	if (flash_read(addr, b, len)) {
+	// (Not known which sector is half done: a read that works says nothing new)
+	if (storage_unfinished(0, 0) != STORAGE_UNKNOWN && flash_read(addr, b, len)) {
 		index_all();
 		serial++;
 	}
@@ -679,6 +731,7 @@ static bool verdict_open(void)
 cp_got_t codeplug_ours(void)
 {
 	storage_lock();
+	index_fresh();
 	if (verdict_open()) {
 		look_again(ev_at, ev_len);
 	}
@@ -691,17 +744,21 @@ cp_got_t codeplug_ours(void)
 // storage_lock
 static cp_got_t stored(void)
 {
+	index_fresh();
 	if (source != CODEPLUG_BUILTIN) {
 		return source == CODEPLUG_OPENFW ? cp_got(1) : cp_not_there();
 	}
 	cp_got_t ours = codeplug_ours();
+	if (source == CODEPLUG_BUILTIN && cp_good(ours) && none_read) {
+		look_again(ev_at, ev_len);
+	}
 	if (source == CODEPLUG_BUILTIN && cp_good(ours) && banks_unread != 0) {
 		look_at_banks();
 	}
 	if (source == CODEPLUG_OPENFW) {
 		return cp_got(1);
 	}
-	return cp_is_unread(ours) || (cp_good(ours) && banks_unread != 0) ? cp_unread() : cp_not_there();
+	return cp_is_unread(ours) || (cp_good(ours) && (banks_unread != 0 || none_read)) ? cp_unread() : cp_not_there();
 }
 
 // Whether channel number exists in the stored codeplug: 1 or 0, UNREAD while its bank isn't known. Under storage_lock
@@ -785,6 +842,11 @@ codeplug_accept_t codeplug_acceptance(void)
 
 bool codeplug_accept_take(codeplug_accept_t *store)
 {
+	if (index_held || save_left) {	// the poll that notices a save finished later, by whatever was saved since
+		storage_lock();
+		index_fresh();
+		storage_unlock();
+	}
 	uint8_t a = accept;
 	if ((a & ACCEPT_UNSTORED) == 0) {
 		return false;
@@ -1296,17 +1358,32 @@ cp_got_t codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 
 static const uint8_t zero[32];	// what the bitmaps and the quick keys are cleared with
 
-// Whether the index is of a flash with every save finished. When it isn't, the sectors of that save may have looked
-// empty, and an edit would write bitmaps, or a whole new codeplug, from that: so the save is finished (or released)
-// first and the flash read again. This edit fails even then, as it was made from what the radio showed before
+// Finishes a save that an earlier edit left, or that was open at the index, then makes the index again. False when that
+// save can't be finished, and once after an index made while it was open: its sectors looked empty or weren't read, so
+// the edit was made from less than there is, and would write bitmaps, or a whole new codeplug, from that. An index
+// that was right goes on being the base of the edit: the save it didn't see was answered as not saved
 static bool index_settled(void)
 {
-	if (index_held && cp_done(flash_write(0, NULL, 0))) {
-		index_all();
-		serial++;
+	if (!codeplug_save_finished()) {
 		return false;
 	}
-	return !index_held;
+	index_fresh();
+	bool settled = !seen_less;
+	seen_less = false;
+	return settled;
+}
+
+bool codeplug_settled(void)
+{
+	storage_lock();
+	bool settled = index_settled();
+	storage_unlock();
+	return settled;
+}
+
+bool codeplug_save_finished(void)
+{
+	return !storage_pending() || cp_done(flash_write(0, NULL, 0));
 }
 
 static cp_put_t set_channel(uint16_t number, const channel_t *ch, const codeplug_tag_from_t *from);
@@ -1380,7 +1457,7 @@ cp_put_t codeplug_start_new(void)
 			// materialize writes every bitmap
 			ev_bad = ev_unread = 0;
 			banks_unread = 0;
-			zones_unread = false;
+			zones_unread = none_read = false;
 			serial++;	// what was found in the settings area is of before
 			p = materialize();
 		}

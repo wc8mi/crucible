@@ -13,6 +13,10 @@
 #include "ui/ui_svc.h"
 #include "ui/i18n.h"
 #include "ui/cjk_font.h"
+#include "codeplug/codeplug.h"
+
+// codeplug_copy_stub.c is linked for a channel's name; nothing here writes one
+cp_put_t codeplug_set_channel(uint16_t number, const channel_t *ch) { return cp_put(CP_REFUSED); }
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)

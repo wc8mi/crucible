@@ -243,35 +243,37 @@ static void test_first_contact(void)
 }
 #endif
 
-// A read that fails at the index (and works again after it) is no free slot (codeplug-native.md 2). Bank 0: in-use
+// A read that fails at the index is no free slot (codeplug-native.md 2), and once it works all is back at the next use. Bank 0: in-use
 // bitmap EE+0x3780, records from EE+0x3790; bank 1: bitmap FL+0x7B1B0. Records are 56 bytes
 static void test_unread(void)
 {
 	channel_t c = make("Kept", 433000000, 433000000), back;
 	fresh();
 	CHECK(cp_done(codeplug_set_channel(2, &c)) && cp_done(codeplug_set_channel(129, &c)));	// with the built-in 1-6
-	// Record 2 unreadable: hidden, its bank unknown. No slot there is offered or taken and nothing deleted, a channel
-	// shown is still saved, and no bitmap is written: it is back at the next index
-	sim_flash_bad_read(EE + 0x3790u + 56u, 56u);
+	CHECK(cp_done(codeplug_set_channel(60, &c)));
+	// Record 60 unreadable: it is refused, and its bank works but for the sector it is in
+	sim_flash_bad_read(EE + 0x3790u + 59u * 56u, 56u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	sim_flash_bad_read(0, 0);
-	CHECK(!cp_good(codeplug_channel(2, &back)));
-	CHECK(unread_as_none(codeplug_free_channel()) == 130);
+	CHECK(cp_is_unread(codeplug_channel(60, &back)));
+	CHECK(unread_as_none(codeplug_free_channel()) == 7);
 	c = make("Other", 433100000, 433100000);
-	CHECK(!cp_done(codeplug_set_channel(7, &c)) && !cp_done(codeplug_delete_channel(3)));
-	CHECK(cp_done(codeplug_set_channel(3, &c)));
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_channel(2, &back)) && strcmp(back.name, "Kept") == 0);
+	CHECK(cp_code(codeplug_set_channel(60, &c)) == CP_UNREAD);
+	CHECK(cp_done(codeplug_set_channel(3, &c)) && cp_done(codeplug_set_channel(7, &c)) && cp_done(codeplug_delete_channel(7)));
+	sim_flash_bad_read(0, 0);
+	CHECK(cp_good(codeplug_channel(60, &back)) && strcmp(back.name, "Kept") == 0);
+	CHECK(cp_done(codeplug_delete_channel(60)));
 	CHECK(cp_good(codeplug_channel(3, &back)) && strcmp(back.name, "Other") == 0);
 	// Bank 1's bitmap unreadable: its channels unknown, nothing written there
 	uint8_t bits[16];
 	memcpy(bits, &sim_flash_data[FL + 0x7B1B0u], sizeof bits);
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	sim_flash_bad_read(0, 0);
-	CHECK(!cp_done(codeplug_set_channel(130, &c)));
-	CHECK(!cp_done(codeplug_delete_channel(129)));
+	CHECK(cp_is_unread(codeplug_channel(129, &back)) && cp_is_unread(codeplug_channels_known()));
+	CHECK(cp_code(codeplug_set_channel(130, &c)) == CP_UNREAD);
+	CHECK(cp_code(codeplug_delete_channel(129)) == CP_UNREAD);
 	CHECK(memcmp(bits, &sim_flash_data[FL + 0x7B1B0u], sizeof bits) == 0);
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_channel(129, &back)) && strcmp(back.name, "Kept") == 0);
+	sim_flash_bad_read(0, 0);
+	CHECK(cp_good(codeplug_channel(129, &back)) && strcmp(back.name, "Kept") == 0);
 	// A zone read without bank 1's channels isn't written back without them
 	zone_t z, zb;
 	memset(&z, 0, sizeof z);
@@ -281,16 +283,18 @@ static void test_unread(void)
 	z.channels[1] = 129;
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	sim_flash_bad_read(0, 0);
 	CHECK(!cp_good(codeplug_zone(0, &zb)));				// no zone stored: All channels only, never stored
 	CHECK(cp_good(codeplug_zone(CODEPLUG_ZONE_ALL, &zb)) && codeplug_all_pos(129) == CODEPLUG_ALL_NONE);	// bank 1 unknown
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_done(codeplug_set_zone(0, &z)));
+	CHECK(cp_code(codeplug_set_zone(0, &z)) == CP_UNREAD);
+	sim_flash_bad_read(0, 0);
+	CHECK(cp_done(codeplug_set_zone(0, &z)));
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_OPENFW);
-	sim_flash_bad_read(0, 0);
-	CHECK(cp_good(codeplug_zone(0, &zb)) && zb.count == 1);
+	CHECK(cp_good(codeplug_zone(0, &zb)) && zb.count == 1 && zb.members_unread);
 	CHECK(!cp_done(codeplug_set_zone(0, &zb)));
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_zone(0, &zb)) && zb.count == 2 && zb.channels[1] == 129);
+	sim_flash_bad_read(0, 0);
+	CHECK(!cp_done(codeplug_set_zone(0, &zb)));		// not the copy made before either
+	CHECK(cp_good(codeplug_zone(0, &zb)) && zb.count == 2 && zb.channels[1] == 129);
 	CHECK(cp_done(codeplug_delete_zone(0)));
 	// The only bank in use unreadable looks blank: the first edit doesn't materialize over it
 	for (uint16_t n = 1; n <= 7; n++) {
@@ -298,17 +302,17 @@ static void test_unread(void)
 	}
 	sim_flash_bad_read(FL + 0x7B1B0u, 16u);
 	CHECK(codeplug_init() == CODEPLUG_BUILTIN);
+	CHECK(cp_code(codeplug_set_channel(1, &c)) == CP_UNREAD);
 	sim_flash_bad_read(0, 0);
-	CHECK(!cp_done(codeplug_set_channel(1, &c)));
-	CHECK(codeplug_init() == CODEPLUG_OPENFW && cp_good(codeplug_channel(129, &back)) && strcmp(back.name, "Kept") == 0);
+	CHECK(cp_good(codeplug_channel(129, &back)) && strcmp(back.name, "Kept") == 0);
 	CHECK(sim_flash_violations() == 0);
 	// Blank flash (every bitmap bit set, every record erased): a record that can't be read makes no codeplug of it
 	fresh();
 	sim_flash_bad_read(EE + 0x3790u, 56u);
 	CHECK(codeplug_init() == CODEPLUG_BUILTIN && codeplug_channel_count() == 6);
-	sim_flash_bad_read(0, 0);
 	CHECK(!cp_done(codeplug_set_channel(10, &c)));
-	CHECK(codeplug_init() == CODEPLUG_BUILTIN && cp_done(codeplug_set_channel(10, &c)));
+	sim_flash_bad_read(0, 0);
+	CHECK(codeplug_source() == CODEPLUG_BUILTIN && cp_done(codeplug_set_channel(10, &c)));
 	CHECK(sim_flash_violations() == 0);
 }
 

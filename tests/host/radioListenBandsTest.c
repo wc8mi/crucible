@@ -215,6 +215,7 @@ cp_got_t codeplug_zone(uint16_t i, zone_t *out)
 	return stub_bool(true);
 }
 #include "sim/codeplug_all_fake.h"
+cp_put_t codeplug_set_channel(uint16_t number, const channel_t *ch) { return cp_put(CP_REFUSED); }	// for sim/codeplug_copy_stub.c
 cp_got_t codeplug_dmr_id(void) { return stub_num(9996543); }
 cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return stub_len(-1); }	// no settings area
 cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return stub_put(false); }

@@ -402,6 +402,7 @@ cp_got_t codeplug_zone(uint16_t i, zone_t *out)
 	return stub_bool(true);
 }
 #include "sim/codeplug_all_fake.h"
+cp_put_t codeplug_set_channel(uint16_t number, const channel_t *ch) { return cp_put(CP_REFUSED); }	// for sim/codeplug_copy_stub.c
 static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "Net", 99, CONTACT_GROUP, 0 } };
 cp_got_t codeplug_dmr_id(void) { return stub_num(9996543); }
 // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)

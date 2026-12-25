@@ -793,6 +793,7 @@ cp_got_t codeplug_zone(uint16_t i, zone_t *out)
 	return stub_bool(true);
 }
 #include "sim/codeplug_all_fake.h"
+cp_put_t codeplug_set_channel(uint16_t number, const channel_t *ch) { return cp_put(CP_REFUSED); }	// for sim/codeplug_copy_stub.c
 static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "World", 91, CONTACT_GROUP, 0 } };
 cp_got_t codeplug_dmr_id(void) { return stub_num(9996543); }
 cp_got_t codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return stub_len(-1); }	// no settings area

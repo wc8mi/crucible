@@ -282,7 +282,7 @@ static void mode_line(uint16_t n, const channel_t *c)
 static void mode_records(void)
 {
 	uint16_t tags = 0;
-	bool other = cp_good(codeplug_tag_other_layout(&tags));
+	bool other = unread_as_none(codeplug_tag_other_layout(&tags)) != 0;
 	printf("modes other %u tags %u", other, (unsigned)tags);
 #if CONFIG_P25
 	printf(" p25unit %u", (unsigned)p25_radio_unit_id(unread_as_none(codeplug_dmr_id())));

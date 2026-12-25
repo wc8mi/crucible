@@ -139,6 +139,17 @@ codeplug_accept_t codeplug_acceptance(void);
 // becomes NO here). No flag of its own in app.c: RAM is short
 bool codeplug_accept_take(codeplug_accept_t *store);
 
+// Every read of the codeplug's flash, also the ones for a host (CPS, TFTP): false when the read failed, and when an
+// unfinished save may have left the range neither old nor new (storage_unfinished)
+bool codeplug_flash_read(uint32_t addr, void *buf, uint32_t len);
+// For an edit that reads before it writes: finishes an earlier save first, false when that can't be done yet. Under
+// storage_lock, with the edit. codeplug_settled() is false once more when the save changed what the operator's choice
+// was made from (channels that weren't shown, or which zone a number means). codeplug_save_failed(): for a writer of its
+// own (codeplug_kv.c), after a write that failed
+bool codeplug_settled(void);
+bool codeplug_save_finished(void);
+void codeplug_save_failed(void);
+
 // Highest channel number that may be in use (channels are 1..count, some may be empty)
 uint16_t codeplug_channel_count(void);
 // NOT_THERE for an empty number or a record that is no channel. UNREAD: its record or whether it exists can't be read

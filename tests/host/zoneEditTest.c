@@ -489,7 +489,7 @@ static void test_refusals(void)
 	sim_flash_bad_range(0x8000u, 0x8000u);
 	uint16_t n = unread_as_none(codeplug_free_channel());
 	CHECK(zone_edit_add_new(1, 0, n, &c, 0) == ZONE_EDIT_FAILED);
-	CHECK(cp_good(codeplug_channel(n, &c)) && cp_good(codeplug_zone(1, &z)) && zone_list_find(&z, n) < 0);
+	CHECK(cp_good(codeplug_channel(n, &c)) && cp_is_unread(codeplug_zone(1, &z)));	// its sector may be half done
 	sim_flash_bad_range(0, 0);
 	boot_again();
 	CHECK(cp_good(codeplug_channel(n, &c)) && cp_good(codeplug_zone(1, &z)) && z.count == 2 && z.channels[0] == n && z.channels[1] == 10);

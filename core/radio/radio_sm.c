@@ -505,7 +505,7 @@ static bool tones_apply(radio_settings_t *s)
 {
 	radio_tones_t t;
 	radio_tones_unpack(s->tones_off, &t);
-	if (!unread_as_absent(codeplug_keys_apply(radio_tone_rows, RADIO_TONE_ROWS_N, &t))) {
+	if (unread_as_none(codeplug_keys_apply(radio_tone_rows, RADIO_TONE_ROWS_N, &t)) == 0) {
 		return false;
 	}
 	s->tones_off = radio_tones_pack(&t);
@@ -4564,7 +4564,7 @@ static void data_kv_load(void)
 {
 	dmrDataSettings_t set;
 	dmrDataServiceGetSettings(&set);
-	if (unread_as_absent(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set))) {
+	if (unread_as_none(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) != 0) {
 		dmrDataServiceSetSettings(&set);
 	}
 }
@@ -4581,7 +4581,7 @@ static void data_save_settings(uint32_t now_ms)
 	    memcmp(cur.ipConfirmedRule, data_saved.ipConfirmedRule, sizeof(cur.ipConfirmedRule)) == 0) {
 		return;
 	}
-	if (unread_as_absent(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &cur))) {
+	if (unread_as_none(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &cur)) != 0) {
 		dmrDataServiceSetSettings(&cur);	// the codeplug's key holds against the change
 	}
 	data_saved = cur;

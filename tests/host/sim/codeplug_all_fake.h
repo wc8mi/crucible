@@ -39,3 +39,9 @@ uint16_t codeplug_all_pos(uint16_t number)
 	}
 	return pos;
 }
+
+// Everything a fake codeplug has can be read, it has no other firmware's keyring and no save is left half done
+cp_got_t codeplug_channels_known(void) { return cp_got(codeplug_channel_count()); }
+cp_got_t codeplug_zones_known(void) { return cp_got(codeplug_zone_count()); }
+cp_got_t codeplug_other_keyring(void) { return cp_got(0); }
+bool codeplug_settled(void) { return true; }

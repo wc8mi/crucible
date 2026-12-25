@@ -696,7 +696,7 @@ static void storage_section(dl_text_t *t)
 	dl_text(t, "codeplug.foreign=%u\ncodeplug.accepted=%u\ncodeplug.evidence=%u,%u\n", codeplug_foreign(),
 		codeplug_acceptance() == CODEPLUG_ACCEPT_YES, ev_good, ev_bad);
 	uint16_t other_tags;
-	bool other = unread_as_absent(codeplug_tag_other_layout(&other_tags));
+	bool other = unread_as_none(codeplug_tag_other_layout(&other_tags)) != 0;
 	dl_text(t, "codeplug.other_layout=%u\ncodeplug.other_tags=%u\n", other, other_tags);
 	uint32_t zone_edits;
 	uint8_t zone_last;

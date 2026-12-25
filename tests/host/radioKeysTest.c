@@ -128,7 +128,7 @@ static void test_types(void)
 
 	// nothing present: nothing changes, in one walk
 	kv_walks = 0;
-	CHECK(!cp_good(codeplug_keys_apply(rows, ROWS, &s)) && same(&s, &own) && kv_walks == 1);
+	CHECK(got_is(0, codeplug_keys_apply(rows, ROWS, &s)) && same(&s, &own) && kv_walks == 1);
 
 	// each type from a one-byte value, the narrowest a tool may write
 	put(K_TRIES, (uint8_t[]){ 10 }, 1);
@@ -138,9 +138,9 @@ static void test_types(void)
 	put(K_PORT, (uint8_t[]){ 80 }, 1);
 	put(K_TARGET, (uint8_t[]){ 0 }, 1);		// 0 is a value: off
 	put(K_OFF, (uint8_t[]){ 1 }, 1);		// a row the build doesn't have: skipped
-	CHECK(cp_good(codeplug_keys_apply(rows, ROWS, &s)));
+	CHECK(got_is(1, codeplug_keys_apply(rows, ROWS, &s)));
 	CHECK(s.tries == 10 && !s.tone && s.mode == 2 && s.trim == -5 && s.port == 80 && s.target == 0 && s.off == 7);
-	CHECK(!cp_good(codeplug_keys_apply(rows, ROWS, &s)));	// nothing left to change
+	CHECK(got_is(0, codeplug_keys_apply(rows, ROWS, &s)));	// nothing left to change
 
 	// a wider value than the field: taken while it fits (a setting that outgrew its width, stored in more bytes)
 	s = own;
@@ -151,7 +151,7 @@ static void test_types(void)
 	put_u32(K_TARGET, CODEPLUG_DMR_ID_MAX);
 	memset(&kv[K_MODE], 0, sizeof(kv[0]));
 	s.tone = false;
-	CHECK(cp_good(codeplug_keys_apply(rows, ROWS, &s)));
+	CHECK(got_is(1, codeplug_keys_apply(rows, ROWS, &s)));
 	CHECK(s.tries == 7 && s.tone && s.mode == 1 && s.trim == -1000 && s.port == 65535 &&
 	      s.target == CODEPLUG_DMR_ID_MAX);
 
@@ -163,13 +163,13 @@ static void test_types(void)
 	put(K_TRIM, (uint8_t[]){ 0xE9, 0x03 }, 2);	// 1001
 	put(K_PORT, (uint8_t[]){ 0, 0, 1, 0 }, 4);	// past the field
 	put_u32(K_TARGET, CODEPLUG_DMR_ID_MAX + 1);
-	CHECK(!cp_good(codeplug_keys_apply(rows, ROWS, &s)) && same(&s, &own));
+	CHECK(got_is(0, codeplug_keys_apply(rows, ROWS, &s)) && same(&s, &own));
 	put(K_TRIES, (uint8_t[]){ 200 }, 1);		// above the range
 	put(K_MODE, (uint8_t[]){ 1, 0, 0, 0, 1, 0, 0, 0 }, 8);		// past 32 bits
 	put(K_TRIM, (uint8_t[]){ 0, 0, 0, 0x80, 0, 0, 0, 0 }, 8);	// a positive past 32 bits
 	put(K_PORT, (uint8_t[]){ 1, 0, 0, 0, 0, 0, 0, 0, 0 }, 9);	// longer than a scalar
 	put(K_TARGET, (uint8_t[]){ 9, 0, 0, 0, 1 }, 5);
-	CHECK(!cp_good(codeplug_keys_apply(rows, ROWS, &s)) && same(&s, &own));
+	CHECK(got_is(0, codeplug_keys_apply(rows, ROWS, &s)) && same(&s, &own));
 }
 
 static void test_store(void)
@@ -192,7 +192,7 @@ static void test_store(void)
 	CHECK(!kv[K_MODE].present && !kv[K_PORT].present && !kv[K_OFF].present);
 	// what was written reads back as it was set
 	owner_t back = own;
-	CHECK(cp_good(codeplug_keys_apply(rows, ROWS, &back)));
+	CHECK(got_is(1, codeplug_keys_apply(rows, ROWS, &back)));
 	back.off = now.off;
 	CHECK(same(&back, &now));
 
@@ -234,13 +234,13 @@ static void test_radio_keys(void)
 	CHECK(codeplug_keys_field(ars, &set) == 3100111 && codeplug_keys_field(gw, &set) == 5);
 
 	// absent keys leave the settings alone
-	CHECK(!cp_good(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) && set.arsServer == 3100111 && set.ipGatewayId == 5);
+	CHECK(got_is(0, codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) && set.arsServer == 3100111 && set.ipGatewayId == 5);
 	// a present key holds its setting, 0 included; the other stays
 	put_u32(CODEPLUG_KEY_ARS_SERVER, 0);
-	CHECK(cp_good(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) && set.arsServer == 0 && set.ipGatewayId == 5);
+	CHECK(got_is(1, codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) && set.arsServer == 0 && set.ipGatewayId == 5);
 	// an ID above the maximum reads as absent
 	put_u32(CODEPLUG_KEY_IP_GATEWAY, CODEPLUG_DMR_ID_MAX + 1);
-	CHECK(!cp_good(codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) && set.ipGatewayId == 5);
+	CHECK(got_is(0, codeplug_keys_apply(radio_keys, RADIO_KEYS_N, &set)) && set.ipGatewayId == 5);
 
 	// two settings changed at once: one batch, both keys
 	memset(kv, 0, sizeof(kv));

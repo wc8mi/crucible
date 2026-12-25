@@ -93,7 +93,7 @@ static area_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *count, 
 	if (!cp_good(at_area)) {
 		return cp_is_unread(at_area) ? AREA_UNREAD : AREA_EMPTY;
 	}
-	if (!board.flash->read(a, b, CODEPLUG_KV_HDR)) {
+	if (!codeplug_flash_read(a, b, CODEPLUG_KV_HDR)) {
 		return AREA_UNREAD;
 	}
 	codeplug_kv_state_t s = header(b, &hdr, len, crc);
@@ -104,7 +104,7 @@ static area_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *count, 
 	uint32_t c = 0, at = 0, entry = 0;
 	while (at < *len) {
 		uint32_t n = *len - at < sizeof(b) ? *len - at : sizeof(b);
-		if (!board.flash->read(*data + at, b, n)) {
+		if (!codeplug_flash_read(*data + at, b, n)) {
 			return AREA_UNREAD;
 		}
 		c = storage_crc32(c, b, n);
@@ -117,7 +117,7 @@ static area_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *count, 
 		if (*len - entry < ENTRY_HDR) {
 			return AREA_BAD;
 		}
-		if (!board.flash->read(*data + entry, b, ENTRY_HDR)) {
+		if (!codeplug_flash_read(*data + entry, b, ENTRY_HDR)) {
 			return AREA_UNREAD;
 		}
 		if (get16(&b[2]) > *len - entry - ENTRY_HDR) {
@@ -176,7 +176,7 @@ static cp_got_t walk_data(codeplug_kv_cursor_t *c, uint32_t *data)
 		return cp_got(0);
 	}
 	uint8_t h[CODEPLUG_KV_HDR];
-	if (!cp_good(area_addr(&a)) || !board.flash->read(a, h, sizeof(h)) ||
+	if (!cp_good(area_addr(&a)) || !codeplug_flash_read(a, h, sizeof(h)) ||
 	    header(h, &hdr, &len, &crc) != CODEPLUG_KV_VALID || hdr != c->hdr || len != c->len || crc != c->crc) {
 		return cp_unread();
 	}
@@ -189,7 +189,7 @@ static cp_got_t seen_flash(uint32_t data, uint32_t from, uint32_t end, uint16_t 
 {
 	uint8_t e[ENTRY_HDR];
 	for (uint32_t at = from; at < end; at += ENTRY_HDR + get16(&e[2])) {
-		if (!board.flash->read(data + at, e, ENTRY_HDR)) {
+		if (!codeplug_flash_read(data + at, e, ENTRY_HDR)) {
 			return cp_unread();
 		}
 		if (get16(e) == k) {
@@ -204,7 +204,7 @@ static cp_got_t walk_next(codeplug_kv_cursor_t *c, uint32_t data, uint16_t *key,
 {
 	uint8_t e[ENTRY_HDR];
 	while (c->at < c->len) {
-		if (!board.flash->read(data + c->at, e, ENTRY_HDR)) {
+		if (!codeplug_flash_read(data + c->at, e, ENTRY_HDR)) {
 			return cp_unread();
 		}
 		uint16_t k = get16(e), n = get16(&e[2]);
@@ -224,7 +224,7 @@ static cp_got_t walk_next(codeplug_kv_cursor_t *c, uint32_t data, uint16_t *key,
 				continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
 			}
 		}
-		if (max != 0 && !board.flash->read(data + at + ENTRY_HDR, buf, n < max ? n : max)) {
+		if (max != 0 && !codeplug_flash_read(data + at + ENTRY_HDR, buf, n < max ? n : max)) {
 			return cp_unread();
 		}
 		*key = k;
@@ -243,6 +243,9 @@ cp_got_t codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uin
 	cp_got_t found = walk_data(c, &data);
 	if (cp_good(found)) {
 		found = walk_next(c, data, key, buf, max);
+	}
+	if (cp_absent(found) && storage_unfinished(0, 0) == STORAGE_UNKNOWN) {
+		found = cp_unread();	// the area may be the sector that is half done
 	}
 	storage_unlock();
 	if (!cp_good(found)) {
@@ -445,16 +448,17 @@ cp_put_t codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
 		return cp_put(cp_is_unread(at) ? CP_UNREAD : CP_REFUSED);
 	}
 	storage_lock();
-	uint8_t *b = storage_buffer_acquire();
-	cp_put_t put = cp_put(CP_REFUSED);	// a CPS session has the buffer
+	uint8_t *b = codeplug_save_finished() ? storage_buffer_acquire() : NULL;
+	cp_put_t put = cp_put(CP_REFUSED);	// an earlier save, or a CPS session has the buffer
 	if (b != NULL) {
 		bool changed = false;
 		// A sector that can't be read isn't an empty one: edit() would start a new area over the keys
-		put = board.flash->read(a, b, STORAGE_SECTOR) ? edit(b, ops, n, &changed) : cp_put(CP_UNREAD);
+		put = codeplug_flash_read(a, b, STORAGE_SECTOR) ? edit(b, ops, n, &changed) : cp_put(CP_UNREAD);
 		if (cp_done(put) && changed) {
 			if (storage_sector_write(a, b)) {
 				kv_serial++;	// the radio core takes the new values when it sees it move: no codeplug reload
 			} else {
+				codeplug_save_failed();
 				put = cp_put(CP_NOT_SAVED);
 			}
 		}

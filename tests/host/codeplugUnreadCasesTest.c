@@ -134,6 +134,13 @@ static void test_save_keeps_the_tag(void)
 
 		uint8_t got[sizeof(block) + CODEPLUG_TAG_HEAD_MAX];
 		codeplug_tag_t is;
+		if (storage_pending()) {
+			// The save goes on at the next one: until then the channel is unread or right, never something else
+			codeplug_accept_t a;
+			CHECK(!cp_good(codeplug_channel(5, &c)) || c.kind == CODEPLUG_KIND_P25 || c.tag_unread);
+			CHECK(!cp_absent(codeplug_channel(5, &c)) && !cp_absent(codeplug_tag_read(5, &is)));
+			CHECK(storage_write(0, NULL, 0) && !codeplug_accept_take(&a));
+		}
 
 		if (!cp_good(codeplug_channel(5, &c)) || c.kind != CODEPLUG_KIND_P25 || !cp_good(codeplug_tag_read(5, &is)) ||
 		    is.flags != t.flags || is.fb_chan != 2 || unread_as_no_length(codeplug_tag_params(5, &c, got, sizeof(block))) != sizeof(block) ||
