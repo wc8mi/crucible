@@ -52,15 +52,22 @@ ifneq ($(filter output-sync,$(.FEATURES)),)
 MAKEFLAGS += --output-sync=target
 endif
 
-# The only recipe of run itself: make starts it when every run-* target has ended and passed, so this check, with its
-# real-time limits, has the machine to itself. stub/stubtool.py's frame body read: a slow link completes, a stalled one
-# fails within the inactivity time.
-STUBTOOL_FRAME = python3 stubtool_frame_check.py
-run:
-	$(STUBTOOL_FRAME)
+# stub/stubtool.py's frame body read: a slow link completes, a stalled one fails within the inactivity time. It has
+# real-time limits, so nothing may run beside it.
+.PHONY: all run clean run-suites run-stubtool-frame
 run-stubtool-frame:
-	$(STUBTOOL_FRAME)
-.PHONY: run-stubtool-frame
+	python3 stubtool_frame_check.py
+
+# all and run are two steps, one after the other also with -j: every run-* target in a make of its own, which has the
+# jobs, then the check above. Steps of a make, not of a recipe, so -k takes the second one also when the first failed.
+GOALS := $(filter-out run-stubtool-frame,$(or $(MAKECMDGOALS),all))
+ifneq ($(if $(HOST_SUITES),,$(filter all run,$(GOALS))),)
+.NOTPARALLEL:
+$(GOALS): run-suites run-stubtool-frame
+run-suites:
+	$(MAKE) $(addprefix -f ,$(MAKEFILE_LIST)) HOST_SUITES=1 $(GOALS)
+else
+# Everything from here to the end of the file is the make of the first step, and of any other goal
 
 # A board can size each CDC FIFO independently in serial and network builds.
 run: run-usb-cdc-config
@@ -3259,3 +3266,13 @@ run: run-dtmf-tx-spectrum
 run-dtmf-tx-spectrum: dtmfTxSpectrumTest
 	./dtmfTxSpectrumTest
 .PHONY: run-dtmf-tx-spectrum
+
+# With -j, -k and a failing test: what runs, in which order, and the next run. On this Makefile, with no test run
+run: run-order
+# by another name, since make runs a line with $(MAKE) also with -n
+ORDER_MAKE := $(MAKE)
+run-order:
+	python3 run_order_check.py $(ORDER_MAKE)
+.PHONY: run-order
+
+endif	# the last line: a target after it would be in both steps
