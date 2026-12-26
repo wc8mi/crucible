@@ -597,6 +597,11 @@ void roam_tuned(roam_t *r, uint32_t now_ms)
 	edge_reset(r, r->visit, now_ms, r->state == ROAM_SURVEY ? ROAM_SURVEY_SETTLE_MS : ROAM_SETTLE_MS);
 }
 
+void roam_probe_later(roam_t *r)
+{
+	r->probed = false;	// the visit's one probe is still to go: nothing went out, so no second one can follow
+}
+
 void roam_probe_sent(roam_t *r, bool sent)
 {
 	r->probe_sent = sent;
@@ -940,7 +945,9 @@ roam_act_t roam_poll(roam_t *r, uint32_t now_ms, uint8_t blocked, bool call)
 		if (t < ROAM_SETTLE_MS) {
 			return ROAM_ACT_NONE;
 		}
-		if (r->cfg.probe == ROAM_PROBE_WAKE && !r->probed && r->best == 0) {
+		// Only within the visit's listening time: a probe held back (roam_probe_later) is not asked for after it
+		if (r->cfg.probe == ROAM_PROBE_WAKE && !r->probed && r->best == 0 &&
+		    t < (uint32_t)ROAM_SETTLE_MS + ROAM_LISTEN_MS) {
 			r->probed = true;
 			return ROAM_ACT_PROBE;
 		}

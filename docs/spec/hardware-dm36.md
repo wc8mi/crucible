@@ -36,6 +36,20 @@ The top channel encoder uses PTB7 and PTB6, with two transitions per detent. The
 
 The keypad shares pins with the display. The two side keys have their own active-low inputs. The board pin definitions give the matrix ordering and GPIO assignments. [Board pins](../../boards/dm36/pins.h)
 
+**Open check (RadioFoundry #2094).** RadioFoundry reports the two side-key pins reversed on a DM-36: SK1 pulling PTB5
+(0x25) low and SK2 pulling PTB9 (0x29) low, while `pins.h` has SK1 on PTB9 and SK2 on PTB5. No Crucible DM-36 has
+been checked, so the pins are unchanged. Before any swap, read both pins over the debug link with a key held:
+
+| Step | Command and result |
+|---|---|
+| Idle | `rfoundry_debug.py pin PTB5` and `pin PTB9` both read high |
+| Hold the key under PTT | Note which pin reads low (no `--dangerous`, so the pin is only read) |
+| Hold the key above it | Note which pin reads low |
+| Record | The pin each physical key pulls low, the radio's label for it and the firmware's `KEY_SK1`/`KEY_SK2` action |
+
+The swap in `pins.h` follows only when the key the radio's bootloader hold calls SK1 (the bottom side key,
+`boards/dm36/board.toml`) pulls PTB5 low.
+
 ## 6. Module power
 
 Firmware drives PTB16 low during board initialization to disable the fitted module. The board uses the programming cable for host traffic.
@@ -75,6 +89,61 @@ floor rules as the DM-32UV, whose receiver and radio file it shares; they were m
 DM-36. Not yet checked on a DM-36: its idle and carrier readings (`fd_noise_raw`, `fm_sql`, `fm_sql_floor_*`,
 `fm_sql_credit` among the debug link's board keys) still need a measurement.
 [FM squelch value](rf-fd6818.md#fm-squelch-value)
+
+### 8.6 P25 Phase 1 receive filter
+
+Ported from RadioFoundry #1825. On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028. At a −2 kHz
+offset on one UHF handset in RadioFoundry's measurement, the narrower 0x3048 setting split a single transmission into
+multiple calls. Opening the session selects the filter after the initial tune. Retunes keep it, and closing the
+session restores the digital receive bandwidth. FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048.
+The AF level (0x48 = 0xB2F8), tracking (0x7E = 0xB03F) and transmit settings stay the same. Set-up A and the DM-32UV
+do not define `BOARD_FD6818_B_C4FM_BW`, so they keep their filter.
+
+Transmitting during an open P25 session (set-up B). The air provider keys once, at its first RF TX interrupt, and
+holds the transmitter to the end of the transmission. It turns the receive copy off for that time, so the radio
+receives nothing between bursts. Step by step:
+
+| Step | Register 0x43 |
+|---|---|
+| TX entry (`tx_start`, the board is in its digital mode) | Written with the DMR word 0x3048, over 0x3028. Not changed: nothing is written during the transmission |
+| The one switch to TX (`burst_on`) | Not written |
+| End of the transmission, every way it ends (last chunk, abort, stall, key that never came): the provider requests the RF-off and sends `AIR_EV_TX_DONE` at once; the RF task runs `burst_off` (back to RX; the set-up B burst tables write only 0x52 and 0x30). A key that never came has no RF-off to run: the RF task only completes the handoff | Not written |
+| The RF task, once the RF is off: `rx_resume` | Written from `digital_rx_bw()`: 0x3028 while the P25 session is open |
+| The core's `tx_off`, after `AIR_EV_TX_DONE` (its time-out too): the board's `tx_end` disarms the burst task and cuts the PA itself, then a normal retune (`rx_tune`). It does not wait for the RF task, so it may run before `burst_off` or after `rx_resume` | Written from `digital_rx_bw()`: 0x3028 while the P25 session is open, the same value `rx_resume` writes. Before `burst_off` it puts 0x3028 on the chip while the RF task is still switching the RF off; the receive copy stays closed until `rx_resume` returns, so it opens on 0x3028 in either order |
+| The provider resumes the receive copy | The copy receives at 0x3028 |
+
+The ordering rule is in modem-hrc7000.md 10.5. In short: `AIR_EV_TX_DONE` never waits for the RF task, so the core's TX off, which cuts the PA on its own, runs even when the RF task is stalled. Only the receive copy waits, and it waits for the RF task to confirm the RF-off and for `rx_resume` to write the filter. Elapsed time never stands for the RF-off. The RF-off belongs to the RF task, not to the session: a suspend or a close with the transmission still running, a resume or a new session, and the raw tap all wait for it (`hrc_rfburst_pending`), and a resume writes the filter again when the RF-off finished while the session was suspended. Every PTT key-up (a fresh press, one pressed again at the end of a transmission) waits for the provider (`tx_ready`) before the board's transmit entry runs: 500 ms at most while PTT stays held on the same transmit target, then it is refused, never keyed; a release, a retune, an edit of the transmit frequency (even one changed away and back) or a mode change cancels it and a fresh press is needed; when the provider is ready the press runs again from the start, so the transmit permissions are checked again before it keys. `rx_profile` and `rx_resume` write the filter whether or not a receive channel is tuned, so a mode reentry (FM to digital) resumes a session with its word on the chip. An abort before the RF task reached the key-up voids that key-up. Only a P25 Phase 1 session on set-up B waits (`rx_resume_wanted`); NXDN, Phase 2, set-up A, DMR, FM and every other board start the copy as before. Opening a P25 Phase 1 session fails if the RF task does not exist; no other session depends on it.
+
+Tests. `hrc7000HandoffTest` runs the production RF task (`dmr_rfburst.c`) and glue (`dmr_glue.c`) over the real provider with a test scheduler (the RF task later, preempting every call, or wedged) and a modeled RF chip pin: each way the transmission ends, a wedged RF task with the core's TX off, an abort before the key-up, a suspend or a close and reopen in the RF-off wait, a direct suspend or close with the transmission running, an RF-off completed while suspended, the raw tap and a transmission aborted in another mode, a close inside the restore, a rekey, other sessions and boards, and the release API alone. `hrc7000AirTest` (`test_handoff_*`) covers the provider's side with a fake board. `receiveControlTest` (`test_p25_tx_turnaround`, `test_rx_resume_cases`) runs the board's `tx`, `burst_off`, `rx_resume_wanted`, `rx_resume` and the delayed `tx_off`. `radioCoreTest` (P25) runs the core's `air_tick` with a provider that is not ready, for the press that comes again. `hrc7000CoreTest` runs the production core (`radio_sm.c`, including `air_poll_tx`, the PTT wait and the DMR key-up clients: call, hotspot, SFR role, roaming probe, queued data) with the production provider, glue and RF task over fakes, and `hrc7000ModelTest` sweeps the sequences of operations against the readiness invariants.
+
+Not yet checked on a Crucible DM-36 or on a repeater. The side keys are not part of this change.
+
+The debug link's `board.p25_rx_word` ([debuglink.md](debuglink.md) 3.7, the `board` section) shows the word, 0x3028, in a firmware with
+this filter. A host test reads it to know whether the P25 expectation applies to the radio's firmware.
+
+Bench steps, receive only. The observation test (`boards/dm36/hil/test_dm36_p25_filter.py`, with the HIL fixtures of PR
+#594, which this change depends on) only reads: it sends no key, BACK or mode request and skips in a scan, a transmission
+or a retune. Run it from the repository root, with a P25 Phase 1 channel for the P25 row, once per channel:
+
+    python3 -m pytest tests/hil -k test_dm36_p25_filter --radio-port <port>
+
+Or read register 0x43 by hand with `rfoundry_debug.py reg` (chip 0, register 0x43) on the channel the operator chose.
+The radio's own keys change the channel.
+
+| Step | Expect 0x43 |
+|---|---|
+| On a DMR channel, run the test or read the register | 0x3048 |
+| On a P25 Phase 1 channel, run the test or read the register | 0x3028 |
+| Change from the P25 channel to the DMR channel with the radio's own keys, read with `rfoundry_debug.py reg` | 0x3048 |
+| NXDN channel | 0x3048 |
+| FM channel | 0x3028 at 25 kHz and 0x3048 at 12.5 kHz: the FM filter, not the P25 one |
+
+Bench step with a transmission. This keys the radio by hand, so it needs the owner's authorization and a licensed
+frequency or a dummy load. No test here sends it, and no pytest option makes it: `--allow-rf` in the
+[HIL README](../../tests/hil/README.md) only allows tests that transmit. After a P25 Phase 1 transmission ends, read the
+register after it ends and again after a second: 0x3028 (the settled state). A manual read shows only the settled state.
+It cannot show whether the core's `tx_off` or the RF task's `rx_resume` wrote 0x3028 first (the host test runs both orders), nor that 0x3028 was in place when the receive
+copy resumed: that needs a timed trace of the register across the end of the transmission.
 
 ## 9. Audio and power
 

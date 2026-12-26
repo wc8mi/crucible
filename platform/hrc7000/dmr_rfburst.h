@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR transmit where every burst runs a radio's whole RF key-up and key-down (dmr_rfburst.c): the scheme of
 // the radios whose modem modulates the reference oscillator (hardware-db25d.md 4.5, hardware-rt10.md 7). The modem's
 // RF TX interrupt, raised the RF TX lead before our burst, wakes a task that runs the board's TX-on sequence; the end
@@ -73,6 +74,19 @@ void hrc_rfburst_switch(bool tx, bool continuous, uint32_t tick_us);
 void hrc_rfburst_arm(void);
 void hrc_rfburst_disarm(void);
 bool hrc_rfburst_armed(void);
+// The RF task exists (hrc_rfburst_init ran)
+bool hrc_rfburst_ready(void);
+// A release is published or its completion is running: the RF-off of the transmission it follows is unconfirmed, or the
+// board's receive filter is not yet written. Stays set across a close or a suspend of the session that asked
+bool hrc_rfburst_pending(void);
+// The air provider's handoff after a transmission: call it after the RF-off request (hrc_rfburst_switch with tx false),
+// from an interrupt or a task. fn(token) then runs once, in the RF task, when the task has run that TX off and the RF is
+// in receive; never before and never on a timer. One release at a time: a newer one replaces an older one that has not
+// run. false: no RF task, nothing will call fn
+bool hrc_rfburst_release(uint32_t token, void (*fn)(uint32_t token));
+// Wake the task to look at an unfinished release again (a release it has completes at once; one whose TX off has not
+// run keeps waiting)
+void hrc_rfburst_kick(void);
 void hrc_rfburst_stats(hrc_rfburst_stats_t *st);
 #endif
 

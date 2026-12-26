@@ -349,6 +349,11 @@
 #ifndef CONFIG_PA_LEVEL_GUIDE
 #define CONFIG_PA_LEVEL_GUIDE		0
 #endif
+// A PTT key-up waits for the air provider's RF-off (hal_air_t.tx_ready, core/radio/radio_sm.c air_key_go). Only a provider
+// that finishes work after AIR_EV_TX_DONE has one (the HR_C7000 radios); about 150 B of flash elsewhere
+#ifndef CONFIG_AIR_TX_READY
+#define CONFIG_AIR_TX_READY		1
+#endif
 #ifndef CONFIG_FAULT_TRACE
 #define CONFIG_FAULT_TRACE		1
 #endif

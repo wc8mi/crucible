@@ -174,6 +174,9 @@ roam_act_t roam_poll(roam_t *r, uint32_t now_ms, uint8_t blocked, bool call);
 void roam_tuned(roam_t *r, uint32_t now_ms);
 // After ROAM_ACT_PROBE: whether the probe went out (the visit then listens ROAM_PROBE_MS)
 void roam_probe_sent(roam_t *r, bool sent);
+// After ROAM_ACT_PROBE, when the probe could not start yet and may on a later poll (the board is not ready): the next
+// poll of this visit offers it again. The visit's end drops it
+void roam_probe_later(roam_t *r);
 // End a search or a survey visit now: back to the origin (r->cur, which the caller tunes). A weak, stale or
 // failed-TX trigger stays latched for later
 void roam_abort(roam_t *r, uint32_t now_ms);

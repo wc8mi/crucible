@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Host unit test for the DMR data service (core/dmr/dmrDataService.c): the reply queue and retried message handling,
  * CSBK signaling both ways, our SMS with its ACK, ARS registration, LRRP answers with and without a position, the
@@ -2795,6 +2796,874 @@ static void testPrivacy(void)
 }
 #endif
 
+// The transmit target moved (dmrDataServiceTargetMoved): a request not sent yet ends as failed; one sent keeps waiting for its
+// answer and ends failed at its timeout. Nothing of either is sent again
+static void testTargetMoved(void)
+{
+	dmrDataStats_t st0, st;
+	reset();
+	decodeTx = false;
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	udpDatagram(50000, 161, 60);
+
+	// Waiting for the response: no second try
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	CHECK(dmrDataServiceIpBusy());
+	dmrDataServiceTargetMoved();
+	CHECK(dmrDataServiceIpBusy());	// the answer to what was sent still counts
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists - st0.txLists == 1);
+
+	// On air: the request ends at once, the list finishes without a try
+	txAutoDone = false;
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	CHECK(txOpen && dmrDataServiceIpBusy());
+	dmrDataServiceTargetMoved();
+	CHECK(dmrDataServiceIpBusy() && dmrDataServiceIsBusy());
+	txOpen = false;
+	dmrDataServiceTxDone(0);
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED && !dmrDataServiceIsBusy());
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists - st0.txLists == 1);
+	txAutoDone = true;
+
+	// Accepted into the mailbox, not taken yet: older than the move, so ended; one accepted after it goes
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendSMS(false, RADIO_A, "hi", true));
+	dmrDataServiceTargetMoved();
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists && st.smsFailed == st0.smsFailed + 1);
+	CHECK(dmrDataServiceSendSMS(false, RADIO_A, "ho", true));
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists == st0.txLists + 1);
+	dmrDataServiceTargetMoved();
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+
+	// A request made after it is for the new target and goes
+	dmrDataServiceGetStats(&st0);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	dmrDataServiceGetStats(&st);
+	CHECK(st.txLists - st0.txLists == 1 && dmrDataServiceIpBusy());
+	dmrDataServiceTargetMoved();
+	runMainTask(DMR_IPC_RESPONSE_MS * 3);
+	CHECK(!dmrDataServiceIpBusy());
+}
+
+// After a target move: a late link acknowledgment of confirmed TMS text ends its tries (no new list), and the final TMS
+// acknowledgment still counts; a datagram of another task not on air yet ends as failed and a fresh one goes. Each with
+// its control that no move keeps the retry or the list
+static void testLateAfterMove(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	channelClear = true;
+	runMainTask(30000);	// what the tests before left waiting
+#if CONFIG_DMR_TMS
+	for (int moved = 0; moved < 2; moved++)
+	{
+		for (int finalAck = 0; finalAck < 2; finalAck++)
+		{
+			runMainTask(30000);
+			reset();
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+			CHECK(sms_send(RADIO_A, false, "late link response", true, DMR_SMS_FORMAT_TMS));
+			runMainTask(SEND_MS);
+			const dmrBurst_t *header = txHeader();
+			CHECK(header != NULL && sentCount == 1);
+			if (header == NULL)
+			{
+				continue;
+			}
+			unsigned ns = (header->payload[9] >> 4) & 7;
+			uint8_t seq = sent[0].seq;
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+			}
+			respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);
+			CHECK(sms_send_state() == DMR_REQ_SENDING);
+			if (finalAck)
+			{
+				dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+				int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+
+				rxBursts(bursts, count);
+				runMainTask(200);
+				CHECK(sms_send_state() == DMR_REQ_OK && sentCount == 1);
+			}
+			else
+			{
+				runMainTask(SMS_ACK_MS + SEND_MS + 1000);
+				if (moved)
+				{
+					CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);
+				}
+				else
+				{
+					CHECK(sentCount == 2);	// the same target: its second try goes
+				}
+			}
+		}
+	}
+#endif
+#if DMR_DATA_UDP_API
+	uint8_t payload[] = {1, 2};
+	// Waiting for the channel: ends, a fresh datagram goes
+	reset();
+	channelClear = false;
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(100);
+	CHECK(dmr_data_udp_state() == DMR_REQ_SENDING && dmrDataServiceIsBusy());
+	dmrDataServiceTargetMoved();
+	channelClear = true;
+	CHECK(dmr_data_udp_state() == DMR_REQ_FAILED && !dmrDataServiceIsBusy());
+	runMainTask(UDP_WAIT_MS + 6000);
+	CHECK(sentCount == 0 && dmr_data_udp_state() == DMR_REQ_FAILED);
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1);
+	runMainTask(UDP_WAIT_MS);
+	CHECK(dmr_data_udp_state() == DMR_REQ_OK);
+
+	// Accepted, not taken: ends, a fresh one goes
+	reset();
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	dmrDataServiceTargetMoved();
+	CHECK(dmr_data_udp_state() == DMR_REQ_FAILED);
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 0);
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1);
+
+	// On air at the move, and no move (controls): the list finishes the request
+	reset();
+	txAutoDone = false;
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(txOpen && dmr_data_udp_state() == DMR_REQ_SENDING);
+	dmrDataServiceTargetMoved();
+	CHECK(dmr_data_udp_state() == DMR_REQ_SENDING);
+	txOpen = false;
+	dmrDataServiceTxDone(0);
+	CHECK(dmr_data_udp_state() == DMR_REQ_OK);
+	txAutoDone = true;
+	reset();
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, payload, sizeof(payload)));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1 && dmr_data_udp_state() == DMR_REQ_OK);
+#endif
+}
+
+// A list that never started (only the start time-out ran) is no transmission: a request with no list on air ends at a
+// target move at once and a fresh one goes. A request an earlier list of which did go on air keeps listening for its
+// answer to that list, with no new try. Each owner: confirmed TMS, gateway IP, unconfirmed TMS, call alert; and the
+// same target (no move) keeps its tries
+static void neverStartedSettle(void)
+{
+	channelClear = true;
+	runMainTask(40000);
+	reset();
+}
+
+// Runs on until the retry's list has waited out its start time-out (the service is no longer busy with it)
+static void runUntilGivenUp(uint32_t waitMs)
+{
+	runMainTask(waitMs + 200);
+	CHECK(dmrDataServiceIsBusy());	// the retry's list waits for the channel
+	for (int i = 0; i < 400 && dmrDataServiceIsBusy(); i++)
+	{
+		runMainTask(50);
+	}
+}
+
+static void testNeverStarted(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	uint8_t l4[] = {1, 2, 3};
+	(void)l4;
+#if CONFIG_DMR_TMS
+	// Confirmed TMS: no list ever started
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+		channelClear = false;
+		CHECK(sms_send(RADIO_A, false, "never started", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(START_TIMEOUT_MS + 30);
+		CHECK(sentCount == 0 && !dmrDataServiceIsBusy() && sms_send_state() == DMR_REQ_SENDING);
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(sms_send_state() == DMR_REQ_FAILED);
+			CHECK(sms_send(RADIO_B, false, "fresh", true, DMR_SMS_FORMAT_TMS));
+			channelClear = true;
+			runMainTask(SEND_MS);
+			CHECK(sentCount == 1 && sent[0].dst == RADIO_B);
+		}
+		else
+		{
+			channelClear = true;
+			runMainTask(700);
+			CHECK(sentCount == 1 && sent[0].dst == RADIO_A);	// the same target: its retry goes
+		}
+	}
+	// Confirmed TMS: the first list went, the retry never started, then a move
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+		CHECK(sms_send(RADIO_A, false, "first sent", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(SEND_MS);
+		const dmrBurst_t *header = txHeader();
+		CHECK(header != NULL && sentCount == 1);
+		unsigned ns = header ? ((header->payload[9] >> 4) & 7) : 0;
+		channelClear = false;
+		runUntilGivenUp(DMR_IPC_RESPONSE_MS);	// response time-out, retry queued, never started
+		CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_SENDING);
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(sms_send_state() == DMR_REQ_SENDING);	// listens for the answer to the list that went
+			respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);	// a late link ACK still counts
+			CHECK(sms_send_state() == DMR_REQ_SENDING);
+			channelClear = true;
+			runMainTask(SMS_ACK_MS + 2000);
+			CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);	// no new list
+			CHECK(sms_send(RADIO_B, false, "fresh", true, DMR_SMS_FORMAT_TMS));
+		}
+		else
+		{
+			channelClear = true;
+			runMainTask(2000);
+			CHECK(sentCount >= 2);	// the same target: the retry goes
+		}
+	}
+	// Unconfirmed TMS with an ACK expected
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+		channelClear = false;
+		CHECK(sms_send(RADIO_A, false, "never started", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(START_TIMEOUT_MS + 30);
+		CHECK(sentCount == 0 && sms_send_state() == DMR_REQ_SENDING);
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(sms_send_state() == DMR_REQ_FAILED);
+			CHECK(sms_send(RADIO_B, false, "fresh", true, DMR_SMS_FORMAT_TMS));
+		}
+		else
+		{
+			channelClear = true;
+			runMainTask(1500);
+			CHECK(sentCount == 1);
+		}
+	}
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+		CHECK(sms_send(RADIO_A, false, "first sent", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 1);
+		channelClear = false;
+		runUntilGivenUp(SMS_ACK_MS);
+		CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_SENDING);
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(sms_send_state() == DMR_REQ_SENDING);
+			channelClear = true;
+			runMainTask(SMS_ACK_MS + 2000);
+			CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);
+		}
+		else
+		{
+			channelClear = true;	// the same target: the tries are used up, so it ends with the one list that went
+			runMainTask(SMS_ACK_MS + 2000);
+			CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);
+		}
+	}
+#endif
+	// Gateway IP, confirmed: no list ever started
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+		udpDatagram(50000, 161, 60);
+		channelClear = false;
+		CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		runMainTask(START_TIMEOUT_MS + 30);
+		CHECK(sentCount == 0 && dmrDataServiceIpBusy());
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+			CHECK(dmrDataServiceSendIP(false, RADIO_B, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		}
+		else
+		{
+			channelClear = true;
+			runMainTask(1500);
+			CHECK(sentCount == 1);
+		}
+	}
+	// Gateway IP: the first list went, the retry never started, then a move: no new list
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+	CHECK(sentCount == 1);
+	channelClear = false;
+	runUntilGivenUp(DMR_IPC_RESPONSE_MS);
+	CHECK(sentCount == 1 && dmrDataServiceIpBusy());
+	dmrDataServiceTargetMoved();
+	channelClear = true;
+	runMainTask(DMR_IPC_RESPONSE_MS + 2000);
+	CHECK(sentCount == 1 && !dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	// Call alert
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		channelClear = false;
+		CHECK(dmr_signal_call_alert(RADIO_A));
+		runMainTask(START_TIMEOUT_MS + 30);
+		CHECK(sentCount == 0 && dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+			CHECK(dmr_signal_call_alert(RADIO_B));
+		}
+		else
+		{
+			channelClear = true;
+			runMainTask(2000);
+			CHECK(sentCount >= 1);	// the same target: the retry goes
+		}
+	}
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		CHECK(dmr_signal_call_alert(RADIO_A));
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 1);
+		channelClear = false;
+		runUntilGivenUp(SMS_ACK_MS);
+		CHECK(sentCount == 1 && dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			channelClear = true;
+			runMainTask(SMS_ACK_MS + 2000);
+			CHECK(sentCount == 1 && dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+		}
+		else
+		{
+			channelClear = true;
+			runMainTask(3000);
+			CHECK(sentCount >= 2);
+		}
+	}
+	neverStartedSettle();
+}
+
+// The target moves while a retry waits behind a busy channel: the request is the first list's, so what answers that
+// list still counts, nothing is sent again, and the request ends. Each request family, with the same target as control
+static void testRetryAcrossMove(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+#if CONFIG_DMR_TMS
+	// Confirmed TMS, with and without the link ACK before the retry; the answers come after the move
+	for (int acknowledged = 0; acknowledged < 2; acknowledged++)
+	{
+		for (int moved = 0; moved < 2; moved++)
+		{
+			neverStartedSettle();
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+			CHECK(sms_send(RADIO_A, false, "keep the first reply", true, DMR_SMS_FORMAT_TMS));
+			runMainTask(SEND_MS);
+			const dmrBurst_t *header = txHeader();
+			CHECK(header != NULL && sentCount == 1);
+			if (!header)
+			{
+				continue;
+			}
+			unsigned ns = (header->payload[9] >> 4) & 7;
+			uint8_t seq = sent[0].seq;
+			if (acknowledged)
+			{
+				respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);
+			}
+			channelClear = false;
+			runMainTask((acknowledged ? SMS_ACK_MS : DMR_IPC_RESPONSE_MS) + 200);
+			CHECK(sentCount == 1 && dmrDataServiceIsBusy());	// the retry waits for the channel
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+				CHECK(!dmrDataServiceIsBusy());	// its list is dropped
+			}
+			if (!acknowledged)
+			{
+				respond(RADIO_A, DMR_SAP_IP, DMR_RESPONSE_ACK(ns), NULL);
+			}
+			dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+			int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+			rxBursts(bursts, count);
+			CHECK(sms_send_state() == DMR_REQ_OK && !dmrDataServiceIsBusy());
+			channelClear = true;
+			runMainTask(30000);
+			CHECK(!moved || sentCount == 1);	// nothing sent after the move
+		}
+	}
+	// The answer never comes: after the move the request ends failed, with no list
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+	CHECK(sms_send(RADIO_A, false, "no answer", true, DMR_SMS_FORMAT_TMS));
+	runMainTask(SEND_MS);
+	channelClear = false;
+	runMainTask(DMR_IPC_RESPONSE_MS + 200);
+	dmrDataServiceTargetMoved();
+	channelClear = true;
+	runMainTask(SMS_ACK_MS + DMR_IPC_RESPONSE_MS + 3000);
+	CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);
+	// Unconfirmed TMS: the final ACK after the move
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+		CHECK(sms_send(RADIO_A, false, "unconfirmed", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 1);
+		uint8_t seq = sent[0].seq;
+		channelClear = false;
+		runMainTask(SMS_ACK_MS + 200);
+		CHECK(sentCount == 1 && dmrDataServiceIsBusy());
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(!dmrDataServiceIsBusy() && sms_send_state() == DMR_REQ_SENDING);
+		}
+		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+		int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+		rxBursts(bursts, count);
+		CHECK(sms_send_state() == DMR_REQ_OK);
+	}
+#endif
+	// Gateway IP: the response to the first list after the move
+	for (int moved = 0; moved < 2; moved++)
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+		udpDatagram(50000, 161, 60);
+		CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		runMainTask(SEND_MS);
+		const dmrBurst_t *header = txHeader();
+		CHECK(header != NULL && sentCount == 1);
+		unsigned ns = header ? ((header->payload[9] >> 4) & 7) : 0;
+		channelClear = false;
+		runMainTask(DMR_IPC_RESPONSE_MS + 200);
+		CHECK(sentCount == 1 && dmrDataServiceIpBusy());
+		if (moved)
+		{
+			dmrDataServiceTargetMoved();
+			CHECK(dmrDataServiceIpBusy());	// still listening
+		}
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(ns), NULL);
+		CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+		channelClear = true;
+		runMainTask(10000);
+		CHECK(!moved || sentCount == 1);
+	}
+	// Call alert and radio check: the answer after the move
+	for (int check = 0; check < 2; check++)
+	{
+		for (int moved = 0; moved < 2; moved++)
+		{
+			neverStartedSettle();
+			CHECK(check ? dmr_signal_radio_check(RADIO_A) : dmr_signal_call_alert(RADIO_A));
+			runMainTask(SEND_MS);
+			CHECK(sentCount == 1);
+			channelClear = false;
+			runMainTask(SIGNAL_ANSWER_MS + 200);
+			CHECK(sentCount == 1 && dmrDataServiceIsBusy());
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+				CHECK(!dmrDataServiceIsBusy() && dmr_signal_state(NULL, NULL) == DMR_REQ_SENDING);
+			}
+			if (check)
+			{
+				receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_A);
+			}
+			else
+			{
+				receiveCSBK(DMR_CSBKO_CALL_ALERT_ACK, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+			}
+			CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK);
+			channelClear = true;
+			runMainTask(10000);
+			CHECK(!moved || sentCount == 1);
+		}
+	}
+	neverStartedSettle();
+}
+
+// A start the modem refuses before its first burst (TxDone with an error from inside txStart) is not a transmission: a
+// target move ends the request at once and a fresh one is accepted, for each request family
+static bool failedBeforeFirstBurst(const dmrBurst_t *bursts, int count, void *ctx)
+{
+	(void)bursts;
+	(void)count;
+	(void)ctx;
+	dmrDataServiceTxDone(1);
+	return true;
+}
+
+static void testAcceptedWithoutAir(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	for (int family = CONFIG_DMR_TMS ? 0 : 1; family < 3; family++)	// family 0 is a TMS text
+	{
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, family == 0 ? DMR_IPC_RULES : DMR_IPC_OFF, 0, 0, 0);
+		if (family == 2)
+		{
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+			udpDatagram(50000, 161, 60);
+		}
+		env.txStart = failedBeforeFirstBurst;
+		if (family == 0)
+		{
+			CHECK(sms_send(RADIO_A, false, "no payload burst", true, DMR_SMS_FORMAT_TMS));
+		}
+		else if (family == 1)
+		{
+			CHECK(dmr_signal_call_alert(RADIO_A));
+		}
+		else
+		{
+			CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		}
+		runMainTask(100);
+		CHECK(sentCount == 0 && !dmrDataServiceIsBusy());
+		dmrDataServiceTargetMoved();
+		env.txStart = fakeTxStart;
+		if (family == 0)
+		{
+			CHECK(sms_send_state() == DMR_REQ_FAILED);
+			CHECK(sms_send(RADIO_B, false, "fresh", true, DMR_SMS_FORMAT_TMS));
+		}
+		else if (family == 1)
+		{
+			CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+			CHECK(dmr_signal_call_alert(RADIO_B));
+		}
+		else
+		{
+			CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+			CHECK(dmrDataServiceSendIP(false, RADIO_B, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+		}
+	}
+	env.txStart = fakeTxStart;
+	neverStartedSettle();
+}
+
+#if DMR_DATA_UDP_API
+// One acceptance cutoff for every mailbox: a task that submits between the cancellation of the text and signaling
+// mailboxes and that of the datagram's finds both open, so both of its requests are for the new target
+static bool interleaveTargetMove;
+static void fakeTargetLock(void) {}
+static void fakeTargetUnlock(void)
+{
+	if (!interleaveTargetMove)
+	{
+		return;
+	}
+	interleaveTargetMove = false;
+	const uint8_t byte = 1;
+	CHECK(sms_send(RADIO_A, false, "after cutoff", false, DMR_SMS_FORMAT_ETSI));
+	CHECK(dmr_data_send_udp(RADIO_A, false, 4090, 4090, &byte, 1));
+}
+
+static void testTargetMoveCutoff(void)
+{
+	neverStartedSettle();
+	dmrDataServiceSetLock(fakeTargetLock, fakeTargetUnlock);
+	interleaveTargetMove = true;
+	dmrDataServiceTargetMoved();
+	dmrDataServiceSetLock(NULL, NULL);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	CHECK(dmr_data_udp_state() == DMR_REQ_QUEUED);
+	runMainTask(20000);
+	neverStartedSettle();
+}
+#endif
+
+// A sequence NACK plans another N(S) for the retry, but a response is matched with the N(S) of the list that went on
+// air. The retry waits behind a busy channel, is refused, or times out; the target moves; the request ends
+static void ipResyncSend(unsigned startNs)
+{
+	neverStartedSettle();
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+	udpDatagram(50000, 161, 60);
+	nsSet(RADIO_A, (uint8_t)startNs);
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+	runMainTask(SEND_MS);
+}
+
+static unsigned ipLastNs(void)
+{
+	const dmrBurst_t *header = txHeader();
+
+	return header ? ((header->payload[9] >> 4) & 7) : 99;
+}
+
+static void ipNackSequence(unsigned ns)
+{
+	respond(RADIO_A, ipx.sap, 0x40 | (DMR_RESPONSE_NACK_SEQUENCE << 3) | ns, NULL);
+}
+
+static void testResyncIdentifier(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	// start: an ordinary one and one that wraps (the next N(S) after 7 is 0)
+	for (unsigned startNs = 3; startNs < 8; startNs += 4)
+	{
+		// way 0: the retry waits for the channel; 1: its start is refused; 2: it never starts (start time-out)
+		for (int way = 0; way < 3; way++)
+		{
+			// which response comes after the move: the sent list's ACK (OK) or the dropped retry's (ignored)
+			for (int ackSent = 0; ackSent < 2; ackSent++)
+			{
+				ipResyncSend(startNs);
+				CHECK(sentCount == 1);
+				unsigned oldNs = ipLastNs();
+				unsigned newNs = (oldNs + 1) & 7;
+				uint8_t sap = ipx.sap;
+				channelClear = false;
+				if (way == 1)
+				{
+					env.txStart = failedBeforeFirstBurst;
+					channelClear = true;
+				}
+				ipNackSequence(oldNs);
+				CHECK(ipx.ns == newNs && ipx.sentNs == oldNs);
+				if (way == 1)
+				{
+					runMainTask(300);
+					env.txStart = fakeTxStart;
+				}
+				else if (way == 2)
+				{
+					runUntilGivenUp(0);
+				}
+				else
+				{
+					runMainTask(200);
+				}
+				CHECK(sentCount == 1 && ipx.ns == newNs && ipx.sentNs == oldNs);
+				dmrDataServiceTargetMoved();
+				CHECK(dmrDataServiceIpBusy() && !dmrDataServiceIsBusy());
+				respond(RADIO_A, sap, DMR_RESPONSE_ACK(ackSent ? oldNs : newNs), NULL);
+				if (ackSent)
+				{
+					CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+				}
+				else
+				{
+					CHECK(dmrDataServiceIpBusy());
+				}
+				channelClear = true;
+				runMainTask(DMR_IPC_RESPONSE_MS + 6000);
+				CHECK(sentCount == 1 && !dmrDataServiceIpBusy());
+				CHECK(dmrDataServiceIpResult() == (ackSent ? DMR_REQ_OK : DMR_REQ_FAILED));
+			}
+		}
+	}
+	// Controls on the same target: the retry goes out with the planned N(S), which is then the one matched; the
+	// ACK of the older one no longer counts. Two resyncs in a row move the matched N(S) twice
+	for (unsigned startNs = 3; startNs < 8; startNs += 4)
+	{
+		ipResyncSend(startNs);
+		unsigned ns0 = ipLastNs();
+		ipNackSequence(ns0);
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 2 && ipLastNs() == ((ns0 + 1) & 7) && ipx.sentNs == ((ns0 + 1) & 7));
+		ipNackSequence((ns0 + 1) & 7);
+		runMainTask(SEND_MS);
+		unsigned ns2 = (ns0 + 2) & 7;
+		CHECK(sentCount == 3 && ipLastNs() == ns2 && ipx.sentNs == ns2);
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(ns0), NULL);
+		CHECK(dmrDataServiceIpBusy());
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(ns2), NULL);
+		CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+		// the next packet to that radio takes the N(S) after the one acknowledged
+		CHECK(nsFor(RADIO_A) == ((ns2 + 1) & 7));
+	}
+	neverStartedSettle();
+}
+
+// One transmission history rule for matching a link response and for moving the peer's N(S): only a list that went on
+// air counts, and a retry that never started changes neither. Matrix: N(S) at the start (zero, ordinary, wrap), the
+// first list sent or never sent (refused, or start time-out), the response (ACK of the planned N(S), of zero, of the
+// transmitted one, a sequence NACK), with and without a target move, and a second ACK of the same list
+static void testTransmissionHistory(void)
+{
+	decodeTx = true;
+	txAutoDone = true;
+	static const unsigned starts[] = { 0, 3, 7 };
+	for (unsigned k = 0; k < 3; k++)
+	{
+		unsigned startNs = starts[k];
+		// never sent: 0 refused, 1 start time-out
+		for (int how = 0; how < 2; how++)
+		{
+			for (int moved = 0; moved < 2; moved++)
+			{
+				for (int resp = 0; resp < 4; resp++)
+				{
+					neverStartedSettle();
+					ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 3, DMR_IPC_PORT | 161, RADIO_B);
+					udpDatagram(50000, 161, 60);
+					nsSet(RADIO_A, (uint8_t)startNs);
+					channelClear = (how == 0);
+					if (how == 0)
+					{
+						env.txStart = failedBeforeFirstBurst;
+					}
+					CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OURS, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT, DMR_IP_PROTO_UDP, ipL4, sizeof(ipL4)));
+					if (how == 0)
+					{
+						runMainTask(200);
+						env.txStart = fakeTxStart;
+						channelClear = false;
+					}
+					else
+					{
+						channelClear = false;
+						runUntilGivenUp(0);
+					}
+					CHECK(ipx.state == IPX_WAITING && !ipx.sent && ipx.ns == startNs && sentCount == 0);
+					if (moved)
+					{
+						dmrDataServiceTargetMoved();
+						CHECK(!dmrDataServiceIpBusy());	// no list of it went: it ends at the move
+						continue;
+					}
+					uint8_t sap = ipx.sap;
+					// the response: ACK of the planned N(S), ACK of zero, a NACK of it, an ACK of another number
+					switch (resp)
+					{
+						case 0:
+							respond(RADIO_A, sap, DMR_RESPONSE_ACK(startNs), NULL);
+							break;
+						case 1:
+							respond(RADIO_A, sap, DMR_RESPONSE_ACK(0), NULL);
+							break;
+						case 2:
+							respond(RADIO_A, sap, 0x40 | (DMR_RESPONSE_NACK_SEQUENCE << 3) | startNs, NULL);
+							break;
+						default:
+							respond(RADIO_A, sap, DMR_RESPONSE_ACK((startNs + 5) & 7), NULL);
+							break;
+					}
+					CHECK(dmrDataServiceIpBusy() && ipx.ns == startNs && nsFor(RADIO_A) == startNs && sentCount == 0);
+				}
+			}
+		}
+		// sent, then answered: the ACK of the transmitted list ends it and advances once; a second ACK of it and an
+		// ACK of any other number change nothing
+		for (int moved = 0; moved < 2; moved++)
+		{
+			ipResyncSend(startNs);
+			CHECK(sentCount == 1 && ipLastNs() == startNs && ipx.sent && ipx.sentNs == startNs);
+			uint8_t sap = ipx.sap;
+			if (moved)
+			{
+				channelClear = false;
+				runMainTask(DMR_IPC_RESPONSE_MS + 200);	// the retry waits for the channel
+				dmrDataServiceTargetMoved();
+			}
+			respond(RADIO_A, sap, DMR_RESPONSE_ACK((startNs + 3) & 7), NULL);
+			CHECK(dmrDataServiceIpBusy());
+			respond(RADIO_A, sap, DMR_RESPONSE_ACK(startNs), NULL);
+			CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
+			CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7));
+			respond(RADIO_A, sap, DMR_RESPONSE_ACK(startNs), NULL);	// the same ACK again
+			CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7) && dmrDataServiceIpResult() == DMR_REQ_OK);
+			channelClear = true;
+			runMainTask(10000);
+			CHECK(sentCount == 1);
+		}
+	}
+#if CONFIG_DMR_TMS
+	for (unsigned k = 0; k < 3; k++)
+	{
+		unsigned startNs = starts[k];
+		// The text was sent and link ACKed (the peer's N(S) moved on); its retry never started; the TMS ACK of the
+		// first list ends the message and must not move the N(S) back to an unsent list's
+		for (int moved = 0; moved < 2; moved++)
+		{
+			neverStartedSettle();
+			ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+			nsSet(RADIO_A, (uint8_t)startNs);
+			CHECK(sms_send(RADIO_A, false, "late TMS answer", true, DMR_SMS_FORMAT_TMS));
+			runMainTask(SEND_MS);
+			CHECK(sentCount == 1 && ipLastNs() == startNs);
+			uint8_t seq = sent[0].seq;
+			respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(startNs), NULL);
+			CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7));
+			channelClear = false;
+			runMainTask(SMS_ACK_MS + 200);
+			CHECK(ipx.sms && !ipx.sent && ipx.ns == ((startNs + 1) & 7) && sentCount == 1);
+			if (moved)
+			{
+				dmrDataServiceTargetMoved();
+			}
+			dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+			int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+			rxBursts(bursts, count);
+			CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == ((startNs + 1) & 7) && sentCount == 1);
+			rxBursts(bursts, count);	// the same ACK again: nothing moves
+			CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == ((startNs + 1) & 7));
+		}
+		// The TMS ACK comes before the link ACK of a list that did go on air: the message is delivered and the N(S)
+		// advances, once; the link ACK that follows finds nothing to answer
+		neverStartedSettle();
+		ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
+		nsSet(RADIO_A, (uint8_t)startNs);
+		CHECK(sms_send(RADIO_A, false, "TMS ACK first", true, DMR_SMS_FORMAT_TMS));
+		runMainTask(SEND_MS);
+		CHECK(sentCount == 1 && ipLastNs() == startNs);
+		uint8_t seq = sent[0].seq;
+		dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+		int count = dmrDataBuildTMSAck(OUR_ID, RADIO_A, seq, 1, bursts, DMR_DATA_MAX_BURSTS);
+		rxBursts(bursts, count);
+		CHECK(sms_send_state() == DMR_REQ_OK && nsFor(RADIO_A) == ((startNs + 1) & 7));
+		respond(RADIO_A, ipx.sap, DMR_RESPONSE_ACK(startNs), NULL);
+		CHECK(nsFor(RADIO_A) == ((startNs + 1) & 7) && sms_send_state() == DMR_REQ_OK);
+	}
+#endif
+	neverStartedSettle();
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -2845,6 +3714,18 @@ int main(void)
 #if !CONFIG_DMR_TMS
 	testTmsOff();
 #endif
+
+	testTargetMoved();
+	testLateAfterMove();
+	testNeverStarted();
+	testRetryAcrossMove();
+	testResyncIdentifier();
+	testTransmissionHistory();
+	testAcceptedWithoutAir();
+#if DMR_DATA_UDP_API
+	testTargetMoveCutoff();
+#endif
+	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
 	return failures ? 1 : 0;

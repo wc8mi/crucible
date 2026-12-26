@@ -66,6 +66,7 @@ after `close`; the board's RF side is already tuned and in its digital mode.
 | `tx_queue(chunk)`, `tx_space()` | queue `tx_chunk_syms` symbols; how many chunks the queue takes now |
 | `tx_begin()` | start modulating the oldest queued chunk. At least one chunk is queued and `hal_radio_t.tx()` was called first. A refusal drops what was queued for this start, with any pending end; a start refused while another one prepares or transmits, or one from a session since closed, leaves that queue alone |
 | `tx_end()` | no more chunks will come: the newest queued one is the last |
+| `tx_ready()` | optional: false while the provider has not finished the last transmission; the core holds a PTT key-up until this is true (500 ms at most, then refuses it), before the board's transmit entry |
 | `tx_abort()` | stop at once and drop the queue |
 | `now_us()` | the clock of every time stamp here: free running microseconds |
 | `slot_clock()`, `slot_slew()` | TDMA providers: the latest slot boundary, and stretching the next slot |

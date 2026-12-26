@@ -177,6 +177,7 @@ is `tools/bringup.py list --radio <id>`.
 | `pa_tune` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not written | not written | not recorded |
 | `pa_level_guide` | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | not written | not recorded | not written | not recorded |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | off | not recorded | not recorded |
+| `air_tx_ready` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | ✕ | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | off | ✕ | ✕ |
 | `usb_serial_request` | off | not recorded | off | off | not recorded | not recorded | not recorded | off | off | off | off |
 | `dmr_ip_gateway` | not recorded | not recorded | pass (seed) | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
@@ -416,6 +417,7 @@ clock`; ? = not known yet). The UTC clock (`CLOCK`) reads it on boards that give
 | `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
 | `NXDN_ID_LOOKUP` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `AIR_RX_ADAPT` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
+| `AIR_TX_READY` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ✕ | ● | ● |
 | `YSF` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
 | `YSF_VW` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
 | `YSF_POSITION` | ● | ● | ● | ● | ○ | ● | ● | ● | ● | ● | ● |
@@ -582,6 +584,7 @@ The MD-UV380, MD-9600 and DB25-D PRO were not measured; the DB25-D PRO's -27 RX 
 | Loader hand-over (stub entry, command 0x1A) | `STUB_ENTRY` | 1,224 | 392 | Updates and backups over the radio's own link without the bootloader key press: the web flasher and `stub/stubtool.py`. On by default on every radio, with or without the debug link ([stub-entry.md](spec/stub-entry.md)); on the STM32 radios a RAM flash stub that also takes 8 KB of RAM ([stub-stm32f4.md](spec/stub-stm32f4.md)) (the DM-1701's RAM is 95 % used with it on) |
 | Crash log | `CRASH_LOG` | 6,240 | 5,928 | A fault, stack overflow, heap exhaustion or failed assertion keeps a record across the restart; the debug link shows it ([crash-log.md](spec/crash-log.md)) |
 | Fault trace on the host UART | `FAULT_TRACE` | — | — | A CPU fault's registers in three framed lines before the restart, about 600 B ([crash-log.md](spec/crash-log.md) 2.3). The STM32 radios' host port is USB |
+| PTT key-up waits for the air provider's RF-off | `AIR_TX_READY` | — | — | A press that comes while the provider is still finishing the last transmission waits, 500 ms at most, then is refused ([modem-hrc7000.md](spec/modem-hrc7000.md) 10.5). Only the HR_C7000 providers finish after the transmission's end; the other radios have no wait, and about 150 B of flash less |
 | Crash log screen | `CRASH_SCREEN` | 3,384 | 3,176 | Settings > Advanced > Crash log: the record's summary and Clear. MD-9600 default image: off, crash log stays (`boards/md9600/config.mk`, GCC 15.2: 3,976 B) |
 
 ## Network (USB network adapter and IP over DMR)

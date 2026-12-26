@@ -69,6 +69,7 @@ typedef struct {
 	uint32_t tx_underruns;	// ... of those, idle for want of a chunk mid-transmission
 	uint32_t tx_done;
 	uint32_t stalls;	// no slot boundary for 200 ms while transmitting: dropped
+	uint32_t rf_off_kicks;	// the RF-off still unconfirmed after 100 ms: the board was nudged (the copy keeps waiting)
 	uint32_t copy_restarts;	// no copy half for 200 ms while receiving: the copy set up again
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
@@ -109,6 +110,11 @@ typedef struct hrc7000_air {
 	hrc7000_air_ev_t evq[HRC7000_AIR_EVQ];
 	volatile uint8_t ev_head, ev_tail;
 	bool suspended;		// the chip left DMR under the session: no receive until it is back
+	// The handoff after a transmission (ops rx_wait, rx_hold): RF-off, the board's receive filter, then the copy
+	bool copy_wait;		// a transmission ended and the board has not yet said its RF is off
+	uint32_t handoff;	// the token of that stop (0: none); a completion with another token does nothing
+	uint32_t restoring;	// the token whose receive filter is being written
+	uint32_t t_wait;	// since when, or the last nudge
 
 	// Transmit
 	volatile uint8_t tx;	// HRC7000_AIR_RX / START / RUN / LAST / TAIL
@@ -179,6 +185,10 @@ bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a);
 void hrc7000_air_tx_end(hrc7000_air_t *a);
 void hrc7000_air_tx_abort(hrc7000_air_t *a);
+// From the board's RF task (hrc7000_dmr_ops_t.rf_release) once the RF is off and in receive: the board's receive filter
+// (rx_restore), then the copy. Nothing for a token that is stale, repeated or cancelled
+bool hrc7000_air_tx_ready(const hrc7000_air_t *a);	// no RF-off wait is open: a key-up can start
+void hrc7000_air_rf_released(hrc7000_air_t *a, uint32_t token);
 bool hrc7000_air_tx_active(const hrc7000_air_t *a);
 static inline bool hrc7000_air_held(const hrc7000_air_t *a) { return a->open || a->tap; }
 

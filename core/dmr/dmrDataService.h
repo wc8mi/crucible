@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service: text messages (ETSI IP text, ETSI defined short data and, with CONFIG_DMR_TMS, Motorola TMS)
  * with their ACKs, ETSI responses to
@@ -261,6 +262,11 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *channel);
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs);
 // The list given to txStart is over: err 0 = sent whole, else the dmr_tx_error_t
 void dmrDataServiceTxDone(uint8_t err);
+// The transmit target changed (a tune, an edit of the transmit frequency). Every request made before is for the old
+// one and ends as failed: a list waiting for the channel is dropped, a request waiting for its next try, ACK or response
+// ends without that try, and a list on air ends its request when it is done. Nothing is retried on the new target; a
+// request made after this call is for it
+void dmrDataServiceTargetMoved(void);
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)
 bool dmrDataServicePowerOff(void);

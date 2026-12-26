@@ -678,6 +678,21 @@ radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -DCONFIG_MIC_TEST=1 -o $@ $(RCP25NX) -lm
 
+# The production radio core with the production HR_C7000 air provider, glue and RF task together (RCP25NX: P25 and NXDN
+# in the core), the provider over fakes: no TX start before the RF task confirms the RF-off, whatever closed, aborted,
+# suspended or reopened the session before it (docs/spec/modem-hrc7000.md 10.5)
+TESTS   += hrc7000CoreTest
+HRC7C   := $(ROOT)/drivers/modem/hrc7000
+hrc7000CoreTest: hrc7000CoreTest.c hrc7000CoreBridge.c hrc7000CoreSm.c hrc7000PlatModel.h radioCoreTest.c stubs/hrc7000/FreeRTOS.h stubs/hrc7000/task.h \
+		$(RCP25NX) $(ROOT)/platform/hrc7000/dmr_rfburst.c $(ROOT)/platform/hrc7000/dmr_glue.c $(HRC7C)/hrc7000_air.c \
+		$(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/air/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/hrc7000 -I$(ROOT)/platform/hrc7000 -Wno-asm-operand-widths -Wno-shadow -Wno-unused-function \
+		-Wno-unused-variable -DHRC_HOST_TEST -DVARIANT_HANDOFF -DHAVE_RX_PROFILE \
+		-DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -DCONFIG_MIC_TEST=1 \
+		-DCONFIG_SATELLITE_TLE=1 -o $@ hrc7000CoreTest.c hrc7000CoreBridge.c hrc7000CoreSm.c $(filter-out radioCoreTest.c $(CORE)/radio/radio_sm.c,$(RCP25NX)) $(HRC7C)/hrc7000_air.c \
+		$(HRC7C)/hrc7000_dmr.c $(HRC7C)/hrc7000.c -lm
+
 # Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR
 # included, and the air modes with DMR. With the detour, whose return covers the YSF settings too
 TESTS   += radioCoreTestAir
@@ -985,7 +1000,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn hrc7000CoreTest radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
@@ -1001,6 +1016,7 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTe
 	./radioCoreTestNxdn
 	./radioCoreTestNxdnModemVoice
 	./radioCoreTestP25Nxdn
+	./hrc7000CoreTest
 	./radioCoreTestAir
 	./radioCoreTestAirModemVoice
 	./radioCoreTestYsfAprs
@@ -2236,6 +2252,25 @@ hrc7000AirTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_ai
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
 		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
 
+# The shutdown of an air transmission through the production RF task and glue (platform/hrc7000/dmr_rfburst.c and
+# dmr_glue.c compiled as they are, over the real provider), with the test's own scheduler (modem-hrc7000.md 10.5). -O2:
+# the platform header's unused target-only inline assembly is dropped
+TESTS   += hrc7000HandoffTest
+hrc7000HandoffTest: hrc7000HandoffTest.c stubs/hrc7000/FreeRTOS.h stubs/hrc7000/task.h $(ROOT)/platform/hrc7000/dmr_rfburst.c \
+		$(ROOT)/platform/hrc7000/dmr_rfburst.h $(ROOT)/platform/hrc7000/dmr_glue.c $(ROOT)/platform/hrc7000/dmr_glue.h \
+		$(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c
+	$(CC) $(CFLAGS) -O2 -Wno-asm-operand-widths -DHRC_HOST_TEST -Istubs/hrc7000 -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -DCONFIG_P25=1 \
+		-o $@ hrc7000HandoffTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
+		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+
+# The transition sweep of the same: every sequence of up to three operations (depth 4: ./hrc7000ModelTest 4)
+TESTS   += hrc7000ModelTest
+hrc7000ModelTest: hrc7000ModelTest.c hrc7000PlatModel.h stubs/hrc7000/FreeRTOS.h stubs/hrc7000/task.h $(ROOT)/platform/hrc7000/dmr_rfburst.c \
+		$(ROOT)/platform/hrc7000/dmr_glue.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c
+	$(CC) $(CFLAGS) -O2 -Wno-asm-operand-widths -Wno-shadow -DHRC_HOST_TEST -DVARIANT_HANDOFF -DHAVE_RX_PROFILE -DRESUME_ANY -Istubs/hrc7000 \
+		-I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -DCONFIG_P25=1 -o $@ hrc7000ModelTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c \
+		$(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+
 # The HR_C7000 BS outbound (drivers/modem/hrc7000/hrc7000_bs.c, split duplex TX half), and the slot engine's suite again
 # with its hooks built in
 HRC7BS  := $(HRC7)/hrc7000_bs.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
@@ -2275,7 +2310,7 @@ baofengCalTest: baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(ROO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c
 
 run: run-drivers
-run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
+run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest hrc7000HandoffTest hrc7000ModelTest baofengCalTest rda5807mTest \
              lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test
 	./ili9341Test
 	./hrc7000BsTest
@@ -2293,6 +2328,8 @@ run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPtt
 	./plugPttTest
 	./hrc7000DmrTest
 	./hrc7000AirTest
+	./hrc7000HandoffTest
+	./hrc7000ModelTest
 	./baofengCalTest
 	python3 -I $(ROOT)/tools/hrc7000_codec.py --self-test
 .PHONY: run-drivers

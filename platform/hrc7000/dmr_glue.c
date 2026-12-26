@@ -20,6 +20,10 @@
 
 #if CONFIG_DMR	// the whole file: DMR only
 #include "platform.h"
+
+#if CONFIG_AIR && !CONFIG_AIR_TX_READY
+#error "the HR_C7000 air provider ends a transmission in the RF task: the core must wait for it (CONFIG_AIR_TX_READY, modem-hrc7000.md 10.5)"
+#endif
 #include "modem/hrc7000/hrc7000_dmr.h"
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 #include "modem/hrc7000/hrc7000_bs.h"
@@ -60,8 +64,10 @@ _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer 
 #define AIR_SM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, txq))
 _Static_assert(offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
 	       "last_hdr no longer follows txq in hrc7000_dmr_t");
+#ifndef HRC_HOST_TEST	// the host's 64-bit state does not fit (hrc7000HandoffTest.c, whose soft modem is a stub)
 _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
 	       "the soft modem no longer fits the slot engine's TX state");
+#endif
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
@@ -146,6 +152,59 @@ static void rf(void *ctx, bool tx)
 	rf_on_rx = !tx;
 }
 
+#if CONFIG_AIR
+// The handoff after a transmission (hrc7000_dmr_ops_t): only a session the board names (rx_resume_wanted) waits for the
+// RF task; every other session, mode and board resumes its copy as it always did
+static bool rx_wait(void *ctx)
+{
+	(void)ctx;
+	return brd != NULL && brd->rx_resume_wanted != NULL && brd->rx_resume != NULL && brd->rx_resume_wanted();
+}
+
+// The RF task, with the TX off done. The glue's lock keeps the modem's interrupts and a close from the air memory
+// (which the slot engine uses when no session is open) while the provider checks the token
+// A wait is open from an earlier session or transmission (rfburst): a session that starts now waits for it too
+static bool rf_unconfirmed(void)
+{
+	return brd != NULL && brd->burst != NULL && hrc_rfburst_pending();
+}
+
+static bool rx_hold(void *ctx)
+{
+	(void)ctx;
+	return rf_unconfirmed();
+}
+
+static void air_released(uint32_t token)
+{
+	lock(NULL);
+	if (air_on) {
+		hrc7000_air_rf_released(AIR, token);
+	}
+	unlock(NULL);
+}
+
+static void rf_release(void *ctx, uint32_t token)
+{
+	(void)ctx;
+	(void)hrc_rfburst_release(token, air_released);	// air_open refused a P25 Phase 1 session without the RF task
+}
+
+static void rf_kick(void *ctx)
+{
+	(void)ctx;
+	hrc_rfburst_kick();
+}
+
+static void rx_restore(void *ctx)
+{
+	(void)ctx;
+	if (brd->rx_resume != NULL) {
+		brd->rx_resume();
+	}
+}
+#endif
+
 static void pa_arm(void *ctx)
 {
 	(void)ctx;
@@ -156,7 +215,11 @@ static void pa_arm(void *ctx)
 }
 
 static const hrc7000_dmr_ops_t ops = {
-	.rf = rf, .pa_arm = pa_arm, .now_us = now_us, .lock = lock, .unlock = unlock, .notify = notify, .ctx = NULL,
+	.rf = rf, .pa_arm = pa_arm, .now_us = now_us, .lock = lock, .unlock = unlock, .notify = notify,
+#if CONFIG_AIR
+	.rx_wait = rx_wait, .rx_hold = rx_hold, .rf_release = rf_release, .rf_kick = rf_kick, .rx_restore = rx_restore,
+#endif
+	.ctx = NULL,
 };
 
 // --- Interrupts ---
@@ -605,13 +668,23 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
 	}
 	air_cb = cb;
 	air_ctx = ctx;
-	bool ok = hrc7000_air_open(AIR, p, f, air_event, NULL);
-	if (!ok) {
-		air_cb = NULL;
-		air_give();
-		return false;
+	// The board's profile first, and the session live (air_on) before it opens: a wait for an earlier RF-off completes
+	// through the session from the moment it opens, and the RF task may run it at once. The wait that the profile's
+	// filter needs (rx_resume_wanted) needs the RF task; nothing else does
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(p);
 	}
 	air_on = true;
+	bool ok = (brd == NULL || brd->rx_resume_wanted == NULL || !brd->rx_resume_wanted() || hrc_rfburst_ready()) &&
+		  hrc7000_air_open(AIR, p, f, air_event, NULL);
+	if (!ok) {
+		if (brd != NULL && brd->rx_profile != NULL) {
+			brd->rx_profile(NULL);
+		}
+		air_cb = NULL;
+		air_give();	// air_on false
+		return false;
+	}
 	unlock(NULL);
 	return true;
 }
@@ -624,6 +697,9 @@ HRC_FLASHFUNC static void air_close(void)
 	vTaskSuspendAll();	// not inside another task's start (air_tx_begin)
 	lock(NULL);
 	hrc7000_air_close(AIR, active);
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(NULL);
+	}
 	air_cb = NULL;
 	air_give();
 	(void)xTaskResumeAll();
@@ -657,7 +733,9 @@ HRC_FLASHFUNC static bool air_tx_begin(void)
 	vTaskSuspendAll();
 	lock(NULL);
 	// A session closed meanwhile, or closed and opened again, is not this start's to begin or to drop
-	bool started = air_on && hrc7000_air_tx_begin_in(AIR, session);
+	// Not while the RF task has not confirmed the RF-off of an earlier transmission, whatever session it belonged to (the
+	// key-up of this one is queued by the modem's bursts after this start, so what is pending now is not its own)
+	bool started = air_on && !rf_unconfirmed() && hrc7000_air_tx_begin_in(AIR, session);
 	unlock(NULL);
 	(void)xTaskResumeAll();
 	return started;
@@ -693,9 +771,17 @@ static bool air_rx_counts(air_rx_counts_t *c)
 	return true;
 }
 
+// A key-up is not refused for the RF-off of the transmission before it (hal_air_t.tx_ready). One condition: the RF task
+// has confirmed the RF-off (hrc_rfburst_pending), which a close, an abort, a suspend or another mode never ends; with a
+// session open, also the end of its own handoff
+static bool air_tx_ready(void)
+{
+	return !rf_unconfirmed() && (!air_on || hrc7000_air_tx_ready(AIR));
+}
+
 const hal_air_t hrc_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
-	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
+	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort, .tx_ready = air_tx_ready,
 	.now_us = hrc_air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
 	.tx_chunk_syms = HRC7000_AIR_SYMS,
 	.tx_queue_depth = HRC7000_AIR_TXQ, .tx_lead_ms = HRC7000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC7000_AIR_TIME_US,
@@ -706,12 +792,12 @@ HRC_FLASHFUNC bool hrc_tap_start(void)
 	if (!air_take()) {
 		return false;
 	}
+	air_on = true;	// before the start: it can publish a release, and the RF task completes it at once (air_released)
 	bool ok = hrc7000_air_tap_start(AIR);
 	if (!ok) {
-		air_give();
+		air_give();	// air_on false
 		return false;
 	}
-	air_on = true;
 	unlock(NULL);
 	return true;
 }

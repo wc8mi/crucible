@@ -1129,6 +1129,10 @@ air (10.4; [feature-matrix.md](../feature-matrix.md) has which radios).
 | Mode changes | Leaving DMR under a session ends any transmission (PA off, `AIR_EV_TX_DONE`) and stops receive; the next DMR entry sets the copy up again |
 | Events | From the interrupts through an 8-entry queue to the modem task, which calls the session's callback. TX_SPACE events in a row merge into one; the last entry is kept for TX_DONE |
 
+A board with a receive filter for a particular waveform can select it in the optional `rx_profile` hook.
+The glue passes the profile before the provider opens, so the receive filter is set before the copy starts, and the session is live (`air_on`) from then on. If the open fails, the glue passes NULL and gives the session back. The glue also passes NULL on close, with modem interrupts masked.
+The raw receive tap does not open a waveform session. The handoff after a transmission is in 10.5.
+
 ### 10.1 Receive: the FM receive copy
 
 The copy of 8.5 with the RF chip left in its DMR set-up, the band-pass off, so the copy carries the discriminator's
@@ -1215,6 +1219,78 @@ receiving the control channel, so the copy set-up doesn't keep the RF TX interru
 | FM and DMR after close | A DMR call and an FM call after a session, without a restart |
 
 ---
+
+### 10.5 The handoff after a transmission
+
+The RF-off belongs to the RF, not to a session. The board's RF task owns it (`dmr_rfburst.c`): the RF is
+"pending" (`hrc_rfburst_pending`) while it is keyed, a key-up or key-down is in progress (the task sets `rf_tx` only when the board's sequence returns), a key-up is queued, or a release has not returned. A close, a
+suspend, a tap or a new session never ends it. Every start of the receive copy asks (`rx_hold`) and waits for the
+board when it is pending: a session open, a resume, a raw tap start, and the end of a transmission of a session the
+board names (`rx_wait`).
+
+| Part | What it owns |
+|---|---|
+| Provider (`tx_stop`) | Ends the transmission, requests the RF-off with `rf(false)`, sends `AIR_EV_TX_DONE` at once. For a session that waits, it also publishes the wait (`copy_wait` and a token unique across sessions) and calls `rf_release(token)` last: the RF task may preempt that call |
+| Provider (`copy_start`) | Every other copy entry. RF pending: it opens its own wait. RF off: a resume writes the board's filter again (`rx_restore`), because the RF-off may have completed while the session was suspended and its token cancelled; then the copy starts |
+| RF task (`hrc_rfburst_release`) | Runs the RF-off. At the end of a pass that left the RF in receive, and not before, it takes the one published release and calls `hrc7000_air_rf_released(token)`. A suspend, a close or a tap stop cancels the session's token, never the RF-off |
+| Provider (`hrc7000_air_rf_released`) | Checks the token under its lock, runs `rx_restore` (when the session has a filter, with the RF off), checks again, then starts the copy. The board writes its filter whether or not it has a receive channel, so a copy started after a mode reentry has the session's filter |
+| RF task, key-up | An ON asked for before an OFF is void when the task runs both in one pass: an abort before the key-up never keys |
+| Core (`air_key_go`, `CONFIG_AIR_TX_READY`) | The one door to the board's transmit entry. The rules for a PTT key-up, the key-up engines and data requests follow the table |
+
+#### PTT key-up wait
+
+- A PTT key-up (a fresh press, one pressed again at the end of a transmission, the one after the talk permit) while the provider is not ready (`hal_air_t.tx_ready`: false until the RF task confirms the RF-off, whatever session, mode or close, abort or suspend came before, and during `copy_wait`; the provider's start waits the same) waits, before the board's entry runs.
+- The wait belongs to the PTT, still held, and to the transmit target it began on (frequency and mode): a release, a retune (`tune()`), any edit of the transmit target in place (a VFO TX or RX edit that leaves the receiver tuned, a satellite uplink step), even one that changes it away and back, a mode change (`air_stop`) or another transmission cancels it, and a fresh press is then needed.
+- The talk-permit hold is cancelled the same way.
+- After 500 ms (a wait flag and an elapsed time that holds across a clock at zero and its wrap) it is refused (`TXDENY_REFUSED`) and never keys, even if the provider is ready by then.
+- When ready, the press runs again from the start (`ptt_down`), so every transmit permission is checked again; the key-up after a talk permit checks them once more, so a permission lost during that permit is refused for its own reason.
+- A key-up that cannot wait (a trunk grant, a WIRES-X command) is refused at once.
+
+#### Key-up answers by engine
+
+- The board's transmit entry is guarded by who owns the operation, never by the selected channel's mode. `key_tx` (every key-up but the DMR engine's: an air mode, the raw air bench, FM, APRS, a CW ID) refuses while the provider is not ready, so none reaches the board with the RF-off unconfirmed, a bench entered from a selected DMR channel included. `key_tx_dmr` (a DMR call, data, the roaming probe, the SFR role, a hotspot's host) is not held for the RF task's own pending bursts, which are that engine's sequencing, but waits for the RF-off of a transmission the core keyed through `key_tx` since (`air_rf_owed`).
+- Every `key_tx_dmr` client gets one of three answers (`keyup_t`): ready (keyed), temporarily busy (`KEYUP_BUSY`: only that RF-off wait, nothing started) or refused (the board or a permission said no, the request is over).
+- Only a busy answer is asked again by the client, and it asks again from its state at that moment, never from the first request.
+- A hotspot arm is kept (`hs_power_due`): the poll arms with the frequency, power and permissions of that moment; a leave, a new enter or a lost permission ends it.
+- An SFR repeater role is kept like a role held back by a scan (`sfr_denied`): the tick starts it again when the barrier clears, from the channel then selected, and a deselect, a channel change or a lost permission ends it.
+- A roaming wake probe stays the visit's own (`roam_probe_later`): it is offered again at each poll until the visit's listening time ends, goes once, and is dropped with the visit.
+
+#### Data requests and a target change
+
+- A data request belongs to the transmit target it was made for, not to a press.
+- The effective target is the transmit frequency, the mode and the DMR slot and color code in force.
+- One function (`tx_target_edit`) decides a change, and every producer calls it after its change: a tune, a VFO edit, a satellite uplink step, a slot or color code change, and the DMR configuration (a contact's override included).
+- The same value written again is no change, and an edit away and back is two.
+- A change ends the press's wait and calls `dmrDataServiceTargetMoved`.
+- The data service treats the request, not its current attempt: a request counts as sent when a list of it went on air at some time, and a list the modem refused before its first burst (an error from inside the start call) is not one.
+- A request with no list on air ends as failed at the move: one accepted into a mailbox by any task and not yet taken (a text, a call alert, a radio check or a datagram of another task, `dmr_data_send_udp`), one queued, one whose list waits for the channel, one that waits out the short retry delay a start time-out leaves, and an emergency alarm between repeats.
+- All the mailboxes are cut off in one critical section, so a task that submits at any moment is either before the move and ended, or after it and accepted.
+- A request that was sent keeps listening, for one more window from the move, to the answer to what went on air: the original identifiers (sequence, N(S)) stay, so a late link ACK or the TMS acknowledgment still finishes it.
+- A confirmed packet keeps two numbers: the N(S) planned for its next list, which a sequence NACK moves, and the N(S) of the list that last went on air (`sentNs`). A response is matched with the second, set only when a list goes on air, so a retry that waits for the channel, was refused or timed out never changes what an ACK must carry, whatever the number of resyncs and across the wrap from 7 to 0. After the move, the ACK of the list that went finishes the request, and the ACK of the dropped retry does not.
+- Whatever its retry was doing (queued, waiting for the channel, a new try of a text after the link ACK) is dropped, and its tries are used up, so no retry producer sends it again.
+- It ends as failed at the end of that window.
+- This holds for a confirmed text, a gateway IP packet, an unconfirmed text and a call alert or radio check alike.
+- A list already on the air goes on to its end.
+- A request accepted after the change is for the new target and goes normally.
+- On a trunked system the grant moves the call to its channel and slot on purpose, so a change there ends the press's wait only.
+- A retune that leaves the target as it was (a redundant RX write) keeps a request and its retries.
+- A release of a press, a repeated release, an air-engine stop (`air_stop`) and a redundant write end only a press's wait, never a data request.
+- No counter or marker is kept, so nothing wraps.
+
+#### Other rules
+
+- A permission lost keeps the list from starting (the service polls it again until its own start time-out).
+- A write of the transmit frequency already in force is no edit and keeps a waiting press.
+- The talk-permit hold stores time zero as 1 and reads a time before its start as no time passed, so a tick in the same millisecond does not end the hold.
+- Radios whose provider has no RF-off to wait for build without it (`CONFIG_AIR_TX_READY=n`)
+
+`AIR_EV_TX_DONE` does not wait for the RF task. The core's TX off, and its time-out's, follows it: the board's `tx_end`
+disarms the burst task and cuts the PA on its own, so a stalled RF task cannot hold a transmitter keyed. A new key-up is
+refused while the wait is open. A stale, repeated or cancelled token does nothing. If the RF-off is unconfirmed after
+100 ms, the poll calls `rf_kick` (the RF task looks again and re-delivers a completion it holds; a keyed RF keeps
+waiting) and counts `rf_off_kicks`; it never touches the chip. At the end of a transmission only a session the board
+names waits; the others start the copy at once, as before. `air_open` fails only for a session that needs the wait when
+the board has no RF task.
 
 ## 11. Open questions
 

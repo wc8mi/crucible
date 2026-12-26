@@ -53,7 +53,7 @@ static void p_end(void) { }
 static void p_abort(void) { }
 static uint32_t p_now(void) { return now_us; }
 static hal_air_t air = { p_fit, p_open, p_close, p_restart, p_begin, p_queue, p_space, p_end, p_abort, p_now,
-			 NULL, NULL, NULL, NULL, 72, 4, 60, 100 };
+			 NULL, NULL, NULL, NULL, 72, 4, 60, 100, NULL };
 
 // The bits on air: 1 is +3, 0 is -3
 #define AIR_MAX	(120000u)

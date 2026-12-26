@@ -673,6 +673,9 @@ static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 	return true;
 }
 static void air_end(uint8_t i) { if (fair[i].qn != 0) fair[i].q[fair[i].qn - 1].flags |= AIR_TX_LAST; }
+static bool air_busy;		// the provider is still finishing the last transmission (hal_air_t.tx_ready)
+static unsigned air_busy_asks;
+static bool air_ready(void) { air_busy_asks++; return !air_busy; }
 static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].aborts++; air_ev(&fair[i], AIR_EV_TX_DONE, NULL); }
 #if CONFIG_P25 || CONFIG_YSF	// its callers' guards
 // The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
@@ -701,7 +704,7 @@ static void air_path_fail(uint8_t i)
 	static bool air_load##i(uint32_t *w, uint32_t *s) { *w = 1000u + i; *s = 20000u; return true; } \
 	static const hal_air_t fake_air##i = { air_fit##i, air_open##i, air_close##i, air_restart##i, air_begin##i, air_queue##i, \
 					       air_space##i, air_end##i, air_abort##i, air_now##i, NULL, NULL, air_load##i, NULL, AIR_CHUNK, \
-					       AIR_DEPTH, 60, 100 };
+					       AIR_DEPTH, 60, 100, air_ready };
 FAKE_AIR(0)
 FAKE_AIR(1)
 static void air_step(void);	// with the far radio's engine, below
@@ -12275,6 +12278,102 @@ static void test_p25_tx(void)
 	run(500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_off_calls == 3 && far_heard.starts == 3 && far_heard.ends == 3);
 
+	// Pressed again at the end, with the provider still finishing the RF-off (hal_air_t.tx_ready): the board's transmit
+	// entry waits, then the press keys; let go meanwhile, nothing keys; a provider that stays busy is asked for 500 ms
+	req(RREQ_PTT, 1);
+	run(100);
+	air_busy = true;
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	int busy_calls = hw.tx_calls;
+	run(300);
+	CHECK(sm.view.state != RS_TX_DENIED && hw.tx_calls == busy_calls && !hw.keyed);
+	air_busy = false;
+	run(50);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == busy_calls + 1 && sm.view.tx_deny == TXDENY_NONE);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	req(RREQ_PTT, 1);
+	run(100);
+	air_busy = true;
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);			// let go before the provider is ready
+	busy_calls = hw.tx_calls;
+	run(300);
+	air_busy = false;
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_calls == busy_calls);
+	req(RREQ_PTT, 1);
+	run(100);
+	busy_calls = hw.tx_calls;
+	air_busy = true;
+	req(RREQ_PTT, 0);
+	req(RREQ_PTT, 1);
+	run(1000);			// never ready: the press is refused after the wait and never keys
+	CHECK(hw.tx_calls == busy_calls && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	air_busy = false;
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed && hw.tx_calls == busy_calls);
+	// A fresh press (not the replay of one pressed at the end) with the provider busy: the same door
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(hw.tx_calls == busy_calls && !hw.keyed);
+	air_busy = false;
+	run(50);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == busy_calls + 1);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed);
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(1000);
+	CHECK(hw.tx_calls == busy_calls + 1 && sm.view.state == RS_TX_DENIED);
+	air_busy = false;
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!hw.keyed && hw.tx_calls == busy_calls + 1);
+	// Readiness that returns at the very tick the wait runs out does not key: the intent has expired
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(495);
+	air_busy = false;
+	run(10);
+	CHECK(hw.tx_calls == busy_calls + 1 && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	run(100);
+	// A retune while it waits cancels it: nothing keys, on either channel, when the provider is ready again
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_CH_STEP, 1);
+	run(50);
+	air_busy = false;
+	run(100);
+	CHECK(hw.tx_calls == busy_calls + 1 && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+	req(RREQ_CH_STEP, -1);
+	run(100);
+	// A permission that is lost while it waits is checked again: denied, never keyed
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	radio_settings_t inh = sm.set;
+	inh.tx_inhibit = true;
+	radio_sm_set_settings(&sm, &inh, now);
+	air_busy = false;
+	run(100);
+	CHECK(hw.tx_calls == busy_calls + 1 && !hw.keyed && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT);
+	req(RREQ_PTT, 0);
+	inh.tx_inhibit = false;
+	radio_sm_set_settings(&sm, &inh, now);
+	run(100);
+	p25_defaults();
+
 	// Settings sent while transmitting: in force for the next transmission
 	req(RREQ_PTT, 1);
 	run(100);
@@ -12335,6 +12434,139 @@ static void test_p25_tx(void)
 	CHECK(sm.view.state == RS_IDLE);
 	far_stop();
 }
+
+#if CONFIG_AIR_TX_READY
+// A press that waits for the provider's RF-off is for one transmit target, and it is checked again when it keys
+// (round 18): an edit of the TX frequency alone (the receiver stays tuned), a change away and back, the raw bench, the
+// clock at zero and across its wrap, and the 500 ms limit all end the same way: nothing keys until a fresh press
+static void test_p25_tx_target(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_VFO_TX, 446100000);
+	req(RREQ_MODE, RADIO_MODE_P25);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running());
+	run(100);
+
+	// A TX-only edit while the press waits: it does not key on the new frequency, nor on the old, after RF-off
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	int calls = hw.tx_calls;
+	req(RREQ_VFO_TX, 446200000);
+	CHECK(sm.view.ch.tx_hz == 446200000);
+	run(50);
+	air_busy = false;
+	run(200);
+	CHECK(hw.tx_calls == calls && !hw.keyed && sm.view.state != RS_TX);
+	req(RREQ_PTT, 0);
+	run(100);
+	req(RREQ_PTT, 1);			// a fresh press keys on the edited target
+	run(100);
+	CHECK(hw.keyed && hw.tx_calls == calls + 1 && hw.tx_hz == 446200000);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(!hw.keyed);
+
+	// Away and back before the provider is ready: still cancelled
+	calls = hw.tx_calls;
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_VFO_TX, 446300000);
+	req(RREQ_VFO_TX, 446200000);
+	CHECK(sm.view.ch.tx_hz == 446200000);
+	air_busy = false;
+	run(200);
+	CHECK(hw.tx_calls == calls && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(100);
+
+	// The clock at zero when the press starts: the wait is a full 500 ms, then refused
+	run(300);
+	now = 0u;				// the press and a tick in the same millisecond, at zero
+	calls = hw.tx_calls;
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	radio_sm_tick(&sm, now);
+	CHECK(sm.view.state != RS_TX_DENIED && !hw.keyed && hw.tx_calls == calls);
+	air_busy = false;
+	run(30);
+	CHECK(hw.keyed && hw.tx_calls == calls + 1);
+	req(RREQ_PTT, 0);
+	run(600);
+	now = 0u - 5u;
+	calls = hw.tx_calls;
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(10);				// across zero
+	CHECK(sm.view.state != RS_TX_DENIED && !hw.keyed);
+	run(380);
+	air_busy = false;			// ready at 390 ms: it keys
+	run(50);
+	CHECK(hw.keyed && hw.tx_calls == calls + 1);
+	req(RREQ_PTT, 0);
+	run(600);
+	now = 0u - 205u;
+	calls = hw.tx_calls;
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(600);				// the wait wrapped the clock and ran out
+	CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	air_busy = false;
+	run(100);
+	CHECK(!hw.keyed && hw.tx_calls == calls);
+	req(RREQ_PTT, 0);
+	run(100);
+
+	// A press that keys at the 499 ms edge keys; one ready only at 500 ms is refused
+	now = 1000u;
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(480);
+	air_busy = false;
+	run(15);
+	CHECK(hw.keyed);
+	req(RREQ_PTT, 0);
+	run(600);
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(500);
+	air_busy = false;
+	run(100);
+	CHECK(!hw.keyed && sm.view.state == RS_TX_DENIED);
+	req(RREQ_PTT, 0);
+	run(100);
+
+	// The raw bench: the board's transmit entry waits for RF-off like any other key-up
+	req(RREQ_VFO, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	radio_req_t r = { .type = RREQ_AIR_BENCH, .arg = 1 | (5 << 8), .arg2 = 0 };
+	radio_sm_request(&sm, &r, now);
+	CHECK(sm.air_bench);
+	CHECK(fake_air0.open(NULL, NULL, NULL));
+	air_tx_chunk_t c = { .nsyms = AIR_CHUNK };
+	CHECK(fake_air0.tx_queue(&c));
+	r = (radio_req_t){ .type = RREQ_AIR_TX, .arg = 1 | (6 << 8), .arg2 = 200 };
+	calls = hw.tx_calls;
+	air_busy = true;
+	radio_sm_request(&sm, &r, now);
+	CHECK(hw.tx_calls == calls && !hw.keyed && !sm.bench_keyed);
+	air_busy = false;
+	radio_sm_request(&sm, &r, now);
+	CHECK(hw.tx_calls == calls + 1 && sm.bench_keyed);
+	run(300);
+	fake_air0.close();
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0, .arg2 = 0 };
+	radio_sm_request(&sm, &r, now);
+	CHECK(!sm.air_bench);
+}
+#endif
 
 // PTT over a call that ends meanwhile: nothing of it stays, the radio is idle after it
 static void test_p25_tx_over_rx(void)
@@ -14896,6 +15128,9 @@ static void test_p25(void)
 #endif
 #endif
 	test_p25_tx();
+#if CONFIG_AIR_TX_READY
+	test_p25_tx_target();
+#endif
 	test_p25_mic_gain();
 	test_tx_level_manual();
 	test_p25_tx_over_rx();
@@ -16514,6 +16749,15 @@ static void test_ysf_wx(void)
 	CHECK(yfar.rx.stats.data_frames >= data0 + 4);		// header, FN 0, FN 1, terminator
 	// heard as a data transmission: a call without voice, from our callsign
 	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && !strcmp(yfar.rx.call.src, "N0CALL"));
+
+	// The provider still finishing the last transmission: the command cannot wait, so the board's entry never runs
+	air_busy = true;
+	keyed0 = hw.tx_calls;
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed && sm.view.state != RS_TX && sm.view.state != RS_TX_DENIED);
+	air_busy = false;
+	run(100);
+	CHECK(hw.tx_calls == keyed0 && !hw.keyed);
 
 	// RX only: refused, a reason given, nothing left to release
 	chans[3].rx_only = true;
@@ -18715,6 +18959,8 @@ static uint32_t air_tones_rx(const air_tones_mode_t *m, bool played)
 }
 
 static void air_tones_hold(void);
+static void air_tones_hold_denied(void);
+static void air_tones_hold_zero(void);
 
 // The digital signaling tones (sig_dmr, every digital mode's; docs/crucible/signaling-tones-digital.md): set to
 // Speaker, the event's chain in the radio's own beep's place; Off, nothing; a stored on air, the speaker too (local
@@ -18765,6 +19011,50 @@ static void air_tones_sig(const air_tones_mode_t *m)
 #endif
 }
 
+#if CONFIG_AIR_TX_READY
+// A press that waited for the provider's RF-off plays the permit again when it runs again; a permission lost during
+// that second permit is refused for its own reason, with the transmitter never keyed (round 18)
+static void air_tones_hold_denied(void)
+{
+	int calls = hw.tx_calls;
+	air_busy = true;
+	req(RREQ_PTT, 1);
+	run(300);				// the first permit played, the press waits
+	CHECK(!hw.keyed && sm.view.state != RS_TX_DENIED);
+	air_busy = false;
+	run(30);				// ready: the press again, its permit plays
+	sm.set.tx_inhibit = true;
+	run(400);
+	CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_INHIBIT);
+	req(RREQ_PTT, 0);
+	sm.set.tx_inhibit = false;
+	run(200);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+}
+#else
+static void air_tones_hold_denied(void) { }
+#endif
+
+// The talk-permit hold begun at millisecond 0 (stored as 1) and ticked in the same millisecond: no time has passed, so
+// the minimum hold is not over and nothing keys; the hold ends by its own time, also across the clock's wrap
+static void air_tones_hold_zero(void)
+{
+	for (int wrap = 0; wrap < 2; wrap++) {
+		int calls = hw.tx_calls;
+		now = wrap ? 0u - 100u : 0u;
+		req(RREQ_PTT, 1);
+		radio_sm_tick(&sm, now);
+		CHECK(!hw.keyed && hw.tx_calls == calls);
+		run(15);
+		CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.state != RS_TX_DENIED);
+		run(500);
+		CHECK(hw.keyed && hw.tx_calls == calls + 1);
+		req(RREQ_PTT, 0);
+		run(500);
+		CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	}
+}
+
 static void air_tones_one(const air_tones_mode_t *m)
 {
 	bool early = (board.caps & CAP_BEEP_NOT_ON_AIR) != 0;
@@ -18794,6 +19084,8 @@ static void air_tones_one(const air_tones_mode_t *m)
 	}
 	if (early) {
 		air_tones_hold();
+		air_tones_hold_denied();
+		air_tones_hold_zero();
 	}
 	// A call heard and played: the call end tone when it ends. One shown only: none
 	CHECK(air_tones_rx(m, true) == 1 && beep_last() == BEEP_CALL_END);

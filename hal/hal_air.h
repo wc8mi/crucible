@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air interface (docs/spec/air-interface.md): symbols with time stamps between a provider (a modem chip in its
 // physical layer mode, or the soft modem on a board's sample taps) and the framer (core/air). It knows no mode. A
 // mode describes what it needs as a profile; a provider says how well it fits and then moves symbols in air order.
@@ -224,6 +225,11 @@ typedef struct {
 	uint8_t tx_queue_depth;		// chunks the queue holds
 	uint16_t tx_lead_ms;		// how far ahead of the air the queue must be kept: the framer holds this much queued
 	uint16_t time_accuracy_us;	// of t_us
+	// Optional (NULL: always ready). False while the RF-off of the last transmission is not confirmed on the provider's
+	// side, whatever session it belonged to and whether it was closed, aborted or suspended since: the core holds a PTT
+	// until it is true, and never runs the board's transmit entry before, so no key-up is started over an RF that is
+	// still keyed. Cheap, any context
+	bool (*tx_ready)(void);
 } hal_air_t;
 
 #endif
