@@ -119,8 +119,8 @@ database then holds data from other firmware, for example voice audio that the m
 - Click **Erase and Continue** to delete that data permanently.
 - Click **Cancel** to keep the data. The page then writes nothing to the radio.
 
-If a different radio is connected when you answer, the page erases nothing. Pressing **Stop** while the data is erased
-ends the write; the erase itself cannot be stopped.
+If a different radio is connected when you answer, the page erases nothing. If you press **Stop** after the erase starts,
+the write ends; you cannot stop the erase itself.
 
 An install or update of Crucible can also delete that data, and it does not ask you first.
 

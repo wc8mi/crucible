@@ -1177,9 +1177,10 @@ async function claimRange(c) {
 	let stopped = false;
 	const done = await withProgress(t("editor.iddb_range.preparing", { radio: c.radio.name }), async (bar, signal) => {
 		bar.set(0, 1);
-		// the erase itself cannot be stopped; Stop ends the write that would follow it
+		// the erase itself cannot be stopped; Stop ends the write that would follow it.
+		// the claim goes only to the radio the question named: a different chip is refused before anything is erased
 		signal?.addEventListener("abort", () => { stopped = true; }, { once: true });
-		return c.transport.claimStorage().catch(() => false);
+		return c.transport.claimStorage(expected).catch(() => false);
 	});
 	diag.note("storage range claim", { done });
 	c.storage = { ...c.storage, rangeForeign: !done };
@@ -1187,6 +1188,21 @@ async function claimRange(c) {
 		// the erase may have been refused before it finished: say which of the two happened
 		say(t(done ? "editor.iddb_range.stopped" : "editor.iddb_range.stopped_noerase"), "warn");
 		return false;
+	}
+	if (!done && expected) {
+		// the claim refuses a chip that is not the one named: say the radio changed rather than write on to a
+		// replacement whose range was never claimed
+		let after = null;
+		try {
+			after = usableUid(await c.transport.who(S.radios));
+		} catch (e) {
+			diag.note("range claim: the radio could not be read after the claim", { error: e?.code ?? e?.message });
+		}
+		if (after !== expected) {
+			diag.note("radio changed during the range claim", { was: expected, now: after });
+			say(t("editor.iddb_range.changed"), "warn");
+			return false;
+		}
 	}
 	return true;
 }
@@ -1926,14 +1942,17 @@ document.addEventListener("keydown", (e) => {
 
 function dialog(title, body, okLabel, onOk, onClose = () => {}, { cancel = t("editor.cancel"), primary = true } = {}) {
 	const d = h("dialog", { class: "confirm editor-dialog" });
+	let cancelled = false;
 	const close = () => d.close();
-	const acts = h("div", { class: "confirm-actions" }, button(cancel, close));
+	// Cancel records the cancellation synchronously: the close event is queued (HTML spec), and work that finishes
+	// in between would otherwise continue before Stop was heard
+	const acts = h("div", { class: "confirm-actions" }, button(cancel, () => { cancelled = true; d.close(); onClose(); }));
 	if (okLabel) acts.append(button(okLabel, () => onOk(close), { primary }));
 	const heading = h("h2", {}, title);
 	d.append(heading, ...body, acts);
 	d.addEventListener("close", () => {
 		d.remove();
-		onClose();
+		if (!cancelled) onClose();
 	});
 	return openModal(d, heading);
 }

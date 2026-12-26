@@ -685,10 +685,16 @@ export class Link {
 
 	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), or, with the region ours,
 	// the foreign blocks of its ID database range; then the poll sees it ours. The token is the chip UID's low word, so
-	// only a client that read INFO_CHIP can ask. True once it is ours; false when the claim ended without that
-	async storageClaim({ timeout = 20000 } = {}) {
+	// only a client that read INFO_CHIP can ask. True once it is ours; false when the claim ended without that. With an
+	// expectedUid, a chip that is not the one named is refused before anything is sent: the claim erases, so it goes
+	// only to the radio the caller means. A null expectedUid keeps the older trust (the flasher names no radio)
+	async storageClaim({ timeout = 20000, expectedUid = null } = {}) {
 		const chip = await this.chip();
 		if (!chip) throw new LinkError("no chip info");
+		if (expectedUid && chip.uid !== expectedUid) {
+			note("storage claim refused: the radio is not the one named");
+			return false;
+		}
 		const before = await this.storageInfo();
 		const range = before?.region === "ours";
 		await this.request(CMD.STORAGE, concat(new Uint8Array([2]), le32(chip.token)));
