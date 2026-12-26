@@ -13,6 +13,7 @@
 #undef board
 extern board_t board;	// what the core's inline helpers read (ref_trim.h): the writable one, defined below
 #include "radio/radio_sm.h"
+#include "debuglink/dl_vfo.h"
 #include "codeplug/codeplug_modes.h"
 #if CONFIG_APRS
 #include "aprs/aprs_beacon.h"	// APRS_WHY_*
@@ -1204,6 +1205,34 @@ static void req(uint8_t type, int32_t arg)
 {
 	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
+}
+
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
+// The debug link's frequency request (RADIO op 5) as cmd_radio handles it: n bytes of arguments, RX then TX
+static bool link_vfo_set(uint32_t rx, uint32_t tx, uint16_t n)
+{
+	uint8_t a[12] = { 0 };
+	dl_put32(a, rx);
+	dl_put32(a + 4, tx);
+	if (!dl_vfo_set_args(a, n, &rx, &tx)) {
+		return false;
+	}
+	req2(RREQ_VFO_SET, (int32_t)rx, tx);
+	return true;
+}
+
+static uint32_t keyed_hz(void)
+{
+	hw.tx_hz = 0;
+	req(RREQ_PTT, 1);
+	uint32_t hz = sm.view.state == RS_TX ? hw.tx_hz : 0;
+	req(RREQ_PTT, 0);
+	return hz;
 }
 
 static void poll_for(uint32_t ms)
@@ -3455,6 +3484,64 @@ static void test_vfo(void)
 	uint32_t serial = sm.serial;		// the UI sees a new split at once
 	req(RREQ_VFO_TX, 473000000);
 	CHECK(sm.serial != serial);
+	req(RREQ_VFO_TX, 0);
+}
+
+// A frequency from the debug link names both frequencies: a split left in the VFO must not move the transmitter
+static void test_vfo_link_frequency(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_VFO_SET, 440000000);
+	req(RREQ_VFO_TX, 445000000);
+	CHECK(link_vfo_set(446000000, 0, 4));	// RX alone: simplex, the 5 MHz offset is gone
+	CHECK(sm.view.ch.rx_hz == 446000000 && sm.view.ch.tx_hz == 446000000 && hw.rx_hz == 446000000);
+	CHECK(keyed_hz() == 446000000);
+	CHECK(link_vfo_set(446000000, 451000000, 8));	// a split, on the RX frequency it has already
+	CHECK(sm.view.ch.rx_hz == 446000000 && sm.view.ch.tx_hz == 451000000 && hw.rx_hz == 446000000);
+	CHECK(keyed_hz() == 451000000);
+	CHECK(link_vfo_set(446000000, 0, 4));	// the same RX again still drops the split
+	CHECK(keyed_hz() == 446000000);
+	CHECK(link_vfo_set(446000000, 147000000, 8));	// across bands, as RREQ_VFO_TX allows
+	CHECK(keyed_hz() == 147000000);
+
+	// Refused, and the VFO stays as it was: an argument cut short, TX 0, TX in a receive-only band, out of every band
+	CHECK(link_vfo_set(446000000, 451000000, 8));
+	for (uint16_t n = 0; n <= 12; n++) {
+		CHECK(link_vfo_set(446000000, 451000000, n) == (n == 4 || n == 8));
+	}
+	CHECK(link_vfo_set(446000000, 451000000, 8));
+	CHECK(!link_vfo_set(440000000, 0, 8));
+	CHECK(!link_vfo_set(440000000, 120000000, 8));
+	CHECK(!link_vfo_set(440000000, 520000000, 8));
+	CHECK(!link_vfo_set(520000000, 440000000, 8));
+	CHECK(!link_vfo_set(520000000, 0, 4) && !link_vfo_set(0, 0, 4));
+	req2(RREQ_VFO_SET, 440000000, 120000000);	// the radio core checks too
+	req2(RREQ_VFO_SET, 440000000, 520000000);
+	req2(RREQ_VFO_SET, 520000000, 440000000);
+	CHECK(sm.view.ch.rx_hz == 446000000 && sm.view.ch.tx_hz == 451000000 && hw.rx_hz == 446000000);
+	CHECK(link_vfo_set(120000000, 0, 4));	// a receive-only band: simplex there, PTT refused
+	CHECK(sm.view.ch.rx_hz == 120000000 && sm.view.ch.tx_hz == 120000000 && keyed_hz() == 0);
+
+	// Not while transmitting
+	CHECK(link_vfo_set(446000000, 0, 4));
+	req(RREQ_PTT, 1);
+	link_vfo_set(440000000, 445000000, 8);
+	CHECK(sm.view.ch.rx_hz == 446000000 && sm.view.ch.tx_hz == 446000000);
+	req(RREQ_PTT, 0);
+
+	// From a channel: the VFO opens with the pair, or simplex whatever split it was left with
+	req(RREQ_VFO, 0);
+	CHECK(link_vfo_set(440000000, 445000000, 8));
+	CHECK(sm.view.vfo && keyed_hz() == 445000000);
+	req(RREQ_VFO, 0);
+	CHECK(link_vfo_set(441000000, 0, 4));
+	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 441000000 && keyed_hz() == 441000000);
+
+	// The keypad's request names no TX: a split it finds, the link's too, keeps its offset
+	CHECK(link_vfo_set(440000000, 445000000, 8));
+	req(RREQ_VFO_SET, 442000000);
+	CHECK(sm.view.ch.rx_hz == 442000000 && keyed_hz() == 447000000);
 	req(RREQ_VFO_TX, 0);
 }
 
@@ -22834,6 +22921,7 @@ int main(void)
 	test_power();
 	test_ref_trim_bands();
 	test_vfo();
+	test_vfo_link_frequency();
 	test_vfo_quick_settings_kept();
 	test_no_codeplug();
 	test_all_channels();

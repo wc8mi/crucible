@@ -11,6 +11,11 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Debug link: a frequency set from a tool is simplex.** `rfoundry_debug.py radio freq` and the other debug link tools
+  no longer keep a repeater offset left in the VFO, which could make the radio transmit on another frequency than the
+  one set. `radio freq RX TX` sets a split. A frequency the radio can't use is refused with an error. The keypad and
+  Find keep the offset as before (from RadioFoundry #2048). Host-tested; untested on a radio.
+
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

@@ -1514,8 +1514,9 @@ def test_dual_watch_second_receiver_bench(radio, sdr_bench, pytestconfig):
             if b0 is not None:
                 L.scan("select", 1)
                 wait_features(radio, lambda v: v.get("dual.sel") == "b", 1.0, "B selected")
-                L.vfo_set(int(b0["rx_hz"]))
-                radio.wait_for(lambda v: v.get("rx_hz") == b0["rx_hz"], what="VFO B frequency back")
+                L.vfo_set(int(b0["rx_hz"]), int(b0["tx_hz"]))
+                radio.wait_for(lambda v: (v.get("rx_hz"), v.get("tx_hz")) == (b0["rx_hz"], b0["tx_hz"]),
+                               what="VFO B frequencies back")
                 watch_back("b")
                 if radio.core().get("mode") != b0.get("mode"):
                     L.dmr_fields(mode=b0["mode"])

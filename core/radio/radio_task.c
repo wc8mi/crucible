@@ -995,6 +995,8 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
+void radio_req_vfo_set_tx(uint32_t rx_hz, uint32_t tx_hz) { post_pair(RREQ_VFO_SET, (int32_t)rx_hz, tx_hz, 0); }
+
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 #endif

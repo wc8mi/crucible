@@ -374,7 +374,7 @@ def test_quick_color_code_for_now(home):
                what="the channel's color code back")
 
 
-VFO_KEYS = ("mode", "rx_hz", "ch.bw", "ch.rx_tone", "ch.tx_tone", "dmr.cc", "dmr.ts", "dmr.target_id",
+VFO_KEYS = ("mode", "rx_hz", "tx_hz", "ch.bw", "ch.rx_tone", "ch.tx_tone", "dmr.cc", "dmr.ts", "dmr.target_id",
             "dmr.target_private")
 
 
@@ -437,7 +437,7 @@ def test_quick_copy_to_vfo(home):
             L.dmr_target(int(before["dmr.target_id"]), private=before["dmr.target_private"] == "1")
         if "DMR" in feats:      # an FM-only build's VFO is FM, and it has no DMR command
             L.dmr_fields(mode=before["mode"])
-        L.vfo_set(int(before["rx_hz"]))
+        L.vfo_set(int(before["rx_hz"]), int(before["tx_hz"]))
         L.bandwidth(before["ch.bw"] == "25k")
         for which, key in ((2, "ch.rx_tone"), (1, "ch.tx_tone")):
             kind, _, value = before[key].partition(":")
