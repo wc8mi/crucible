@@ -4029,7 +4029,6 @@ static bool ced_write(uint16_t num, bool as_new)
 		return true;
 	}
 #endif
-	(void)as_new;
 #if UI_AIR_CONV
 	// A changed NAC, RAN or rate goes with the channel, as does the whole block of one the Mode row made P25 or
 	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
@@ -4038,7 +4037,8 @@ static bool ced_write(uint16_t num, bool as_new)
 	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RATE) || ced_air_changed(CE_VOICE)))
 		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
 #endif
-	return ui_svc_write_channel(num, &ced_ch, ced_src);
+	return as_new ? ui_svc_write_new_channel(num, &ced_ch, ced_src) :
+		     ui_svc_write_channel(num, &ced_ch, ced_src);
 }
 
 static void ced_save(bool as_new)

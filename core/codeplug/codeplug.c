@@ -1214,7 +1214,7 @@ uint16_t codeplug_free_channel(void)
 	return n <= CH_MAX ? n : 0;
 }
 
-bool codeplug_set_channel(uint16_t number, const channel_t *ch)
+static bool set_channel(uint16_t number, const channel_t *ch, bool create_only)
 {
 	uint8_t r[CH_SIZE];
 	if (number < 1 || number > CH_MAX || ch->rx_hz == 0 || ch->tx_hz == 0 || ch->rx_hz >= 1000000000u ||
@@ -1224,9 +1224,20 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 	codeplug_tag_t tag;
 	uint8_t action = CODEPLUG_TAG_W_NONE;
 	storage_lock();
+	// A create means the slot the radio showed as free. If settling the index brings a restored channel back into
+	// it, the write fails rather than overwriting what the operator has not seen yet.
+	bool was_free = !is_used(number);
+	if (create_only && !was_free) {
+		storage_unlock();
+		return false;
+	}
 	// A channel shown may be rewritten in an unknown bank: its in-use bit is set already, the bitmap isn't written
 	bool ok = materialize() && (is_used(number) || bank_known(number)) &&
 		  flash_read(channel_addr(number), r, sizeof(r));
+	if (ok && create_only && is_used(number)) {
+		storage_unlock();
+		return false;	// the slot came back used while the index settled
+	}
 	if (ok) {
 		// The channel's tag follows it, or goes (docs/spec/channel-modes.md 2.4); a tagged kind keeps its safe base
 		bool safe;
@@ -1262,6 +1273,18 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 	storage_unlock();
 	// The record first: a cut between the two leaves a harmless record
 	return ok && codeplug_tag_after_write(number, ch, action, &tag);
+}
+
+bool codeplug_set_channel(uint16_t number, const channel_t *ch)
+{
+	return set_channel(number, ch, false);
+}
+
+// Put a new channel in a slot the radio showed as free. A slot that comes back used while the index settles fails
+// the write instead of overwriting the restored channel the operator has not seen.
+bool codeplug_new_channel(uint16_t number, const channel_t *ch)
+{
+	return set_channel(number, ch, true);
 }
 
 // The power byte as firmware read it before BOARD_POWER_DIRECT_MIN: spread under 9 levels, one byte per level from 9

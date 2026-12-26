@@ -1630,7 +1630,8 @@ static struct {
 #endif
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
-	bool private_call;
+	bool as_new;		// write_channel_job: the slot was free when the operator chose it, so a channel that comes
+	bool private_call;	// back while the index settles must not be overwritten
 #if UI_AIR_CONV
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
@@ -2233,7 +2234,8 @@ static void write_channel_job(void *ctx)
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
-		ok = codeplug_set_channel(job.channel, &job.now) &&
+		ok = (job.as_new ? codeplug_new_channel(job.channel, &job.now) :
+			     codeplug_set_channel(job.channel, &job.now)) &&
 		     (job.now.kind == CODEPLUG_KIND_NONE ||
 #if CONFIG_DMR_AES
 		      (job.now.kind == CODEPLUG_KIND_DMR_AES && job.now.aes_ref) ||
@@ -2254,13 +2256,14 @@ static void write_channel_job(void *ctx)
 }
 
 // conv: the block of a P25, NXDN or YSF channel (the channel editor's), NULL: none given
-static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t from, const void *conv)
+static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t from, const void *conv, bool as_new)
 {
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
 		return false;
 	}
 	radio_get_view(&ui_svc_view);
 	job.channel = number;
+	job.as_new = as_new;
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
 	job.id = from;
@@ -2276,13 +2279,18 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 
 bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 {
-	return write_channel_post(number, ch, from, NULL);
+	return write_channel_post(number, ch, from, NULL, false);
+}
+
+bool ui_svc_write_new_channel(uint16_t number, const channel_t *ch, uint16_t from)
+{
+	return write_channel_post(number, ch, from, NULL, true);
 }
 
 #if UI_AIR_CONV
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
-	return write_channel_post(number, ch, from, conv);
+	return write_channel_post(number, ch, from, conv, false);
 }
 #endif
 
