@@ -627,7 +627,7 @@ _Static_assert(offsetof(settings_stats_t, failures) - offsetof(settings_stats_t,
 
 static void storage_section(dl_text_t *t)
 {
-	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign" };
+	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign", "unread" };
 	static const char *const regions[] = { "none", "ours", "foreign" };
 	static const char *const sources[] = { "none", "builtin", "open-firmware" };
 	settings_stats_t ss;
@@ -639,7 +639,7 @@ static void storage_section(dl_text_t *t)
 #if CONFIG_DMR
 	iddb_section(t);
 #endif
-	dl_text(t, "settings.load=%s\nsettings.dirty=%u\n", ss.load < 5 ? loads[ss.load] : "?", ss.dirty);
+	dl_text(t, "settings.load=%s\nsettings.dirty=%u\n", ss.load < SETTINGS_LOAD_COUNT ? loads[ss.load] : "?", ss.dirty);
 	numbers(t, "settings", "seq\0saves\0erases\0failures\0",
 		(const uint32_t *)&ss + offsetof(settings_stats_t, seq) / sizeof(uint32_t));
 	dl_text(t, "settings.sector=%u\nsettings.slot=%u\nsettings.skipped=%u\n", ss.sector, ss.slot, ss.skipped);

@@ -218,13 +218,14 @@ static uint32_t slot_addr(uint16_t sector, uint16_t slot)
 	return storage_map()->settings_addr + (uint32_t)sector * STORAGE_SECTOR + (uint32_t)slot * SLOT_SIZE;
 }
 
-typedef enum { SLOT_FREE, SLOT_VALID, SLOT_BAD } slot_state_t;
+typedef enum { SLOT_FREE, SLOT_VALID, SLOT_BAD, SLOT_ERROR } slot_state_t;
 
-// Read a slot; for a valid one, its sequence number and payload (r holds the whole slot)
+// Read a slot; for a valid one, its sequence number and payload (r holds the whole slot). SLOT_ERROR is a flash read
+// failure, not a bad record: the radio does not know what is there, so it must not act as if the slot were empty.
 static slot_state_t read_slot(uint16_t sector, uint16_t slot, uint8_t *r)
 {
 	if (!board.flash->read(slot_addr(sector, slot), r, SLOT_SIZE)) {
-		return SLOT_BAD;
+		return SLOT_ERROR;
 	}
 	switch (storage_slot_check(r)) {
 	case STORAGE_SLOT_FREE:
@@ -237,6 +238,8 @@ static slot_state_t read_slot(uint16_t sector, uint16_t slot, uint8_t *r)
 }
 
 static bool have_newest;		// stats.sector / stats.slot point at the newest valid record (or a slot past it that failed)
+static bool load_incomplete;	// a slot read failed during the load: the radio does not know the whole set, so no save
+						// may overwrite what it could not read until a reload succeeds
 // Sectors no save may erase, a bit each: those holding a page of the set in force (valid_mask), and those this save
 // wrote a page to so far (save_mask)
 static uint32_t valid_mask, save_mask;
@@ -490,6 +493,7 @@ settings_load_t settings_init(void)
 	settings_defaults(&live);
 	inited = true;
 	have_newest = false;
+	load_incomplete = false;
 	valid_mask = 0;
 	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
 	if (!have_flash) {
@@ -510,6 +514,11 @@ settings_load_t settings_init(void)
 	for (uint16_t sec = 0; sec < sectors; sec++) {
 		for (uint16_t sl = 0; sl < SLOTS; sl++) {
 			slot_state_t st = read_slot(sec, sl, r);
+			if (st == SLOT_ERROR) {
+				load_incomplete = true;
+				stats.skipped++;
+				continue;
+			}
 			if (st == SLOT_BAD) {
 				stats.skipped++;
 				continue;
@@ -532,7 +541,7 @@ settings_load_t settings_init(void)
 			}
 		}
 	}
-	stats.load = SETTINGS_DEFAULTS;
+	stats.load = load_incomplete && !have0 ? SETTINGS_UNREAD : SETTINGS_DEFAULTS;
 	stats.seq = seq0;
 	next_seq = seq_any + 1u;
 	if (have0) {
@@ -817,6 +826,9 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 // Every page, the last first and page 0 last: page 0's commit makes the set the one in force
 static bool save(settings_t *s)
 {
+	if (load_incomplete) {
+		return false;	// a slot could not be read: saving would overwrite what the radio never saw
+	}
 	bool ok = true;
 	bool profiles = false;
 	for (unsigned i = 0; i < SETTINGS_PA_PROFILES; i++) {
@@ -894,6 +906,7 @@ static void attach(uint32_t now_ms)
 		sectors = SECTORS_MAX;
 	}
 	have_newest = false;
+	load_incomplete = false;
 	valid_mask = 0;
 	next_seq = 1;
 	stats.seq = 0;

@@ -716,6 +716,54 @@ static void test_journal_reads_right_once(void)
 	sim_flash_sure();
 }
 
+// A read fault at start must not let the next save overwrite what the radio never saw, and must recover
+static void test_read_fault_at_start(void)
+{
+	settings_t s;
+	settings_stats_t st;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *w = settings_begin();
+	w->brightness = 47;
+	settings_end(1000);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.brightness == 47);
+
+	// The record's slots cannot be read at start: the radio did not read the set it saved, so it must not save over
+	// what it never saw. The ownership mark still reads, so the area is not foreign and the radio keeps running.
+	sim_flash_bad_read(map.settings_addr + 256u, map.settings_size - 256u);
+	CHECK(storage_init());
+	settings_init();
+	sim_flash_bad_read(0, 0);
+	settings_get_stats(&st);
+	CHECK(st.load != SETTINGS_LOADED && st.load != SETTINGS_UPGRADED);
+	settings_read(&s);
+	CHECK(s.brightness == 100);	// defaults, because the saved record could not be read
+	w = settings_begin();
+	w->brightness = 55;
+	settings_end(2000);
+	CHECK(!settings_flush());	// the save is refused, not written over what was never seen
+	settings_read(&s);
+	CHECK(s.brightness == 55);	// what the radio runs with is unchanged
+
+	// The fault clears and a reload succeeds: the saved record is back and the next save lands
+	boot();
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_LOADED && st.skipped == 0);
+	settings_read(&s);
+	CHECK(s.brightness == 47);
+	w = settings_begin();
+	w->brightness = 63;
+	settings_end(3000);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(s.brightness == 63);
+}
+
 // The first save after a start on a flash whose J0 is blank, when it doesn't write J0: no foreign slot afterwards
 static void test_journal_blank_j0(void)
 {
@@ -3938,6 +3986,7 @@ int main(void)
 	test_journal_reads_right_once();
 	test_journal_blank_j0();
 	test_journal_stale_data();
+	test_read_fault_at_start();
 	test_journal_overlap();
 	test_journal_buffer_order();
 	test_journal_retire_fails();

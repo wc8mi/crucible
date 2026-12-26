@@ -798,7 +798,10 @@ typedef enum {
 	SETTINGS_LOADED,	// the newest record, same size
 	SETTINGS_UPGRADED,	// the newest record, written by a firmware with fewer or more fields or pages
 	SETTINGS_FOREIGN,	// the settings area holds another firmware's data: defaults, nothing saved until claimed
+	SETTINGS_UNREAD,	// a slot could not be read: the radio does not know the whole set, and saves nothing until a
+					// reload succeeds, so a fault at start cannot overwrite what it never saw
 } settings_load_t;
+#define SETTINGS_LOAD_COUNT ((int)(SETTINGS_UNREAD + 1))	// the loads[] table in the debuglink view is this long
 
 typedef struct {
 	uint8_t load;		// settings_load_t
