@@ -29,6 +29,8 @@ PINNED += [
     "sensors",
     # Crucible's: the p25 section's parrot and voice path keys, so the p25 section stays under the reply's size
     "p25_parrot", "p25_voice",
+    # the stored settings and their counters, split out of storage the same way
+    "settings",
 ]
 
 

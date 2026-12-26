@@ -361,7 +361,8 @@ its number and name; `tests/hil/test_view_sections.py` pins the numbers and chec
 (and in VERSION) is bumped only when a key changes meaning or goes away. View 3: `net.air_busy` counts the
 host's packets dropped after waiting in the TX queue; in view 2 it counted packets refused because the service was busy. View 4: the `ppp.*` keys moved from `hotspot` to `net_link` (26), which also has the new MTU keys, as a `hotspot` section with them outgrew a reply on radios with PPP; the `mdns.*` and `tftp.*` keys moved from `net` to `net_svc`, which a full `net` section had cut
 short. View 5: the `cps.*` and `cpsf.*` keys moved from `storage` to `cps` (27), as `storage` with
-`codeplug.accepted` outgrew a reply. View 8 (RadioFoundry's view 7): `bands` moved from `core` to `board` (28) as
+`codeplug.accepted` outgrew a reply. View 9: the `settings.*` keys moved from `storage` to `settings` (53), as
+`storage` with the settings counters outgrew a reply and was cutting its own tail. View 8 (RadioFoundry's view 7): `bands` moved from `core` to `board` (28) as
 `board.bands`, as a radio with many bands made `core` outgrow a reply. Each request takes a fresh snapshot
 (`radio_get_view()`), so sections may be a few ms apart: compare `serial=` in the core section when that matters.
 

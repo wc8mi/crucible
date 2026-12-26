@@ -78,7 +78,9 @@ void debuglink_start(void);
 	X(ROAM_EXTRA, 49, "roam_extra") \
 	X(SENSORS, 50, "sensors")	/* the temperature sensors and the fan (core/app/temp.c); upstream's 41 */ \
 	X(P25_PARROT, 51, "p25_parrot")	/* the P25 parrot and mic calibration (CONFIG_P25_PARROT) */ \
-	X(P25_VOICE, 52, "p25_voice")	/* the P25 voice path's counters (p25v.*) */
+	X(P25_VOICE, 52, "p25_voice")	/* the P25 voice path's counters (p25v.*) */ \
+	X(SETTINGS, 53, "settings")	/* the stored settings and their counters (core/settings), split out of storage:
+					    the two together no longer fit one reply */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -91,7 +93,7 @@ enum { DL_VIEW_COUNT = 0 DL_VIEW_TABLE(DL_VIEW_ONE) };
 #define DL_VIEW_IN_RANGE(id, n, name)	_Static_assert((n) < DL_VIEW_COUNT, "view section " name ": a gap in the numbers");
 DL_VIEW_TABLE(DL_VIEW_IN_RANGE)
 #undef DL_VIEW_IN_RANGE
-#define DL_VIEW_VERSION		8	// bumped when a key changes meaning or goes away (new keys don't bump it)
+#define DL_VIEW_VERSION		9	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);

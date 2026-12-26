@@ -625,20 +625,14 @@ static void numbers(dl_text_t *t, const char *area, const char *names, const uin
 _Static_assert(offsetof(settings_stats_t, failures) - offsetof(settings_stats_t, seq) == 12u,
 	       "storage_section: the settings counters in the order of their names");
 
-static void storage_section(dl_text_t *t)
+// The stored settings and their counters. Its own view section: with storage's own counters in the same reply the
+// two no longer fit, and the tail of one was being cut at the last whole line that fitted
+static void settings_section(dl_text_t *t)
 {
 	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign", "unread" };
-	static const char *const regions[] = { "none", "ours", "foreign" };
-	static const char *const sources[] = { "none", "builtin", "open-firmware" };
 	settings_stats_t ss;
-	storage_stats_t st;
-	codeplug_source_t src = codeplug_source();
 
 	settings_get_stats(&ss);
-	storage_get_stats(&st);
-#if CONFIG_DMR
-	iddb_section(t);
-#endif
 	dl_text(t, "settings.load=%s\nsettings.dirty=%u\n", ss.load < SETTINGS_LOAD_COUNT ? loads[ss.load] : "?", ss.dirty);
 	numbers(t, "settings", "seq\0saves\0erases\0failures\0",
 		(const uint32_t *)&ss + offsetof(settings_stats_t, seq) / sizeof(uint32_t));
@@ -679,6 +673,19 @@ static void storage_section(dl_text_t *t)
 	} else {
 		dl_text(t, "ref_trim=-\nref_trim_vhf=-\nref_trim_board=-\n");
 	}
+}
+
+static void storage_section(dl_text_t *t)
+{
+	static const char *const regions[] = { "none", "ours", "foreign" };
+	static const char *const sources[] = { "none", "builtin", "open-firmware" };
+	storage_stats_t st;
+	codeplug_source_t src = codeplug_source();
+
+	storage_get_stats(&st);
+#if CONFIG_DMR
+	iddb_section(t);
+#endif
 	const uint32_t journal[] = {
 		storage_job_busy(), st.sector_writes, st.sector_skips, st.replays, st.errors, st.pending, st.dropped,
 	};
@@ -932,6 +939,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_STORAGE:
 		storage_section(t);
+		break;
+	case DL_VIEW_SETTINGS:
+		settings_section(t);
 		break;
 	case DL_VIEW_DMR_EXT:
 		debuglink_view_dmr_ext(t);
