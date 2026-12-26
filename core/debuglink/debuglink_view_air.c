@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air section: the air interface provider's receive counters (airp.*), the data service's TX queue
 // (docs/spec/dmr-data.md 12), its post-TX guard, and zone sharing (docs/spec/zone-share.md). "airq.built=0" without
 // the queue; "zs.built=0" without zone sharing
@@ -36,9 +37,10 @@ void debuglink_view_air(dl_text_t *t)
 	// airp.open=0 while none is open or the provider doesn't count
 	if (board.air != NULL && board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
 		dl_text(t, "airp.open=1\nairp.records=%u\nairp.synced=%u\nairp.halves=%u\nairp.overruns=%u\nairp.chunks=%u\n"
-			"airp.copy_restarts=%u\n",
+			"airp.copy_restarts=%u\nairp.tx_slots=%u\nairp.tx_underruns=%u\nairp.tx_stalls=%u\n",
 			(unsigned)rc.records, (unsigned)rc.synced, (unsigned)rc.halves, (unsigned)rc.overruns,
-			(unsigned)rc.chunks, (unsigned)rc.copy_restarts);
+			(unsigned)rc.chunks, (unsigned)rc.copy_restarts, (unsigned)rc.tx_slots,
+			(unsigned)rc.tx_underruns, (unsigned)rc.tx_stalls);
 		if (board.air->rx_load != NULL) {
 			uint32_t work, span;
 

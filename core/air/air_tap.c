@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The provider on a board's sample taps (air_tap.h)
 #include "air_tap.h"
 
@@ -361,9 +362,10 @@ static void tx_abort(void)
 		bool was_on = tx.state >= TX_RUN;
 
 		tx_halt();
-		if (was_on)
+		if (was_on) {
 			rx_begin();
-		tx.done = true;
+			tx.done = true;		// only for one that started: a late event would end the next transmission
+		}
 	}
 	unlock();
 }

@@ -36,6 +36,20 @@ The top channel encoder uses PTB7 and PTB6, with two transitions per detent. The
 
 The keypad shares pins with the display. The two side keys have their own active-low inputs. The board pin definitions give the matrix ordering and GPIO assignments. [Board pins](../../boards/dm36/pins.h)
 
+**Open check (RadioFoundry #2094).** RadioFoundry reports the two side-key pins reversed on a DM-36: SK1 pulling PTB5
+(0x25) low and SK2 pulling PTB9 (0x29) low, while `pins.h` has SK1 on PTB9 and SK2 on PTB5. No Crucible DM-36 has
+been checked, so the pins are unchanged. Before any swap, read both pins over the debug link with a key held:
+
+| Step | Command and result |
+|---|---|
+| Idle | `rfoundry_debug.py pin PTB5` and `pin PTB9` both read high |
+| Hold the key under PTT | Note which pin reads low (no `--dangerous`, so the pin is only read) |
+| Hold the key above it | Note which pin reads low |
+| Record | The pin each physical key pulls low, the radio's label for it and the firmware's `KEY_SK1`/`KEY_SK2` action |
+
+The swap in `pins.h` follows only when the key the radio's bootloader hold calls SK1 (the bottom side key,
+`boards/dm36/board.toml`) pulls PTB5 low.
+
 ## 6. Module power
 
 Firmware drives PTB16 low during board initialization to disable the fitted module. The board uses the programming cable for host traffic.
@@ -76,6 +90,36 @@ DM-36. Not yet checked on a DM-36: its idle and carrier readings (`fd_noise_raw`
 `fm_sql_credit` among the debug link's board keys) still need a measurement.
 [FM squelch value](rf-fd6818.md#fm-squelch-value)
 
+### 8.6 P25 Phase 1 receive filter
+
+On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028 (`fd6818_variant_b_dmr_b2f8`, `bw_c4fm`). At a
+−2 kHz offset on one UHF handset, the narrower 0x3048 setting split a single transmission into multiple calls. Opening
+the session selects the filter after the initial tune. Retunes keep it, and closing the session restores the digital
+receive bandwidth. A transmission's entry writes the DMR word; the session's comes back once the RF is off and before
+the receive copy starts ([modem-hrc7000.md](modem-hrc7000.md) 10.5). FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8)
+stays the same.
+
+The debug link's `board.p25_rx_word` shows the word a P25 Phase 1 receive selects on the RF set-up in use: 0x3028 on
+set-up B, 0 where P25 keeps the DMR word.
+
+Bench check, receive only: choose each channel with the radio's own keys and read register 0x43 with
+`rfoundry_debug.py reg` (chip 0). The check only reads. Any HIL test of this filter must only observe too: the operator
+chooses the channel, and the test sends no key, BACK or mode request. The changes between modes are the host test's job
+(`boards/dm36/tests/receiveControlTest.c`).
+
+| Channel | Expect 0x43 on set-up B |
+|---|---|
+| DMR | 0x3048 |
+| P25 Phase 1 | 0x3028 |
+| DMR again | 0x3048 |
+| NXDN | 0x3048 |
+
+Not checked on a Crucible DM-36.
+
+DMR sets the TX DC filter to 120 Hz (0x7E = 0xB027), as on the DM-32UV ([hardware-dm32.md](hardware-dm32.md) 8.2), not
+measured on a DM-36. A P25 or NXDN session sets it to 15 Hz (0xB03F), with which 10.2 was measured. The AF bias in DMR
+(DAC C) is the start-up level; `make BOARD=dm36 DM32_RF_B_DMR_DAC_C=0x728` tries the DM-32UV's.
+
 ## 9. Audio and power
 
 ### 9.1 Speaker route
@@ -109,6 +153,31 @@ The owner's 16 MiB SPI NOR reported JEDEC ID 85 20 18. Populated stock ranges ex
 ### 10.1 Calibration
 
 The factory calibration is in the page pool below 0xC9000. The owner's handset had one page tagged 2 at 0x78000. A calibration reading from an earlier build is evidence for that handset only.
+
+### 10.2 P25 and NXDN transmit path
+
+P25 and NXDN are sent with [shaped transmit](modem-hrc7000.md#shaped-transmit). The path is the DM-32UV's
+(`boards/dm32/radio_dm32.c` `tx_path`): counts per kHz of deviation by band and mode, and one 33-tap inverse for both
+bands. Its values were measured on one DM-36 with set-up B:
+
+| Mode | VHF | UHF |
+|---|---:|---:|
+| P25 | 1487 | 1472 |
+| NXDN, 4800 bit/s | 1473 | 1478 |
+| NXDN, 9600 bit/s | 1491 | 1472 |
+
+What it sends, outer deviation and RMS modulation error at the lowest power, 15 s calls into a dummy load (DMR, on the
+slot engine, for comparison):
+
+| Mode | Asked | VHF | UHF |
+|---|---:|---:|---:|
+| P25 | 1800 Hz | 1809.8 Hz, 1.94 % | 1785.8 Hz, 0.82 % |
+| NXDN, 4800 bit/s | 1050 Hz | 1053.3 Hz, 1.08 % | 1044.7 Hz, 1.72 % |
+| NXDN, 9600 bit/s | 2400 Hz | 2411.8 Hz, 2.02 % | 2380.8 Hz, 1.09 % |
+| DMR | 1944 Hz | 1947.3 Hz, 1.82 % | 1933.0 Hz, 1.87 % |
+
+One handset. The radio's own deviation calibration still applies, so a radio whose DMR deviation is off is off by the
+same share here.
 
 ### 10.3 RadioFoundry storage
 

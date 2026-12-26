@@ -4,28 +4,33 @@
 // Exercise shared receive routing and DMR receive recovery after transmit using a simulated RF state.
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "platform.h"
 #include "dm32.h"
 
 static uint32_t irq_save(void) { return 0; }
 static void irq_restore(uint32_t s) { (void)s; }
-static uint32_t dac;
+static uint32_t dac, dac_c;
 #define hrc_irq_save irq_save
 #define hrc_irq_restore irq_restore
 #undef DAC_DATA_B
 #define DAC_DATA_B dac
+#undef DAC_DATA_C
+#define DAC_DATA_C dac_c
 #include "../../dm32/radio_dm32.c"
 
 static uint16_t af, adc, rx_gate_word;
 static bool end_beep, amplifier, mic_path, pa_vhf, pa_uhf;
 static bool burst_armed, disarm_restores_rx;
 static unsigned disarms, freq_writes, bw_writes, state_writes;
+static uint16_t bandwidth;
 static uint16_t rx_tone_value;
 
 void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
 {
 	uint16_t table_af = next == FD6818_MODE_DMR ? 0x6943 : 0x6042;
 	af = table_af;
+	dev->air = FD6818_AIR_OFF;	// as the driver: every mode change ends the session's words
 	if (end_beep) {
 		assert(pcm_on);
 		speaker_pcm(false);
@@ -33,6 +38,11 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
 	}
 }
 
+void fd6818_set_air(fd6818_t *dev, fd6818_air_t air) { dev->air = (uint8_t)air; }
+uint16_t fd6818_dmr_bw(const fd6818_t *dev)
+{
+	return dev->air == FD6818_AIR_C4FM && dev->variant->bw_c4fm != 0u ? dev->variant->bw_c4fm : dev->variant->bw_dmr;
+}
 void fd6818_af_mute(fd6818_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
 void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
 {
@@ -58,7 +68,12 @@ void hrc_pin_write(uint8_t pin, bool level)
 	if (pin == PIN_UHF_PA) pa_uhf = level;
 }
 void hrc_dac_b_power(bool on) {}
-void hrc_dmr_enter(void) {}
+void hrc_dmr_enter(void)	// as the glue with a session open and the RF off: the receive words, then the copy
+{
+	if (fd.variant != NULL) {	// the first tests attach no RF chip
+		dmr_board.rx_resume();
+	}
+}
 void hrc_dmr_leave(void) {}
 void hrc_rfburst_disarm(void)
 {
@@ -242,7 +257,7 @@ void fd6818_set_freq(fd6818_t *dev, uint32_t hz)
 void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw)
 {
 	bw_writes++;
-	dev->bw_reg = bw;
+	dev->bw_reg = bandwidth = bw;
 }
 
 void fd6818_set_state(fd6818_t *dev, uint16_t state)
@@ -280,6 +295,8 @@ static void prepare_tx_end(uint32_t receive_hz, uint32_t transmit_hz, uint32_t p
 	fd.variant = &test_variant;
 	fd.state = state;
 	fd.freq_10hz = (programmed_hz + 5u) / 10u;
+	fd.bw_reg = test_variant.bw_dmr;
+	fd.air = FD6818_AIR_OFF;
 	disarms = freq_writes = bw_writes = state_writes = 0;
 }
 
@@ -406,6 +423,169 @@ static void test_fm_squelch_value(void)
 	mode = RADIO_MODE_FM;
 }
 
+static const fd6818_regval_t setup_b_burst_rx[] = { { 0x30, 0xBFF1 } };
+static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048, .bw_c4fm = 0x3028, .bw_fm_12k5 = 0x2201,
+	.burst_rx = setup_b_burst_rx, .burst_rx_n = 1 };
+static const fd6818_variant_t setup_a = { .bw_dmr = 0x4048 };
+static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
+static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
+static const air_profile_t phase2 = { .shape = AIR_SHAPE_HDQPSK, .sym_rate = 6000 };
+
+// A session opened or closed with the RF off, as the glue does it: the profile noted, then its words written
+static void session(const air_profile_t *p)
+{
+	unsigned writes = bw_writes;
+	fd6818_air_t air = fd.air;
+	dmr_board.rx_profile(p);
+	assert(bw_writes == writes && fd.air == air);	// noting it writes nothing: the RF can be transmitting
+	dmr_board.rx_resume();
+}
+
+static void test_receive_filter(void)
+{
+	assert(dmr_board.rx_profile == rx_profile && dmr_board.rx_resume == rx_resume);
+	rf_b = true;
+	fd.variant = &setup_b;
+	fd.bw_reg = 0;
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;
+	transmitting = false;
+	assert(fd6818_dmr_bw(&fd) == 0x3048 && board_p25_rx_word() == 0x3028);
+	session(&p25);
+	assert(fd.bw_reg == 0x3028 && fd6818_dmr_bw(&fd) == 0x3028);
+	session(NULL);
+	assert(fd.bw_reg == 0x3048 && fd6818_dmr_bw(&fd) == 0x3048);
+	// Other digital waveforms keep the DMR filter and write nothing
+	bw_writes = 0;
+	session(&nxdn);
+	session(NULL);
+	session(&phase2);
+	session(NULL);
+	assert(bw_writes == 0 && fd.bw_reg == 0x3048);
+
+	// A session closing while suspended in FM must leave the FM filter alone
+	session(&p25);
+	set_mode(RADIO_MODE_FM);
+	have_rx = true;
+	bw_writes = 0;
+	session(NULL);
+	assert(bw_writes == 0 && fd6818_dmr_bw(&fd) == 0x3048);
+
+	// A session still open after FM gets its words back with DMR mode, before the tune that follows
+	set_mode(RADIO_MODE_DMR);
+	session(&p25);
+	set_mode(RADIO_MODE_FM);
+	assert(fd.air == FD6818_AIR_OFF);
+	fd.bw_reg = 0x3048;
+	set_mode(RADIO_MODE_DMR);
+	assert(!have_rx && fd.air == FD6818_AIR_C4FM && fd.bw_reg == 0x3028);
+
+	// A retune during an open P25 session keeps the P25 filter, and DMR restores after close
+	assert(rx_tune(438000000u, RADIO_BW_12K5, NULL, false, false));
+	assert(fd.bw_reg == 0x3028);
+	session(NULL);
+	assert(fd.bw_reg == 0x3048);
+
+	// Set-up A: P25 keeps its filter
+	rf_b = false;
+	fd.variant = &setup_a;
+	set_mode(RADIO_MODE_FM);
+	fd.bw_reg = 0x4048;	// the DMR table's
+	set_mode(RADIO_MODE_DMR);
+	bw_writes = 0;
+	session(&p25);
+	assert(bw_writes == 0 && fd6818_dmr_bw(&fd) == 0x4048 && board_p25_rx_word() == 0);
+	session(NULL);
+	assert(bw_writes == 0);
+	rf_b = true;
+	fd.variant = &setup_b;
+	set_mode(RADIO_MODE_FM);
+}
+
+// tx_start's FM and power paths, not exercised by the P25 turnaround test below: stubs with the shared headers' types
+bool bf_cal_valid(void) { return false; }
+bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p) { (void)hz; (void)p; return false; }
+uint8_t bf_cal_tx_byte(uint32_t hz, bf_cal_row_t row) { (void)hz; (void)row; return 0; }
+void fd6818_fm_tx_prepare(fd6818_t *dev) { (void)dev; }
+void fd6818_fm_tx_cal(fd6818_t *dev, uint8_t cal) { (void)dev; (void)cal; }
+void hal_delay_ms(uint32_t ms) { (void)ms; }
+void hrc7000_fm_tx(hrc7000_t *d, bool wide) { (void)d; (void)wide; }
+void hrc7000_set_subtone(hrc7000_t *d, bool tx, hrc7000_tone_t type, uint16_t value)
+{
+	(void)d; (void)tx; (void)type; (void)value;
+}
+void hrc_rfburst_arm(void) { burst_armed = true; }
+void pa_keyup_select(const pa_keyup_cfg_t *defaults) { (void)defaults; }
+pa_keyup_t pa_keyup_plan(uint16_t d, uint16_t top, uint16_t ref)
+{
+	(void)d; (void)top; (void)ref;
+	return (pa_keyup_t){ 0 };
+}
+
+// The driver's fd6818_dmr_burst_at as far as 0x43 goes (fd6818.c): a variant with burst tables (set-up B) writes only
+// them, one without writes the receive bandwidth on the way back to RX
+void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
+{
+	(void)hz;
+	if (!tx && dev->variant->burst_rx == NULL) {
+		fd6818_set_bandwidth(dev, rx_bw);
+	}
+}
+
+static void burst_wait(uint32_t us) { (void)us; }
+
+// A P25 transmission on set-up B, through the board's own code. The TX entry in DMR mode (tx_start) and the set-up's
+// final burst switch back to RX leave the DMR word or none; the session's word must be on the chip when the receive copy
+// opens, after rx_resume. The core's tx_off (AIR_EV_TX_DONE, then a retune) and the RF task's burst_off and rx_resume are
+// independent, so either may run first (hardware-dm36.md 8.6)
+static void test_p25_tx_turnaround(void)
+{
+	const uint32_t hz = 443700000u;
+	rf_b = true;
+	fd.variant = &setup_b;
+	set_mode(RADIO_MODE_DMR);
+	rx_hz = hz;
+	have_rx = true;
+	transmitting = false;
+
+	for (int core_first = 0; core_first < 2; core_first++) {
+		for (int open = 0; open < 2; open++) {
+			const uint16_t held = open ? 0x3028 : 0x3048;
+			fd.bw_reg = 0x3048;
+			session(open ? &p25 : NULL);
+			assert(fd.bw_reg == held);
+			assert(tx(hz, RADIO_BW_12K5, 0, NULL));
+			assert(transmitting);
+			disarm_restores_rx = false;
+			if (core_first) {
+				tx_off();	// AIR_EV_TX_DONE reached the core first
+				assert(!transmitting && fd.state == FD6818_STATE_RX && fd.bw_reg == held);
+				burst_off(burst_wait);	// the RF task, later
+				dmr_board.rx_resume();
+			} else {
+				burst_off(burst_wait);
+				assert(transmitting);	// the core's tx_off is still to come
+				dmr_board.rx_resume();
+				assert(fd.bw_reg == held);
+				tx_off();
+				assert(!transmitting && fd.state == FD6818_STATE_RX);
+			}
+			assert(fd.bw_reg == held);
+			// Closed under a transmission: nothing written before the RF is off, then the DMR word
+			assert(tx(hz, RADIO_BW_12K5, 0, NULL));
+			bw_writes = 0;
+			dmr_board.rx_profile(NULL);
+			assert(bw_writes == 0);
+			burst_off(burst_wait);
+			dmr_board.rx_resume();
+			assert(fd.bw_reg == 0x3048 && fd.air == FD6818_AIR_OFF);
+			tx_off();
+			assert(fd.bw_reg == 0x3048);
+		}
+	}
+	set_mode(RADIO_MODE_FM);
+}
+
 int main(void)
 {
 	modem.regs = c7_regs;
@@ -415,7 +595,9 @@ int main(void)
 	test_volume_knob();
 	test_dmr_amp_gate();
 	test_shared_receive_routes();
-	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob and DMR amp gate passed");
+	test_receive_filter();
+	test_p25_tx_turnaround();
+	puts("receiveControlTest: FM squelch value, mode change, APRS receive mute, volume knob, DMR amp gate and P25 receive filter passed");
 	unsigned failures = test_dmr_tx_returns_to_rx();
 	test_normal_tx_off();
 	printf("receiveControlTest: %u TX return failures\n", failures);

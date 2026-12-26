@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR transmit with a whole RF key-up and key-down per burst (dmr_rfburst.h). Compiled only with CONFIG_DMR
 #include "dmr_rfburst.h"
 
@@ -26,10 +27,14 @@
 #define EV_OFF_RFRX	0x04u	// RF RX interrupt after the burst: the original firmware's TX-off point
 #define EV_ABORT	0x08u	// disarm: TX off without the hold
 #define EV_TIMER	0x10u	// TIMER_BOARD expired
+#define EV_REL		0x20u	// a release was published (or is to be looked at again): see rel_token
 
 static hrc7000_t *modem;
 static const hrc_rfburst_board_t *board;
 static TaskHandle_t rf_task;
+// An ON asked for before an OFF is void when the task runs them together (an abort before the task got to the key-up):
+// request numbers, wrapping
+static volatile uint32_t req_seq, on_seq, off_seq;
 static volatile bool keyed;		// armed: an RF TX interrupt starts a burst
 static volatile bool rf_tx;		// the RF is in its TX state (written by the task)
 static volatile bool rf_busy;		// the task is running a sequence
@@ -42,6 +47,11 @@ static uint32_t tick_ref_us;		// an on-time RF TX interrupt's time after its tic
 static uint8_t tick_ref_lead;
 static bool prev_retimed;		// the burst before was the retimed first one (hrc_rfburst_regrid)
 static hrc_rfburst_stats_t stats;
+// The one release the air provider has asked for (dmr_rfburst.h): its token, set before the task is told. The task takes
+// it when the RF is in receive, and only then
+static volatile uint32_t rel_token;
+static volatile bool rel_busy;		// the task is inside the release's completion
+static void (*rel_fn)(uint32_t token);
 
 static void rf_post(uint32_t ev)
 {
@@ -66,9 +76,11 @@ void hrc_rfburst_switch(bool tx, bool continuous, uint32_t tick_us)
 			cont = continuous;
 			t_on = hrc_micros();
 			t_tick_on = tick_us;
+			on_seq = ++req_seq;
 			rf_post(EV_ON);
 		}
 	} else {
+		off_seq = ++req_seq;	// an ON still queued before this is void: the task finds both in one pass
 		rf_post(EV_OFF_TICK);
 	}
 }
@@ -192,7 +204,7 @@ static void rf_task_fn(void *arg)
 			xTaskNotifyWait(0, UINT32_MAX, &v, portMAX_DELAY);
 		}
 		rf_busy = true;
-		if ((v & EV_ON) != 0 && keyed && !rf_tx) {
+		if ((v & EV_ON) != 0 && keyed && !rf_tx && (int32_t)(on_seq - off_seq) > 0) {
 			uint32_t t0 = on_time(t_on, t_tick_on);
 			t_on = t0;
 			uint32_t wake = hrc_micros() - t0;
@@ -221,7 +233,58 @@ static void rf_task_fn(void *arg)
 				stats.last_late_us = late;
 			}
 		}
+		// Every pass, after its TX off: a published release completes when the RF is in receive. The task is the only
+		// writer of rf_tx, so this is proof of the RF-off, not a guess; a pass that ended with the RF still keyed
+		// (rf_tx) leaves the release for the pass that turns it off
+		uint32_t tok = 0;
+		if (rel_token != 0 && !rf_tx && rel_fn != NULL) {
+			uint32_t irq = hrc_irq_save();	// a newer release may replace this one: take what is there, once
+			tok = rel_token;
+			rel_busy = true;	// the release is pending until its completion has returned
+			rel_token = 0;
+			hrc_irq_restore(irq);
+		}
+		if (tok != 0) {
+			rel_fn(tok);
+			rel_busy = false;
+		}
 		rf_busy = false;
+	}
+}
+
+bool hrc_rfburst_ready(void)
+{
+	return rf_task != NULL;
+}
+
+// The RF is, or may yet be, keyed, or a release is not completed. The state of the RF, not of any session: a close, a
+// suspend or a new session never ends it, only the task that turns the RF off does
+bool hrc_rfburst_pending(void)
+{
+	if (rf_task == NULL) {
+		return false;
+	}
+	// rf_busy: a key-up or a key-down in flight (rf_tx is set after the board returns from it); an OFF asked for during a
+	// key-up voids the queued ON in the sequence numbers but never ends the key-up that started
+	return rf_tx || rf_busy || (keyed && (int32_t)(on_seq - off_seq) > 0) || rel_token != 0 || rel_busy;
+}
+
+bool hrc_rfburst_release(uint32_t token, void (*fn)(uint32_t token))
+{
+	if (rf_task == NULL || token == 0) {
+		return false;
+	}
+	rel_fn = fn;
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	rel_token = token;	// before the wake: the task may preempt this call
+	rf_post(EV_REL);
+	return true;
+}
+
+void hrc_rfburst_kick(void)
+{
+	if (rf_task != NULL && rel_token != 0) {
+		rf_post(EV_REL);
 	}
 }
 

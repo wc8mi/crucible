@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // Hardware traits the core has code for that few boards share. A board that has one says BOARD_<TRAIT> := y in its
 // board.mk (BOARD_NO_PCM in its config.mk, which config/features.mk reads too), and the Makefile passes each as
 // RFOUNDRY_<TRAIT> = 0 or 1, so the other boards' images carry none of that code. The board still states the trait
@@ -41,6 +42,12 @@
 // docs/spec/ui.md): the UI's paths for it (board_no_key_lock())
 #ifndef RFOUNDRY_HELD_STAR_QUICK
 #define RFOUNDRY_HELD_STAR_QUICK	1
+#endif
+
+// A board whose modem sends P25 and NXDN as samples, with the path measured (hrc_dmr_board_t.tx_path,
+// docs/spec/modem-hrc7000.md 10.3): the pulse filter in the modem's driver
+#ifndef RFOUNDRY_AIR_PCM_TX
+#define RFOUNDRY_AIR_PCM_TX	1
 #endif
 
 #endif

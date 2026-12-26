@@ -49,25 +49,115 @@ static air_softmodem_t sm_mem;
 static uint32_t now;
 static int rf_on, rf_off, pa_arms, lock_depth, lock_max, notifies;
 static bool rf_state;
+static bool end_poll;	// the modem task preempts the task that ends the transmission, inside the RF-off call
 
+static bool wait_rx, preempt, phys_on, off_queued, lost, starved;	// the board that waits, below
+static void rf_task_run(void);
 static void op_rf(void *ctx, bool tx)
 {
 	if (tx) {
 		rf_on++;
+		phys_on = true;
 	} else {
 		rf_off++;
+		off_queued = true;
 	}
 	rf_state = tx;
+	if (!tx && end_poll) {
+		end_poll = false;
+		hrc7000_air_poll(A);
+	}
+	if (!tx && preempt) {
+		rf_task_run();
+	}
 }
 static void op_pa_arm(void *ctx) { pa_arms++; }
-static uint32_t op_now(void *ctx) { return now; }
+#if HRC7000_AIR_PCM
+static bool poll_before_start;
+static const hal_baseband_t *pcm_path(const air_profile_t *p);
+#endif
+static uint32_t op_now(void *ctx)
+{
+#if HRC7000_AIR_PCM
+	// The modem task can preempt tx_begin even while the modem interrupt sources are masked.
+	if (poll_before_start) {
+		poll_before_start = false;
+		hrc7000_air_poll(A);
+	}
+#endif
+	return now;
+}
 static void op_lock(void *ctx) { if (++lock_depth > lock_max) lock_max = lock_depth; }
 static void op_unlock(void *ctx) { lock_depth--; }
 // The chip clears SYS_INTERP_LIST when the CPU writes the bits back; an array can't, so the event hook does it
 static void op_notify(void *ctx) { notifies++; REG(C7_SYS_INTERP_LIST) = 0; }
 
+// A board that waits for its RF task (dmr_glue.c, dmr_rfburst.c), as a fake. The RF is physically keyed from rf(true)
+// until the task runs the OFF that rf(false) only requested, and a published release completes only when the RF is not
+// keyed (the task is the only one that clears it); starved: the task does not run at all, not even for a nudge. preempt: the task runs at once inside each call, as a notification
+// from a task or an interrupt's exit does; else it runs when the test says (rf_task_run). lost: the task keeps its
+// completion back. order: what ran: 'O' the RF-off, 'R' the release completed, 'F' the receive filter
+static uint32_t rel_token, last_token;
+static int restores, restore_keyed, restore_copy_on, kicks, norder;
+static char rf_order[32];
+static void (*in_restore)(void);
+
+static void note(char c)
+{
+	if (norder < (int)sizeof rf_order - 1) {
+		rf_order[norder++] = c;
+		rf_order[norder] = 0;
+	}
+}
+
+static void rf_task_run(void)
+{
+	if (off_queued) {
+		off_queued = false;
+		phys_on = false;
+		note('O');
+	}
+	uint32_t t = rel_token;
+	if (t != 0 && !phys_on && !lost) {
+		rel_token = 0;
+		note('R');
+		hrc7000_air_rf_released(A, t);
+	}
+}
+
+static bool op_rx_wait(void *ctx) { return wait_rx; }
+static bool op_rx_hold(void *ctx) { return wait_rx && rel_token != 0; }
+static void op_rf_release(void *ctx, uint32_t token)
+{
+	rel_token = last_token = token;
+	if (preempt) {
+		rf_task_run();
+	}
+}
+// The board looks again: it delivers a completion it holds back, never one for an RF that is still keyed
+static void op_rf_kick(void *ctx)
+{
+	kicks++;
+	if (!starved) {
+		lost = false;
+		rf_task_run();
+	}
+}
+static void op_rx_restore(void *ctx)
+{
+	restores++;
+	restore_keyed += phys_on;
+	restore_copy_on += A->copy || REG(C7_WORK_MODE) == C7_WORK_MODE_FM;
+	note('F');
+	if (in_restore != NULL) {
+		in_restore();
+	}
+}
+
 static const hrc7000_dmr_ops_t ops = {
 	.rf = op_rf, .pa_arm = op_pa_arm, .now_us = op_now, .lock = op_lock, .unlock = op_unlock, .notify = op_notify,
+	.rx_wait = op_rx_wait, .rx_hold = op_rx_hold, .rf_release = op_rf_release, .rf_kick = op_rf_kick,
+	.rx_restore = op_rx_restore,
 };
 
 // --- The stub soft modem: every sample it is given, and where it was reset ---
@@ -246,7 +336,12 @@ static void setup(void)
 	memset(&eng, 0x5A, sizeof eng);	// the engine's leftovers: the session must not care
 	now = 1000000;
 	rf_on = rf_off = pa_arms = lock_depth = lock_max = notifies = 0;
-	rf_state = false;
+	rf_state = end_poll = false;
+	wait_rx = preempt = phys_on = off_queued = lost = starved = false;
+	rel_token = last_token = 0;
+	restores = restore_keyed = restore_copy_on = kicks = norder = 0;
+	rf_order[0] = 0;
+	in_restore = NULL;
 	ngot = nresets = sm_opens = nevs = bad_times = 0;
 	gen = 0;
 	next_sw = 1;
@@ -262,11 +357,15 @@ static void setup(void)
 	REG(C7_RF_CONTROL) = DMR_RF_CONTROL;
 	hrc7000_audio_bits(&dev, C7_AUDIO_FM_PLAY | 1u, 0);
 	hrc7000_air_init(A, &dev, &ops, B, SM, NULL);
+#if HRC7000_AIR_PCM
+	A->tx_path = pcm_path;
+#endif
 
 	memset(&prof, 0, sizeof prof);
 	prof.sym_rate = 4800;
 	prof.levels = 4;
 	prof.shape = AIR_SHAPE_C4FM;
+	prof.shape_param = 20;
 	prof.dev_outer_hz = 1800;
 	prof.timing = AIR_TIMING_CONTINUOUS;
 	prof.idle = IDLE;
@@ -574,6 +673,48 @@ static void test_underrun_and_end(void)
 	hrc7000_air_close(A, true);
 }
 
+// The modem task preempts an abort from another task: lock() masks only the modem interrupts. The poll inside the
+// abort's chip writes must not take the half-stopped transmission for a stall (TX_DONE twice, the first as failed)
+static bool crit_poll;
+static uint32_t crit_enter(void)
+{
+	if (crit_poll) {
+		int depth = lock_depth;	// the modem task's own context: it holds no lock
+		crit_poll = false;
+		lock_depth = 0;
+		hrc7000_air_poll(A);
+		lock_depth = depth;
+	}
+	return 0;
+}
+static void crit_exit(uint32_t s) { (void)s; }
+
+static void test_abort_preempted(void)
+{
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
+	hrc7000_air_isr_rftx(A);
+	for (int i = 0; i < 8; i++) {	// keyed past the no-key limit, the slot clock running
+		CHECK(hrc7000_air_tx_queue(A, &c0));
+		slot();
+		hrc7000_air_poll(A);
+	}
+	CHECK(rf_state && hrc7000_air_tx_active(A));
+	int done = count_ev(AIR_EV_TX_DONE);
+	uint32_t stalls = A->st.stalls;
+	hrc7000_set_crit(&dev, crit_enter, crit_exit);
+	crit_poll = true;
+	hrc7000_air_tx_abort(A);
+	CHECK(!crit_poll);	// the poll ran inside the abort
+	hrc7000_set_crit(&dev, NULL, NULL);
+	hrc7000_air_poll(A);
+	CHECK(!rf_state && !hrc7000_air_tx_active(A) && A->st.stalls == stalls);
+	CHECK(count_ev(AIR_EV_TX_DONE) == done + 1 && evs[nevs - 1].kind == AIR_EV_TX_DONE && evs[nevs - 1].arg == 0);
+	hrc7000_air_close(A, true);
+}
+
 static void test_abort_watchdog_suspend(void)
 {
 	setup();
@@ -586,9 +727,10 @@ static void test_abort_watchdog_suspend(void)
 	slot();
 	hrc7000_air_tx_abort(A);
 	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
-	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
+	CHECK(hrc7000_air_tx_space(A) == 0 && !hrc7000_air_tx_queue(A, &c0));	// the queue is closed until its TX_DONE is out
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0);	// a normal end
+	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 
 	// Never keyed (no RF TX interrupt): dropped after 200 ms
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
@@ -634,6 +776,272 @@ static void test_abort_watchdog_suspend(void)
 	CHECK(dmr_set_up() && lock_depth == 0);
 }
 
+// The handoff after a transmission with a board that waits for its RF task (ops rx_wait): the RF-off runs, then the
+// receive filter, then the copy, then TX_DONE, for every way a transmission ends and whenever the RF task runs
+enum { END_LAST, END_ABORT, END_STALL, END_NO_KEY, ENDS };
+
+// A session opened with the RF off: its receive filter written once, before the copy. The counts then start over
+static void open_idle(void)
+{
+	restores = 0;
+	norder = 0;
+	rf_order[0] = 0;
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	CHECK(restores == 1 && restore_keyed == 0 && restore_copy_on == 0 && A->copy);
+	restores = 0;
+	norder = 0;
+	rf_order[0] = 0;
+}
+
+static void tx_to_end(int how)
+{
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
+	if (how != END_NO_KEY) {
+		hrc7000_air_isr_rftx(A);
+	}
+	slot();
+	switch (how) {
+	case END_LAST:
+		hrc7000_air_tx_end(A);
+		for (int i = 0; i < 8 && hrc7000_air_tx_active(A); i++) {
+			slot();
+		}
+		break;
+	case END_ABORT:
+		hrc7000_air_tx_abort(A);
+		break;
+	default:	// the slot clock stops, or the key never came
+		now += 201000;
+		hrc7000_air_poll(A);
+		break;
+	}
+}
+
+// The handoff is open: the RF is as given, nothing received, no half taken, no new key-up. TX_DONE did not wait: the
+// core's TX off, and its time-out's, follows it
+static void check_held(bool keyed, int base_restores, int base_done)
+{
+	hrc7000_air_poll(A);
+	CHECK(!hrc7000_air_tx_active(A) && A->copy_wait && !A->copy && !copy_set_up() && restores == base_restores &&
+	      phys_on == keyed);
+	CHECK(count_ev(AIR_EV_TX_DONE) == base_done + 1);
+	uint32_t halves = A->st.halves;
+	copy_half();
+	CHECK(A->st.halves == halves);
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &c0) && !hrc7000_air_tx_begin(A));	// not while the last RF-off is unconfirmed
+	hrc7000_air_tx_abort(A);	// the refused start's data goes
+}
+
+static void check_done(uint8_t stalled)
+{
+	CHECK(restores == 1 && restore_keyed == 0 && restore_copy_on == 0 && !phys_on);
+	CHECK(A->copy && copy_set_up() && !A->copy_wait && A->handoff == 0);
+	hrc7000_air_poll(A);
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].kind == AIR_EV_TX_DONE && evs[nevs - 1].arg == stalled);
+}
+
+static void test_handoff_order(void)
+{
+	for (int how = 0; how < ENDS; how++) {
+		for (int pre = 0; pre < 2; pre++) {	// the RF task runs later, or preempts every call
+			setup();
+			wait_rx = true;
+			preempt = pre;
+			open_idle();
+			tx_to_end(how);
+			bool keyed = how != END_NO_KEY;
+			if (!pre) {
+				check_held(keyed, 0, 0);
+				rf_task_run();
+			}
+			// RF-off, then the release's filter, then the copy: the filter with the RF not keyed and no copy yet
+			CHECK(strcmp(rf_order, keyed ? "ORF" : "RF") == 0);
+			check_done(how == END_STALL || how == END_NO_KEY);
+			copy_half();
+			CHECK(A->st.halves == 1);
+			hrc7000_air_close(A, true);
+			CHECK(dmr_set_up() && lock_depth == 0);
+		}
+	}
+	// A board that does not wait resumes the copy and sends TX_DONE as before, with no filter
+	setup();
+	open_idle();
+	tx_to_end(END_ABORT);
+	hrc7000_air_poll(A);
+	CHECK(A->copy && copy_set_up() && !A->copy_wait && restores == 0 && count_ev(AIR_EV_TX_DONE) == 1 && rel_token == 0);
+	hrc7000_air_close(A, true);
+}
+
+// The RF-off not run for longer than the nudge's period: the copy keeps waiting, the RF stays keyed, the chip is not
+// touched, and a pending shutdown is not taken for a lost completion; then the task runs
+static void test_handoff_delay(void)
+{
+	setup();
+	wait_rx = true;
+	open_idle();
+	starved = true;
+	tx_to_end(END_ABORT);
+	check_held(true, 0, 0);
+	for (int ms = 1; ms <= 5; ms++) {
+		now += 101000;
+		hrc7000_air_poll(A);
+		CHECK(A->copy_wait && !A->copy && restores == 0 && phys_on && rel_token != 0 && strcmp(rf_order, "") == 0);
+		CHECK(A->st.rf_off_kicks == (uint32_t)ms && kicks == ms);
+	}
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1);	// delivered at the stop, however long the RF task takes
+	starved = false;
+	rf_task_run();
+	CHECK(strcmp(rf_order, "ORF") == 0);
+	check_done(0);
+	hrc7000_air_close(A, true);
+}
+
+// The RF is off but the task's completion did not come: the nudge delivers it, no earlier than the period, with the filter
+// and the copy in their order
+static void test_handoff_lost_completion(void)
+{
+	setup();
+	wait_rx = true;
+	open_idle();
+	lost = true;
+	tx_to_end(END_ABORT);
+	CHECK(!phys_on || off_queued);
+	rf_task_run();			// the OFF runs, the completion is held back
+	CHECK(!phys_on && strcmp(rf_order, "O") == 0 && A->copy_wait && !A->copy && restores == 0);
+	now += 99000;
+	hrc7000_air_poll(A);
+	CHECK(A->copy_wait && kicks == 0);
+	now += 2000;
+	hrc7000_air_poll(A);
+	CHECK(kicks == 1 && strcmp(rf_order, "ORF") == 0);
+	check_done(0);
+	hrc7000_air_close(A, true);
+}
+
+// The receive copy never starts on a keyed RF: a suspend and resume, or a close and open, with the RF-off still
+// unconfirmed, wait for it like the end of the transmission did (ops rx_hold)
+static void test_handoff_restart(void)
+{
+	for (int how = 0; how < 2; how++) {
+		setup();
+		wait_rx = true;
+		open_idle();
+		tx_to_end(END_ABORT);
+		CHECK(phys_on && rel_token != 0);
+		if (how == 0) {
+			hrc7000_air_suspend(A);
+			REG(C7_WORK_MODE) = 0x55;	// the board's own mode set-up
+			hrc7000_air_resume(A);
+		} else {
+			hrc7000_air_close(A, true);
+			CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+		}
+		CHECK(!A->copy && A->copy_wait && !copy_set_up() && restores == 0 && phys_on);
+		rf_task_run();
+		CHECK(strcmp(rf_order, "ORF") == 0 && restores == 1 && restore_keyed == 0 && restore_copy_on == 0);
+		CHECK(A->copy && copy_set_up() && !A->copy_wait);
+		hrc7000_air_close(A, true);
+	}
+	// Nothing to wait for: the copy starts at once
+	setup();
+	wait_rx = true;
+	open_idle();
+	CHECK(A->copy && copy_set_up() && !A->copy_wait);
+	hrc7000_air_suspend(A);
+	hrc7000_air_resume(A);
+	CHECK(A->copy && !A->copy_wait && restores == 1);	// the filter is written again at a resume, the RF being off
+	hrc7000_air_close(A, true);
+}
+
+static void in_restore_repeat(void) { hrc7000_air_rf_released(A, last_token); }
+static void in_restore_close(void) { hrc7000_air_close(A, true); }
+static void in_restore_suspend(void) { hrc7000_air_suspend(A); }
+
+// Stale, repeated, cancelled and concurrent completions
+static void test_handoff_cancel(void)
+{
+	// A repeated completion and a handler that starts again inside the restore: one filter write, one copy
+	setup();
+	wait_rx = true;
+	open_idle();
+	tx_to_end(END_ABORT);
+	uint32_t token = last_token;
+	in_restore = in_restore_repeat;
+	rf_task_run();
+	in_restore = NULL;
+	check_done(0);
+	hrc7000_air_rf_released(A, token);
+	CHECK(restores == 1);
+	// The next transmission: its own token, the old one does nothing, the new RF-off waits as before
+	tx_to_end(END_ABORT);
+	CHECK(last_token != token && A->handoff == last_token);
+	hrc7000_air_rf_released(A, token);
+	check_held(true, 1, 1);
+	CHECK(restores == 1);
+	rf_task_run();
+	CHECK(restores == 2 && A->copy);
+	hrc7000_air_close(A, true);
+
+	// Closed while waiting: nothing comes back, no TX_DONE for a session that ended
+	setup();
+	wait_rx = true;
+	open_idle();
+	tx_to_end(END_ABORT);
+	token = last_token;
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up() && !A->copy_wait && A->handoff == 0);
+	rf_task_run();
+	hrc7000_air_rf_released(A, token);
+	CHECK(restores == 0 && !A->copy && dmr_set_up());
+
+	// Closed and opened again: the old session's token does nothing to the new session's wait
+	open_idle();
+	tx_to_end(END_ABORT);
+	CHECK(last_token != token);
+	hrc7000_air_rf_released(A, token);
+	CHECK(restores == 0 && A->copy_wait && !A->copy && phys_on);
+	rf_task_run();
+	CHECK(restores == 1 && A->copy);
+	hrc7000_air_close(A, true);
+
+	// The session closes inside the restore: no copy comes on for a closed session
+	setup();
+	wait_rx = true;
+	open_idle();
+	tx_to_end(END_ABORT);
+	in_restore = in_restore_close;
+	rf_task_run();
+	in_restore = NULL;
+	CHECK(restores == 1 && !A->copy && !A->open && dmr_set_up() && count_ev(AIR_EV_TX_DONE) == 0);
+
+	// The chip leaves DMR while waiting: TX_DONE goes out, the late completion does not bring the copy back, and the
+	// resume after it does. The same inside the restore
+	for (int inside = 0; inside < 2; inside++) {
+		setup();
+		wait_rx = true;
+		open_idle();
+		tx_to_end(END_ABORT);
+		token = last_token;
+		if (inside) {
+			in_restore = in_restore_suspend;
+			rf_task_run();
+			in_restore = NULL;
+		} else {
+			hrc7000_air_suspend(A);
+			rf_task_run();
+			hrc7000_air_rf_released(A, token);
+		}
+		hrc7000_air_poll(A);
+		CHECK(restores == (inside ? 1 : 0) && !A->copy && A->suspended && !A->copy_wait && count_ev(AIR_EV_TX_DONE) == 1);
+		REG(C7_WORK_MODE) = 0x55;
+		hrc7000_air_resume(A);
+		CHECK(copy_set_up() && A->copy);
+		hrc7000_air_close(A, true);
+	}
+}
+
 // A refused start leaves nothing behind (the session suspended, or the board's own refusal): the next transmission
 // sends its own data only and does not end on the refused one's last chunk. A refusal while one transmits takes nothing
 static void test_refused_start(void)
@@ -646,7 +1054,7 @@ static void test_refused_start(void)
 		CHECK(hrc7000_air_tx_queue(A, &old));
 		hrc7000_air_suspend(A);
 		if (board) {
-			hrc7000_air_tx_refused(A, hrc7000_air_session(A));
+			CHECK(!hrc7000_air_tx_begin_in(A, hrc7000_air_session(A), false));
 		} else {
 			CHECK(!hrc7000_air_tx_begin(A));
 		}
@@ -659,7 +1067,7 @@ static void test_refused_start(void)
 		CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 		CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_queue(A, &c1) && hrc7000_air_tx_begin(A));
 		CHECK(!hrc7000_air_tx_begin(A));
-		hrc7000_air_tx_refused(A, hrc7000_air_session(A));
+		CHECK(!hrc7000_air_tx_begin_in(A, hrc7000_air_session(A), false));
 		CHECK(hrc7000_air_tx_space(A) == 0);	// the last chunk is still queued
 		hrc7000_air_isr_rftx(A);
 		lead();
@@ -688,13 +1096,13 @@ static void test_delayed_refusal(void)
 	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
 	CHECK(hrc7000_air_session(A) != old && hrc7000_air_tx_queue(A, &c));
 	hrc7000_air_suspend(A);	// the new session is not ready: a refusal of its own would drop its chunk
-	hrc7000_air_tx_refused(A, old);
-	CHECK(!hrc7000_air_tx_begin_in(A, old));
+	CHECK(!hrc7000_air_tx_begin_in(A, old, false));
+	CHECK(!hrc7000_air_tx_begin_in(A, old, true));
 	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ - 1);
 	hrc7000_air_resume(A);
-	CHECK(!hrc7000_air_tx_begin_in(A, old));	// nor does it start the new session's transmission
+	CHECK(!hrc7000_air_tx_begin_in(A, old, true));	// nor does it start the new session's transmission
 	CHECK(!hrc7000_air_tx_active(A) && hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ - 1);
-	CHECK(hrc7000_air_tx_begin_in(A, hrc7000_air_session(A)));
+	CHECK(hrc7000_air_tx_begin_in(A, hrc7000_air_session(A), true));
 	hrc7000_air_isr_rftx(A);
 	lead();
 	slot();
@@ -956,16 +1364,373 @@ static void test_fuzz(void)
 	CHECK(rf_ok && locks_ok);
 }
 
+// The task that ends a transmission is preempted by the modem task with a watchdog due: one end, one RF off, one
+// TX_DONE. Then receive is back, and the next transmission goes out and ends as any other
+static void end_once(void (*key)(void), uint32_t stall_us, bool (*next)(void))
+{
+	key();
+	CHECK(rf_state && hrc7000_air_tx_active(A));
+	int done = count_ev(AIR_EV_TX_DONE), offs = rf_off;
+	uint32_t stalls = A->st.stalls;
+	now += stall_us;
+	end_poll = true;
+	hrc7000_air_tx_abort(A);
+	CHECK(!end_poll);	// the poll ran inside the abort
+	hrc7000_air_poll(A);
+	hrc7000_air_tx_abort(A);	// ended already
+	CHECK(!rf_state && !hrc7000_air_tx_active(A) && rf_off == offs + 1 && A->st.stalls == stalls);
+	CHECK(count_ev(AIR_EV_TX_DONE) == done + 1 && evs[nevs - 1].arg == 0);
+	CHECK(copy_set_up());
+	uint32_t halves = A->st.halves;
+	copy_half();
+	CHECK(A->st.halves == halves + 1);
+	int ons = rf_on;
+	CHECK(next() && rf_on == ons + 1 && !rf_state && count_ev(AIR_EV_TX_DONE) == done + 2);
+	CHECK(copy_set_up());
+}
+
+static void phy_key(void)
+{
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
+	hrc7000_air_isr_rftx(A);
+	slot();
+}
+
+static bool phy_over(void)
+{
+	air_tx_chunk_t c0 = chunk(1, 144, AIR_TX_LAST);
+	if (!hrc7000_air_tx_queue(A, &c0) || !hrc7000_air_tx_begin(A)) return false;
+	hrc7000_air_isr_rftx(A);
+	for (int i = 0; i < 12 && hrc7000_air_tx_active(A); i++) {
+		slot();
+		hrc7000_air_poll(A);
+	}
+	return !hrc7000_air_tx_active(A);
+}
+
+static void test_end_once(void)
+{
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, AIR_FIT_RX | AIR_FIT_TX, on_event, NULL));
+	end_once(phy_key, 201000, phy_over);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+}
+
+#if HRC7000_AIR_PCM
+#include "air/air_syms.h"
+static void pcm_request(unsigned sw, bool poll)
+{
+	now += 32000;
+	REG(C7_FM_ADDR_SW) = sw;
+	REG(C7_SYS_INTERP_LIST) = 1u << 15;
+	hrc7000_air_isr_sys(A);
+	REG(C7_SYS_INTERP_LIST) = 0;
+	if (poll) hrc7000_air_poll(A);
+}
+
+static const hal_baseband_t *pcm_path(const air_profile_t *p)
+{
+	static const hal_baseband_t path = {
+		.tx_rate_hz = 24000, .tx_hi_hz = 3000, .tx_counts_per_khz = 1500,
+	};
+	return &path;
+}
+
+static void test_pcm(void)
+{
+	// Poll just before the start time is recorded. The old time belongs to a previous session.
+	setup();
+	now = 372000000u;
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	air_tx_chunk_t first = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &first));
+	poll_before_start = true;
+	CHECK(hrc7000_air_tx_begin(A) && !poll_before_start);
+	CHECK(hrc7000_air_tx_active(A) && !A->st.stalls && count_ev(AIR_EV_TX_DONE) == 0);
+	CHECK((REG(C7_AUDIO_CONTROL) & 1u) && REG(C7_FM_PTT) == 1);
+	hrc7000_air_tx_abort(A);
+	CHECK(!rf_state && REG(C7_FM_PTT) == 0);
+	hrc7000_air_close(A, true);
+
+	for (unsigned mode = 0; mode < 3; mode++) {
+		setup();
+		if (mode) {
+			prof.shape = AIR_SHAPE_RRC;
+			prof.shaper = 1;
+			prof.sym_rate = mode == 1 ? 2400 : 4800;
+			prof.dev_outer_hz = mode == 1 ? 1050 : 2400;
+		}
+		uint32_t fit = hrc7000_air_tx_fit(&prof);
+		CHECK(fit == AIR_FIT_TX);
+		CHECK(hrc7000_air_open(A, &prof, fit, on_event, NULL));
+		air_tx_chunk_t c[] = { chunk(0, 144, 0), chunk(1, 144, 0), chunk(2, 144, 0), chunk(3, 51, AIR_TX_LAST) };
+		for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
+		CHECK(hrc7000_air_tx_begin(A) && !rf_state && REG(C7_FM_PTT) == 1);
+		CHECK((REG(C7_AUDIO_CONTROL) & 1u) && REG(C7_SYS_INTERP_MASK) == (1u << 15));
+		pcm_request(2, true);
+		CHECK(!rf_state);
+		// Render a contiguous stream. Decimate only after filtering to catch errors at either boundary.
+		air_softmodem_tx_t ref;
+		CHECK(air_softmodem_tx_filter_open(&ref, &prof, pcm_path(&prof)));
+		int16_t wave[12000];
+		unsigned n = 0, played = 0;
+		for (unsigned j = 0; n < 3u * HALF; j++)
+			n += air_softmodem_tx_sym(&ref, air_sym_get(&prof.idle, j & 3u), wave + n);
+		for (int j = 0; j < 4; j++)
+			for (unsigned k = 0; k < c[j].nsyms; k++)
+				n += air_softmodem_tx_sym(&ref, air_sym_get(c[j].syms, k), wave + n);
+		unsigned needed = n;
+		while (n < 11990) n += air_softmodem_tx_sym(&ref, AIR_SOFTMODEM_TX_NONE, wave + n);
+		for (unsigned slot = 0; slot < 14 && hrc7000_air_tx_active(A); slot++) {
+			pcm_request(1 + (slot & 1u), true);
+			if (!hrc7000_air_tx_active(A)) break;
+			CHECK(rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+			uint8_t *p = buf + C7_TX_RAM + 0x30u + (slot & 1u) * 2u * HALF;
+			for (unsigned k = 0; k < HALF; k++, played += 3)
+				CHECK((int16_t)(p[2*k] << 8 | p[2*k+1]) == wave[played]);
+		}
+		CHECK(played > needed && count_ev(AIR_EV_TX_STARTED) == 1 && count_ev(AIR_EV_TX_DONE) == 1);
+		CHECK(!A->st.stalls && !A->st.tx_underruns && !rf_state && rf_on == 1 && rf_off == 1);
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_FM_PTT) == 0);
+
+		// Continuous traffic across the microsecond clock rollover and the 8-bit chunk indices.
+		// Supply more than 256 chunks even at 2400 symbols/s. Only a missing clock should stop TX.
+		now = 0xFFFF0000u;
+		CHECK(hrc7000_air_open(A, &prof, fit, on_event, NULL));
+		air_tx_chunk_t payload = chunk(0, 144, 0);
+		unsigned sent = 0;
+		for (unsigned half = 0; half < 560; half++) {
+			while (hrc7000_air_tx_space(A)) {
+				if (!hrc7000_air_tx_queue(A, &payload)) {
+					CHECK(false);
+					break;
+				}
+				sent++;
+			}
+			if (!half) CHECK(hrc7000_air_tx_begin(A));
+			pcm_request(1 + (half & 1u), true);
+			CHECK(hrc7000_air_tx_active(A) && rf_state == (half != 0));
+			if (!hrc7000_air_tx_active(A)) break;
+		}
+		CHECK(sent > 256 && !A->st.stalls && !A->st.tx_underruns && A->st.tx_slots == 559);
+		CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+		hrc7000_air_tx_end(A);
+		for (unsigned half = 0; half < 16 && hrc7000_air_tx_active(A); half++)
+			pcm_request(1 + (half & 1u), true);
+		CHECK(!rf_state && !hrc7000_air_tx_active(A) && !A->st.stalls && !A->st.tx_underruns);
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up());
+	}
+	// Short header. A 32 ms fill consumes more than 144 symbols at 4800 baud. A refill event
+	// during the lead must let the framer top up before the first half with payload.
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	air_tx_chunk_t header = chunk(0, 144, 0), next = chunk(1, 144, AIR_TX_LAST);
+	CHECK(hrc7000_air_tx_queue(A, &header) && hrc7000_air_tx_begin(A));
+	pcm_request(1, true);
+	pcm_request(2, true);
+	CHECK(count_ev(AIR_EV_TX_SPACE) == 1 && count_ev(AIR_EV_TX_STARTED) == 0);
+	CHECK(hrc7000_air_tx_queue(A, &next));
+	for (unsigned i = 0; i < 8 && hrc7000_air_tx_active(A); i++) pcm_request(1 + (i & 1u), true);
+	CHECK(!A->st.tx_underruns && !rf_state && count_ev(AIR_EV_TX_DONE) == 1);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+	// A clock that never runs, halves out of turn, an abort, a mode change: the PA goes off, the chip's set-up comes back
+	for (int error = 0; error < 7; error++) {
+		setup();
+		CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+		air_tx_chunk_t c = chunk(0, 144, 0);
+		CHECK(hrc7000_air_tx_queue(A, &c) && hrc7000_air_tx_begin(A));
+		if (error != 1) pcm_request(2, true);
+		if (error == 0) { pcm_request(0, true); CHECK(!rf_state); }
+		if (error == 2) { pcm_request(1, true); pcm_request(1, true); }
+		if (error == 3) { pcm_request(1, true); hrc7000_air_tx_abort(A); }
+		if (error == 4) { pcm_request(1, true); hrc7000_air_suspend(A); hrc7000_air_resume(A); }
+		if (error == 5) { pcm_request(2, true); CHECK(!rf_state); }
+		if (error == 6) { pcm_request(1, true); now += 127000; hrc7000_air_poll(A); CHECK(rf_state); now += 2000; }
+		if (error == 0 || error == 1 || error == 5) now += 161000;
+		hrc7000_air_poll(A);
+		CHECK(!rf_state && !hrc7000_air_tx_active(A) && !REG(C7_FM_PTT));
+		CHECK(A->st.stalls == (error != 3 && error != 4) && rf_on == (error == 2 || error == 3 || error == 4 || error == 6));
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	}
+}
+
+// The modem task late by one half, then by two with an interrupt lost: silence goes out where nothing was filled, the
+// call goes on from the next symbol, and it ends as any other
+static void test_pcm_late(void)
+{
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	air_tx_chunk_t c[] = { chunk(0, 144, 0), chunk(1, 144, 0), chunk(2, 144, 0), chunk(3, 144, AIR_TX_LAST) };
+	for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
+	CHECK(hrc7000_air_tx_begin(A));
+	pcm_request(2, true);
+	pcm_request(1, true);
+	pcm_request(2, true);
+	pcm_request(1, false);			// not filled ...
+	uint8_t *half0 = buf + C7_TX_RAM + 0x30u;
+	bool silent = true;
+	for (unsigned k = 0; k < 2u * HALF; k++) silent = silent && half0[k] == 0;
+	CHECK(silent && A->st.tx_underruns == 0);
+	pcm_request(2, true);			// ... and now it plays
+	CHECK(A->st.tx_underruns == 1 && count_ev(AIR_EV_TX_UNDERRUN) == 1 && rf_state && hrc7000_air_tx_active(A));
+	now += 32000;				// an interrupt lost: the same half free again, two halves later
+	pcm_request(2, true);
+	CHECK(rf_state && hrc7000_air_tx_active(A) && A->st.stalls == 0);
+	unsigned halves = 0;
+	for (; halves < 16 && hrc7000_air_tx_active(A); halves++) pcm_request(1 + (halves & 1u), true);
+	CHECK(halves < 16 && !rf_state && count_ev(AIR_EV_TX_DONE) == 1 && A->st.stalls == 0 && rf_on == 1 && rf_off == 1);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+
+	// One interrupt served late, up to a whole half: the call goes on, timed from when that one was due
+	for (unsigned late = 10000; late < 32000; late += 7000) {
+		setup();
+		CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+		for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
+		CHECK(hrc7000_air_tx_begin(A));
+		for (unsigned i = 0; i < 5; i++) pcm_request(1 + (i & 1u), true);
+		now += late;
+		pcm_request(2, true);
+		now -= late;
+		CHECK(rf_state && hrc7000_air_tx_active(A) && A->st.stalls == 0);
+		halves = 0;
+		for (; halves < 16 && hrc7000_air_tx_active(A); halves++) pcm_request(1 + (halves & 1u), true);
+		CHECK(halves < 16 && count_ev(AIR_EV_TX_DONE) == 1 && A->st.stalls == 0 && A->st.tx_underruns == 0);
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up());
+	}
+
+	// Another task ends the transmission while the modem task is filling a half: the receive copy leaves the memory
+	// alone until it is out, and the receiver starts over after it
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof) | AIR_FIT_RX, on_event, NULL));
+	CHECK(hrc7000_air_tx_queue(A, &c[0]) && hrc7000_air_tx_begin(A));
+	pcm_request(2, true);
+	pcm_request(1, true);
+	hrc7000_air_tx_abort(A);
+	CHECK(A->copy && !A->pcm_on);
+	A->pcm_busy = true;
+	uint32_t head = A->head;
+	now += 32000;
+	REG(C7_FM_ADDR_SW) = 1u << 2;
+	REG(C7_SYS_INTERP_LIST) = C7_SYS_FM_RX;
+	hrc7000_air_isr_sys(A);
+	REG(C7_SYS_INTERP_LIST) = 0;
+	CHECK(A->head == head && A->st.overruns == 1 && A->gap);
+	A->pcm_busy = false;
+	hrc7000_air_close(A, true);
+
+	// No path from the board for this profile or channel: the physical layer sends it
+	setup();
+	A->tx_path = NULL;
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	CHECK(hrc7000_air_tx_queue(A, &c[0]) && hrc7000_air_tx_begin(A));
+	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_PHY && !A->pcm_on);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+}
+
+static void pcm_key(void)
+{
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c0));
+	CHECK(hrc7000_air_tx_begin(A));
+	for (unsigned i = 0; i < 4; i++) pcm_request(1 + (i & 1u), true);
+}
+
+static bool pcm_over(void)
+{
+	air_tx_chunk_t c0 = chunk(1, 144, 0), c1 = chunk(2, 144, AIR_TX_LAST);
+	if (!hrc7000_air_tx_queue(A, &c0) || !hrc7000_air_tx_queue(A, &c1) || !hrc7000_air_tx_begin(A)) return false;
+	for (unsigned i = 0; i < 16 && hrc7000_air_tx_active(A); i++) pcm_request(1 + (i & 1u), true);
+	return !hrc7000_air_tx_active(A);
+}
+
+static void test_pcm_end_once(void)
+{
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof) | AIR_FIT_RX, on_event, NULL));
+	end_once(pcm_key, 129000, pcm_over);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+}
+
+// One buffer interrupt, due at `due`, served `late` us after it
+static void pcm_served(uint32_t due, uint32_t late, unsigned sw)
+{
+	now = due - 32000 + late;
+	pcm_request(sw, true);
+}
+
+// Interrupts served late one after the other. Each is timed from when it was due: what the last one was late takes
+// nothing from the next. The call goes on, and one that really stops still ends
+static void test_pcm_late_runs(void)
+{
+	static const uint16_t late[][6] = {
+		{ 15000, 30000, 0, 0, 0, 0 }, { 30000, 0, 30000, 0, 31000, 0 }, { 31900, 31900, 31900, 0, 0, 0 },
+		{ 0, 20000, 10000, 5000, 30000, 0 }, { 17000, 0, 0, 17000, 0, 0 },
+	};
+	air_tx_chunk_t c0 = chunk(0, 144, 0);
+	uint32_t rnd = 2134;
+	for (unsigned run = 0; run < 5 + 40; run++) {
+		setup();
+		CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof) | AIR_FIT_RX, on_event, NULL));
+		pcm_key();
+		uint32_t due = now;
+		unsigned n = 0, count = run < 5 ? 6 : 400;
+		for (; n < count && hrc7000_air_tx_active(A); n++) {
+			while (hrc7000_air_tx_space(A)) CHECK(hrc7000_air_tx_queue(A, &c0));
+			rnd = rnd * 1103515245u + 12345u;
+			uint32_t us = run < 5 ? late[run][n] : (rnd >> 16) % 32000u;
+			// The buffer's clock against the timer's: up to 100 ppm either way
+			due += run < 5 ? 32000u : run % 3 == 0 ? 31997u : run % 3 == 1 ? 32003u : 32000u;
+			pcm_served(due, us, 1 + (n & 1u));
+		}
+		CHECK(n == count && rf_state && A->st.stalls == 0 && count_ev(AIR_EV_TX_DONE) == 0);
+		// The buffer stops on one half: its interrupt again and again is no new half
+		if (hrc7000_air_tx_active(A)) {
+			unsigned stuck = 1;
+			for (; stuck < 5 && rf_state; stuck++) pcm_served(due + 32000u * stuck, 0, 1 + ((count - 1u) & 1u));
+			CHECK(!rf_state && A->st.stalls == 1);
+		}
+		CHECK(copy_set_up() && pcm_over() && count_ev(AIR_EV_TX_DONE) == 2 && copy_set_up());
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up());
+	}
+}
+#endif
+
 int main(void)
 {
+#if HRC7000_AIR_PCM
+	test_pcm();
+	test_pcm_late();
+	test_pcm_late_runs();
+	test_pcm_end_once();
+	printf("hrc7000AirPcmTest: %d checks, %d failures\n", checks, failures);
+	return failures != 0;
+#endif
 	test_pure();
 	test_tap();
 	test_rx_session();
 	test_tx();
 	test_underrun_and_end();
 	test_abort_watchdog_suspend();
+	test_handoff_order();
+	test_handoff_delay();
+	test_handoff_lost_completion();
+	test_handoff_cancel();
+	test_handoff_restart();
 	test_refused_start();
 	test_delayed_refusal();
+	test_abort_preempted();
+	test_end_once();
 	test_copy_watchdog();
 	test_open_close_dmr();
 	test_fuzz();

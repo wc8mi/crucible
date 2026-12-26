@@ -11,6 +11,15 @@
 
 bool dm32_view_line(uint8_t i, char *buf, uint8_t len)
 {
+#if CONFIG_P25 && CONFIG_AIR
+	// First, so that the lines that end the list early (the FM squelch's, below) cannot hide it: the 0x43 word a P25
+	// Phase 1 receive selects on this radio's RF set-up, 0 when it keeps the DMR one (hardware-dm36.md 8.6)
+	if (i == 0) {
+		dl_fmt(buf, len, "p25_rx_word=0x%04x", (unsigned)board_p25_rx_word());
+		return true;
+	}
+	i--;
+#endif
 	switch (i) {
 	case 0:		// who keeps the speaker amplifier on (dm32_amp_users): 0 while nothing plays
 		dl_fmt(buf, len, "amp_users=0x%02x", (unsigned)dm32_amp_users());

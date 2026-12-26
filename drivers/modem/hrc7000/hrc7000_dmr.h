@@ -80,6 +80,19 @@ typedef struct {
 	void (*lock)(void *ctx);	// keep the modem interrupts out (task-level calls)
 	void (*unlock)(void *ctx);
 	void (*notify)(void *ctx);	// events queued: wake the board's task
+	// Optional, air interface sessions only: a board whose rf(false) only asks its RF task for the RF off (rx_wait true;
+	// any context). The provider then ends a transmission completely and calls rf_release(ctx, token) last: the RF task
+	// runs that RF-off, and only then calls hrc7000_air_rf_released(token) at task level, never earlier and never from a
+	// timer. TX_DONE does not wait for it. rf_kick: the RF-off is still unconfirmed after 100 ms, and the board looks
+	// again (it may re-deliver a completion; it never completes one that is not done). rx_restore: the session's receive
+	// filter, with the RF off, before each start of the receive copy
+	bool (*rx_wait)(void *ctx);
+	// rx_hold: the board's RF-off is unconfirmed, whatever session asked for it: a session that opens or resumes then
+	// waits for the board as the end of a transmission does, so the copy never starts on a keyed RF
+	bool (*rx_hold)(void *ctx);
+	void (*rf_release)(void *ctx, uint32_t token);
+	void (*rf_kick)(void *ctx);
+	void (*rx_restore)(void *ctx);
 	void *ctx;
 } hrc7000_dmr_ops_t;
 

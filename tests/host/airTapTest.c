@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The provider on a board's sample taps (core/air/air_tap.c). Receive, over a slope tap: a tap whose samples are the
 // derivative of the deviation (hal_baseband_t.rx_slope_hz), as an FM chip's demodulator output for a DMR baseband
 // gives it. P25 (C4FM, 4800 symbols/s) and NXDN 4800 bit/s (2400 symbols/s) are modulated, band-limited,
@@ -14,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "air/air_session.h"
 #include "air/air_tap.h"
 #include "air/air_syms.h"
 #include "p25/p25.h"
@@ -1115,13 +1117,14 @@ static void testTransmit(void)
 	tclock += 2000;
 	air_tap_poll();
 	CHECK(count_ev(AIR_EV_TX_DONE) == 1, "abort: TX_DONE");
-	// Aborted before begin (queued, never keyed): TX_DONE too, nothing started
+	// Aborted before begin (queued, never keyed): the queue goes, no TX_DONE, nothing started
 	while (air_tap.tx_space() && queue_next())
 		;
 	air_tap.tx_abort();
+	CHECK(air_tap.tx_space() == air_tap.tx_queue_depth, "abort while queued: the queue is empty");
 	tclock += 2000;
 	air_tap_poll();
-	CHECK(count_ev(AIR_EV_TX_DONE) == 2 && tx_starts == 1, "abort while queued: TX_DONE, never started");
+	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && tx_starts == 1, "abort while queued: no TX_DONE, never started");
 	// The board refuses to start: begin fails, the receive tap runs again
 	tx_refuse = true;
 	tx_next = 0;
@@ -1131,6 +1134,40 @@ static void testTransmit(void)
 	tx_refuse = false;
 	air_tap.close();
 	CHECK(!started && !tx_on, "closed: both taps stopped");
+}
+
+static air_session_t abort_ses;
+
+static void abort_fill(void *ctx)
+{
+	static const uint8_t syms[36];
+
+	(void)ctx;
+	while (air_session_tx_space(&abort_ses) >= 144 && air_session_tx(&abort_ses, syms, 0, 144))
+		;
+}
+
+// Through the core's session: an over aborted while primed (the board refuses the key, the mode changes) is done at
+// once, and no late event of it ends the next one, primed before the provider's next poll
+static void testAbortPrimedThenNext(void)
+{
+	static uint8_t hard[4 * 1024];
+	static const air_session_ops_t ops = { .tx_fill = abort_fill };
+	const air_mode_t *mode = &p25_air_mode;
+
+	air_stream(&mode->profile, 0, 864 * 4, 100, 864);
+	tx_reset_test();
+	CHECK(air_session_open(&abort_ses, &air_tap, mode, NULL, hard, NULL, mode->frame_syms, &ops, NULL), "open");
+	CHECK(air_session_tx_prime(&abort_ses), "prime");
+	air_session_tx_abort(&abort_ses);
+	CHECK(air_session_tx_state(&abort_ses) == AIR_TX_DONE, "aborted while primed: done");
+	air_session_tx_clear(&abort_ses);
+	CHECK(air_session_tx_prime(&abort_ses), "the next primes");
+	tclock += 2000;
+	air_tap_poll();
+	CHECK(air_session_tx_state(&abort_ses) == AIR_TX_PRIMING, "the next is still its own");
+	CHECK(air_session_tx_go(&abort_ses) && tx_on, "the next goes on air");
+	air_session_close(&abort_ses);
 }
 
 int main(void)
@@ -1145,6 +1182,7 @@ int main(void)
 	testPolarity();
 	testP25Wander();	// last but transmit: the cases above keep their noise draws
 	testTransmit();
+	testAbortPrimedThenNext();
 	printf("airTapTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air interface (docs/spec/air-interface.md): symbols with time stamps between a provider (a modem chip in its
 // physical layer mode, or the soft modem on a board's sample taps) and the framer (core/air). It knows no mode. A
 // mode describes what it needs as a profile; a provider says how well it fits and then moves symbols in air order.
@@ -150,6 +151,9 @@ typedef struct {
 	uint32_t copy_restarts;	// the copy set up again after no half came for a while (a tap provider)
 	uint32_t lost_ms;	// ... the first since start-up or a stats reset: its uptime (0: none) and four words the
 	uint32_t lost_regs[4];	// platform took around the poll that found it, as its provider's spec lists them
+	uint32_t tx_slots;	// transmit: slots or sample buffers sent ...
+	uint32_t tx_underruns;	// ... sent idle mid-transmission: nothing came in time
+	uint32_t tx_stalls;	// transmissions ended because the chip's clock stopped
 } air_rx_counts_t;
 
 // A tap provider receiving this long with no copy half (one comes every few tens of ms), in a session or for the
@@ -203,7 +207,8 @@ typedef struct {
 	// Transmit: queue at least one chunk, hal_radio_t.tx(), then tx_begin. Modulation starts with the oldest queued chunk
 	// (AIR_EV_TX_STARTED) and runs until the AIR_TX_LAST one. tx_queue is false when the queue is full; tx_space is the
 	// number of chunks it takes now. tx_end: no more will come: as AIR_TX_LAST on the newest queued chunk. tx_abort:
-	// stop at once, drop the queue; AIR_EV_TX_DONE follows
+	// stop at once, drop the queue; AIR_EV_TX_DONE follows if tx_begin had started one. The queue is the provider's to
+	// clean, tx_begin's false drops it too: the core never does
 	bool (*tx_begin)(void);
 	bool (*tx_queue)(const air_tx_chunk_t *c);
 	uint8_t (*tx_space)(void);

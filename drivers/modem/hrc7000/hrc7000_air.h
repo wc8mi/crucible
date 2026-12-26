@@ -26,6 +26,10 @@
 #include "hrc7000_dmr.h"
 #include "hal_air.h"
 #include "hal_baseband.h"
+#include "hal_traits.h"
+
+// P25 and NXDN transmit as samples through the FM transmit buffers (10.3), on a board that gives the measured path
+#define HRC7000_AIR_PCM		(CONFIG_AIR && RFOUNDRY_AIR_PCM_TX && (CONFIG_P25 || CONFIG_NXDN))
 
 #if CONFIG_AIR
 #include "air/air_softmodem.h"
@@ -48,8 +52,29 @@
 
 // The large buffers. The board hands over memory the DMR slot engine leaves unused while the chip is held (its event
 // queue), so a session costs no RAM of its own: hence may_alias
+#if HRC7000_AIR_PCM
+// A shaped transmission's state
 typedef struct {
-	int16_t ring[HRC7000_AIR_RING];
+	air_softmodem_tx_t filter;
+	uint32_t mask, bw, coef, mod, audio;	// the chip's FM set-up before it
+	int16_t samples[10];	// one symbol's, at 24 kHz: n of them, at the next to send
+	uint8_t at, n;
+	uint16_t pos;		// the next symbol in the queue's first chunk
+	uint8_t idle_at;
+	uint8_t drain;		// ticks left until the filter's rest is out (0: not ending)
+	volatile uint8_t free;	// the TX RAM half to fill (1 or 2), 0 none
+	uint8_t last;		// FM_ADDR_SW's half at the last tick
+	uint32_t served;	// when its interrupt was served
+} hrc7000_air_pcm_t;
+#endif
+
+typedef struct {
+	union {
+		int16_t ring[HRC7000_AIR_RING];
+#if HRC7000_AIR_PCM
+		hrc7000_air_pcm_t pcm;	// while pcm_on
+#endif
+	};
 	air_tx_chunk_t txq[HRC7000_AIR_TXQ];
 } __attribute__((may_alias)) hrc7000_air_buf_t;
 
@@ -69,14 +94,16 @@ typedef struct {
 	uint32_t tx_underruns;	// ... of those, idle for want of a chunk mid-transmission
 	uint32_t tx_done;
 	uint32_t stalls;	// no slot boundary for 200 ms while transmitting: dropped
+	uint32_t rf_off_kicks;	// the RF-off still unconfirmed after 100 ms: the board was nudged (the copy keeps waiting)
 	uint32_t copy_restarts;	// no copy half for 200 ms while receiving: the copy set up again
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
 } hrc7000_air_stats_t;
 
 // Receive is the rest state; the transmit states follow the slots: START (set up, the first slot not yet taken), RUN,
-// LAST (the AIR_TX_LAST chunk is on air), TAIL (one idle slot after it), then the PA drop and TX_DONE
-enum { HRC7000_AIR_RX, HRC7000_AIR_START, HRC7000_AIR_RUN, HRC7000_AIR_LAST, HRC7000_AIR_TAIL };
+// LAST (the AIR_TX_LAST chunk is on air), TAIL (one idle slot after it), then the PA drop and TX_DONE. STOP: one caller
+// has claimed the end and is running it; an abort, a watchdog or an interrupt that comes meanwhile does nothing
+enum { HRC7000_AIR_RX, HRC7000_AIR_START, HRC7000_AIR_RUN, HRC7000_AIR_LAST, HRC7000_AIR_TAIL, HRC7000_AIR_STOP };
 
 #if CONFIG_AIR
 
@@ -109,24 +136,36 @@ typedef struct hrc7000_air {
 	hrc7000_air_ev_t evq[HRC7000_AIR_EVQ];
 	volatile uint8_t ev_head, ev_tail;
 	bool suspended;		// the chip left DMR under the session: no receive until it is back
+	// The handoff after a transmission (ops rx_wait, rx_hold): RF-off, the board's receive filter, then the copy
+	bool copy_wait;		// a transmission ended and the board has not yet said its RF is off
+	uint32_t handoff;	// the token of that stop (0: none); a completion with another token does nothing
+	uint32_t restoring;	// the token whose receive filter is being written
+	uint32_t t_wait;	// since when, or the last nudge
 
 	// Transmit
-	volatile uint8_t tx;	// HRC7000_AIR_RX / START / RUN / LAST / TAIL
+	volatile uint8_t tx;	// HRC7000_AIR_RX / START / RUN / LAST / TAIL / STOP
 	uint8_t half;		// the TX RAM half the next slot reads
 	uint8_t lead;		// idle slots still to send once the PA is up, before the first chunk
 	bool last_due;		// the last byte of half last_half waits for the next boundary (10.2: read late)
 	uint8_t last_half;
 	uint8_t last_byte;
 	volatile uint8_t txq_head, txq_tail;
-	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
+	bool ended;		// a transmission ended and its TX_DONE is not delivered: no chunk is taken until then
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;
 	bool tick_any;
-	uint32_t t_tick;	// the last slot boundary
+	uint32_t t_tick;	// the last slot boundary; shaped transmit: when the last half was due, however late its service
 	uint32_t t_begin;
 	bool mod_saved;
 	uint32_t mod_bias;	// RF_MOD_BIAS before tx_begin
+#if HRC7000_AIR_PCM
+	// The board's measured sample path for a profile on the channel being keyed (its transmit fields); NULL, or a NULL
+	// answer: the physical layer sends it. The board's modem glue sets it after hrc7000_air_init
+	const hal_baseband_t *(*tx_path)(const air_profile_t *p);
+	volatile bool pcm_on;	// the transmission is a shaped one
+	volatile bool pcm_busy;	// the modem task is in its state (the ring's memory)
+#endif
 
 	hrc7000_air_stats_t st;
 } __attribute__((may_alias)) hrc7000_air_t;
@@ -169,16 +208,19 @@ void hrc7000_air_isr_rftx(hrc7000_air_t *a);
 void hrc7000_air_poll(hrc7000_air_t *a);
 
 bool hrc7000_air_tx_begin(hrc7000_air_t *a);
-// A start refused before it reached tx_begin (the board left the mode): the queue is dropped, as its own refusal does
-void hrc7000_air_tx_refused(hrc7000_air_t *a, uint32_t session);
 // The open session's identity, new at each open. A caller that gives up the lock between looking at a session and
 // starting it passes this back: a session closed and opened again meanwhile is left alone
 uint32_t hrc7000_air_session(const hrc7000_air_t *a);
-bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session);
+// may: the board's own conditions (in its digital mode, the last RF-off confirmed). A board that says no still calls
+// here: the refusal drops the session's queue, and nowhere else does
+bool hrc7000_air_tx_begin_in(hrc7000_air_t *a, uint32_t session, bool may);
 bool hrc7000_air_tx_queue(hrc7000_air_t *a, const air_tx_chunk_t *c);
 uint8_t hrc7000_air_tx_space(const hrc7000_air_t *a);
 void hrc7000_air_tx_end(hrc7000_air_t *a);
 void hrc7000_air_tx_abort(hrc7000_air_t *a);
+// From the board's RF task (hrc7000_dmr_ops_t.rf_release) once the RF is off and in receive: the board's receive filter
+// (rx_restore), then the copy. Nothing for a token that is stale, repeated or cancelled
+void hrc7000_air_rf_released(hrc7000_air_t *a, uint32_t token);
 bool hrc7000_air_tx_active(const hrc7000_air_t *a);
 static inline bool hrc7000_air_held(const hrc7000_air_t *a) { return a->open || a->tap; }
 

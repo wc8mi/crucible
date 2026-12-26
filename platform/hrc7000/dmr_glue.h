@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // HR_C7000 DMR modem glue shared by the boards (dmr_glue.c): the slot engine on the SoC's modem interrupts, the PA
 // one-shot, the deferred event task and the hal_dmr_modem_t over them. A board supplies what differs: how its RF chip
 // switches between receive and transmit for each burst and how its PA is keyed
@@ -13,6 +14,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #include "dmr_rfburst.h"
 #if CONFIG_AIR
+#include "hal_air.h"
 #include "hal_baseband.h"
 #endif
 
@@ -41,6 +43,14 @@ typedef struct {
 #if CONFIG_AIR
 	// The board's receive copy (HRC_BASEBAND: its measured band and rx_eq), board.baseband too; NULL: hrc_baseband
 	const hal_baseband_t *copy;
+	// Optional (NULL), together and only with burst: a session's receive words in the RF chip (its filter). rx_profile
+	// notes the profile at session open and close (NULL: the board's own, for DMR and the raw tap) and writes nothing:
+	// the RF can still be transmitting. rx_resume writes the noted profile's words where they differ; it is called at
+	// task level with the RF off and in receive, before the receive copy starts, and does nothing outside DMR mode
+	void (*rx_profile)(const air_profile_t *profile);
+	void (*rx_resume)(void);
+	// The transmit sample path for a profile on the channel being keyed (hrc7000_air_t.tx_path); BOARD_AIR_PCM_TX
+	const hal_baseband_t *(*tx_path)(const air_profile_t *profile);
 #endif
 } hrc_dmr_board_t;
 
@@ -62,8 +72,6 @@ bool hrc_dmr_fm_rx_hook(void (*fn)(void));
 extern const hal_dmr_modem_t hrc_dmr;
 
 #if CONFIG_AIR
-#include "hal_air.h"
-#include "hal_baseband.h"
 #include "modem/hrc7000/hrc7000_air.h"
 // The air interface provider and the receive tap (modem-hrc7000.md 10): board.air and board.baseband. Each needs the
 // radio in DMR (set_mode) and takes the chip from the slot engine until close / rx_stop

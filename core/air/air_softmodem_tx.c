@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The soft modem's transmitter (air_softmodem.h, docs/spec/air-interface.md 6.2).
 //
 // The response of one symbol at the tap's input is the profile's pulse convolved with the tap's equalizer: built at
@@ -98,11 +99,11 @@ static const int16_t *pulse_of(const air_profile_t *p)
 	return NULL;
 }
 
-uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+uint32_t air_softmodem_tx_filter_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
 	uint32_t sps;
 
-	if (!bb || !bb->tx_start || !bb->tx_write || !bb->tx_stop || !bb->tx_counts_per_khz || !p->sym_rate)
+	if (!bb || !bb->tx_counts_per_khz || !p->sym_rate)
 		return 0;
 	if ((p->levels != 2 && p->levels != 4) || p->timing != AIR_TIMING_CONTINUOUS || !pulse_of(p))
 		return 0;
@@ -157,14 +158,24 @@ static inline int32_t shr_round(int32_t a, uint8_t s)
 	return (a + (1 << (s - 1))) >> s;
 }
 
+uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb)
+{
+	return bb && bb->tx_start && bb->tx_write && bb->tx_stop ? air_softmodem_tx_filter_fit(p, bb) : 0;
+}
+
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb)
+{
+	return bb && bb->tx_start && bb->tx_write && bb->tx_stop && air_softmodem_tx_filter_open(m, p, bb);
+}
+
+bool air_softmodem_tx_filter_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb)
 {
 	resp_t r;
 	int32_t tau_min, tau_max, b0, nbins, best_lead = 0;
 	uint32_t best = 0;
 	int64_t scale;
 
-	if (!air_softmodem_tx_fit(p, bb))
+	if (!air_softmodem_tx_filter_fit(p, bb))
 		return false;
 	memset(m, 0, sizeof *m);
 	m->sps = (uint8_t)(bb->tx_rate_hz / p->sym_rate);

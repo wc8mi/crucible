@@ -75,6 +75,14 @@ Document 1 says the AF bias is set through SIG_CENTER instead. A DC step on eith
 which the DMR receiver reads as a frequency offset. AF mode has no frequency offset compensation: RX_IF_FREQ applies
 to IF mode only.
 
+**AF bias and the end of a burst.** With no carrier the AF input rests at a level the bias sets, and the receive filter
+pulls the last 3-4 symbols of a burst followed by no carrier toward it. An on-channel carrier half a symbol step from
+that level puts those symbols a level wrong in most bursts from a sender in direct mode; a continuous carrier is not
+affected. Moving the bias moves the carrier's level against the rest level: on one board about 0.12 per bias count in
+the receive tap's soft values (5.4), where the symbol levels are 16 apart. A board sets its bias in DMR where the burst
+ends come out level. A carrier off frequency still pulls them in proportion to its offset, less with the RF chip's
+AFC on. Which radios set their own level: the boards' hardware pages.
+
 **Offset headroom.** A carrier off frequency adds DC to the AF, on top of the 4FSK's ±1944 Hz outer symbols. Every gain
 ahead of a limit in the RF chip's audio path must leave room for both: a 6 dB gain right after the RF chip's FM
 demodulator clipped the outer symbols about 1 kHz off, and the modem lost sync on every burst. Put the gain after the
@@ -1129,6 +1137,11 @@ air (10.4; [feature-matrix.md](../feature-matrix.md) has which radios).
 | Mode changes | Leaving DMR under a session ends any transmission (PA off, `AIR_EV_TX_DONE`) and stops receive; the next DMR entry sets the copy up again |
 | Events | From the interrupts through an 8-entry queue to the modem task, which calls the session's callback. TX_SPACE events in a row merge into one; the last entry is kept for TX_DONE |
 
+A board with receive registers for a particular waveform (its RF chip's filter) has two hooks. `rx_profile` only notes
+the session's profile at open and NULL at close, because the RF can still be transmitting then. `rx_resume` writes the
+noted profile's registers, with the RF off and before the receive copy starts (10.5). The raw receive tap opens no
+waveform session and uses the DMR registers.
+
 ### 10.1 Receive: the FM receive copy
 
 The copy of 8.5 with the RF chip left in its DMR set-up, the band-pass off, so the copy carries the discriminator's
@@ -1201,6 +1214,33 @@ bench's I/Q, which leaves an MMDVM hotspot little room for its own offset. Devia
 Outside 100-6000 Hz the fit says `AIR_FIT_DEV_APPROX`. The pulse filter is the chip's own (raised cosine for DMR), so
 every shape but RRC 0.2 is `AIR_FIT_SHAPE_APPROX`.
 
+#### Shaped transmit
+
+The chip's DMR pulse is not the pulse of P25 or NXDN, and at 2400 symbols/s it sends each symbol twice. Scaling the
+modulation bytes corrects the level only: the interference between neighboring symbols stays, and the outer deviation
+comes out differently for each mode. A board with a measured sample path (`BOARD_AIR_PCM_TX`, `hrc_dmr_board_t.tx_path`)
+sends P25 and NXDN as samples through the FM modulator instead. Everything else keeps the path of 10.2: DMR the slot
+engine, YSF the physical layer, whose pulse is its own, and any profile the board gives no path for.
+
+| Step | What happens |
+|---|---|
+| Filter | The soft modem's transmit filter (`air_softmodem_tx_filter_open`) at 24 kHz, 5 or 10 samples a symbol, the board's inverse of its transmit response folded into the pulse table once at `tx_begin`. Every third sample goes to the chip (8 kHz): the pulses end below 3 kHz |
+| Chip | WORK_MODE 0x80, AUDIO_CONTROL b0 (the modulator plays TX RAM), FM_BANDWIDTH 0 (no pre-emphasis, no band-pass), FM_DEV_COEF 0x0F0A25, FM_MOD b4:0 off, FM_PTT 1. The modulation bytes stay as the board wrote them, so its deviation calibration applies |
+| Buffers | Two halves of 256 samples (32 ms) from TX RAM 0x30, signed 16 bit, high byte first. SYS_INTERP b15 comes each time the chip takes up a half; FM_ADDR_SW b1:0 (1 or 2) names the free one |
+| Key | The first interrupt can be the chip's initial request. The RF is keyed at the first one 32 ms after another with the other half named. One idle half goes out before the first chunk |
+| Fill | The interrupt writes silence into the free half and the modem task fills it from the queue. An empty queue sends the profile's idle symbols and counts an underrun |
+| Late task | A half the task did not fill in its 32 ms goes out as silence and counts an underrun. The call goes on with the next symbol: a busy moment costs one half, not the call |
+| Late interrupt | The halves are due every 32 ms by the chip's clock, and each interrupt is placed on that grid, not timed from the last one served, so lateness never adds up. The half named says how many went by: the other one means 1 (or 3 with two interrupts lost), the same one 2 (one lost). An interrupt served up to 32 ms late keeps the call, any number of times in a row. The grid follows the chip's clock by up to 8 µs a half |
+| End | After the last symbol the filter runs out and the last half plays to its end, then the RF off, the registers back and the copy set up again |
+| Watchdog | No interrupt for 128 ms, or the wrong half named, while on air; no key 160 ms after `tx_begin`. The transmission ends as `tx_abort` does |
+
+The state (about 600 B) lives in the receive ring, which is idle while the chip sends, so the path takes no RAM of its
+own. Another task can end the transmission while the modem task is filling a half: the receive copy drops the halves
+that come until the task is out of that memory.
+
+`airp.tx_slots`, `airp.tx_underruns` and `airp.tx_stalls` (debug link view `air`) count for both transmit paths.
+The datasheet has the modulator's source in 7.2.2.1.2, the half selector in 11.2.2.28 and the sample format in table 57.
+
 ### 10.4 Checked on a radio, and open
 
 Checked on one HR_C7000 radio against the SDR bench ([feature-matrix.md](../feature-matrix.md) has which): P25
@@ -1213,6 +1253,67 @@ receiving the control channel, so the copy set-up doesn't keep the RF TX interru
 | The copy's calibration | 4FSK at a known deviation through the tap: counts per kHz, the band's edges, clipping at the reset AF gain |
 | Timing | t_us of a received symbol against the bench's |
 | FM and DMR after close | A DMR call and an FM call after a session, without a restart |
+
+### 10.5 The end of a transmission and the way back to receive
+
+What the operator sees:
+
+| When | Then |
+|---|---|
+| The radio is busy during an over (late interrupts, 10.3) | The over goes on |
+| The over ends: PTT released, aborted, or the modem stalls | The transmitter turns off at once and the over ends once, as sent or as failed. The end never waits for another task |
+| The RF is confirmed off | Receive comes back, on the session's own receive filter |
+| PTT is pressed again | The next over transmits. A press before the RF is confirmed off is refused, leaves nothing behind, and the next press works |
+
+One function, `tx_stop`, ends a transmission for every reason: the last chunk, an abort, the watchdog, a suspend, a
+close. On a board with an RF task (`hrc_dmr_board_t.burst`), `rf(false)` only asks that task for the RF-off, so the way
+back to receive waits for the task. The order is fixed:
+
+| Step | Who | What |
+|---|---|---|
+| 1 | `tx_stop` | Claims the end (`HRC7000_AIR_STOP`) in one step with interrupts off. Whoever comes second, the watchdog in the modem task or an abort from the radio task, finds it claimed and does nothing: one end, one `AIR_EV_TX_DONE`, one stall counted at most |
+| 2 | `tx_stop` | Asks for the RF-off, drops the queue, puts the modem's registers back |
+| 3 | `tx_stop` | Queues `AIR_EV_TX_DONE`. The core's TX off follows it (or its own time-out) and cuts the PA on its own, so a stalled RF task cannot hold a transmitter keyed |
+| 4 | `tx_stop`, last | Publishes the wait (`copy_wait`, a token no other session ever has) and calls `rf_release(token)`. The RF task can preempt from here and finds the end complete |
+| 5 | RF task (`dmr_rfburst.c`) | Runs the RF-off, then `hrc7000_air_rf_released(token)`, never before the RF is in receive |
+| 6 | `hrc7000_air_rf_released` | Checks the token, has the board write its receive registers (`rx_restore`, the board's `rx_resume`), checks again, starts the receive copy |
+
+**The queue has one owner.** The provider owns the queued chunks and drops them in one place (`txq_drop`): at every end
+(`tx_stop`), at every refused start and at an abort before a start. The glue never refuses a start by itself: it passes
+its own conditions to `hrc7000_air_tx_begin_in` as `may`, and the provider refuses. The core never cleans up. From an
+end until its `AIR_EV_TX_DONE` is delivered the queue takes no chunk (`ended`), because the core still fills an over
+until it reads that event, and those chunks would go out first in the next over.
+
+| How an over ends, or never starts | Path | Queue |
+|---|---|---|
+| Completed: the last chunk is sent, or nothing is left | `tx_stop` | dropped, closed until `AIR_EV_TX_DONE` |
+| Aborted on air, before the key-up, or with a fill pending; the core's own time-out is an abort | `tx_stop` | the same |
+| Timed out: modem stall, no RF transmit interrupt, no PCM clock | `tx_stop` | the same |
+| Mode change on air (suspend), session close | `tx_stop` | the same |
+| Refused: RF-off unconfirmed, receive copy not back, modem not in DMR, nothing to send | `hrc7000_air_tx_begin_in` returns false | dropped, open |
+| Refused: the session was closed and opened again meanwhile | the same | untouched, as the chunks are the new session's |
+| Never started: the board refuses the key, or the mode or channel changes while the over is only primed | abort before start: no `AIR_EV_TX_DONE`, the core's session goes to `AIR_TX_DONE` itself | dropped, open |
+
+The RF-off belongs to the RF, not to a session. It is unconfirmed (`hrc_rfburst_pending`) while the RF is keyed, a
+key-up is queued or running, or a release has not returned.
+
+| Case | Rule |
+|---|---|
+| A session opens or resumes, or the raw tap starts, with the RF-off unconfirmed | It waits as step 4 does (`rx_hold`), whatever session transmitted |
+| A session closes with the RF-off unconfirmed | The board's own receive registers are written after the RF-off, not at the close. A session opened before that has its own written instead |
+| A suspend, a close or a tap stop during the wait | Cancels the token, never the RF-off. A stale or repeated token does nothing |
+| An abort before the RF task ran the key-up | The queued key-up is void: the RF never turns on |
+| `tx_begin` with the RF-off unconfirmed | Refused, and the queued chunks go |
+| The RF-off still unconfirmed after 100 ms | The poll calls `rf_kick` and counts `rf_off_kicks`: the RF task looks again. Elapsed time never stands for the RF-off |
+| A board that switches its RF at once (`rf_switch`) | Nothing to wait for: the copy starts in `tx_stop` |
+
+The glue runs a close, a suspend and an abort with the scheduler held, so no task comes between the steps. A press that
+is refused because the RF is not off yet is not held back and tried again: the core has no such wait here.
+
+Host tests: `hrc7000AirTest` and `hrc7000AirPcmTest` (the provider on both transmit paths: late interrupts, one end for
+an abort and a watchdog at once, the next over), and `hrc7000HandoffTest` (the production RF task and glue over the real
+provider, with the RF task later, preempting or stalled; every path of the table above through the core's
+session, each followed by a next over whose chunks are checked and by receive). Not checked on a radio.
 
 ---
 

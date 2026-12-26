@@ -45,6 +45,8 @@
 // value), measured on the radio this one inherits its receiver from. The Experimental squelch it replaces was asked
 // for after a DM-36 walk-around (Dave, 2026-12-11). Not yet measured on a DM-36 (hardware-dm36.md 8.5)
 #define BOARD_FD6818_FM_SQL_RSSI 1
+// DAC C in DMR: the start-up level, as no DM-36 has been measured (modem-hrc7000.md 2.1)
+#define BOARD_DMR_DAC_C          0x06E2u
 
 // shortcut: this handset's K = 774 gives 103 raw per volt; read factory K when another handset needs a different scale.
 #undef BAT_RAW_PER_10V
