@@ -424,11 +424,12 @@ APP_START := $(APP_BASE)$(if $(BOOT_STAGE),+$(BOOT_SIZE))
 LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Wl,--defsym=__app_base=$(APP_BASE) \
 	-Wl,--defsym=__app_start=$(APP_START) -Wl,--gc-sections -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage $(LDSPECS)
 # Link time optimization: LTO=1 compiles our sources to GCC's IR and optimizes them together at the link (inlining and
-# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A board's config.mk may default
-# it (some STM32 radios do: without it their images don't hold their features). LTO_3P=1 takes the
-# third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along: FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the
-# vectors and SystemInit are referenced from the assembly start-up, which the linker sees. Files with file-scope
-# assembly are never in it (LTO_EXCLUDE). The optimization flags go to the link too, where the code is generated
+# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A platform's config.mk may
+# default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
+# FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
+# referenced from the assembly start-up, which the linker sees. Files with file-scope assembly are never in it
+# (LTO_EXCLUDE: our sources and third-party ones). The optimization flags go to the link too, where the code is
+# generated
 LTO ?= 0
 LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/stm32f4/codec_call.c
@@ -445,6 +446,8 @@ BIN_SECTIONS ?= .isr_vector .text .rodata .ARM.extab .ARM .preinit_array .init_a
 APP_OBJ := $(APP_SRC:%.c=$(BUILD)/%.o) $(APP_ASM:%.S=$(BUILD)/%.o)
 TP_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(filter %.c,$(PLATFORM_3P_SRC))) $(patsubst %.s,$(BUILD)/%.o,$(filter %.s,$(PLATFORM_3P_SRC)))
 OBJ := $(APP_OBJ) $(TP_OBJ)
+# The third-party objects LTO_EXCLUDE takes out of the optimization
+LTO_EXCLUDED_3P := $(if $(filter 1,$(LTO)),$(if $(filter 1,$(LTO_3P)),$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ))))
 # The text keys each source compiles in this configuration (tools/i18n.py --used): the language tables hold only those
 # keys' strings, so a switch that is off leaves its text out. i18n.c includes the tables, so it is not scanned
 # (tools/i18n.py keeps marks out of it). A build without a language has no tables to fill
@@ -491,8 +494,13 @@ ifeq ($(filter clean test print-config print-cc print-unsupported print-not-writ
 	print-vars,$(MAKECMDGOALS)),)
 # The flags as each object gets them (LTO_EXCLUDE's -fno-lto, the hot sources' level), and every object and call graph
 # in the tree goes, not only this build's: a .ci left by a source this configuration doesn't build, or by a build
-# without LTO (an LTO object writes none), would be merged into the stack check's graph
+# without LTO (an LTO object writes none), would be merged into the stack check's graph. The third-party objects taken
+# out are named on their own: older versions left them in under the same LTO_EXCLUDE, so their build directories must
+# not match. With none taken out the stamp is the older versions', whose objects are still good
 FLAGS_STAMP := $(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) lto-exclude: $(LTO_EXCLUDE) hot: $(OPT_HOT) $(HOT_SRC)
+ifneq ($(LTO_EXCLUDED_3P),)
+FLAGS_STAMP += lto-excluded-3p: $(LTO_EXCLUDED_3P)
+endif
 $(shell mkdir -p $(BUILD); echo '$(FLAGS_STAMP)' | cmp -s - $(BUILD)/flags || \
 	{ echo '$(FLAGS_STAMP)' > $(BUILD)/flags; \
 	rm -f $(OBJ) $(TR_USED); find $(BUILD) -type f \( -name '*.o' -o -name '*.ci' -o -name '*.su' -o -name '*.tr' \) \
@@ -549,6 +557,7 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
 ifeq ($(LTO),1)
 $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
 endif
+$(LTO_EXCLUDED_3P): CFLAGS_3P += -fno-lto
 
 # A failed placement check removes the image, so a second make doesn't package it
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
