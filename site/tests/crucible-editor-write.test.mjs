@@ -1256,3 +1256,30 @@ test("Stop while the range is erased: the erase finishes, but nothing is written
 	assert.equal(e.asked, null, "no second question");
 	assert.ok(e.form);
 });
+
+test("Stop while the range erase is refused: the message says the erase did not finish, and nothing is written", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r);
+	e.ctx.withProgress = async (title, fn) => {
+		const ctrl = new AbortController();
+		e.progress = { title, stop: () => ctrl.abort() };
+		try {
+			return await fn({ set() {} }, ctrl.signal);
+		} finally {
+			e.progress = null;
+		}
+	};
+	// the radio refuses the claim, but only after Stop had its moment: the erase did not finish
+	let refuse;
+	const gate = new Promise((resolve) => { refuse = resolve; });
+	e.S.conn.transport.claimStorage = async () => { await gate; throw new Error("refused"); };
+	let { flow } = await e.press();
+	e.asked.yes();
+	for (let i = 0; i < 500 && !e.progress; i++) await new Promise((next) => setTimeout(next, 5));
+	assert.ok(e.progress, "the erase's progress showed");
+	e.progress.stop();
+	refuse();
+	await flow;
+	assert.equal(e.said, "editor.iddb_range.stopped_noerase", "the erase did not finish, so the message says so");
+	assert.equal(e.form, null, "the Write dialog never opened");
+	assert.equal(r.writes.length, 0, "nothing written");
+});

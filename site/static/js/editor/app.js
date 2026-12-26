@@ -1184,7 +1184,8 @@ async function claimRange(c) {
 	diag.note("storage range claim", { done });
 	c.storage = { ...c.storage, rangeForeign: !done };
 	if (stopped) {
-		say(t("editor.iddb_range.stopped"), "warn");
+		// the erase may have been refused before it finished: say which of the two happened
+		say(t(done ? "editor.iddb_range.stopped" : "editor.iddb_range.stopped_noerase"), "warn");
 		return false;
 	}
 	return true;

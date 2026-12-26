@@ -3216,6 +3216,7 @@
  "editor.iddb_range.kept": "The old data was not erased, and nothing was written to the radio.",
  "editor.iddb_range.changed": "The radio on the cable changed while you were deciding, so nothing was erased. Start the write again for the radio now connected.",
  "editor.iddb_range.stopped": "Stopped. The erase finished, but the write was cancelled.",
+ "editor.iddb_range.stopped_noerase": "Stopped. The erase did not finish, and nothing was written to the radio.",
  "editor.radio_err.iddb_too_big": "The DMR ID database does not fit in this radio. Choose fewer regions or shorter text.",
  "editor.radio_err.nxdn_no_place": "Nothing was written to the ID database. The radio's DMR ID database is in a format that this page can't place the NXDN callsigns after.",
  "editor.radio_err.nxdn_dmr_changed": "Nothing was written to the ID database. The radio's DMR ID database changed since it was read, so this page can't place the NXDN callsigns safely. Read the radio again, then write.",
