@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR data service: text messages (ETSI IP text, ETSI defined short data and, with CONFIG_DMR_TMS, Motorola TMS)
  * with their ACKs, ETSI responses to
@@ -49,6 +50,23 @@ typedef struct
 #define DMR_IPC_RESPONSE_MS			3000		// T_RspnsWait: our transmission over to the response (through a hotspot
 													// the answer comes from the network: dmr-data.md 12.4)
 
+// The PTT channel a manual text, call alert or radio check is for (dmr-data.md 12.11). The host publishes the one
+// selected now; a send takes a copy, and the request is only ever keyed while the published one still matches it
+typedef struct
+{
+	uint8_t kind;							// DMR_INTENT_*; NONE: the host publishes no binding
+	uint16_t id;							// channel number, or VFO index
+	// The channel's own settings: its codeplug record, the VFO's memory or the pinned frequency
+	uint32_t rx_hz, tx_hz;
+	uint8_t mode, cc, ts, dmo;
+	// The settings in force, with every temporary change. False until the radio has been tuned to the channel
+	bool applied;
+	uint32_t on_rx_hz, on_tx_hz;
+	uint8_t on_mode, on_cc, on_ts, on_rmo;
+} dmrDataIntent_t;
+
+enum { DMR_INTENT_NONE, DMR_INTENT_CHANNEL, DMR_INTENT_VFO, DMR_INTENT_PIN };
+
 // What the service needs to know about the channel, from its host at every tick
 typedef struct
 {
@@ -59,6 +77,7 @@ typedef struct
 	bool     trunked;						// default SMS uses the trunked short data service
 	uint32_t channelKey;					// changes with the frequency, slot or color code (ARS registers again)
 	dmrDataPrivacy_t privacy;				// the channel's data privacy (dmrData.h): data encrypted or held back
+	bool     deferRequests;					// leave a new text, call alert or radio check in its mailbox this tick
 } dmrDataChannel_t;
 
 // The service's user settings. Only committed settings, never an edit in progress (gotcha 3.7)
@@ -261,6 +280,33 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *channel);
 void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs);
 // The list given to txStart is over: err 0 = sent whole, else the dmr_tx_error_t
 void dmrDataServiceTxDone(uint8_t err);
+// The payload start: the first burst of the list given to txStart is on air (the host's modem said so, once per list).
+// The one event that makes a request "sent". Neither the acceptance by txStart, a repeater wake-up, a slot check nor a
+// failure that came before the first burst is one. Without it a list never counts as sent: no answer finishes its request
+// and no peer N(S) moves. The list's end (dmrDataServiceTxDone) is a different event, and err 0 is not a substitute
+void dmrDataServicePayloadStarted(void);
+// The transmit target changed (frequency, mode, DMR slot or color code, by a tune or an edit in place). A request with no
+// list on air ends as failed, wherever it waits (a mailbox, the queue, between tries, accepted but not started). One a
+// list of which went on air gets no more tries and listens for its answer for one more window with the identifiers it
+// was sent with. Nothing is retried on the new target; a request made after this call is for it
+void dmrDataServiceTargetMoved(void);
+// The same for a move the radio made by itself (a scan or watch hop, or back to the selected channel): a text, call
+// alert or radio check still in its mailbox stays there, for the host to tune back before the next tick takes it. One
+// bound to a channel (dmrDataServiceSetIntent) stays wherever it is: its binding decides
+void dmrDataServiceTargetHopped(void);
+// A text, call alert or radio check is waiting, being sent or awaiting its answer (dmr-data.md 12.11)
+bool dmrDataServiceUserRequest(void);
+// The host gave up on a channel that refuses data: the text, call alert and radio check taken from the mailbox end as on
+// a target change (never on air: failed; sent: no more tries, the answer window stays). Everything else stays
+void dmrDataServiceUserGiveUp(void);
+// The channel PTT talks on now. A send from any task copies it. At each tick a request whose copy no longer matches
+// ends: never on air, failed; sent, no more tries, the answer window stays
+void dmrDataServiceSetIntent(const dmrDataIntent_t *intent);
+// The last check before the modem starts the list under way, retries and wake-ups included. live: the channel the
+// radio is tuned to for it, NULL when that can't be verified. False: do not key; the request the list is for has ended,
+// or the list's target has changed
+bool dmrDataServiceListAllowed(const dmrDataIntent_t *live);
+bool dmrDataServiceUserMail(void);	// one waits in the mailbox, not taken yet
 bool dmrDataServiceIsBusy(void);
 // Power off: true while the ARS deregistration is still going out, call again until it's false (gotcha 7.4)
 bool dmrDataServicePowerOff(void);

@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
+#include "dmr/dmrDataService.h"	// dmrDataIntent_t
 #include "radio/scan.h"
 #if CONFIG_QUICK_WATCH
 #include "radio/quickwatch.h"
@@ -532,6 +533,21 @@ typedef struct {
 	bool scan_led_active;		// Scan LED search pulse currently running
 #endif
 	bool hotspot;			// hotspot mode: the host link owns the modem
+#if CONFIG_DMR_DATA_CORE
+	uint32_t tgt_hz;		// the effective transmit target last decided on (tx_target_edit): frequency,
+	uint8_t tgt_mode, tgt_ts, tgt_cc;	// mode, DMR slot and color code
+	uint8_t tgt_tune;		// TGT_TUNE_*: a tune running, and whether it has cut the requests already
+	// The hold on the selected channel while a text, call alert or radio check is live (dmr-data.md 12.11)
+	bool tgt_hop;			// the radio is moving by itself (a scan or watch hop), not at anyone's request
+	bool data_bound;		// tuned where the live request goes: not to be tuned there again
+	// The selected channel as data requests are bound to it (data_intent): its record as last read, and the settings
+	// in force the last time the radio was tuned to it
+	dmrDataIntent_t intent_record, intent_last;
+	uint32_t intent_serial;
+	uint32_t intent_zserial;	// a Dual Watch side in another zone, as last looked up
+	uint16_t intent_zone, intent_zpos, intent_zch;	// intent_zone: its index + 1, 0 before the first
+	uint32_t data_ok_ms;		// since when a scan or watch has not been waiting on a refusal
+#endif
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)

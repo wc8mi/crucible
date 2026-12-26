@@ -839,6 +839,114 @@ portable (confirmed: also its TMS ACK back). Each failing case was sent at least
   ACK a second time 2.5 s later on most sends (9 of 10): it missed our link ACK to the first. With both, one of the
   two got a single TMS ACK on 8 sends of 8, and a third radio listening decoded our link ACK every time.
 
+### 12.10 What counts as sent, and a change of the transmit target
+
+A request is "sent" only when a list of it went on air. These events are all different, and only the last one makes a
+request sent:
+
+| Event | Where | Counts as sent |
+|---|---|---|
+| Queued, or accepted into a mailbox | the service | No |
+| The list given to `txStart` and accepted | `dmrDataEnv_t.txStart` returns true | No: the call engine may still wake the repeater or verify the slot |
+| Wake-up CSBK, slot verification | the call engine | No |
+| A failure before the first burst (refusal, wake-up time-out, slot verification, `txStart` false) | `dmrDataServiceTxDone` with an error and no start | No |
+| **Payload start**: the modem reports the list's first burst on air | `dmr_data_source_t.started`, from the slot-started event of the list's own transmission (the wake-up's came before it), once per list | Yes |
+
+Success needs a payload start. A list that ends with no start is a failure even when the call engine reports no error:
+the engine reports `DMR_TX_ERR_STALLED` for a list it counts as done with no start (also at the data end time-out), and
+the service does not count an end with no start as sent.
+
+A list belongs to the request that gave it to `txStart`. When that request ends for any reason (failed, delivered,
+canceled or cut by a target change), a list it still holds in the call engine belongs to no request: its start and its
+end change nothing, also when a new request of the same kind was made in between.
+
+An ACK that answers a list that went on air ends a text also while its retry waits (for the service, or in the call
+engine for the channel). The retry is dropped and not sent.
+
+The payload start reaches the service as `dmrDataServicePayloadStarted`. A path with no call engine (a Tier III status
+or text, which the site's answer completes) reports it when the exchange completed. The list's end
+(`dmrDataServiceTxDone`) does not report a start.
+
+Three things are kept apart for a confirmed packet and a text:
+
+| What | Field | Set when |
+|---|---|---|
+| The message ever went | `ipx.sent`, `sms.sent`, `sig.sent`, `emg.sent` | The first payload start of any try of it |
+| The N(S) of the list that last went | `ipx.sentNs` | Every payload start; the response is matched with this |
+| The N(S) planned for the next list | `ipx.ns` | A sequence NACK moves it (`VI + 1`, across the wrap 7 to 0); a retry that never starts leaves `sentNs` as it was |
+
+Every answer needs a message that went: a link ACK or NACK, a selective ACK, an ETSI response, a TMS acknowledgment, a
+call alert acknowledgment and a radio check answer. For a request that never went (refused, timed out waiting for the
+channel, or accepted by the call engine and failed before its first burst) the answer is ignored and the peer's N(S)
+does not move. A late valid answer to an earlier list is still accepted once, even while a retry waits, and the TMS
+acknowledgment of a text that went finishes it and drops an unsent retry. A TMS sequence has five bits, so after 32
+messages a late acknowledgment of the old one cannot be told from the new one's once the new one went.
+
+The effective transmit target is the frequency, the mode, and the DMR slot and color code in force.
+`dmrDataServiceTargetMoved` is called by every producer of a change in the radio state machine (`tx_target_edit`: a tune,
+a VFO edit of either frequency, a Doppler step of the uplink, a slot or color code change, the DMR configuration with a
+contact's override). The same value written again is no change; away and back is two. A press, a release or a stop of an
+air engine is no change. On a trunked system the grant moves the call on purpose, so a change there is not one.
+
+At a change:
+
+One tune is one change. Frequency, color code, time slot and mode set by the same tune cut the requests once, when the
+tune first edits the transmit target, so a request accepted later in that tune goes to the new target.
+
+The change is one step for every reader: the running requests and the mailboxes are updated in one critical section, and
+the events are posted after it. A request state read during the change shows the state before or after it, never the
+result of an older request.
+
+- A request with no list on air ends as failed: in a mailbox (a text, call alert or radio check of another task, a
+  datagram), queued, waiting for the channel, between tries, or accepted by the call engine and not started. The mailboxes
+  are all cut in one critical section: a submission after it is for the new target and goes normally, also at once after.
+  Another running request is not touched by a canceled mailbox one. When a request of the same kind is still queued or
+  sending, the canceled mailbox one is counted and reported as failed, and the state stays the running request's.
+- A request a list of which went on air gets no more tries and is not sent again: it listens for its answer for one more
+  window with the identifiers it was sent with, and fails at its end. The list on air goes on to its end.
+- An emergency alarm stops repeating. It reports sent when a repeat went and failed when none did.
+- A list the call engine accepted before the change and has not started is void: its late start and its end are
+  attributed to no request, so a request made right after the change is not marked sent by it.
+- A reply owed for what was heard on the old target (an ETSI response, a TMS acknowledgment, a CSBK answer) is dropped. A
+  registration or a position report is asked for again by its own schedule.
+
+Remaining limits: a task that reads the target and submits after a tune cannot be told from one that submits for the new
+target (a request is bound at the cutoff, not at the call); a peer's N(S) table is kept by radio ID, not by network.
+
+### 12.11 The radio stays on the selected channel while a request is live
+
+A text, call alert or radio check is **live** from the time it is written to its mailbox until it is delivered or
+failed: the mailbox, the wait for the channel, every try and the wait for the answer. While one is live, scan, dual watch
+and Quick Watch do not move the radio. They continue as soon as the request ends.
+
+| Point | Rule |
+|---|---|
+| Selected channel | The one PTT would use: dual watch's selected side, Quick Watch's marked slot, else a zone or VFO scan's held stop, else the channel where the scan started |
+| Binding | Once per request, when it is sent: the send keeps a copy of the selected channel as the radio last published it (`dmrDataServiceSetIntent`). At the next radio tick the radio tunes the selected channel, and only then does the service take the request from its mailbox. A move by the radio itself does not cut a request that has a binding (`dmrDataServiceTargetHopped`) |
+| Automatic moves | No scan step, temporary look, priority check or second receiver sense moves the radio. A second receiver that decodes on its own keeps listening |
+| Retries | All tries and the answer window are on the selected channel |
+| Failed tune | The selected channel can't be read or tuned: the request fails and is counted as failed, and the scan or watch stops where it is |
+| User | A scan stop, a channel change and a new dual watch selection work as usual. A change of the transmit target cuts the request (12.10) |
+| Intended channel | The identity of the selection (a channel record, a VFO, or a Quick Watch pinned frequency), its own settings (receive and transmit frequency, mode, color code, time slot, simplex or split) and the settings in force when the radio was last tuned to it, temporary changes included. A hop, a look or a later tune never changes them. A channel the radio has not been tuned to yet takes its settings in force the first time it is. On a trunked system only the selection binds, because the system grants the channel |
+| Changed before air | The selection or any of those settings differ from the copy: another channel or VFO (also one with the same transmit target), a Quick Watch mark, swap or new frequency, a VFO import, or a codeplug write, also while a scan or watch looks elsewhere. A request that never went on air ends failed, once, and nothing is sent. The next request goes to the new selection. A request that went on air gets no further try and keeps its answer window |
+| New selection | A dual watch started, its selected side switched or a channel of the pair replaced: the radio tunes the selected channel at once, even when it is already on the other channel of the pair. The same channel again, or the other pane, does not cut the request. Another channel ends an unsent one (Changed before air) |
+| Before each key-up | Every try, wake-up and repeater retry asks first (`dmrDataServiceListAllowed`): the radio must be tuned to the bound channel with the bound settings. While a codeplug or VFO write waits to be reloaded, a new list waits. A list already at the modem cannot be verified then, so it is not keyed and its request ends. A list whose request has ended (failed, given up or delivered), or whose target changed (12.10), is never keyed again, whatever carries it (also IP gateway packets, replies and registrations); an emergency alarm's CSBK is the exception. A list already on air goes on to its end |
+| Stop on the same tick | A scan or watch stopped or replaced before a request is bound: the request is bound to the selected channel first, so it is sent there and not on the channel of a look. A scan held on a hit has that channel selected |
+| Scan start | A scan started while a request is live is armed, and takes its first step after the request ends |
+| Refused channel | During a scan or watch only: if the selected channel refuses data for 10 s without a break (`DATA_HOLD_DENY_MS`; any reason a send would be refused, for example transmit inhibit or a lost synthesizer lock), the service gives up the text, call alert or radio check (`dmrDataServiceUserGiveUp`), and the scan or watch continues |
+| Given up, not sent | The request ends as failed, counted once, before the radio moves. It is not sent later, on any channel |
+| Given up, already sent | No further try. A list on air finishes, and the answer wait stays on the selected channel, so an answer still counts |
+| Never given up this way | Replies, automatic traffic, IP gateway packets and the emergency alarm. With no scan or watch, a request waits for its channel as before |
+| Request after that | A request written after that is bound and sent like any other |
+
+The service reports a live request with `dmrDataServiceUserRequest()`. The 10 s limit for a list that waits for the channel
+(12.10) still applies, so a call alert or radio check that was already waiting can fail shortly before the refusal limit.
+
+Not covered: traffic the radio sends on its own (registration, position reports, replies, IP gateway packets, the
+emergency alarm) does not hold the radio. A move that is not a scan or watch (DMR roaming, APRS on RF, a satellite
+Doppler step) follows 12.10. The check that refuses a send from the menus reads the channel the receiver is on at that
+moment, so a text started while dual watch is on an analog or receive-only channel is still refused there.
+
 ## 13. Privacy
 
 The channel's privacy key (`CONFIG_DMR_PRIVACY`, [dmr-voice.md](dmr-voice.md) 5) covers packet data too. Each scheme
@@ -919,6 +1027,14 @@ computed over the ciphertext, so a receiver without the key still checks and ack
   the ETSI text formats (ISO 8859-1, 7-bit, UTF-16 BE / LE / BOM, UTF-8, binary refused, our builder read back),
   an ETSI message in and its response out, ours out and done on the response; the radio check in the ETSI form
   both ways. Run by `make -C tests/host` (`run-rxchain`).
+- Delivery history and a target change (12.10): `dmrDataServiceTest.c` (testStartEvent, testStaleListAndReuse,
+  testPayloadStartOnce, testOrphanedList, testEndWithoutStart, testMailboxWindow,
+  testLateAckRetiresRetry, testAtomicMove, testTransmissionHistory, testRetryAcrossMove, testTargetMoveCutoff, the emergency and call
+  alert moves), `dmrCallTest.c` (the start reported once, not for a wake-up or a dropped list), `dmrDataChainTest.c`
+  (the engine's report reaching the service, a list that ends with no start, a replacement made while the engine holds
+  the old list), `radioCoreTest.c` (test_data_target_binding: every producer including time slot, color code, mode,
+  talkaround, contact override and Doppler step, no-op writes, away and back, a press and release;
+  test_data_one_cutoff_per_tune).
 - `tests/hil/test_dmr_data.py`: the same on air against the SDR bench (opt-in RF).
 - IP packets (11, 12): `tests/host/dmrDataTest.c` (testSap3: the compressed header's 5 / 7 / 9 octet forms against
   vectors, auto / all / off, a UDP length that disagrees, a reserved opcode; testCRC9; testConfirmedTx: our confirmed

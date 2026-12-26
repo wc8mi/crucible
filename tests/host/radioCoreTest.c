@@ -113,8 +113,14 @@ static int retune_blip_left;
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
+static void (*rx_hook)(void);	// run once, inside a tune: between its start and the call stack's set-up
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
+	if (rx_hook != NULL) {
+		void (*f)(void) = rx_hook;
+		rx_hook = NULL;
+		f();
+	}
 	hw.rx_hz = hz;
 	hw.rx_bw = bw;
 	hw.rx_tone = *t;
@@ -4784,6 +4790,116 @@ static void test_repeater_operation_dmr(void)
 	CHECK(sm.view.repeater_reply == RADIO_REPEATER_REFUSED && hw.rx_calls == calls && sm.view.ch.tx_hz == 433500000);
 }
 #endif
+
+// A data request belongs to the transmit target it was made for (docs/spec/dmr-data.md 12.10): a tune to another channel, a
+// color code or slot change and an edit of the transmit frequency in place end it; the same value written again, a PTT
+// press and release and a reselected channel keep it. The request waits in the service's mailbox until the radio task's
+// next tick, so the outcome is read at once
+// One producer of a DMR setting on channel 4: writing the value in force keeps a waiting text, another value ends it,
+// and a text sent right after is for the new target
+static void check_target_producer(radio_req_type_t type, int32_t same, int32_t other)
+{
+	dmr_start(true);
+	CHECK(sms_send(2001, false, "producer", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(type, same);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(type, other);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	CHECK(sms_send(2001, false, "after", false, DMR_SMS_FORMAT_ETSI_IP));
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+}
+
+static void send_inside_tune(void)
+{
+	CHECK(sms_send(2001, false, "inside", false, DMR_SMS_FORMAT_ETSI_IP));
+}
+
+// A tune to another frequency, color code and timeslot is one change: a text accepted after its cutoff stays
+static void test_data_one_cutoff_per_tune(void)
+{
+	setup_codeplug();
+	chans[1].mode = RADIO_MODE_DMR;
+	chans[1].color_code = 5;
+	chans[1].timeslot = 2;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	rx_hook = send_inside_tune;
+	req(RREQ_ZONE_POS, 0);
+	CHECK(rx_hook == NULL && sm.view.dmr.cc == 5 && sm.view.dmr.ts == 2);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+}
+
+static void test_data_target_binding(void)
+{
+	dmr_start(true);			// channel 4: DMR, CC 2, TS 1
+	CHECK(sms_send(2001, false, "kept", false, DMR_SMS_FORMAT_ETSI_IP));
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_ZONE_POS, 3);			// the same channel again: the target is as it was
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);			// an unrelated press and release
+	CHECK(sms_send_state() == DMR_REQ_QUEUED || sms_send_state() == DMR_REQ_SENDING);
+	run(2000);
+	req(RREQ_ZONE_POS, 0);			// another channel
+	CHECK(sms_send(2001, false, "away", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(RREQ_ZONE_POS, 3);			// and back: two changes, the request made between them ended with the second
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	CHECK(sms_send(2001, false, "fresh", false, DMR_SMS_FORMAT_ETSI_IP));	// immediate reuse for the new target
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	// The settings written on their own: timeslot, color code, mode, talkaround and a contact with its own timeslot
+	check_target_producer(RREQ_DMR_TS, 1, 2);
+	check_target_producer(RREQ_DMR_CC, 2, 7);
+	check_target_producer(RREQ_MODE, RADIO_MODE_DMR, RADIO_MODE_FM);
+	check_target_producer(RREQ_DMR_CONTACT, 1, 4);
+	setup_codeplug();			// talkaround on a repeater channel moves the uplink to the output frequency
+	chans[4].tx_hz = 430900000;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sms_send(2001, false, "talkaround", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(RREQ_SPLIT, RADIO_SPLIT_OFF);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED);
+	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
+	CHECK(sm.view.ch.tx_hz == 438500000 && sms_send_state() == DMR_REQ_FAILED);
+	dmr_start(true);			// the override cleared goes back to the channel's timeslot
+	req(RREQ_DMR_CONTACT, 4);
+	CHECK(sms_send(2001, false, "override", false, DMR_SMS_FORMAT_ETSI_IP));
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+#if CONFIG_SATELLITE_TLE
+	dmr_start(true);			// a satellite session takes the radio over; a Doppler step moves the uplink alone
+	CHECK(sms_send(2001, false, "pass", false, DMR_SMS_FORMAT_ETSI_IP));
+	radio_sm_satellite_update(&sm, true, 2u, 3u, 436795000u, 145850000u, 670u, true, 436795000u, 145850000u, 0, 0, now);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	uint32_t uplink = sm.tgt_hz;
+	now += 1000u;
+	radio_sm_satellite_update(&sm, true, 2u, 3u, 436795000u, 145850000u, 670u, true, 436795000u, 145851000u, 0, 1000, now);
+	CHECK(uplink == 145850000u && sm.tgt_hz == 145851000u);
+#endif
+#if CONFIG_VFO && CONFIG_DMR
+	// The VFO's producers: a frequency step, the same frequency written again and a TX-only edit that leaves the receiver
+	// tuned (no tune runs for it)
+	dmr_start(true);
+	req(RREQ_VFO_COPY, 0);
+	run(50);
+	if (sm.view.vfo) {
+		uint32_t rx = sm.view.ch.rx_hz;
+		CHECK(sms_send(2001, false, "vfo same", false, DMR_SMS_FORMAT_ETSI_IP));
+		req(RREQ_VFO_SET, (int32_t)rx);
+		CHECK(sms_send_state() == DMR_REQ_QUEUED);
+		req(RREQ_VFO_SET, (int32_t)(rx + 25000u));
+		CHECK(sms_send_state() == DMR_REQ_FAILED);
+		CHECK(sms_send(2001, false, "vfo tx", false, DMR_SMS_FORMAT_ETSI_IP));
+		req(RREQ_VFO_TX, (int32_t)(sm.view.ch.tx_hz == 433500000u ? 434500000 : 433500000));
+		CHECK(sms_send_state() == DMR_REQ_FAILED);
+	}
+#endif
+}
 
 static void test_dmr_tx(void)
 {
@@ -22747,6 +22863,1367 @@ static void test_mic_test(void)
 }
 #endif
 
+// A live text, call alert or radio check keeps the radio on the selected channel (dmr-data.md 12.11). Channel 4 is A,
+// the channel the request is for (DMR, CC 2, TS 1). Channel 3 is B, on another frequency
+#define HOLD_A_TX	430900000u
+
+static bool hold_rx2_up, hold_rx2_on;
+static uint8_t hold_rx2_sense;		// the second receiver only senses, and it hears a carrier
+static bool hold_rx2_tune(const rx2_tune_t *t) { (void)t; hold_rx2_on = hold_rx2_up; return hold_rx2_up; }
+static void hold_rx2_stop(void) { hold_rx2_on = false; }
+static void hold_rx2_status(rx2_status_t *st)
+{
+	memset(st, 0, sizeof(*st));
+	st->up = hold_rx2_up;
+	st->tuned = hold_rx2_on;
+	st->sense = hold_rx2_sense != 0;
+	st->active = hold_rx2_sense != 0;
+}
+static void hold_rx2_audio(bool on) { (void)on; }
+static const hal_rx2_t hold_rx2 = { .tune = hold_rx2_tune, .stop = hold_rx2_stop, .status = hold_rx2_status,
+				    .audio = hold_rx2_audio };
+
+static unsigned hold_keys, hold_keys_off_a;	// data transmissions, and those not on A's target
+static uint32_t hold_key_hz;		// the uplink of the last one
+static unsigned hold_keys_elsewhere;	// those on another uplink than hold_want_hz
+static uint32_t hold_want_hz;
+static uint8_t hold_key_cc, hold_key_ts;
+
+static void hold_run(uint32_t ms)
+{
+	static unsigned seen;
+	for (uint32_t t = 0; t < ms; t += 5) {
+		// A is a repeater channel (unless simplex); so is B when it has an uplink of its own
+		sim.repeater = hw.rx_hz == 438500000u || (hw.rx_hz == 446000000u && chans[3].tx_hz != 446000000u);
+		run(5);
+		if (sim.tx_begins != seen) {
+			if (sim.tx_begins > seen) {
+				hold_keys++;
+				hold_keys_off_a += hw.tx_hz != HOLD_A_TX || sim.cfg.cc != 2 || sim.last_ts != 1;
+				hold_key_hz = hw.tx_hz;
+				hold_key_cc = sim.cfg.cc;
+				hold_key_ts = sim.last_ts;
+				hold_keys_elsewhere += hw.tx_hz != hold_want_hz;
+			}
+			seen = sim.tx_begins;
+		}
+	}
+}
+
+static bool hold_on(uint16_t number)
+{
+	for (int i = 0; i < 2000 && sm.view.channel_number != number; i++) {
+		hold_run(5);
+	}
+	return sm.view.channel_number == number;
+}
+
+// Run while the request is live: false if the radio left A at any time
+static bool hold_stays(uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms && (sms_send_state() == DMR_REQ_QUEUED || sms_send_state() == DMR_REQ_SENDING);
+	     t += 5) {
+		hold_run(5);
+		if (sm.view.channel_number != 4 && (sms_send_state() == DMR_REQ_QUEUED ||
+						     sms_send_state() == DMR_REQ_SENDING)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool hold_simplex;	// A without a repeater: only a simplex channel refuses on a lost synthesizer lock
+
+static void hold_setup(uint32_t b_tx)
+{
+	setup_codeplug();
+	hw.st.unlocked = false;
+	chans[4].tx_hz = HOLD_A_TX;
+	if (hold_simplex) {
+		chans[4].rx_hz = HOLD_A_TX;
+	}
+	add(3, "B side", 446000000u, RADIO_MODE_DMR, false, 2);
+	chans[3].tx_hz = b_tx;
+	chans[3].color_code = 7;
+	chans[3].timeslot = 2;
+	chans[3].contact = 1;
+	chans[3].listen_list = 1;
+	zones[0].count = 2;
+	zones[0].channels[0] = 3;
+	zones[0].channels[1] = 4;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 1);		// A
+	hold_run(100);
+	dmrDataServiceResetStats();
+	hold_keys = hold_keys_off_a = 0;
+}
+
+static void hold_dual(bool looks)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	radio_settings_t set = sm.set;
+	set.dual_delay_ms = looks ? 1000 : 0;
+	radio_sm_set_settings(&sm, &set, now);
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	CHECK(hold_on(4));
+}
+
+static bool hold_send(void)
+{
+	return sms_send(2001, false, "hold", true, DMR_SMS_FORMAT_ETSI);	// keyed, waits, retries, then fails
+}
+
+// The ETSI response to the text just sent, from the peer
+static void hold_answer(void)
+{
+	static const uint8_t sap[] = { DMR_SAP_UDPIP_COMPRESSION, DMR_SAP_IP };
+	for (unsigned k = 0; k < 2 && sms_send_state() != DMR_REQ_OK; k++) {
+		for (unsigned ns = 0; ns < 8 && sms_send_state() != DMR_REQ_OK; ns++) {
+			dmrBurst_t out[4];
+			int n = dmrDataBuildResponse(sap[k], 9996543u, 2001, (uint8_t)DMR_RESPONSE_ACK(ns), NULL, out);
+			for (int i = 0; i < n; i++) {
+				dmr_burst_t b;
+				memset(&b, 0, sizeof(b));
+				b.kind = out[i].dataType;
+				b.sync = DMR_SYNC_MS;
+				b.cc = 2;
+				b.ts = 1;
+				b.crc_ok = true;
+				b.in_step = true;
+				b.rssi_dbm = -90;
+				b.len = out[i].length;
+				memcpy(b.payload, out[i].payload, b.len);
+				sim_rx(&b);
+			}
+			hold_run(5);
+		}
+	}
+}
+
+// From a request written while on B to its end with no answer: keyed on A only, retries included, one failure counted,
+// and the watch or scan goes on at once
+static void hold_to_timeout(void)
+{
+	CHECK(hold_send());
+	hold_run(10);
+	CHECK(sm.view.channel_number == 4);
+	CHECK(hold_stays(60000));
+	CHECK(sms_send_state() == DMR_REQ_FAILED && hold_keys > 1 && hold_keys_off_a == 0);
+	dmrDataStats_t d;
+	dmrDataServiceGetStats(&d);
+	CHECK(d.smsSent == 2 && d.smsFailed == 1);	// both tries, one failure
+	CHECK(hold_on(3));
+}
+
+static void test_data_hold_dual(void)
+{
+	static const uint32_t b_tx[] = { 446000000u, HOLD_A_TX };	// another uplink, and A's with another downlink
+	for (unsigned k = 0; k < 2; k++) {
+		hold_setup(b_tx[k]);
+		chans[3].color_code = k ? 2 : 7;
+		chans[3].timeslot = k ? 1 : 2;
+		hold_dual(false);
+		CHECK(hold_on(3));
+		hold_to_timeout();
+		CHECK(hold_on(4) && hold_on(3));	// the watch alternates as before
+		// A fresh request, again from B, and answered
+		CHECK(hold_send());
+		hold_run(10);
+		CHECK(sm.view.channel_number == 4);
+		for (unsigned quiet = 0, i = 0; i < 4000 && quiet < 8; i++) {	// sent, and waiting for the answer
+			hold_run(5);
+			quiet = hold_keys > 0 && !sim.tx_active ? quiet + 1 : 0;
+		}
+		CHECK(sms_send_state() == DMR_REQ_SENDING && sm.view.channel_number == 4);
+		hold_answer();
+		CHECK(sms_send_state() == DMR_REQ_OK && hold_keys_off_a == 0);
+		CHECK(hold_on(3));
+	}
+	// B analog: nothing to send data on where the receiver is, and the text still goes out on A
+	hold_setup(446000000u);
+	chans[3].mode = RADIO_MODE_FM;
+	hold_dual(false);
+	CHECK(hold_on(3));
+	hold_run(10);
+	CHECK(sm.view.data_deny == TXDENY_NOT_DMR && sm.view.channel_number == 3);	// the UI reads this one
+	hold_to_timeout();
+	// The temporary looks of the wait after a call: none while the request is live
+	hold_setup(446000000u);
+	hold_dual(true);
+	hear_call(true, 201, 9991234, 2, 1, false);
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991234);
+	burst_lc(lc, 2, true);
+	CHECK(hold_send());
+	CHECK(hold_stays(60000));
+	CHECK(sms_send_state() == DMR_REQ_FAILED && hold_keys > 0 && hold_keys_off_a == 0 && !sm.dual_peek);
+	CHECK(hold_on(3));
+}
+
+// The selected side's channel can't be read any more: the text fails as one not sent, never on B
+static void test_data_hold_failed_tune(void)
+{
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_on(3));
+	used[4] = false;
+	CHECK(hold_send());
+	hold_run(2000);
+	dmrDataStats_t d;
+	dmrDataServiceGetStats(&d);
+	CHECK(sms_send_state() == DMR_REQ_FAILED && hold_keys == 0 && d.smsFailed == 1);
+	CHECK(sm.view.scan == SCAN_OFF);
+	used[4] = true;
+}
+
+static void test_data_hold_deliberate(void)
+{
+	// The other side selected while the text is live: the user's change, so the text ends by the target rule
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_run(10);
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 1));
+	hold_run(100);
+	CHECK(sm.dual_sel == 1 && sms_send_state() == DMR_REQ_FAILED);
+	hold_run(20000);
+	CHECK(hold_keys_off_a == 0);
+	// The user's stop: the radio stays on A and the text runs to its end
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_on(3));
+	CHECK(hold_send());
+	hold_run(10);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.channel_number == 4 && sm.view.scan == SCAN_OFF && sms_send_state() != DMR_REQ_FAILED);
+	CHECK(hold_stays(60000) && hold_keys > 1 && hold_keys_off_a == 0);
+}
+
+// The selected channel changes under a live text to another transmit target: the text is cut, and the next request goes
+// out on the new channel and nowhere else
+static void hold_next_on(uint16_t number, uint32_t tx_hz)
+{
+	unsigned before = hold_keys;
+	hold_want_hz = tx_hz;
+	hold_keys_elsewhere = 0;
+	CHECK(sm.view.channel_number == number);
+	CHECK(dmr_signal_call_alert(2001));
+	hold_run(60000);
+	CHECK(hold_keys > before && hold_key_hz == tx_hz && hold_keys_elsewhere == 0);
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+}
+
+static void hold_live_text(void)
+{
+	CHECK(hold_send());
+	hold_run(2000);		// on air once, waiting for its answer
+	CHECK(hold_keys == 1 && hold_keys_off_a == 0 && sms_send_state() == DMR_REQ_SENDING);
+}
+
+static void test_data_hold_selection(void)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, c = { false, 0, 2 };
+	const ui_dual_ref_t ab[2] = { a, b }, ba[2] = { b, a }, ca[2] = { c, a };
+	// A watch started during the text, with B selected
+	hold_setup(446000000u);
+	hold_live_text();
+	CHECK(ui_svc_dual(ab, 1));
+	hold_run(10);
+	hold_next_on(3, 446000000u);
+	// Started with A selected (the same target: nothing changes), then B selected
+	hold_setup(446000000u);
+	hold_live_text();
+	CHECK(ui_svc_dual(ab, 0));
+	hold_run(100);
+	CHECK(sm.view.channel_number == 4 && sms_send_state() == DMR_REQ_SENDING);
+	CHECK(ui_svc_dual(ab, 1));
+	hold_run(10);
+	hold_next_on(3, 446000000u);
+	// The selected side's channel replaced, the index kept
+	hold_setup(446000000u);
+	add(5, "C side", 447000000u, RADIO_MODE_DMR, false, 2);
+	chans[5].tx_hz = 447000000u;
+	zones[0].count = 3;
+	zones[0].channels[2] = 5;
+	start();		// the zone is read again, with C in it
+	req(RREQ_ZONE_POS, 1);
+	hold_run(100);
+	dmrDataServiceResetStats();
+	hold_dual(false);
+	hold_keys = hold_keys_off_a = 0;
+	hold_live_text();
+	CHECK(ui_svc_dual(ca, 0));
+	hold_run(10);
+	hold_next_on(5, 447000000u);
+	// The same selected channel given again, or moved to the other pane: the text runs to its end on A
+	hold_setup(446000000u);
+	hold_dual(false);
+	hold_live_text();
+	CHECK(ui_svc_dual(ab, 0));
+	CHECK(ui_svc_dual(ba, 1));
+	CHECK(hold_stays(60000) && hold_keys == 2 && hold_keys_off_a == 0);
+}
+
+// A scan or watch cancelled on the tick a request is written, the radio on B: PTT's channel is A before and after, so
+// the request stays
+static void test_data_hold_cancel_tick(void)
+{
+	for (unsigned k = 0; k < 2; k++) {
+		hold_setup(446000000u);
+		if (k) {
+			req(RREQ_SCAN, RSCAN_ZONE);
+		} else {
+			hold_dual(false);
+		}
+		CHECK(hold_on(3));
+		CHECK(hold_send());
+		req(RREQ_SCAN, RSCAN_CANCEL);
+		CHECK(sm.view.channel_number == 4 && sm.view.scan == SCAN_OFF);
+		CHECK(hold_stays(60000));
+		CHECK(hold_keys == 2 && hold_keys_off_a == 0);
+	}
+}
+
+// A request's end, as the operator sees it: kind 0 a text, 1 a call alert, 2 a radio check
+static uint8_t hold_state(unsigned kind)
+{
+	return kind == 0 ? sms_send_state() : dmr_signal_state(NULL, NULL);
+}
+
+static bool hold_start(unsigned kind)
+{
+	return kind == 0 ? hold_send() : kind == 1 ? dmr_signal_call_alert(2001) : dmr_signal_radio_check(2001);
+}
+
+static bool hold_live(unsigned kind)
+{
+	return hold_state(kind) == DMR_REQ_QUEUED || hold_state(kind) == DMR_REQ_SENDING;
+}
+
+static uint32_t hold_failed(unsigned kind)
+{
+	dmrDataStats_t d;
+	dmrDataServiceGetStats(&d);
+	return kind == 0 ? d.smsFailed : 0;
+}
+
+static void hold_inhibit(bool on)
+{
+	radio_settings_t set = sm.set;
+	set.tx_inhibit = on;
+	radio_sm_set_settings(&sm, &set, now);
+}
+
+// Refusal lifted: transmit inhibit off, or the synthesizer locked again
+static void hold_permit(bool lock)
+{
+	if (lock) {
+		hw.st.unlocked = false;
+	} else {
+		hold_inhibit(false);
+	}
+}
+
+static void hold_refuse(bool lock)
+{
+	if (lock) {
+		hw.st.unlocked = true;
+	} else {
+		hold_inhibit(true);
+	}
+}
+
+// The next request after one that was given up: accepted, and keyed on A
+static void hold_fresh(void)
+{
+	dmrDataStats_t was, is;
+	dmrDataServiceGetStats(&was);
+	unsigned before = hold_keys;
+	CHECK(hold_send());
+	hold_run(10);
+	CHECK(sm.view.channel_number == 4);
+	CHECK(hold_stays(60000));
+	dmrDataServiceGetStats(&is);
+	CHECK(is.smsSent == was.smsSent + 2 && hold_keys >= before + 2 && hold_keys_off_a == 0);
+}
+
+// A written while A is busy (nothing on air), then A refuses data: nothing is sent, on A or B (the same uplink, mode,
+// slot and color code, or another), the request ends failed once at 10 s, and the next one goes out on A
+static void test_data_hold_give_up(void)
+{
+	static const uint32_t release[] = { 9000, 10100, 20000, 0 };	// 0: never
+	for (unsigned k = 0; k < 48; k++) {
+		bool scan = (k & 1u) != 0, lock = (k & 2u) != 0, same = (k & 4u) != 0;
+		unsigned kind = k / 16u;
+		uint32_t until = release[(k / 8u + k) % 4u];
+		hold_simplex = lock;
+		hold_setup(same ? HOLD_A_TX : 446000000u);
+		if (same) {
+			chans[3].color_code = 2;
+			chans[3].timeslot = 1;
+		}
+		if (scan) {
+			req(RREQ_SCAN, RSCAN_ZONE);
+		} else {
+			hold_dual(false);
+		}
+		CHECK(hold_on(4));
+		hear_call(true, 201, 9991234, 2, 1, false);	// A is busy: the request waits
+		uint8_t lc[9];
+		mk_lc(lc, true, 201, 9991234);
+		CHECK(hold_start(kind));
+		hold_run(10);		// taken by the radio task while nothing refuses
+		for (unsigned i = 0; i < 3; i++) {
+			burst_lc(lc, 2, true);
+		}
+		CHECK(hold_keys == 0 && hold_live(kind));
+		hold_refuse(lock);
+		if (until != 0 && until < 10000) {
+			hold_run(until - 20);
+			CHECK(hold_live(kind) && sm.view.channel_number == 4);
+			hold_permit(lock);
+			hold_run(60000);
+			CHECK(hold_keys > 0 && hold_keys_off_a == 0);
+			continue;
+		}
+		hold_run(9700);		// a list that waited for the channel may have given up by now: a text retries
+		CHECK(kind != 0 || (hold_live(kind) && sm.view.channel_number == 4));
+		hold_run(400);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED);
+		CHECK(kind != 0 || hold_failed(0) == 1);
+		if (until != 0) {
+			hold_run(until > 10100 ? until - 10100 : 0);
+			hold_permit(lock);
+		} else {
+			CHECK(hold_on(3));	// the watch or scan goes on while A still refuses
+		}
+		hold_run(60000);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED && hold_keys == 0);
+		CHECK(kind != 0 || hold_failed(0) == 1);
+		hold_permit(lock);
+		hold_run(100);
+		hold_fresh();
+	}
+	hold_simplex = false;
+	// The limit itself: still waiting just short of it, over just past it
+	for (unsigned k = 0; k < 2; k++) {
+		hold_setup(HOLD_A_TX);
+		hold_dual(false);
+		CHECK(hold_on(4));
+		hear_call(true, 201, 9991234, 2, 1, false);
+		uint8_t lc[9];
+		mk_lc(lc, true, 201, 9991234);
+		CHECK(hold_send());
+		hold_run(10);
+		burst_lc(lc, 2, true);
+		hold_inhibit(true);
+		hold_run(9990);
+		CHECK(hold_live(0) && hold_keys == 0);
+		if (k) {
+			hold_run(20);
+			CHECK(sms_send_state() == DMR_REQ_FAILED && hold_failed(0) == 1);
+		}
+		hold_inhibit(false);
+		hold_run(30000);
+		CHECK(k ? hold_keys == 0 : hold_keys > 0 && hold_keys_off_a == 0);
+	}
+}
+
+// One try on air, then refusal through the answer window: no further try, the window kept on A, and an answer in it
+// still counts
+static void test_data_hold_give_up_sent(void)
+{
+	for (unsigned k = 0; k < 4; k++) {
+		bool scan = (k & 1u) != 0, answered = (k & 2u) != 0;
+		hold_setup(HOLD_A_TX);
+		chans[3].color_code = 2;
+		chans[3].timeslot = 1;
+		if (scan) {
+			req(RREQ_SCAN, RSCAN_ZONE);
+		} else {
+			hold_dual(false);
+		}
+		CHECK(hold_on(4));
+		hold_live_text();
+		hold_inhibit(true);
+		if (answered) {
+			hold_run(1000);
+			hold_answer();
+			CHECK(sms_send_state() == DMR_REQ_OK);
+		} else {
+			hold_run(30000);
+			CHECK(sms_send_state() == DMR_REQ_FAILED && hold_failed(0) == 1);
+		}
+		hold_inhibit(false);
+		hold_run(30000);
+		CHECK(hold_keys == 1 && hold_keys_off_a == 0);
+		hold_fresh();
+	}
+}
+
+// Brief refusals, a permitted tick between them, never add up; with no scan or watch a request waits as before
+static void test_data_hold_refusal_reset(void)
+{
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_run(10);
+	while (sim.tx_active) {
+		hold_run(5);
+	}
+	for (unsigned i = 0; i < 3; i++) {
+		hold_inhibit(true);
+		hold_run(6000);
+		hold_inhibit(false);
+		hold_run(2 * RADIO_POLL_MS);		// long enough for the radio to see the channel permitted
+	}
+	CHECK(hold_stays(60000) && hold_keys == 2 && hold_keys_off_a == 0);
+	// Fixed channel: the refusal has no limit
+	hold_setup(446000000u);
+	hear_call(true, 201, 9991234, 2, 1, false);
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991234);
+	CHECK(hold_send());
+	hold_run(10);
+	burst_lc(lc, 2, true);
+	hold_inhibit(true);
+	hold_run(60000);
+	CHECK(sms_send_state() == DMR_REQ_QUEUED && hold_keys == 0);
+	hold_inhibit(false);
+	hold_run(60000);
+	CHECK(hold_keys > 0 && hold_keys_off_a == 0);
+}
+
+// A stop or another watch on the tick a text is written, during a look at B: the text is bound to A first
+static void test_data_hold_stop_tick(void)
+{
+	static const int stops[] = { RSCAN_STOP, RSCAN_CANCEL, RSCAN_TOGGLE };
+	for (unsigned k = 0; k < 6; k++) {
+		hold_setup(446000000u);
+		if (k >= 3) {
+			hold_dual(false);
+		} else {
+			req(RREQ_SCAN, RSCAN_ZONE);
+		}
+		CHECK(hold_on(3));
+		CHECK(hold_send());
+		req(RREQ_SCAN, stops[k % 3]);
+		CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 4);
+		CHECK(hold_stays(60000) && hold_keys == 2 && hold_keys_off_a == 0);
+	}
+	// A scan started over a dual watch, and a dual watch with A selected over a zone scan
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	for (unsigned k = 0; k < 2; k++) {
+		hold_setup(446000000u);
+		if (k) {
+			req(RREQ_SCAN, RSCAN_ZONE);
+		} else {
+			hold_dual(false);
+		}
+		CHECK(hold_on(3));
+		CHECK(hold_send());
+		if (k) {
+			CHECK(ui_svc_dual(pair, 0));
+		} else {
+			req(RREQ_SCAN, RSCAN_ZONE);
+		}
+		hold_run(10);
+		CHECK(sm.view.channel_number == 4);
+		CHECK(hold_stays(60000) && hold_keys == 2 && hold_keys_off_a == 0);
+	}
+	// The zone reordered under a zone scan, reloaded on the send tick: A's old position is B's now
+	hold_setup(446000000u);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(hold_on(3));
+	CHECK(hold_send());
+	zones[0].channels[0] = 4;
+	zones[0].channels[1] = 3;
+	cp_serial++;
+	req(RREQ_RELOAD, 0);
+	hold_run(10);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 4);
+	CHECK(hold_stays(60000) && hold_keys == 2 && hold_keys_off_a == 0);
+	// A scan held on a hit at B stays B's: the text goes there, stopped or not
+	hold_setup(446000000u);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(hold_on(3));
+	radio_status_t quiet = hw.st;
+	hw.st.noise = 5;
+	hw.st.rssi_dbm = -60;
+	hear_call(true, 201, 9991234, 7, 2, false);
+	hold_run(500);
+	CHECK(sm.scan.phase == SCAN_PH_HOLD || sm.scan.phase == SCAN_PH_RESUME);
+	hold_want_hz = 446000000u;
+	hold_keys_elsewhere = 0;
+	CHECK(hold_send());
+	req(RREQ_SCAN, RSCAN_STOP);
+	hold_run(60000);
+	CHECK(sm.view.channel_number == 3 && hold_keys > 0 && hold_keys_elsewhere == 0);
+	hw.st = quiet;
+}
+
+#if CONFIG_QUICK_WATCH
+static void test_data_hold_stop_tick_quickwatch(void)
+{
+	static const int stops[] = { RSCAN_STOP, RSCAN_CANCEL, RSCAN_TOGGLE, RSCAN_ZONE, RSCAN_QUICK };
+	for (unsigned k = 0; k < 5; k++) {
+		hold_setup(446000000u);
+		radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = RQW_PIN_CH | 1 << 8, .arg2 = 4 };
+		radio_sm_request(&sm, &r, now);		// slot 0, the marked one: A
+		r.arg = RQW_PIN_CH;
+		r.arg2 = 3;
+		radio_sm_request(&sm, &r, now);
+		req(RREQ_SCAN, RSCAN_QUICK);
+		CHECK(hold_on(3));
+		CHECK(hold_send());
+		req(RREQ_SCAN, stops[k]);
+		hold_run(10);
+		CHECK(sm.view.channel_number == 4);
+		CHECK(hold_stays(60000) && hold_keys == 2 && hold_keys_off_a == 0);
+	}
+}
+#endif
+
+static void test_data_hold_scan(void)
+{
+	hold_setup(446000000u);
+	req(RREQ_SCAN, RSCAN_ZONE);	// started on A
+	CHECK(hold_on(3));
+	hold_to_timeout();
+	// Call alert and radio check, from B
+	for (unsigned k = 0; k < 2; k++) {
+		CHECK(hold_on(3));
+		CHECK(k ? dmr_signal_radio_check(2001) : dmr_signal_call_alert(2001));
+		hold_run(10);
+		unsigned before = hold_keys;
+		for (unsigned i = 0; dmr_signal_state(NULL, NULL) != DMR_REQ_FAILED && hold_keys < 100 && i < 600; i++) {
+			CHECK(sm.view.channel_number == 4);
+			if (sm.view.channel_number != 4) {
+				break;
+			}
+			hold_run(100);
+		}
+		CHECK(hold_keys > before && hold_keys_off_a == 0);
+	}
+	req(RREQ_SCAN, RSCAN_STOP);
+	// A scan started while a text is live: it arms, and moves only once the text is done
+	hold_setup(446000000u);
+	CHECK(hold_send());
+	hold_run(10);
+	while (sim.tx_active) {		// the scan key does nothing while the radio transmits
+		hold_run(5);
+	}
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 400 && sm.view.scan != SCAN_ZONE; i++) {	// published when the radio is not transmitting
+		hold_run(5);
+	}
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.channel_number == 4);
+	CHECK(hold_stays(60000) && sms_send_state() == DMR_REQ_FAILED && hold_keys > 1 && hold_keys_off_a == 0);
+	CHECK(hold_on(3));
+}
+
+static void test_data_hold_rx2(void)
+{
+	board.rx2 = &hold_rx2;
+	hold_rx2_up = true;
+	hold_rx2_sense = 0;
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(sm.rx2_on);
+	CHECK(hold_send());
+	hold_run(1000);
+	CHECK(sm.rx2_on && hold_rx2_on && sm.view.channel_number == 4);	// the second receiver keeps listening to B
+	hold_rx2_up = false;						// and goes: no alternating while live
+	CHECK(hold_stays(60000) && sms_send_state() == DMR_REQ_FAILED && hold_keys_off_a == 0);
+	CHECK(!sm.rx2_on && hold_on(3));
+	// A second receiver that only senses: the main one makes no look while the text is live
+	hold_rx2_up = true;
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_rx2_sense = 1;
+	CHECK(hold_stays(60000) && sms_send_state() == DMR_REQ_FAILED && hold_keys > 1 && hold_keys_off_a == 0);
+	CHECK(hold_on(3));
+	hold_rx2_sense = 0;
+	// The other side selected with two receivers: the main one follows, and the text is cut
+	hold_setup(446000000u);
+	hold_dual(false);
+	CHECK(hold_send());
+	hold_run(2000);		// off the air again: a new selection is refused while transmitting
+	CHECK(sm.view.state != RS_TX && sms_send_state() == DMR_REQ_SENDING);
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 1));
+	hold_run(100);
+	CHECK(sm.rx2_on && sm.view.channel_number == 3);
+	hold_next_on(3, 446000000u);	// and the text, already on air once, gets no more tries
+	board.rx2 = NULL;
+}
+
+#if CONFIG_QUICK_WATCH
+static void test_data_hold_quickwatch(void)
+{
+	hold_setup(446000000u);
+	radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = RQW_PIN_CH | 1 << 8, .arg2 = 4 };
+	radio_sm_request(&sm, &r, now);		// slot 0, the marked one: A
+	r.arg = RQW_PIN_CH;
+	r.arg2 = 3;
+	radio_sm_request(&sm, &r, now);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(sm.view.scan == SCAN_QUICK && sm.quickwatch.ptt_at == 0);
+	CHECK(hold_on(3));
+	hold_to_timeout();
+}
+#endif
+
+// The selected PTT channel or its settings change under a request that hasn't been on air: it fails once and nothing is
+// keyed, whether the change comes on the tick it was written or while it waits. A request written after the change goes
+// out on the new channel only
+enum {
+	INTENT_QW_IDLE, INTENT_QW_ZONE, INTENT_QW_DUAL, INTENT_QW_RESTART,	// Quick Watch marks C
+	INTENT_DUAL_SEL, INTENT_DUAL_PAIR, INTENT_DUAL_START,			// Dual Watch selects B or C
+	INTENT_STEP, INTENT_VFO_COPY,
+	INTENT_RELOAD_IDLE, INTENT_RELOAD_ZONE, INTENT_RELOAD_DUAL,		// A's TX frequency edited
+	INTENT_CASES
+};
+
+#define INTENT_C_TX	447000000u
+#define INTENT_EDIT_TX	(HOLD_A_TX + 500000u)
+
+static void intent_setup(bool same)
+{
+	hold_setup(same ? HOLD_A_TX : 446000000u);
+	if (same) {
+		chans[3].color_code = 2;
+		chans[3].timeslot = 1;
+	}
+	add(5, "C side", 447000000u, RADIO_MODE_DMR, false, 2);
+	chans[5].tx_hz = same ? HOLD_A_TX : INTENT_C_TX;
+	chans[5].color_code = same ? 2 : 9;
+	chans[5].timeslot = same ? 1 : 2;
+	chans[5].contact = 1;
+	chans[5].listen_list = 1;
+	zones[0].count = 3;
+	zones[0].channels[2] = 5;
+	start();
+	req(RREQ_ZONE_POS, 1);		// A
+	hold_run(100);
+	dmrDataServiceResetStats();
+	hold_keys = hold_keys_off_a = hold_keys_elsewhere = 0;
+}
+
+#if CONFIG_QUICK_WATCH
+static void intent_pin(uint16_t pos, uint16_t number)
+{
+	radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = RQW_PIN_CH | pos << 8, .arg2 = number };
+	radio_sm_request(&sm, &r, now);
+}
+#endif
+
+static bool intent_context(unsigned c)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, ab[2] = { a, b };
+	(void)ab;
+	switch (c) {
+#if CONFIG_QUICK_WATCH
+	case INTENT_QW_IDLE:
+	case INTENT_QW_ZONE:
+	case INTENT_QW_DUAL:
+	case INTENT_QW_RESTART:
+		intent_pin(2, 5);	// slot 0, the one a start marks: C
+		intent_pin(1, 4);
+		if (c == INTENT_QW_RESTART) {
+			req(RREQ_SCAN, RSCAN_QUICK);
+			radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = RQW_MARKER | 1 << 9, .arg2 = 1 };
+			radio_sm_request(&sm, &r, now);
+			CHECK(sm.quickwatch.ptt_at == 1);
+			return hold_on(5);
+		}
+		break;
+#endif
+	case INTENT_DUAL_SEL:
+	case INTENT_DUAL_PAIR:
+		// fall through
+	case INTENT_RELOAD_DUAL:
+		hold_dual(false);
+		return board.rx2 != NULL || hold_on(3);	// a second receiver looks at B, the main one stays
+	default:
+		break;
+	}
+	if (c == INTENT_QW_ZONE || c == INTENT_RELOAD_ZONE) {
+		req(RREQ_SCAN, RSCAN_ZONE);
+		return hold_on(3);
+	}
+	if (c == INTENT_QW_DUAL) {
+		hold_dual(false);
+		return hold_on(3);
+	}
+	return true;
+}
+
+// The channel number PTT talks on afterwards (0: a VFO)
+static uint16_t intent_change(unsigned c)
+{
+	const ui_dual_ref_t a = { false, 0, 1 }, b = { false, 0, 0 }, cc = { false, 0, 2 };
+	const ui_dual_ref_t ab[2] = { a, b }, ca[2] = { cc, a };
+	switch (c) {
+#if CONFIG_QUICK_WATCH
+	case INTENT_QW_IDLE:
+	case INTENT_QW_ZONE:
+	case INTENT_QW_DUAL:
+	case INTENT_QW_RESTART:
+		req(RREQ_SCAN, RSCAN_QUICK);
+		return 5;
+#endif
+	case INTENT_DUAL_SEL:
+	case INTENT_DUAL_START:
+		CHECK(ui_svc_dual(ab, 1));
+		return 3;
+	case INTENT_DUAL_PAIR:
+		CHECK(ui_svc_dual(ca, 0));
+		return 5;
+	case INTENT_STEP:
+		req(RREQ_CH_STEP, -1);
+		return 3;
+	case INTENT_VFO_COPY:
+		req(RREQ_VFO_COPY, 0);	// the same settings in the VFO: another selection, equal TX
+		return 0;
+	default:
+		chans[4].tx_hz = INTENT_EDIT_TX;
+		cp_serial++;
+		req(RREQ_RELOAD, 0);
+		return 4;
+	}
+}
+
+static void intent_case(unsigned c, unsigned kind, unsigned order, bool same)
+{
+	intent_setup(same);
+	CHECK(intent_context(c));
+	uint16_t number;
+	if (order == 1) {
+		number = intent_change(c);
+		CHECK(hold_start(kind));
+	} else {
+		uint8_t lc[9];
+		if (order == 2) {
+			hear_call(true, 201, 9991234, 2, 1, false);	// A is busy: taken and waiting, nothing on air
+			mk_lc(lc, true, 201, 9991234);
+		}
+		CHECK(hold_start(kind));
+		if (order == 2) {
+			hold_run(10);
+			for (unsigned i = 0; i < 3; i++) {
+				burst_lc(lc, 2, true);
+			}
+			CHECK(sm.view.channel_number == 4 && hold_live(kind) && hold_keys == 0);
+		}
+		number = intent_change(c);
+	}
+	uint32_t tx = c >= INTENT_RELOAD_IDLE ? INTENT_EDIT_TX : same ? HOLD_A_TX :
+		      number == 5 ? INTENT_C_TX : number == 3 ? 446000000u : sm.view.ch.tx_hz;
+	hold_want_hz = tx;
+	if (order != 1) {
+		hold_run(20);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED);
+		hold_run(60000);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED && hold_keys == 0);
+		CHECK(kind != 0 || hold_failed(0) == 1);
+		dmrDataServiceResetStats();
+		CHECK(hold_start(kind));
+	}
+	hold_run(60000);
+	CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+	CHECK((number == 0 ? sm.view.vfo : sm.view.channel_number == number) || sm.view.scan != SCAN_OFF);
+}
+
+// A codeplug write that leaves the selected channel's transmit settings alone cancels nothing
+static void intent_unrelated_edit(unsigned kind)
+{
+	intent_setup(false);
+	CHECK(intent_context(INTENT_RELOAD_ZONE));
+	CHECK(hold_start(kind));
+	chans[5].tx_hz = INTENT_EDIT_TX;
+	cp_serial++;
+	req(RREQ_RELOAD, 0);
+	CHECK(hold_state(kind) != DMR_REQ_FAILED);
+	hold_want_hz = HOLD_A_TX;
+	hold_run(60000);
+	CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+}
+
+static void test_data_hold_intent(void)
+{
+	for (unsigned rx2 = 0; rx2 < 2; rx2++) {
+		board.rx2 = rx2 ? &hold_rx2 : NULL;
+		hold_rx2_up = rx2 != 0;
+		hold_rx2_sense = 0;
+		for (unsigned c = 0; c < INTENT_CASES; c++) {
+#if !CONFIG_QUICK_WATCH
+			if (c <= INTENT_QW_RESTART) {
+				continue;
+			}
+#endif
+			if (rx2 && c != INTENT_DUAL_SEL && c != INTENT_DUAL_PAIR && c != INTENT_DUAL_START &&
+			    c != INTENT_RELOAD_DUAL) {
+				continue;
+			}
+			for (unsigned k = 0; k < 18; k++) {
+				unsigned kind = k % 3u, order = k / 3u % 3u;
+				bool same = k >= 9u && c < INTENT_RELOAD_IDLE && c != INTENT_VFO_COPY;
+				if ((c == INTENT_QW_ZONE || c == INTENT_QW_RESTART) && same && order == 2) {
+					continue;	// the call that keeps A busy also stops on the look, same TX and color code
+				}
+				int was = failures;
+				intent_case(c, kind, order, same);
+				if (failures != was) {
+					printf("  intent case %u kind %u order %u same %d rx2 %u\n", c, kind, order,
+					       same, rx2);
+				}
+			}
+		}
+	}
+	board.rx2 = NULL;
+	for (unsigned kind = 0; kind < 3; kind++) {
+		intent_unrelated_edit(kind);
+	}
+}
+
+// What PTT talks on is bound when a request is sent: a change that leaves a selection with the same number or the same VFO
+// index, or one the radio task hasn't taken up yet, keys nothing. It fails once and the next request goes out
+static uint32_t bind_event;	// the last delivery event before the request
+
+static bool bind_send(unsigned kind)
+{
+	dmrDataServiceResetStats();
+	hold_keys = hold_keys_off_a = hold_keys_elsewhere = 0;
+	bind_event = dmr_data_last_event().serial;
+	return hold_start(kind);
+}
+
+static void bind_refused(const char *name, unsigned kind)
+{
+	int was = failures;
+	hold_run(60000);
+	CHECK(hold_state(kind) == DMR_REQ_FAILED);
+	CHECK(hold_keys == 0);
+	CHECK(dmr_data_last_event().serial == bind_event + 1u);
+	CHECK(kind != 0 || hold_failed(0) == 1);
+	if (failures != was) {
+		printf("  %s kind %u: state %u keys %u at %u cc %u ts %u\n", name, kind, hold_state(kind), hold_keys,
+		       (unsigned)hold_key_hz, hold_key_cc, hold_key_ts);
+	}
+}
+
+static void bind_fresh(const char *name, unsigned kind, uint32_t tx, uint8_t cc, uint8_t ts)
+{
+	int was = failures;
+	hold_want_hz = tx;
+	CHECK(bind_send(kind));
+	hold_run(60000);
+	CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+	CHECK(hold_key_cc == cc && hold_key_ts == ts);
+	if (failures != was) {
+		printf("  %s fresh kind %u: keys %u at %u cc %u ts %u\n", name, kind, hold_keys, (unsigned)hold_key_hz,
+		       hold_key_cc, hold_key_ts);
+	}
+}
+
+// Just after a poll: the next ticks run before the radio task reads anything again
+static void bind_after_poll(void)
+{
+	while (now % RADIO_POLL_MS != 0) {
+		hold_run(5);
+	}
+}
+
+// VFO 0 as a copy of A (split: TX HOLD_A_TX, CC 2, TS 1), selected
+static void bind_vfo_setup(void)
+{
+	hold_setup(446000000u);
+	req(RREQ_VFO_COPY, 0);
+	hold_run(100);
+	CHECK(sm.view.vfo);
+}
+
+static void bind_vfo_import(uint32_t hz, uint8_t cc, uint8_t ts)
+{
+	settings_t *st = settings_begin();
+	st->vfo_rx_hz = hz;
+	st->vfo_tx_hz = hz;
+	st->vfo_cc = cc;
+	st->vfo_ts = ts;
+	settings_set_vfo_mode_bw(st, RADIO_MODE_DMR, RADIO_BW_12K5);
+	settings_vfo_imported();
+	settings_end(now);
+}
+
+static void bind_dual_vfo(void)
+{
+	bind_vfo_setup();
+	const ui_dual_ref_t v0 = { true, 0, 0 }, b = { false, 0, 0 }, pair[2] = { v0, b };
+	CHECK(ui_svc_dual(pair, 0));
+	CHECK(hold_on(3));
+}
+
+#if CONFIG_QUICK_WATCH
+static void bind_qw(uint32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { .type = RREQ_QUICKWATCH, .arg = (int32_t)arg, .arg2 = (int32_t)arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
+#define BIND_QW_PIN	(RQW_PIN_VFO | ((uint32_t)RADIO_MODE_DMR << 16))
+
+static void test_data_hold_bind_quickwatch(unsigned kind)
+{
+	// The watch's marked pin is VFO 0 on another frequency: the same VFO index, another channel
+	for (unsigned once = 0; once < 2; once++) {
+		bind_vfo_setup();
+		bind_qw(BIND_QW_PIN, 446000000u);
+		CHECK(bind_send(kind));
+		req(RREQ_SCAN, once ? RSCAN_QUICK_ONCE : RSCAN_QUICK);
+		bind_refused("qw vfo pin", kind);
+		bind_fresh("qw vfo pin", kind, 446000000u, sm.view.dmr.cc, sm.view.dmr.ts);
+	}
+	// Split VFO to a simplex pin with the same transmit frequency
+	bind_vfo_setup();
+	bind_qw(BIND_QW_PIN, HOLD_A_TX);
+	CHECK(bind_send(kind));
+	req(RREQ_SCAN, RSCAN_QUICK);
+	bind_refused("qw split to simplex", kind);
+	// VFO busy, the request taken and waiting, then the watch starts
+	bind_vfo_setup();
+	bind_qw(BIND_QW_PIN, 446000000u);
+	hear_call(true, 201, 9991234, 2, 1, false);
+	uint8_t lc[9];
+	mk_lc(lc, true, 201, 9991234);
+	CHECK(bind_send(kind));
+	hold_run(10);
+	for (unsigned i = 0; i < 3; i++) {
+		burst_lc(lc, 2, true);
+	}
+	CHECK(hold_live(kind) && hold_keys == 0);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	bind_refused("qw busy vfo", kind);
+	// Two VFO pins while the watch looks at the other one: marked, swapped, set
+	for (unsigned op = 0; op < 3; op++) {
+		bind_vfo_setup();
+		bind_qw(BIND_QW_PIN, HOLD_A_TX);
+		bind_qw(BIND_QW_PIN, 446000000u);
+		req(RREQ_SCAN, RSCAN_QUICK);
+		for (int i = 0; i < 2000 && (sm.quickwatch.at != 1 || sim.tx_active); i++) {
+			hold_run(5);
+		}
+		CHECK(sm.quickwatch.ptt_at == 0 && sm.quickwatch.at == 1);
+		CHECK(bind_send(kind));
+		if (op == 0) {
+			bind_qw(RQW_MARKER, 1);
+		} else if (op == 1) {
+			bind_qw(RQW_SWAP, 1u << 8);
+		} else {
+			bind_qw(RQW_SET_VFO | ((uint32_t)RADIO_MODE_DMR << 24), 447000000u);
+		}
+		bind_refused(op == 0 ? "qw mark" : op == 1 ? "qw swap" : "qw set vfo", kind);
+	}
+	// A codeplug timeslot edit while the watch is on B
+	hold_setup(446000000u);
+	intent_pin(1, 4);
+	intent_pin(0, 3);
+	req(RREQ_SCAN, RSCAN_QUICK);
+	CHECK(hold_on(3));
+	bind_after_poll();
+	CHECK(bind_send(kind));
+	chans[4].timeslot = 2;
+	cp_serial++;
+	bind_refused("qw codeplug ts", kind);
+	bind_fresh("qw codeplug ts", kind, HOLD_A_TX, 2, 2);
+}
+#endif
+
+// A repeater is being woken for a confirmed text when the text's channel changes: no wake-up retry and no payload
+// follows, whether the repeater comes up or not, and a fresh text goes out
+static void test_data_hold_wake_cancel(void)
+{
+	static const uint8_t formats[] = { DMR_SMS_FORMAT_ETSI_IP, DMR_SMS_FORMAT_TMS };
+	static const char *const ways[] = { "tx edit", "cc edit", "ts edit", "twin channel" };
+
+	for (unsigned f = 0; f < 2; f++) {
+		for (unsigned way = 0; way < 4; way++) {
+			for (unsigned up = 0; up < 2; up++) {
+				if (formats[f] == DMR_SMS_FORMAT_TMS && !CONFIG_DMR_TMS) {
+					continue;
+				}
+				int was = failures;
+				hold_setup(446000000u);
+				if (way == 3) {		// another channel on the same frequencies, color code and slot: no retune
+					chans[3].rx_hz = chans[4].rx_hz;
+					chans[3].tx_hz = chans[4].tx_hz;
+					chans[3].color_code = chans[4].color_code;
+					chans[3].timeslot = chans[4].timeslot;
+					cp_serial++;
+					req(RREQ_RELOAD, 0);
+					hold_run(100);
+				}
+				sim.repeater = false;
+				dmrDataServiceResetStats();
+				CHECK(sms_send(2001, false, "wake", true, formats[f]));
+				unsigned begins = sim.tx_begins;
+				for (int i = 0; i < 400 && sim.tx_begins == begins; i++) {
+					run(5);
+				}
+				CHECK(sim.tx_begins == begins + 1u && sms_send_state() == DMR_REQ_SENDING);
+				if (way == 3) {
+					req(RREQ_ZONE_POS, 0);
+				} else {
+					if (way == 0) {
+						chans[4].tx_hz = INTENT_EDIT_TX;
+					} else if (way == 1) {
+						chans[4].color_code = 9;
+					} else {
+						chans[4].timeslot = 2;
+					}
+					cp_serial++;
+				}
+				CHECK(way != 3 || sm.view.channel_number == 3);
+				begins = sim.tx_begins;
+				sim.repeater = up != 0;
+				run(60000);
+				CHECK(sms_send_state() == DMR_REQ_FAILED);
+				CHECK(sim.tx_begins == begins);
+				if (failures != was) {
+					printf("  wake cancel format %u %s repeater %u: state %u keys %u\n", formats[f], ways[way],
+					       up, sms_send_state(), sim.tx_begins - begins);
+				}
+				// The same channel for the fresh text, wherever the change left the radio
+				sim.repeater = true;
+				run(100);
+				begins = sim.tx_begins;
+				CHECK(sms_send(2001, false, "fresh", true, formats[f]));
+				for (int i = 0; i < 2000 && sim.tx_begins == begins; i++) {
+					sim.repeater = true;
+					run(5);
+				}
+				CHECK(sim.tx_begins > begins);
+				run(60000);
+			}
+		}
+	}
+}
+
+#if CONFIG_QUICK_WATCH
+// The same while Quick Watch moves its mark or swaps its pins: the radio's live channel is not read back first, so
+// only the list's own cancel stands between the wake-up and the payload
+static void test_data_hold_wake_cancel_quickwatch(void)
+{
+	static const uint8_t formats[] = { DMR_SMS_FORMAT_ETSI_IP, DMR_SMS_FORMAT_TMS };
+
+	for (unsigned f = 0; f < 2; f++) {
+		for (unsigned swap = 0; swap < 2; swap++) {
+			for (unsigned up = 0; up < 2; up++) {
+				if (formats[f] == DMR_SMS_FORMAT_TMS && !CONFIG_DMR_TMS) {
+					continue;
+				}
+				int was = failures;
+				hold_setup(446000000u);
+				chans[3].rx_hz = 446000000u;
+				chans[3].tx_hz = 441000000u;
+				chans[3].color_code = chans[4].color_code;
+				chans[3].timeslot = chans[4].timeslot;
+				cp_serial++;
+				req(RREQ_RELOAD, 0);
+				hold_run(100);
+				dmrDataSettings_t ds;
+				dmrDataServiceGetSettings(&ds);
+				ds.ipConfirmed = DMR_IPC_ALL;
+				dmrDataServiceSetSettings(&ds);
+				bind_qw(RQW_PIN_CH | (1u << 8), 4);
+				bind_qw(RQW_PIN_CH | (0u << 8), 3);
+				req(RREQ_SCAN, RSCAN_QUICK);
+				CHECK(hold_on(4));
+				bind_qw(RQW_HOLD, 1);
+				sim.repeater = false;
+				run(2000);
+				dmrDataServiceResetStats();
+				CHECK(sms_send(2001, false, "wake", true, formats[f]));
+				unsigned begins = sim.tx_begins;
+				for (int i = 0; i < 400 && sim.tx_begins == begins; i++) {
+					run(5);
+				}
+				CHECK(sim.tx_begins == begins + 1u && sms_send_state() == DMR_REQ_SENDING);
+				if (swap) {
+					bind_qw(RQW_SWAP, 1u << 8);
+				} else {
+					bind_qw(RQW_MARKER, 1);
+				}
+				run(20);
+				CHECK(sms_send_state() == DMR_REQ_FAILED);
+				begins = sim.tx_begins;
+				sim.repeater = up != 0;
+				run(60000);
+				CHECK(sms_send_state() == DMR_REQ_FAILED);
+				CHECK(sim.tx_begins == begins);
+				if (failures != was) {
+					printf("  qw wake cancel format %u %s repeater %u: state %u keys %u\n", formats[f],
+					       swap ? "swap" : "mark", up, sms_send_state(), sim.tx_begins - begins);
+				}
+				sim.repeater = true;
+				run(100);
+				begins = sim.tx_begins;
+				CHECK(sms_send(2001, false, "fresh", true, formats[f]));
+				for (int i = 0; i < 2000 && sim.tx_begins == begins; i++) {
+					run(5);
+				}
+				CHECK(sim.tx_begins > begins);
+				run(60000);
+			}
+		}
+	}
+}
+#endif
+
+static void test_data_hold_bind(void)
+{
+	test_data_hold_wake_cancel();
+#if CONFIG_QUICK_WATCH
+	test_data_hold_wake_cancel_quickwatch();
+#endif
+	for (unsigned kind = 0; kind < 3; kind++) {
+#if CONFIG_QUICK_WATCH
+		test_data_hold_bind_quickwatch(kind);
+#endif
+		// A codeplug write with no reload request, read by a tick before the poll: scan on B
+		for (unsigned stop = 0; stop < 2; stop++) {
+			hold_setup(446000000u);
+			req(RREQ_SCAN, RSCAN_ZONE);
+			CHECK(hold_on(3));
+			bind_after_poll();
+			CHECK(bind_send(kind));
+			chans[4].tx_hz = INTENT_EDIT_TX;
+			cp_serial++;
+			if (stop) {
+				req(RREQ_SCAN, RSCAN_STOP);
+			}
+			bind_refused(stop ? "scan codeplug tx stop" : "scan codeplug tx", kind);
+			bind_fresh("scan codeplug tx", kind, INTENT_EDIT_TX, 2, 1);
+		}
+		// The same with Dual Watch on B: color code
+		hold_setup(446000000u);
+		hold_dual(false);
+		CHECK(hold_on(3));
+		bind_after_poll();
+		CHECK(bind_send(kind));
+		chans[4].color_code = 9;
+		cp_serial++;
+		bind_refused("dual codeplug cc", kind);
+		bind_fresh("dual codeplug cc", kind, HOLD_A_TX, 9, 1);
+		// VFO 0 imported while Dual Watch is on B: frequency, color code only, timeslot only
+		static const struct { uint32_t hz; uint8_t cc, ts; const char *name; } imp[] = {
+			{ 435000000u, 9, 2, "dual vfo import" },
+			{ HOLD_A_TX, 9, 1, "dual vfo import cc" },
+			{ HOLD_A_TX, 2, 2, "dual vfo import ts" },
+		};
+		for (unsigned i = 0; i < 3; i++) {
+			bind_dual_vfo();
+			CHECK(bind_send(kind));
+			bind_vfo_import(imp[i].hz, imp[i].cc, imp[i].ts);
+			req(RREQ_RELOAD, 0);
+			bind_refused(imp[i].name, kind);
+			bind_fresh(imp[i].name, kind, imp[i].hz, imp[i].cc, imp[i].ts);
+		}
+		// A control that leaves the selected channel alone, on the send tick with Dual Watch on B
+		hold_setup(446000000u);
+		hold_dual(false);
+		CHECK(hold_on(3));
+		hold_want_hz = HOLD_A_TX;
+		CHECK(bind_send(kind));
+		req(RREQ_SQUELCH, 1);
+		hold_run(60000);
+		CHECK(hold_keys > 0 && hold_keys_elsewhere == 0);
+		if (!hold_keys) {
+			printf("  dual squelch kind %u: state %u\n", kind, hold_state(kind));
+		}
+			// Split VFO 0 at the top of the band retuned to its TX frequency: simplex, the same transmit frequency
+		bind_vfo_setup();
+		uint32_t hi = 0;
+		for (unsigned i = 0; i < board.band_count; i++) {
+			if (board.bands[i].hi_hz >= HOLD_A_TX) {
+				hi = board.bands[i].hi_hz;
+				break;
+			}
+		}
+		req(RREQ_VFO_SET, (int32_t)(hi - 5000000u));
+		req(RREQ_VFO_TX, (int32_t)hi);
+		hold_run(100);
+		CHECK(sm.view.dmr.rmo && sm.view.ch.tx_hz == hi);
+		CHECK(bind_send(kind));
+		req(RREQ_VFO_SET, (int32_t)hi);
+		CHECK(!sm.view.dmr.rmo && sm.view.ch.tx_hz == hi);
+		bind_refused("split to simplex", kind);
+		bind_fresh("split to simplex", kind, hi, 2, 1);
+		// A's repeater is being woken when A's TX frequency is edited: the wake-up never turns into data
+		hold_setup(446000000u);
+		sim.repeater = false;
+		CHECK(bind_send(kind));
+		unsigned begins = sim.tx_begins;
+		for (int i = 0; i < 400 && sim.tx_begins == begins; i++) {
+			run(5);
+		}
+		CHECK(sim.tx_begins == begins + 1u && hold_live(kind));
+		chans[4].tx_hz = INTENT_EDIT_TX;
+		cp_serial++;
+		begins = sim.tx_begins;
+		sim.repeater = true;		// the repeater comes up just after the edit
+		run(60000);
+		CHECK(hold_state(kind) == DMR_REQ_FAILED && sim.tx_begins == begins);
+		if (hold_state(kind) != DMR_REQ_FAILED || sim.tx_begins != begins) {
+			printf("  wake then edit kind %u: state %u keys %u\n", kind, hold_state(kind),
+			       sim.tx_begins - begins);
+		}
+		hold_run(5);		// count what run() keyed
+		bind_fresh("wake then edit", kind, INTENT_EDIT_TX, 2, 1);
+	}
+	// Sent once, then A's TX frequency edited: no more tries, and the answer is still taken
+	hold_setup(446000000u);
+	hold_want_hz = HOLD_A_TX;
+	CHECK(bind_send(0));
+	hold_run(2000);
+	CHECK(hold_keys == 1 && sms_send_state() == DMR_REQ_SENDING);
+	chans[4].tx_hz = INTENT_EDIT_TX;
+	cp_serial++;
+	hold_run(100);
+	CHECK(sms_send_state() == DMR_REQ_SENDING);
+	hold_answer();
+	CHECK(sms_send_state() == DMR_REQ_OK && hold_keys == 1);
+	if (sms_send_state() != DMR_REQ_OK) {
+		printf("  sent then edited: state %u keys %u\n", sms_send_state(), hold_keys);
+	}
+	hold_run(60000);
+	CHECK(hold_keys == 1);
+}
+
+static void test_data_hold(void)
+{
+	test_data_hold_bind();
+	test_data_hold_dual();
+	test_data_hold_failed_tune();
+	test_data_hold_deliberate();
+	test_data_hold_selection();
+	test_data_hold_intent();
+	test_data_hold_cancel_tick();
+	test_data_hold_stop_tick();
+	test_data_hold_give_up();
+	test_data_hold_give_up_sent();
+	test_data_hold_refusal_reset();
+	test_data_hold_scan();
+	test_data_hold_rx2();
+#if CONFIG_QUICK_WATCH
+	test_data_hold_quickwatch();
+	test_data_hold_stop_tick_quickwatch();
+#endif
+}
+
 int main(void)
 {
 #if FAKE_MODEM_VOICE
@@ -22781,6 +24258,7 @@ int main(void)
 #if RCT_AIR_HOLD_ONLY
 	// The board's beeps can't sound on air (RCT_EXTRA_CAPS): only the air modes' tones, which keep apart for it
 	test_air_tones();
+	test_data_hold();
 	CHECK(rekeys == 0);
 	printf("# radioCoreTestAirHold: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
@@ -22870,6 +24348,8 @@ int main(void)
 	test_display_rssi_publication();
 #endif
 	test_dmr_tx();
+	test_data_target_binding();
+	test_data_one_cutoff_per_tune();
 #if CONFIG_REPEATER_OPERATION
 	test_repeater_operation_dmr();
 #endif
@@ -23052,6 +24532,7 @@ int main(void)
 #if CONFIG_YSF
 	test_ysf_wx_shapes();
 #endif
+	test_data_hold();
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next
 	printf("# radioCoreTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

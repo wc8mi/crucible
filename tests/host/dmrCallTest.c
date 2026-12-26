@@ -1522,9 +1522,16 @@ static void dlist_end(uint8_t err, void *ctx)
 	dlist_err = err;
 	dlist_done++;
 }
+static unsigned dlist_starts;
+static void dlist_started(void *ctx)
+{
+	(void)ctx;
+	dlist_starts++;
+}
+
 static bool dlist_send(void)
 {
-	dmr_data_source_t list = { .next = dlist_next, .done = dlist_end, .count = 2, .tag = "test" };
+	dmr_data_source_t list = { .next = dlist_next, .done = dlist_end, .started = dlist_started, .count = 2, .tag = "test" };
 	dlist_left = 2;
 	dlist_err = -1;
 	return dmr_call_data_tx(&list);
@@ -1546,10 +1553,10 @@ static void test_data_slot_verified(void)
 	slot_ok = false;
 	repeater_outbound_keepalive();
 	run_ms(20);
-	unsigned begins = sim.tx_begins, done = dlist_done;
+	unsigned begins = sim.tx_begins, done = dlist_done, starts = dlist_starts;
 	CHECK(dlist_send());
 	run_ms(200);
-	CHECK(sim.tx_begins == begins && dlist_done == done && dmr_call_data_busy());
+	CHECK(sim.tx_begins == begins && dlist_done == done && dmr_call_data_busy() && dlist_starts == starts);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_DATA);	// the list's wait, not a PTT access
 	dmr_call_ptt(true);	// pressed and let go while the list waits: the list goes on
 	run_ms(20);
@@ -1561,6 +1568,7 @@ static void test_data_slot_verified(void)
 	run_ms(300);
 	CHECK(sim.tx_begins == begins + 1 && sim.last_timing == DMR_TIMING_ALIGNED);
 	CHECK(dlist_done == done + 1 && dlist_err == DMR_TX_OK && !dmr_call_data_busy());
+	CHECK(dlist_starts == starts + 1);	// once, for the list's own first burst
 
 	// never settled: dropped after DMR_CALL_SLOT_VERIFY_MS, nothing keyed
 	slot_ok = false;
@@ -1571,6 +1579,7 @@ static void test_data_slot_verified(void)
 		run_ms(100);
 	}
 	CHECK(sim.tx_begins == begins && dlist_done == done + 2 && dlist_err == DMR_TX_ERR_NO_REPEATER);
+	CHECK(dlist_starts == starts + 1);	// the dropped list never started
 	CHECK(!dmr_call_data_busy() && V()->phase == DMR_CALL_PHASE_IDLE);
 
 	// the repeater drops while the list waits for the slot: woken again, not refused at the slot's time-out
@@ -1588,6 +1597,7 @@ static void test_data_slot_verified(void)
 	for (uint32_t t = 0; t < 3000 && dmr_call_data_busy(); t += 100)
 		run_ms(100);
 	CHECK(!dmr_call_data_busy() && dlist_done == done + 3 && dlist_err == DMR_TX_OK);
+	CHECK(dlist_starts == starts + 2);	// the wake-up's own CSBK slot is no payload start: one report, for the list's burst
 
 	// a voice call's release, then a list that wakes the repeater: not shown as the call's tail
 	slot_ok = true;

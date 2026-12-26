@@ -1858,6 +1858,17 @@ static void wake_listen(bool listen)
 	}
 }
 
+static void data_end(uint8_t err);
+
+// The list's owner takes it back just before a key-up (a changed channel): nothing is keyed
+static bool data_refused(void)
+{
+	if (!s.data_active || s.data.ok == NULL || s.data.ok(s.data.ctx))
+		return false;
+	data_end(DMR_TX_ERR_STALLED);
+	return true;
+}
+
 static void tx_wakeup(uint32_t now)
 {
 	uint8_t tries = s.cfg.wakeup_attempts ? s.cfg.wakeup_attempts : DMR_CALL_WAKEUP_ATTEMPTS;
@@ -1868,6 +1879,8 @@ static void tx_wakeup(uint32_t now)
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 		return;
 	}
+	if (data_refused())
+		return;
 	wake_listen(false);
 	s.slot_waiting = false;
 	dmr_csbk_bs_activation(s.cfg.own_id, csbk);
@@ -1994,6 +2007,9 @@ static void tx_access(uint32_t now)
 
 static void data_end(uint8_t err)
 {
+	// No burst of the list got its slot (a tx_done, or its time-out, without a payload start): it did not go
+	if (err == DMR_TX_OK && s.started == 0)
+		err = DMR_TX_ERR_STALLED;
 	if (transmitting())
 		s.modem->tx_abort();
 	dmr_data_source_t d = s.data;
@@ -2036,6 +2052,8 @@ static void tx_start_data(uint32_t now)
 {
 	dmr_timing_t timing;
 
+	if (data_refused())
+		return;
 	wake_listen(false);
 
 	if (s.cfg.rmo)
@@ -2285,7 +2303,7 @@ static void tx_poll(uint32_t now)
 		break;
 	case TX_DATA_END:
 		if (!before(now, s.deadline))
-			data_end(DMR_TX_OK);	// tx_done overdue: the bursts went (data_end aborts the modem)
+			data_end(DMR_TX_OK);	// tx_done overdue (data_end aborts the modem; an error if nothing started)
 		break;
 	default:
 		break;
@@ -2360,6 +2378,9 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 			s.tx_progress_ms = now;
 			if (s.tx == TX_ON && s.started == 1)
 				s.tx_heard_ms = now;	// the drop check's reference until the repeater is heard
+			// The payload start, once per list: the list's own first burst (a wake-up's came before s.started was reset)
+			if (s.data_active && (s.tx == TX_DATA || s.tx == TX_DATA_END) && s.started == 1 && s.data.started)
+				s.data.started(s.data.ctx);
 		}
 		break;
 	case DMR_EV_RC:

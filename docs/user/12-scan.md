@@ -45,6 +45,11 @@ is in ("Scanning the band"). The status line shows SCAN, and the channel name ch
 A scan needs at least one other channel to go to. The radio doesn't scan in All channels
 ([All channels](07-channels-zones-vfo.md#all-channels)): it shows "No scan in All channels". It doesn't run in hotspot mode or while you transmit.
 
+While the radio sends a DMR text, call alert or radio check, scan, dual watch and Quick Watch wait on the channel
+**PTT** talks on. They continue when the message is delivered or fails, so calls on other channels can be missed until
+then. If you select a channel with another frequency, mode, time slot or color code meanwhile, the radio moves there
+and does not send the message again.
+
 If dual watch is running, starting a scan stops it. The radio stays on the selected channel and scans from there.
 
 ## How the scan moves

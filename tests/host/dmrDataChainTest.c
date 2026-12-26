@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // DMR data end to end on the host: data and control bursts reported by a model of the HR_C6000 (class 2 receive
 // reports, the payload in page 2) go through the real slot engine (drivers/modem/hrc_common/hrc6000_dmr.c), a board-like
 // task, the real call stack (core/dmr/call/dmr_call.c, its data / CSBK dispatch) and the real data service
@@ -132,12 +133,22 @@ static const hal_dmr_modem_t modem = {
 	.set_embedded_lc = m_set_embedded_lc, .set_cc_filter = m_set_cc_filter, .is_transmitting = m_is_transmitting,
 };
 
+static bool mute_starts;	// a modem that takes a list and never gets a slot for it
+static bool reject_start;	// the chip refuses the list's first slot (RF refused after it was taken)
+static bool mute_done;		// and never says tx_done either: the stack's time-out ends the list
+static unsigned data_starts;
+static uint8_t done_err;
+
 static void board_task(void)
 {
 	dmr_event_t ev;
 	dmr_burst_t b;
 	while (hrc6000_dmr_pop(&eng, &ev, &b)) {
-		if (stack_cb != NULL) {
+		if (reject_start && ev.kind == DMR_EV_TX_SLOT_STARTED) {
+			ev.kind = DMR_EV_TX_REJECTED;
+		}
+		if (stack_cb != NULL && !(mute_starts && ev.kind == DMR_EV_TX_SLOT_STARTED) &&
+				!(mute_done && ev.kind == DMR_EV_TX_DONE)) {
 			stack_cb(&ev, stack_ctx);
 		}
 	}
@@ -170,7 +181,14 @@ static bool data_next(dmr_tx_burst_t *out, void *ctx)
 static void data_done(uint8_t err, void *ctx)
 {
 	dtx.list = NULL;
+	done_err = err;
 	dmrDataServiceTxDone(err);
+}
+
+static void data_started(void *ctx)
+{
+	data_starts++;
+	dmrDataServicePayloadStarted();
 }
 
 static void data_rx(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
@@ -188,7 +206,7 @@ static bool env_tx_start(const dmrBurst_t *bursts, int count, void *ctx)
 	dtx.list = bursts;
 	dtx.count = count;
 	dtx.next = 0;
-	dmr_data_source_t src = { .next = data_next, .done = data_done, .ctx = NULL, .count = (uint8_t)count };
+	dmr_data_source_t src = { .next = data_next, .done = data_done, .started = data_started, .ctx = NULL, .count = (uint8_t)count };
 	if (!dmr_call_data_tx(&src)) {
 		dtx.list = NULL;
 		return false;
@@ -278,6 +296,9 @@ static void setup(void)
 	ntx = 0;
 	rxq_n = rxq_next = 0;
 	tx_starts = 0;
+	data_starts = 0;
+	done_err = DMR_TX_OK;
+	mute_starts = mute_done = reject_start = false;
 	refuse_tx = false;
 	pa_on_calls = 0;
 	cur_tick = 0;
@@ -798,6 +819,53 @@ static void test_radio_check_etsi(void)
 	dmrDataServiceSetSettings(&set);
 }
 
+// The real call stack ends a list whole (tx_done, or its own time-out) that never got a slot: an error, no delivery
+static void test_end_without_start(void)
+{
+	for (int how = 0; how < 3; how++) {	// tx_done, the time-out, a refusal
+		setup();
+		run(1000);
+		mute_starts = how < 2;
+		mute_done = how == 1;
+		reject_start = how == 2;
+		CHECK(sms_send(OTHER_ID, false, "no slot", false, DMR_SMS_FORMAT_ETSI));
+		run(20000);
+		CHECK(tx_starts == 1 && data_starts == 0);
+		CHECK(done_err != DMR_TX_OK);
+		CHECK(sms_send_state() == DMR_REQ_FAILED);
+	}
+}
+
+// The late answer to a first try finishes the text while the call stack holds its retry; the next text is made before
+// that retry's first slot, then the target moves: the next text was never sent and never is
+static void test_orphaned_list(void)
+{
+	setup();
+	run(1000);
+	CHECK(sms_send(OTHER_ID, false, "one", true, DMR_SMS_FORMAT_ETSI));
+	run(3000);
+	CHECK(tx_starts == 1 && data_starts == 1);
+	for (int i = 0; i < 4000 && tx_starts < 2; i++) {
+		run(5);
+	}
+	CHECK(tx_starts == 2 && data_starts == 1 && dmr_call_data_busy());
+	dmrBurst_t ack[2];
+	int n = dmrDataBuildResponse(DMR_SAP_SHORT_DATA, OUR_ID, OTHER_ID, DMR_RESPONSE_ACK(0), NULL, ack);
+	for (int i = 0; i < n; i++) {
+		dmrDataServiceRxBurst(&ack[i], t_us / 1000u);
+	}
+	CHECK(sms_send_state() == DMR_REQ_OK);
+	CHECK(sms_send(OTHER_ID, false, "two", true, DMR_SMS_FORMAT_ETSI));
+	for (int i = 0; i < 400 && data_starts < 2; i++) {
+		run(5);
+	}
+	CHECK(data_starts == 2);	// the first text's retry, on air after the second was made
+	dmrDataServiceTargetMoved();
+	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	run(20000);
+	CHECK(tx_starts == 2);
+}
+
 int main(void)
 {
 	hrc6000_attach(&dev, &bus);
@@ -816,6 +884,8 @@ int main(void)
 	test_etsi_sms_in();
 	test_etsi_sms_out();
 	test_refused_reply_recovers();
+	test_end_without_start();
+	test_orphaned_list();
 	if (failures) {
 		printf("# dmrDataChainTest: %d FAILED\n", failures);
 		return 1;

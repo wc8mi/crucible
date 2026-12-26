@@ -383,14 +383,19 @@ typedef void (*dmr_data_rx_fn)(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
 void dmr_call_set_data_rx(dmr_data_rx_fn fn, void *ctx);
 
 // A burst list to send (dmr_call_data_tx): next() gives the bursts in order (false: the list is over), done() is
-// called once from dmr_call_poll() with a dmr_tx_error_t when the last burst has left the antenna (DMR_TX_OK) or the
-// list was dropped (the repeater didn't wake, the modem refused, the time-out, a channel change)
+// called once from dmr_call_poll() with a dmr_tx_error_t: DMR_TX_OK when the last burst of a list that started has
+// left the antenna, an error when it was dropped (the repeater didn't wake, the modem refused, the time-out, a channel
+// change) or ended with nothing on air (DMR_TX_ERR_STALLED)
 typedef struct {
 	bool (*next)(dmr_tx_burst_t *out, void *ctx);
 	void (*done)(uint8_t err, void *ctx);
+	void (*started)(void *ctx);	// optional: once per list, the payload start: the modem reports the list's first burst on air.
+				// Not the acceptance, a wake-up's CSBK or a slot check; a list that ends without one gets an error
 	void *ctx;
 	uint8_t count;		// bursts in the list, for the time-out
 	const char *tag;	// what the list is for, in the TX trace ("ars", "sms", "roam"); NULL = "data"
+	// Asked before every key-up for the list, wake-ups and retries included. False: the list ends without keying
+	bool (*ok)(void *ctx);
 } dmr_data_source_t;
 
 // Send a burst list now: on our slot, one burst per frame, the repeater woken first through a repeater that isn't

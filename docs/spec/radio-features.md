@@ -200,6 +200,10 @@ change by the user ends the scan where the user put it. **Nuisance delete** skip
 the current channel (VFO: frequency, up to 8) until the scan ends, and moves on (not in dual watch). A scan starts
 only when there is another channel to go to; it does not run in hotspot mode or while transmitting.
 
+While a DMR text, call alert or radio check is live, no scan, dual watch or Quick Watch moves the radio from the
+selected channel ([dmr-data.md 12.11](dmr-data.md#1211-the-radio-stays-on-the-selected-channel-while-a-request-is-live)).
+This applies to 2.1, 2.2 and 2.2a.
+
 ### 2.1 Dual watch
 
 On a radio with one receiver, dual watch alternates it between two channels with the scan's timing (a pseudo dual

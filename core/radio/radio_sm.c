@@ -1635,6 +1635,67 @@ static void vfo_memory_fields(channel_t *v, const radio_vfo_memory_t *m);
 static void pa_trial_stop(radio_sm_t *sm, bool finished);
 #endif
 
+#if CONFIG_DMR_DATA_CORE
+enum { TGT_TUNE_NONE, TGT_TUNE_OPEN, TGT_TUNE_CUT };	// radio_sm_t.tgt_tune
+
+// A live text, call alert or radio check keeps scan and watch from moving the radio (dmr-data.md 12.11)
+#define DATA_HOLD_DENY_MS	10000u	// a scan or watch: this long refused and the request fails, so it can go on
+static bool data_bind(radio_sm_t *sm, uint32_t now_ms);
+static bool data_unverified(const radio_sm_t *sm);
+static bool data_list_ok(void *ctx);
+static void data_publish(radio_sm_t *sm);
+#if CONFIG_DUAL_WATCH
+static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms);
+#endif
+#if CONFIG_SCAN
+static bool data_held(const radio_sm_t *sm)
+{
+	(void)sm;
+	return dmrDataServiceUserRequest();
+}
+#endif
+
+// The one place a change of the effective transmit target is decided: the frequency, the mode and the DMR slot and
+// color code in force (view.dmr, as dmr_configure applied them). Every producer of such a change calls it after the
+// change, whatever it edited (a tune, a VFO edit, a Doppler step, a slot, a color code, a contact's override). A value
+// written again is no change; away and back is two changes. A change ends every data request made before it, whether
+// it waits in the service's mailbox, is queued or is between tries (docs/spec/dmr-data.md 12.10). A press's release or an
+// air-engine stop is not a change: the target stays, and so do its requests
+static void tx_target_edit(radio_sm_t *sm)
+{
+	const channel_t *c = &sm->view.ch;
+	if (sm->tgt_hz == c->tx_hz && sm->tgt_mode == c->mode && sm->tgt_ts == sm->view.dmr.ts &&
+	    sm->tgt_cc == sm->view.dmr.cc) {
+		return;
+	}
+	sm->tgt_hz = c->tx_hz;
+	sm->tgt_mode = c->mode;
+	sm->tgt_ts = sm->view.dmr.ts;
+	sm->tgt_cc = sm->view.dmr.cc;
+	// One tune is one change: the frequency is known at its start, the slot and color code only once the call stack is
+	// set up. The first difference cuts; a request made after it is for the new target and stays
+	if (sm->tgt_tune == TGT_TUNE_CUT) {
+		return;
+	}
+	if (sm->tgt_tune == TGT_TUNE_OPEN) {
+		sm->tgt_tune = TGT_TUNE_CUT;
+	}
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on) {
+		return;		// a trunked system moves the call to the channel it grants: its requests wait for that
+	}
+#endif
+	if (sm->tgt_hop) {
+		dmrDataServiceTargetHopped();
+	} else {
+		dmrDataServiceTargetMoved();
+	}
+}
+#else
+#define tx_target_edit(sm)	((void)(sm))
+#define data_held(sm)		false
+#endif
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
 #if CONFIG_PA_LEVEL_GUIDE
@@ -1697,6 +1758,10 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		}
 		set_temporary(sm);
 	}
+#if CONFIG_DMR_DATA_CORE
+	sm->tgt_tune = TGT_TUNE_OPEN;
+#endif
+	tx_target_edit(sm);	// a request is for the old target, unless this tune left it as it was
 #if CONFIG_AM_RX
 	sm->view.am = radio_am_channel(&sm->view.ch);	// an FM channel in the air band: AM, no sub-audio
 	sm->view.am_fault = false;
@@ -1762,6 +1827,9 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	if (air) {
 		air_begin(sm);
 	}
+#endif
+#if CONFIG_DMR_DATA_CORE
+	sm->tgt_tune = TGT_TUNE_NONE;
 #endif
 	outputs(sm);
 	changed(sm);
@@ -1831,6 +1899,7 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	bool changed_rx = sm->view.ch.rx_hz != rx_hz;
 	sm->view.ch.rx_hz = rx_hz;
 	sm->view.ch.tx_hz = tx_hz;
+	tx_target_edit(sm);	// the Doppler step moved the uplink
 	sm->satellite_applied_rx_hz = rx_hz;
 	sm->satellite_applied_tx_hz = tx_hz;
 	if (changed_rx || changed_config || changed_tone) {
@@ -2141,6 +2210,7 @@ static void vfo_set_hz(radio_sm_t *sm, uint32_t hz)
 	if (sm->view.vfo) {
 		sm->view.ch.rx_hz = hz;
 		sm->view.ch.tx_hz = tx;
+		tx_target_edit(sm);
 	}
 }
 
@@ -3348,6 +3418,7 @@ static void dmr_configure(radio_sm_t *sm)
 	// the old channel's timeslot for the new one
 	sm->view.dmr.cc = cfg.cc;
 	sm->view.dmr.ts = cfg.ts;
+	tx_target_edit(sm);
 	sm->view.dmr.rmo = cfg.rmo;
 	sm->view.dmr.hear_all = cfg.listen.hear_all;
 	sm->view.dmr.hear_all_latch = hear_all_on(sm);
@@ -4201,6 +4272,13 @@ static bool data_next(dmr_tx_burst_t *out, void *ctx)
 	return true;
 }
 
+// The modem reported the list's first burst on air: the one event that makes a request "sent"
+static void data_started(void *ctx)
+{
+	(void)ctx;
+	dmrDataServicePayloadStarted();
+}
+
 static void data_done(uint8_t err, void *ctx)
 {
 #if CONFIG_DMR_ROAMING
@@ -4275,6 +4353,10 @@ static bool data_can_send(const radio_sm_t *sm)
 
 static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 {
+	// A write waiting for its reload: the list waits for it. A changed channel: its request ends here, unkeyed
+	if (data_unverified(sm) || !data_list_ok(sm)) {
+		return false;
+	}
 	if (!sm->dmr_keyed) {
 		static const subtone_t none = { TONE_NONE, 0 };
 		const channel_t *ch = &sm->view.ch;
@@ -4288,8 +4370,9 @@ static bool data_send(radio_sm_t *sm, const dmrBurst_t *bursts, int count)
 	data_tx.list = bursts;
 	data_tx.count = count;
 	data_tx.next = 0;
-	dmr_data_source_t src = { .next = data_next, .done = data_done, .ctx = sm,
-				  .count = (uint8_t)(count > 255 ? 255 : count), .tag = dmrDataServiceTxStartingName() };
+	dmr_data_source_t src = { .next = data_next, .done = data_done, .started = data_started, .ctx = sm,
+				  .count = (uint8_t)(count > 255 ? 255 : count), .tag = dmrDataServiceTxStartingName(),
+				  .ok = data_list_ok };
 	if (!dmr_call_data_tx(&src)) {
 		data_tx.list = NULL;
 		return false;	// the keying is released by dmr_follow (the stack isn't transmitting)
@@ -4421,6 +4504,9 @@ static void data_t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (data_tx.t3_sms && (t3m.ax.svc != T3_SVC_SDATA || t3m.ax.state == T3_AX_IDLE)) {
 		bool ok = t3m.ax.svc == T3_SVC_SDATA && t3m.ax.result == T3_RES_DONE;
 		data_tx.t3_sms = false;
+		if (ok) {
+			dmrDataServicePayloadStarted();	// the trunked exchange completed: the item went on air
+		}
 		dmrDataServiceTxDone(ok ? DMR_TX_OK : DMR_TX_ERR_NO_REPEATER);
 	}
 	if (!data_tx.t3_wait) {
@@ -4447,6 +4533,9 @@ static void data_t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		uint8_t status = data_tx.t3_status;
 		data_tx.t3_wait = false;
 		data_tx.t3_status = 0;
+		if (ok || m->ax.result == T3_RES_REFUSED) {
+			dmrDataServicePayloadStarted();	// answered by the site, even refused: the status went on air
+		}
 		if (status == T3_STATUS_POLL) {
 #if CONFIG_DMR_SIGNALING
 			dmrDataServiceSignalResult(data_tx.t3_dst, ok);	// answered: the MS is there
@@ -4781,9 +4870,20 @@ static void data_init(radio_sm_t *sm)
 
 static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+	bool defer = data_bind(sm, now_ms);	// first: it may retune
 	const channel_t *ch = &sm->view.ch;
 	uint8_t deny = data_deny(sm);
+#if CONFIG_SCAN
+	// Without a scan or watch nothing is held up: a queued request waits for its channel
+	if (!scan_on(&sm->scan) || deny == TXDENY_NONE || !dmrDataServiceUserRequest()) {
+		sm->data_ok_ms = now_ms;
+	} else if (now_ms - sm->data_ok_ms >= DATA_HOLD_DENY_MS) {
+		dmrDataServiceUserGiveUp();
+	}
+#endif
+	data_publish(sm);
 	dmrDataChannel_t c = {
+		.deferRequests = defer || data_unverified(sm),
 		.ownId = sm->view.dmr.own_id,
 		.talkGroup = sm->talk_private ? 0 : sm->talk_id,
 		.rmo = sm->view.dmr.rmo,
@@ -6372,7 +6472,8 @@ static bool rx2_sense(radio_sm_t *sm, const rx2_status_t *st, uint32_t now_ms)
 		sm->rx2_relook = true;
 		return true;
 	}
-	if (dual_sel_busy(sm) || (!sm->rx2_relook && now_ms - sm->rx2_look_ms < RADIO_RX2_RELOOK_MS)) {
+	if (data_held(sm) || dual_sel_busy(sm) ||
+	    (!sm->rx2_relook && now_ms - sm->rx2_look_ms < RADIO_RX2_RELOOK_MS)) {
 		return true;
 	}
 	if (dual_tune(sm, (uint8_t)!sm->dual_sel, now_ms)) {
@@ -6598,6 +6699,44 @@ static bool quickwatch_restore_origin(radio_sm_t *sm, const scan_t *sc, uint32_t
 }
 #endif
 
+// Back to the channel a scan or watch gives the user: dual watch's selected side, else where the scan began. False:
+// that channel didn't tune
+static bool scan_return(radio_sm_t *sm, uint8_t kind, uint32_t now_ms)
+{
+	scan_t *sc = &sm->scan;
+	if (kind == SCAN_DUAL) {
+		return dual_here(sm, sm->dual_sel) || dual_tune(sm, sm->dual_sel, now_ms);
+	}
+	if (kind == SCAN_VFO) {
+		bool changed_rx = sm->view.ch.rx_hz != sc->origin_hz;
+		if (changed_rx || sm->view.ch.tx_hz != sc->origin_tx_hz) {
+			// A stop can drop the split at a band edge, so restore the pair even after RX wraps.
+			sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = sc->origin_hz;
+			sm->vfo_ch.tx_hz = sm->view.ch.tx_hz = sc->origin_tx_hz;
+			if (changed_rx) {
+				tune(sm, now_ms);
+#if CONFIG_DMR
+			} else if (sm->view.ch.mode == RADIO_MODE_DMR) {
+				// A split changes repeater/direct operation without retuning the receiver.
+				dmr_reconfigure_sfr(sm);
+#endif
+			}
+		}
+#if CONFIG_QUICK_WATCH
+	} else if (kind == SCAN_QUICK) {
+		return quickwatch_restore_origin(sm, sc, now_ms);
+#endif
+	} else if (sm->view.zone_pos != sc->origin_pos) {
+		channel_t ch;
+		if (!channel_read(sm->zone.channels[sc->origin_pos], &ch)) {
+			return false;
+		}
+		set_channel(sm, sc->origin_pos, &ch);
+		tune(sm, now_ms);
+	}
+	return true;
+}
+
 // End the scan: stay where it is, or (cancel) go back to where it started
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
@@ -6605,6 +6744,14 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	if (!scan_on(sc)) {
 		return;
 	}
+#if CONFIG_DMR_DATA_CORE
+	// A request written on this tick is bound first, whatever stops or replaces the scan: it was for the selected
+	// channel, not for a look
+	(void)data_bind(sm, now_ms);
+	if (!scan_on(sc)) {
+		return;
+	}
+#endif
 	uint8_t kind = sc->kind;
 	if (kind == SCAN_DUAL) {
 		rx2_release(sm);
@@ -6615,36 +6762,7 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 #endif
 	scan_end(sc);
 	if (cancel) {
-		if (kind == SCAN_DUAL) {
-			if (!dual_here(sm, sm->dual_sel)) {
-				dual_tune(sm, sm->dual_sel, now_ms);	// dual watch: back on the selected channel
-			}
-		} else if (kind == SCAN_VFO) {
-			bool changed_rx = sm->view.ch.rx_hz != sc->origin_hz;
-			if (changed_rx || sm->view.ch.tx_hz != sc->origin_tx_hz) {
-				// A stop can drop the split at a band edge, so restore the pair even after RX wraps.
-				sm->vfo_ch.rx_hz = sm->view.ch.rx_hz = sc->origin_hz;
-				sm->vfo_ch.tx_hz = sm->view.ch.tx_hz = sc->origin_tx_hz;
-				if (changed_rx) {
-					tune(sm, now_ms);
-#if CONFIG_DMR
-				} else if (sm->view.ch.mode == RADIO_MODE_DMR) {
-					// A split changes repeater/direct operation without retuning the receiver.
-					dmr_reconfigure_sfr(sm);
-#endif
-				}
-			}
-#if CONFIG_QUICK_WATCH
-		} else if (kind == SCAN_QUICK) {
-			(void)quickwatch_restore_origin(sm, sc, now_ms);
-#endif
-		} else if (sm->view.zone_pos != sc->origin_pos) {
-			channel_t ch;
-			if (channel_read(sm->zone.channels[sc->origin_pos], &ch)) {
-				set_channel(sm, sc->origin_pos, &ch);
-				tune(sm, now_ms);
-			}
-		}
+		(void)scan_return(sm, kind, now_ms);
 #if CONFIG_QUICK_WATCH
 	} else if (kind == SCAN_QUICK) {
 		// Stay on the last stop. Always restore both user VFOs; if staying on a VFO pin, put that pin's
@@ -6803,6 +6921,9 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	scan_t *sc = &sm->scan;
+	if (data_held(sm)) {
+		return true;	// the scan goes on, and steps once the request is done
+	}
 	// A stop's cost: finding and reading the next channel, and the retune (scan_timed)
 	uint8_t was = sm->view.ch.mode;
 	uint32_t t0 = hal_micros();
@@ -7469,6 +7590,25 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 			here = true;
 		}
 	}
+	if (!running) {
+		scan_cfg_t cfg;
+		scan_config(sm, SCAN_DUAL, &cfg);
+		scan_begin(sc, SCAN_DUAL, &cfg, now_ms);
+		activity(sm, now_ms);
+	}
+#if CONFIG_DMR_DATA_CORE && CONFIG_DUAL_WATCH
+	// Another channel selected under a live text, call alert or radio check: the user's change, so the radio goes there
+	// now and the target rule applies (dmr-data.md 12.11)
+	if (sm->data_bound && dmrDataServiceUserRequest() && !dual_here(sm, sel)) {
+		dual_to_selected(sm, now_ms);
+		if (!dual_running(sm)) {
+			dmrDataServiceTargetMoved();	// never on the wrong channel
+			scan_publish(sm);
+			return;
+		}
+		here = true;
+	}
+#endif
 	if (running && here) {
 #if CONFIG_DUAL_WATCH
 		if (board.rx2 != NULL) {
@@ -7477,12 +7617,6 @@ static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t se
 		}
 #endif
 		return;
-	}
-	if (!running) {
-		scan_cfg_t cfg;
-		scan_config(sm, SCAN_DUAL, &cfg);
-		scan_begin(sc, SCAN_DUAL, &cfg, now_ms);
-		activity(sm, now_ms);
 	}
 #if CONFIG_DUAL_WATCH
 	if (board.rx2 != NULL && rx2_engage(sm, now_ms)) {
@@ -7524,7 +7658,15 @@ static void dual_to_selected(radio_sm_t *sm, uint32_t now_ms)
 	if (dual_here(sm, sm->dual_sel)) {
 		return;
 	}
-	if (!dual_tune(sm, sm->dual_sel, now_ms)) {
+#if CONFIG_DMR_DATA_CORE
+	bool hop = sm->tgt_hop;
+	sm->tgt_hop = true;	// back to the selected channel: the selection is what it was
+#endif
+	bool there = dual_tune(sm, sm->dual_sel, now_ms);
+#if CONFIG_DMR_DATA_CORE
+	sm->tgt_hop = hop;
+#endif
+	if (!there) {
 		scan_stop(sm, false, now_ms);
 		return;
 	}
@@ -7744,6 +7886,15 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_publish(sm);
 		return;
 	}
+#endif
+	if (data_held(sm)) {
+		scan_publish(sm);	// on the selected channel until the request is done: no looks, peeks or steps
+		return;
+	}
+#if CONFIG_DMR_DATA_CORE
+	sm->data_bound = false;	// free to move: a request written before the next tick is bound afresh
+#endif
+#if CONFIG_DUAL_WATCH
 	// The second receiver only senses its channel and the main one looks there: no looks back from the look
 	if (sc->kind == SCAN_DUAL && !sm->rx2_on && dual_wait_service(sm, st, now_ms)) {
 		scan_publish(sm);
@@ -8061,6 +8212,261 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
 static bool dual_running(const radio_sm_t *sm) { (void)sm; return false; }
 static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
+#endif
+
+#if CONFIG_DMR_DATA_CORE
+#if CONFIG_SCAN
+// Tune where PTT would talk (dmr-data.md 12.11): dual watch's selected side, Quick Watch's marked slot, a zone or VFO
+// scan's held stop, else its start. False: that channel didn't tune
+static bool data_to_selected(radio_sm_t *sm, uint32_t now_ms)
+{
+	scan_t *sc = &sm->scan;
+#if CONFIG_DUAL_WATCH
+	if (sc->kind == SCAN_DUAL) {
+		sm->dual_peek = false;
+		sm->rx2_look = false;
+		if (dual_here(sm, sm->dual_sel)) {
+			return true;
+		}
+		if (!dual_tune(sm, sm->dual_sel, now_ms)) {
+			return false;
+		}
+		scan_tuned(sc, now_ms);
+		return true;
+	}
+#endif
+#if CONFIG_QUICK_WATCH
+	if (sc->kind == SCAN_QUICK && sm->quickwatch.ptt_at < QUICKWATCH_MAX &&
+	    sm->quickwatch.pin[sm->quickwatch.ptt_at].kind != QUICKWATCH_EMPTY) {
+		if (sm->quickwatch.at == sm->quickwatch.ptt_at) {
+			return true;
+		}
+		if (!quickwatch_tune(sm, sm->quickwatch.ptt_at, now_ms)) {
+			return false;
+		}
+		scan_tuned(sc, now_ms);
+		return true;
+	}
+#endif
+	if (sc->phase == SCAN_PH_HOLD || sc->phase == SCAN_PH_RESUME) {
+		return true;
+	}
+#if CONFIG_ZONE_PRIORITY
+	sc->peek_from = SCAN_NO_PEEK;
+#endif
+	if (!scan_return(sm, sc->kind, now_ms)) {
+		return false;
+	}
+	scan_tuned(sc, now_ms);
+	return true;
+}
+#endif
+
+// The channel PTT talks on, whatever the receiver is looking at, with its own settings: a channel record, a VFO's
+// memory or a Quick Watch pinned frequency. Returns which one, without its settings
+static dmrDataIntent_t data_shown(const radio_sm_t *sm)
+{
+	dmrDataIntent_t in = { .kind = DMR_INTENT_CHANNEL, .id = sm->zone_ch };
+	if (sm->view.vfo) {
+		in.kind = DMR_INTENT_VFO;
+		in.id = sm->vfo_idx;
+#if CONFIG_QUICK_WATCH
+		const scan_t *sc = &sm->scan;
+		if (scan_on(sc) && sc->kind == SCAN_QUICK && sm->qw_vfo_dirty && sm->quickwatch.at < QUICKWATCH_MAX &&
+		    sm->quickwatch.pin[sm->quickwatch.at].kind == QUICKWATCH_VFO) {
+			const quickwatch_pin_t *p = &sm->quickwatch.pin[sm->quickwatch.at];
+			in.kind = DMR_INTENT_PIN;
+			in.id = p->pos & 1u;
+			in.rx_hz = in.tx_hz = p->rx_hz;
+			in.mode = p->mode;
+		}
+#endif
+	}
+	return in;
+}
+
+static dmrDataIntent_t data_selected(radio_sm_t *sm)
+{
+#if CONFIG_SCAN
+	const scan_t *sc = &sm->scan;
+	if (!scan_on(sc) || sm->hotspot) {
+		return data_shown(sm);
+	}
+	dmrDataIntent_t in = { .kind = DMR_INTENT_CHANNEL };
+#if CONFIG_DUAL_WATCH
+	if (sc->kind == SCAN_DUAL) {
+		const radio_dual_ref_t *r = &sm->dual[sm->dual_sel];
+		if (r->vfo) {
+			in.kind = DMR_INTENT_VFO;
+			in.id = r->pos & 1u;
+		} else if (sm->have_channels && r->zone == sm->view.zone_index) {
+			in.id = r->pos < sm->zone.count ? sm->zone.channels[r->pos] : 0;
+		} else {
+			// Another zone's channel: published every tick, so read once per codeplug
+			if (sm->intent_zone != r->zone + 1u || sm->intent_zpos != r->pos ||
+			    sm->intent_zserial != sm->codeplug_serial) {
+				static zone_t z;	// only the radio task uses it
+				sm->intent_zch = read_zone(r->zone, &z) && r->pos < z.count ? z.channels[r->pos] : 0;
+				sm->intent_zone = (uint16_t)(r->zone + 1u);
+				sm->intent_zpos = r->pos;
+				sm->intent_zserial = sm->codeplug_serial;
+			}
+			in.id = sm->intent_zch;
+		}
+		return in;
+	}
+#endif
+#if CONFIG_QUICK_WATCH
+	if (sc->kind == SCAN_QUICK && sm->quickwatch.ptt_at < QUICKWATCH_MAX) {
+		const quickwatch_pin_t *p = &sm->quickwatch.pin[sm->quickwatch.ptt_at];
+		if (p->kind == QUICKWATCH_CHANNEL) {
+			in.id = p->number;
+			return in;
+		}
+		if (p->kind == QUICKWATCH_VFO) {
+			in.kind = DMR_INTENT_PIN;
+			in.id = p->pos & 1u;
+			in.rx_hz = in.tx_hz = p->rx_hz;
+			in.mode = p->mode;
+			return in;
+		}
+	}
+#endif
+	if (sc->phase != SCAN_PH_HOLD && sc->phase != SCAN_PH_RESUME && sc->kind == SCAN_ZONE &&
+	    sc->origin_pos < sm->zone.count) {
+		in.id = sm->zone.channels[sc->origin_pos];	// searching: PTT talks where the scan began
+		return in;
+	}
+#endif
+	return data_shown(sm);
+}
+
+// A codeplug or VFO write the radio has not reloaded yet: what it holds can't be verified
+static bool data_unverified(const radio_sm_t *sm)
+{
+	return sm->reload_pending || codeplug_serial() != sm->codeplug_serial ||
+	       settings_vfo_import_serial() != sm->vfo_import_serial;
+}
+
+// The selected channel now. applied: what is in force there, from the radio while it is tuned to it, else as it last
+// was. True: the radio is tuned to it
+static bool data_intent(radio_sm_t *sm, dmrDataIntent_t *out)
+{
+	dmrDataIntent_t in = data_selected(sm), at = data_shown(sm);
+	bool here = in.kind == at.kind && in.id == at.id &&
+		    (in.kind != DMR_INTENT_PIN || (in.rx_hz == at.rx_hz && in.mode == at.mode));
+	if (in.kind == DMR_INTENT_CHANNEL) {
+		if (sm->intent_record.kind == DMR_INTENT_NONE || in.id != sm->intent_record.id ||
+		    sm->codeplug_serial != sm->intent_serial) {
+			static channel_t ch;	// only the radio task uses it
+			dmrDataIntent_t rec = { .kind = DMR_INTENT_CHANNEL, .id = in.id };
+			if (channel_read(in.id, &ch)) {
+				rec.rx_hz = ch.rx_hz;
+				rec.tx_hz = ch.tx_hz;
+				rec.mode = ch.mode;
+				rec.cc = ch.color_code;
+				rec.ts = ch.timeslot;
+				rec.dmo = ch.dmo;
+			}
+			sm->intent_record = rec;
+			sm->intent_serial = sm->codeplug_serial;
+		}
+		in = sm->intent_record;
+	} else {
+		const channel_t *v = &sm->vfo_ch;
+#if CONFIG_DUAL_WATCH
+		if (in.id != sm->vfo_idx) {
+			v = &sm->vfo_other.ch;
+		}
+#endif
+		if (in.kind == DMR_INTENT_VFO) {
+			in.rx_hz = v->rx_hz;
+			in.tx_hz = v->tx_hz;
+			in.mode = v->mode;
+		}
+		in.cc = v->color_code;
+		in.ts = v->timeslot;
+		in.dmo = v->dmo;
+	}
+	bool trunked = false;
+#if CONFIG_DMR_TRUNK
+	trunked = sm->t3_on;	// the system moves the call to the channel it grants: the selection alone binds
+#endif
+	if (trunked) {
+		in.rx_hz = in.tx_hz = 0;
+		in.cc = in.ts = 0;
+	} else if (here) {
+		in.applied = true;
+		in.on_rx_hz = sm->view.ch.rx_hz;
+		in.on_tx_hz = sm->view.ch.tx_hz;
+		in.on_mode = sm->view.ch.mode;
+		in.on_cc = sm->view.dmr.cc;
+		in.on_ts = sm->view.dmr.ts;
+		in.on_rmo = sm->view.dmr.rmo;
+		sm->intent_last = in;
+	} else {
+		const dmrDataIntent_t *l = &sm->intent_last;
+		if (l->applied && l->kind == in.kind && l->id == in.id && l->rx_hz == in.rx_hz && l->tx_hz == in.tx_hz &&
+		    l->mode == in.mode && l->cc == in.cc && l->ts == in.ts && l->dmo == in.dmo) {
+			in = *l;
+		}
+	}
+	*out = in;
+	return here;
+}
+
+// After anything that can change the selection: what a send from here on is bound to. Not while a write waits for its
+// reload, so a send in that window keeps the binding the radio showed
+static void data_publish(radio_sm_t *sm)
+{
+	if (!data_unverified(sm)) {
+		dmrDataIntent_t in;
+		(void)data_intent(sm, &in);
+		dmrDataServiceSetIntent(&in);
+	}
+}
+
+// Just before a key-up for the list under way. False: it is a text, call alert or radio check whose channel is not
+// the one the radio would transmit on; it has ended
+static bool data_list_ok(void *ctx)
+{
+	radio_sm_t *sm = ctx;
+	dmrDataIntent_t in;
+	bool here = !data_unverified(sm) && data_intent(sm, &in);
+	return dmrDataServiceListAllowed(here ? &in : NULL);
+}
+
+// Ahead of the data tick: a new text, call alert or radio check is bound to the selected channel before the service
+// takes it, and stays there. True: one written from here on is not bound yet, so it waits a tick in its mailbox
+static bool data_bind(radio_sm_t *sm, uint32_t now_ms)
+{
+	bool scanning = false;
+#if CONFIG_SCAN
+	scanning = scan_on(&sm->scan) && !sm->hotspot;
+#endif
+	if (!dmrDataServiceUserRequest()) {
+		sm->data_bound = false;
+		return scanning;
+	}
+	// A new one is bound even while an earlier one is: that one may have ended since the last tick
+	if (sm->data_bound && !dmrDataServiceUserMail()) {
+		return false;
+	}
+	sm->data_bound = true;
+#if CONFIG_SCAN
+	if (scanning) {
+		sm->tgt_hop = true;
+		bool there = data_to_selected(sm, now_ms);
+		sm->tgt_hop = false;
+		if (!there) {
+			dmrDataServiceTargetMoved();	// never on the wrong channel: it fails, and counts as failed
+			scan_stop(sm, false, now_ms);
+		}
+		scan_publish(sm);
+	}
+#endif
+	return false;
+}
 #endif
 
 #if CONFIG_SATELLITE_TLE
@@ -11891,6 +12297,9 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	memset(sm->lookups, 0, sizeof(sm->lookups));
 	sm->lookup_next = 0;
 #endif
+#if CONFIG_DMR_DATA_CORE
+	(void)data_bind(sm, now_ms);	// before the channel in use is read: a waiting request is not for a scan's look
+#endif
 	uint16_t number = sm->have_channels ? sm->zone_ch : 0;
 	bool vfo = sm->view.vfo;
 	uint16_t zi = sm->view.zone_index, pos = sm->view.zone_pos;
@@ -11913,6 +12322,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	select_position(sm, zi, number, pos);
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	if (sm->scan.kind == SCAN_ZONE && zone_sum(sm) != sum) {
+		sm->scan.origin_pos = sm->view.zone_pos;	// the old position may be another channel now
 		scan_stop(sm, false, now_ms);
 	}
 #endif
@@ -12718,6 +13128,7 @@ static void vfo_tx_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
 	}
 	sm->vfo_ch.tx_hz = tx;
 	sm->view.ch.tx_hz = tx;
+	tx_target_edit(sm);	// a TX-only edit leaves the receiver tuned: tune() never runs; the same value is no edit
 #if CONFIG_DMR
 	dmr_reconfigure_sfr(sm);
 #else
@@ -14297,7 +14708,7 @@ static void repeater_request(radio_sm_t *sm, int32_t operation, uint32_t now_ms)
 }
 #endif
 
-void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+static void request_apply(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
@@ -14745,6 +15156,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	}
 #endif
 	persist(sm, now_ms);
+}
+
+void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	request_apply(sm, req, now_ms);
+#if CONFIG_DMR_DATA_CORE
+	data_publish(sm);
+#endif
 }
 
 bool radio_volume_soft(void)
@@ -15322,7 +15741,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
-void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+static void poll_apply(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st = { 0 };	// pending, carrier and unlocked stay false unless the board sets them
 	sm->led_now = now_ms;
@@ -15535,7 +15954,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SCAN
 	if (scan_on(&sm->scan) && !sm->ptt && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED && !sm->hotspot) {
 		uint32_t steps = sm->scan.steps;
+#if CONFIG_DMR_DATA_CORE
+		sm->tgt_hop = true;
+#endif
 		scan_service(sm, &st, now_ms);
+#if CONFIG_DMR_DATA_CORE
+		sm->tgt_hop = false;
+#endif
 		if (sm->scan.steps != steps) {
 			outputs(sm);
 			return;		// retuned: this poll's readings belong to the last stop
@@ -15807,6 +16232,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	satellite_apply_pending(sm, now_ms);
 #endif
 	outputs(sm);
+}
+
+void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	poll_apply(sm, now_ms);
+#if CONFIG_DMR_DATA_CORE
+	data_publish(sm);
+#endif
 }
 
 #if CONFIG_SFR

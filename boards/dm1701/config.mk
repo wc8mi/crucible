@@ -25,15 +25,19 @@ CONFIG_MIC_TEST ?= n
 ifneq ($(VARIANT),hotspot)
 CONFIG_HOTSPOT_SPLIT ?= n
 endif
-MAXIMAL_VARS := LTO=1
+# CONFIG_BATTERY_GRAPH=n: MAXIMAL_SKIP (below) only keeps ci from turning a switch on, and the battery graph is on by
+# default, so the maximal build also has to set it off
+MAXIMAL_VARS := LTO=1 CONFIG_BATTERY_GRAPH=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default, so
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
 # YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian); Chinese stays out
 # too (its glyph table does not fit beside the rest); SNMP, rig control and split duplex, off by default (above), stay
-# out as well. Voice prompts stay out of maximal too: they already overflowed that image before Quick Watch
+# out as well. Voice prompts stay out of maximal too: they already overflowed that image before Quick Watch.
+# Battery graph stays out of maximal only (Dave, 2026-12-23, option B): the DMR delivery handling for a changed
+# transmit target overflowed that image by 488 B. Every other configuration of this board keeps the graph as it was
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT \
-	VOICE_PROMPTS
+	VOICE_PROMPTS BATTERY_GRAPH
 # Quick Watch opt-in is in config/crucible.mk. With prompts still on, the default overflowed the 720 KB app region
 # by 1,324 B (738,604 B, Mac ARM GCC 15.2). Voice prompts leave the default image so Quick Watch fits.
 # Dave, 2026-12-17 standing rule: voice prompts are the first drop on an overflowing board. Off here;
