@@ -34,9 +34,10 @@ def cps_session(radio, fn):
 
 
 def storage(radio):
-    """The storage section and the CPS counters: their own cps section from view version 5, before that in storage"""
+    """The storage, settings and CPS sections: settings has its own from view version 9, cps from version 5"""
     s = radio.view(["storage"])
     try:
+        s.update(radio.view(["settings"]))
         s.update(radio.view(["cps"]))
     except DebugLinkError:
         pass                    # older firmware: no cps section
@@ -88,6 +89,7 @@ def test_settings_saved(radio):
     if v.get("vfo") == "1" or as_int(v.get("zone_size"), 0) < 2:
         skip("state", "needs a zone with two channels or more, on a channel")
     s0 = storage(radio)
+    s0.update(radio.view(["settings"]))
     if s0.get("settings.load") == "ram":
         skip("no_hw", "no flash settings area on this board")
     assert as_int(s0["settings.failures"]) == 0, s0

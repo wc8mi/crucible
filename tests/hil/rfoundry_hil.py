@@ -760,13 +760,13 @@ class Radio:
         """Settings > Key lock > Auto lock back to Off (it cycles Off, 30 s, 60 s, 300 s). The session does this before
         the first test: a run cut short inside test_auto_lock leaves it on, and a radio that locks its keys after 30 s
         fails every UI test after it. Returns True when it had to change it."""
-        if as_int(self.view(["storage"]).get("settings.auto_lock_s"), 0) == 0:
+        if as_int(self.view(["settings"]).get("settings.auto_lock_s"), 0) == 0:
             return False
         self.go_home()
         for k in self.menu_keys("key lock"):
             self.press(k)
         for _ in range(4):
-            if self.view(["storage"]).get("settings.auto_lock_s") == "0":
+            if self.view(["settings"]).get("settings.auto_lock_s") == "0":
                 break
             self.press("ok")
         self.press("back", LONG)
@@ -781,7 +781,7 @@ class Radio:
         use back to privacy slot 1, and "off" leaves it in the slot (radio_sm.c, settings write-back), so a slot that
         was empty is emptied again afterwards (Settings > Privacy > Key type steps Motorola, Anytone, Off). Without
         this, test_privacy_key_entry later finds a key it won't overwrite."""
-        before = self.view(["storage"]).get("settings.privacy_type")
+        before = self.view(["settings"]).get("settings.privacy_type")
         try:
             yield
         finally:
@@ -792,13 +792,13 @@ class Radio:
     def privacy_slot_off(self):
         """Privacy slot 1's key type to Off from the menu, which removes its key (each OK on the row steps the type
         once). Returns True when it had to change it."""
-        if self.view(["storage"]).get("settings.privacy_type") in (None, "0"):
+        if self.view(["settings"]).get("settings.privacy_type") in (None, "0"):
             return False
         self.go_home()
         for k in self.menu_keys("privacy"):
             self.press(k)
         for _ in range(3):
-            if self.view(["storage"]).get("settings.privacy_type") == "0":
+            if self.view(["settings"]).get("settings.privacy_type") == "0":
                 break
             self.press("ok")
         self.press("back", LONG)
@@ -811,7 +811,7 @@ class Radio:
         (screens, toasts, banners), so a radio left in another language fails them as if the firmware were wrong. The
         session does this before the first test. Returns the language it found when it had to change it, else None
         (firmware without languages has no settings.lang)."""
-        lang = self.view(["storage"]).get("settings.lang")
+        lang = self.view(["settings"]).get("settings.lang")
         if lang in (None, "en"):
             return None
         self.go_home()

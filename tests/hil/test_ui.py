@@ -554,7 +554,7 @@ def test_long_press_time_reaches_input(home):
     try:
         r.wait_for(lambda x: as_int(x.get("input.long_ms")) == before + 100, sections=("link",),
                    what="long press time +100 ms")
-        s = r.view(["storage"])
+        s = r.view(["settings"])
         assert as_int(s.get("settings.long_press_ms")) == before + 100, s
     finally:
         settings_keys(r, "keys", "ok down ok")
@@ -589,7 +589,7 @@ def test_auto_lock(home):
     r = home
     if r.unlock_key() == "none":
         skip("no_hw", "no key on the radio unlocks: auto lock never locks it")
-    if as_int(r.view(["storage"]).get("settings.auto_lock_s"), 0) != 0:
+    if as_int(r.view(["settings"]).get("settings.auto_lock_s"), 0) != 0:
         skip("state", "auto lock is already on")
     settings_keys(r, "key lock", "ok")
     try:
@@ -906,7 +906,7 @@ def test_factory_reset(home):
     r.link.key("ok")    # not press(): it waits for the keys to go idle, and the radio is restarting then
     time.sleep(2.0)
     r.reconnect(20.0)
-    s = r.view(["storage", "link"])
+    s = r.view(["storage", "link", "settings"])
     assert as_int(s.get("uptime_ms"), up0) < up0, f"the radio did not restart: {s.get('uptime_ms')} ms up"
     assert as_int(s.get("settings.long_press_ms")) in (0, 600) and s.get("settings.auto_lock_s") == "0", s
     assert as_int(s.get("settings.failures"), 0) == 0, s
