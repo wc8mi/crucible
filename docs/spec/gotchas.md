@@ -327,6 +327,15 @@ risen by the sample. Rule: the bus's read clock low half is `READ_SETTLE_US` (4 
 checked by `rfbus3wTest`; a board on the fast timing has checked its chips at that speed. After a change to a
 platform's delay, read the RF chip IDs on a radio (debug link `diag`).
 
+**2.15 One timeslot handler clearing the other's request.**
+Symptom: a DMR transmission through a repeater or duplex hotspot moved to the other timeslot in the middle of an over
+and stayed there. Cause: the TX and RX timeslot handlers each cleared both requests, so with the two clocks' interrupts
+close together the first handler dropped the second one's request. The engine sends at every second TX timeslot
+interrupt it handles, so one lost interrupt moves every later burst. Rule: a handler clears only its own request
+(`modem-hrc7000.md` 3.3). Measured by RadioFoundry #1898 through a duplex hotspot: the 7th call moved before the
+change, none of 20 with an earlier revision of it that also recovered lost interrupts. Radios: the HR_C7000 boards.
+The HR_C6000 and HR_C5000 raise one timeslot interrupt.
+
 ## 3. TX/RX state and PA handling
 
 **2.6 HR_C5000 register differences.** Configuration page 0 (page 4 on the HR_C6000); reg 0x10 = 0x6B simplex,

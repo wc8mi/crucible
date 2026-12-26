@@ -1056,7 +1056,9 @@ void hrc7000_dmr_isr_sys(hrc7000_dmr_t *e)
 
 void hrc7000_dmr_isr_timeslot(hrc7000_dmr_t *e, bool tx_vector)
 {
-	w(e, C7_INTERP_CLEAR, C7_INT_TS_TX | C7_INT_TS_RX);
+	// Only this handler's request: the other one may be waiting. Cleared here too it was never taken, and one lost TX
+	// tick moved the rest of an over to the other timeslot (from RadioFoundry #1898)
+	w(e, C7_INTERP_CLEAR, tx_vector ? C7_INT_TS_TX : C7_INT_TS_RX);
 	if (tx_vector) {
 		e->st.ts_tx_ints++;
 	} else {
