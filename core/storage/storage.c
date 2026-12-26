@@ -434,10 +434,27 @@ static void journal_start(void)
 }
 
 // Whether a held entry may be given up: J_TRIES starts couldn't finish it, and this is a save after start-up. The only
-// place that decides it
+// place that decides it. Giving it up loses the only remaining copy of what it was writing, so the target must first
+// read as holding what the entry wrote: an erased or partial target means the entry is still the radio's record.
 static bool journal_release(void)
 {
-	if (!started || HEAD_BYTE(J_COUNT + J_TRIES - 1u) != 0 || !journal_retire()) {
+	if (!started || HEAD_BYTE(J_COUNT + J_TRIES - 1u) != 0) {
+		return false;
+	}
+	uint32_t crc;
+	if (!patch()) {
+		// A whole-sector entry's header CRC covers the target sector (finish(), above)
+		crc = 0;
+		if (!scan(head[1] & ~(STORAGE_SECTOR - 1u), NULL, STORAGE_SECTOR, &crc) || crc != head[2]) {
+			return false;
+		}
+	} else {
+		crc = storage_crc32(0, head, 12);
+		if (!scan(j0_addr() + P_DATA, NULL, span(), &crc) || crc != head[3]) {
+			return false;
+		}
+	}
+	if (!journal_retire()) {
 		return false;
 	}
 	stats.dropped++;

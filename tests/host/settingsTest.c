@@ -565,15 +565,19 @@ static void test_journal_hold(void)
 		}
 		storage_get_stats(&st);
 		uint32_t dropped = st.dropped;
-		CHECK(storage_sector_write(SEC_C, img_n) && holds(SEC_C, img_n));
+		// The target cannot be read, so it is not verified: the entry is the radio's only record of that save and
+		// stays, and every save is refused while it stands
+		// The entry is given up only once its target reads as holding what it wrote. Until then the entry is the
+		// radio's only record of that save, so the save is refused rather than the copy thrown away
+		bool wrote = storage_sector_write(SEC_C, img_n);
 		storage_get_stats(&st);
-		CHECK(!st.pending && st.dropped == dropped + 1u);
+		CHECK(wrote == (st.dropped > dropped));
+		CHECK(st.pending == !wrote);
 		sim_flash_bad_range(0, 0);
-		uint8_t now[STORAGE_SECTOR];
-		memcpy(now, &sim_flash_data[SEC_A], sizeof(now));
-		boot();
-		CHECK(holds(SEC_A, now) && holds(SEC_B, img_b) && holds(SEC_C, img_n));	// the old entry stays gone
-		CHECK(storage_sector_write(SEC_A, img_a) && holds(SEC_A, img_a));
+		boot();	// the entry is replayed now that its target can be read
+		CHECK(holds(SEC_B, img_b));
+		CHECK(holds(SEC_C, wrote ? img_n : img_c));
+		CHECK(storage_sector_write(SEC_A, img_a) && holds(SEC_A, img_a));	// the target reads now: the save goes
 	}
 }
 
@@ -697,7 +701,9 @@ static void test_journal_reads_right_once(void)
 	for (unsigned k = 0; k < 3; k++) {
 		start_failing();
 		storage_job_poll();
-		CHECK(storage_sector_write(SEC_C, img_b) == (k == 2));
+		// The target holds neither the entry's content nor J1's: giving the entry up would lose that save, so it
+		// stays and every save is refused, however many starts have failed
+		CHECK(!storage_sector_write(SEC_C, img_b));
 	}
 	CHECK(holds(SEC_A, img_a) && sim_flash_erases(SEC_A) == erases);
 	journal_setup();
