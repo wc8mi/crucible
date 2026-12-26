@@ -174,8 +174,12 @@ static bool r_enter(uint32_t rx) { return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { return true; }
 static void r_set_power(uint8_t level) { }
 static void r_leave(void) { leaves++; }
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static bool off_in_queue;	// TX inhibit comes on as the first chunk before a key-up is queued
+static uint32_t r_press_mark(void) { return press; }
 static const hotspot_radio_ops_t radio_ops = {
 	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.press_mark = r_press_mark,
 };
 
 // ---- Two providers: 0 the hotspot's, 1 the far radio's ----
@@ -331,6 +335,10 @@ static bool p_queue(uint8_t i, const air_tx_chunk_t *c)
 		return false;
 	}
 	prov[i].q[prov[i].qn++] = *c;
+	if (off_in_queue && i == 0 && !prov[i].on) {
+		off_in_queue = false;
+		press = 0;
+	}
 	return true;
 }
 static void p_end(uint8_t i) { if (prov[i].qn) prov[i].q[prov[i].qn - 1].flags |= AIR_TX_LAST; }
@@ -342,8 +350,8 @@ static void p_abort(uint8_t i)
 	prov[i].on = false;
 	if (was) {
 		prov[i].unkeys++;
+		ev(&prov[i], AIR_EV_TX_DONE, NULL);	// as the drivers: nothing is reported for a transmission that never began
 	}
-	ev(&prov[i], AIR_EV_TX_DONE, NULL);
 }
 
 #define PROVIDER(i) \
@@ -1462,6 +1470,38 @@ static void test_end(void)
 	CHECK(hotspot_m17_on() && prov[0].open && hotspot_running());
 }
 
+// ---- Calls before, under and after TX inhibit (hotspotInhibitCases.h) ----
+
+#define INHIBIT_PERIOD_MS 40
+#define INHIBIT_RING HOTSPOT_M17_RING
+#define INHIBIT_N 20
+static void inhibit_start(void) { start(MMDVM_MODE_BIT_M17); }
+static unsigned inhibit_make(int caller) { make_lsf(caller ? "N0CALL" : "N1CALL", TYPE_VOICE(0)); return INHIBIT_N + 1; }
+static void inhibit_send(unsigned k)
+{
+	uint8_t f[48];
+
+	if (k == 0) {
+		m17_lsf_put(f, lsf);
+		m17_frame_to_modem(MMDVM_M17_LINK_SETUP, f);
+		return;
+	}
+	stream(k - 1, k == INHIBIT_N, f);
+	m17_frame_to_modem(MMDVM_M17_STREAM, f);
+	if (k == INHIBIT_N) {
+		m17_eot_put(f);
+		m17_frame_to_modem(MMDVM_M17_EOT, f);
+	}
+}
+static bool inhibit_refused(void)
+{
+	bool r = answered(MMDVM_M17_LINK_SETUP) || answered(MMDVM_M17_STREAM) || answered(MMDVM_M17_EOT);
+
+	out_count = 0;
+	return r;
+}
+#include "hotspotInhibitCases.h"
+
 int main(void)
 {
 	test_trace_frames();
@@ -1481,6 +1521,7 @@ int main(void)
 	test_guard();
 	test_end();
 	test_host_raw_frame_fuzz();
+	test_inhibit_mixed();
 	if (failures == 0) {
 		printf("hotspotM17Test: all passed\n");
 	}

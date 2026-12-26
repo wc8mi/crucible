@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
 
 # Single frequency repeater (SFR)
 
@@ -65,6 +66,14 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
     so it still goes out 90 ms later; idle bursts only in the hang and a network stream's gaps; `DMR_EV_TX_REJECTED`
     unkeys.
+- **TX inhibit** (`sfrRunnerSetMark`, [radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit)
+  3.1): while not keyed, the runner drops the bursts and the pending key-up from before or during a block, and leaves
+  out a beacon that comes due in it. What is on the air goes on. A call still heard after the block is repeated from
+  its next burst. A heard burst counts from the driver's report, not from when the task takes it. DMR_ABORT also
+  drops a host burst whose key-up the modem refused, and ends the host's call: the next header begins another one.
+  An old burst has no priority either. A heard burst from before or during the block, taken after it, still goes up to
+  the host, but doesn't hold back, preempt or end a host's call. The next heard call starts as a new one. Of two host
+  calls in the queue, only the frames of the old one are dropped.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The

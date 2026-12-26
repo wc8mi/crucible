@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The APRS engine (aprs.h): the settings, the beacon triggers and the view. What a beacon is sent with is a backend's:
 // AX.25 / AFSK on FM (aprs_ax25.c, CONFIG_APRS_AFSK) and position reports over DMR (aprs_dmr.c, with CONFIG_DMR);
 // either works without the other. The state and its lock are in aprs_int.h. Settings and codeplug reads take the
@@ -8,6 +9,7 @@
 #include "aprs/aprs_int.h"
 #include "aprs/aprs_dmr.h"
 #include "board.h"
+#include "radio/radio.h"
 #include "settings/settings.h"
 
 #define AUTO_MIN_S	30		// hard minimum between automatic beacons
@@ -180,10 +182,21 @@ static uint8_t via_now(void)
 
 // A beacon is due for why (lock held): the AX.25 half (RF queued, APRS-IS), DMR (flagged for after the lock). True
 // when anything went
+bool aprs_fresh(uint32_t mark)
+{
+	uint32_t cur = radio_press_mark();
+	if (cur != aprs_s.mark) {
+		aprs_s.mark = cur;
+		aprs_s.bc.manual = false;
+		aprs_ax25_blocked();
+	}
+	return mark != 0 && mark == cur;
+}
+
 static bool beacon(uint8_t why, const position_fix_t *f)
 {
 	uint8_t via = via_now();
-	bool any = aprs_ax25_beacon(f, via != APRS_VIA_DMR);
+	bool any = aprs_ax25_beacon(f, via != APRS_VIA_DMR, why == APRS_WHY_MANUAL);
 #if CONFIG_APRS && CONFIG_DMR
 	if (via != APRS_VIA_RF) {
 		aprs_s.dmr_due = true;
@@ -204,6 +217,7 @@ void aprs_init(uint32_t now_ms)
 {
 	memset(&aprs_s, 0, sizeof(aprs_s));
 	aprs_s.now = now_ms;
+	aprs_s.mark = radio_press_mark();
 	aprs_ax25_init(now_ms);
 	reload_cfg();
 	LOCK();
@@ -239,6 +253,7 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 
 	LOCK();
 	aprs_s.now = now_ms;
+	(void)aprs_fresh(0);
 	aprs_ax25_tick(now_ms);
 	// The position in use (position.h), exact: the beacon formats apply the ambiguity
 	position_fix_t fx;
@@ -367,8 +382,9 @@ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms)
 
 bool aprs_send_now(void)
 {
+	uint32_t mark = radio_press_mark();	// before the lock: when it was asked for
 	LOCK();
-	bool ok = via_now() != APRS_VIA_RF || aprs_ax25_can_send();
+	bool ok = aprs_fresh(mark) && (via_now() != APRS_VIA_RF || aprs_ax25_can_send());
 	if (ok) {
 		aprs_beacon_manual(&aprs_s.bc, aprs_s.now);
 	}

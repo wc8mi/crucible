@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air interface (docs/spec/air-interface.md): symbols with time stamps between a provider (a modem chip in its
 // physical layer mode, or the soft modem on a board's sample taps) and the framer (core/air). It knows no mode. A
 // mode describes what it needs as a profile; a provider says how well it fits and then moves symbols in air order.
@@ -203,7 +204,8 @@ typedef struct {
 	// Transmit: queue at least one chunk, hal_radio_t.tx(), then tx_begin. Modulation starts with the oldest queued chunk
 	// (AIR_EV_TX_STARTED) and runs until the AIR_TX_LAST one. tx_queue is false when the queue is full; tx_space is the
 	// number of chunks it takes now. tx_end: no more will come: as AIR_TX_LAST on the newest queued chunk. tx_abort:
-	// stop at once, drop the queue; AIR_EV_TX_DONE follows
+	// stop at once, drop the queue; AIR_EV_TX_DONE follows when a tx_begin had started it, nothing when chunks were only
+	// queued
 	bool (*tx_begin)(void);
 	bool (*tx_queue)(const air_tx_chunk_t *c);
 	uint8_t (*tx_space)(void);

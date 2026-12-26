@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Host unit test for the DMR data service (core/dmr/dmrDataService.c): the reply queue and retried message handling,
  * CSBK signaling both ways, our SMS with its ACK, ARS registration, LRRP answers with and without a position, the
@@ -206,9 +207,12 @@ static void fakePosition(uint32_t src, const uint8_t *nmea, int length, uint32_t
 	memcpy(positionText, nmea, positionLength);
 }
 
+static uint32_t pressMark = 1;		// 0: transmitting is blocked, another number after each block
+static uint32_t fakePressMark(void) { return pressMark; }
+
 static const dmrDataEnv_t fakeEnv = { .txStart = fakeTxStart, .channelClear = fakeClear, .inRxGroup = fakeInRxGroup,
 									  .notify = fakeNotify, .packet = fakePacket, .position = fakePosition,
-									  .ownPosition = fakeOwnPosition };
+									  .ownPosition = fakeOwnPosition, .pressMark = fakePressMark };
 
 // The radio task: ticks every 10 ms for a while, everything queued goes out
 static void runMainTask(int ms)
@@ -2795,6 +2799,203 @@ static void testPrivacy(void)
 }
 #endif
 
+// Transmitting blocked for a moment, over before the service was looked at again
+static void blockOnce(void)
+{
+	static uint32_t marks = 1;
+
+	pressMark = 0;
+	pressMark = ++marks;
+}
+
+// What was asked for before or during a block is not sent after it, nor tried again; asked for again, it goes. Answers
+// wait for the block to end
+static void testBlock(void)
+{
+	uint8_t l4[60] = { 0 };
+
+	// Waiting for a clear channel
+	for (int during = 0; during <= 1; during++)
+	{
+		reset();
+		channelClear = during != 0;
+		pressMark = during ? 0 : pressMark;
+		CHECK(dmr_signal_radio_check(RADIO_A));
+		runMainTask(200);
+		CHECK(sentCount == 0);
+		blockOnce();
+		channelClear = true;
+		runMainTask(20000);
+		CHECK(sentCount == 0 && dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+		CHECK(dmr_signal_radio_check(RADIO_A));
+		runMainTask(500);
+		CHECK(sentCount == 1);
+		runMainTask(20000);
+	}
+
+	// Asked for, not yet seen by the radio task
+	reset();
+	CHECK(dmr_signal_radio_check(RADIO_A));
+	blockOnce();
+	runMainTask(20000);
+	CHECK(sentCount == 0 && dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+
+	// On the air once: no second try after a block
+	reset();
+	CHECK(dmr_signal_radio_check(RADIO_A));
+	runMainTask(200);
+	CHECK(sentCount == 1);
+	blockOnce();
+	runMainTask(20000);
+	CHECK(sentCount == 1 && dmr_signal_state(NULL, NULL) == DMR_REQ_FAILED);
+
+	// Another one asked for right after the block, the old one still in the mailbox, waiting for a clear channel, or
+	// refused as it was to key up: it is taken, and goes alone
+	for (int where = 0; where < 3; where++)
+	{
+		for (int again = 1; again <= 3; again++)
+		{
+			reset();
+			channelClear = where == 2;
+			txAccept = where != 2;
+			CHECK(dmr_signal_radio_check(RADIO_A));
+			if (where != 0)
+			{
+				runMainTask(200);
+			}
+			CHECK(!dmr_signal_radio_check(RADIO_B));// one at a time, with no block
+			for (int i = 0; i < again; i++)
+			{
+				blockOnce();
+				CHECK(dmr_signal_radio_check(RADIO_B));
+			}
+			channelClear = true;
+			txAccept = true;
+			runMainTask(300);
+			CHECK(sentCount == 1 && lastTx[0].payload[8] == (RADIO_B >> 8) && lastTx[0].payload[9] == (RADIO_B & 0xFF));
+			runMainTask(20000);
+		}
+	}
+
+	// An IP packet from the gateway
+	reset();
+	channelClear = false;
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, 0, 0, 64, 17, l4, sizeof(l4)));
+	runMainTask(100);
+	blockOnce();
+	channelClear = true;
+	runMainTask(5000);
+	CHECK(sentCount == 0 && !dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_FAILED);
+	CHECK(dmrDataServiceSendIP(true, 91, 0, 0, 64, 17, l4, sizeof(l4)));
+	runMainTask(500);
+	CHECK(sentCount == 1);
+
+	// Short data of another module (APRS)
+	reset();
+	channelClear = false;
+	CHECK(dmrDataServiceSendShortData(false, RADIO_A, OUR_ID, l4, 12, 1));
+	blockOnce();
+	channelClear = true;
+	runMainTask(5000);
+	CHECK(sentCount == 0);
+	CHECK(dmrDataServiceSendShortData(false, RADIO_A, OUR_ID, l4, 12, 1));
+	runMainTask(500);
+	CHECK(sentCount == 1);
+
+#if DMR_DATA_UDP_API
+	reset();
+	channelClear = false;
+	CHECK(dmr_data_send_udp(91, true, 4090, 4090, l4, 20));
+	runMainTask(100);
+	blockOnce();
+	channelClear = true;
+	runMainTask(UDP_WAIT_MS);
+	CHECK(sentCount == 0 && dmr_data_udp_state() == DMR_REQ_FAILED);
+	CHECK(dmr_data_send_udp(91, true, 4090, 4090, l4, 20));
+	runMainTask(500);
+	CHECK(sentCount == 1 && dmr_data_udp_state() == DMR_REQ_OK);
+#endif
+
+#if CONFIG_DMR_TMS
+	// A text: queued, then between its tries
+	reset();
+	channelClear = false;
+	CHECK(sms_send(RADIO_B, false, "before", true, DMR_SMS_FORMAT_TMS));
+	runMainTask(100);
+	blockOnce();
+	channelClear = true;
+	runMainTask(SMS_TRIES * SMS_ACK_MS + 1000);
+	CHECK(sentCount == 0 && sms_send_state() == DMR_REQ_FAILED && events[DMR_DATA_EV_SMS_FAILED] == 1);
+	reset();
+	CHECK(sms_send(RADIO_B, false, "again", true, DMR_SMS_FORMAT_TMS));
+	runMainTask(200);
+	CHECK(sentCount == 1);
+	blockOnce();
+	runMainTask(SMS_TRIES * SMS_ACK_MS + 1000);
+	CHECK(sentCount == 1 && sms_send_state() == DMR_REQ_FAILED);
+	// Another text right after the block: the old one in the mailbox, waiting for a clear channel or refused as it was to
+	// key up, as unconfirmed data and as confirmed IP
+	for (int c = 0; c < 6; c++)
+	{
+		int where = c % 3;
+
+		reset();
+		ipSettings(DMR_UDPC_OFF, (c >= 3) ? DMR_IPC_ALL : DMR_IPC_OFF, 3, 0, 0);
+		channelClear = where == 2;
+		txAccept = where != 2;
+		CHECK(sms_send(RADIO_A, false, "old", true, DMR_SMS_FORMAT_TMS));
+		if (where != 0)
+		{
+			runMainTask(200);
+		}
+		CHECK(!sms_send(RADIO_B, false, "new", false, DMR_SMS_FORMAT_TMS));
+		for (int again = 0; again < 3; again++)
+		{
+			blockOnce();
+			CHECK(sms_send(RADIO_B, false, "new", false, DMR_SMS_FORMAT_TMS));
+		}
+		channelClear = true;
+		txAccept = true;
+		runMainTask(1500);
+		CHECK(sentCount == 1 && sent[0].dst == RADIO_B && sms_send_state() == DMR_REQ_OK);
+		runMainTask(SMS_TRIES * SMS_ACK_MS + 1000);
+		CHECK(sentCount == 1);
+	}
+	ipSettings(DMR_UDPC_OFF, DMR_IPC_OFF, 3, 0, 0);
+
+	// One on the air is not dropped by the block: the next is refused until that one's end is known
+	reset();
+	txAutoDone = false;
+	CHECK(dmr_signal_radio_check(RADIO_A));
+	runMainTask(200);
+	CHECK(sentCount == 1);
+	blockOnce();
+	CHECK(!dmr_signal_radio_check(RADIO_B));
+	dmrDataServiceTxDone(0);
+	txOpen = false;
+	txAutoDone = true;
+	runMainTask(100);
+	CHECK(!dmr_signal_radio_check(RADIO_B));// its answer may still come
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_A);
+	runMainTask(100);
+	CHECK(dmr_signal_state(NULL, NULL) == DMR_REQ_OK && dmr_signal_radio_check(RADIO_B));
+	runMainTask(300);
+	CHECK(sentCount == 2);
+	runMainTask(20000);
+
+	// The ACK of a text heard before the block goes when it ends
+	reset();
+	channelClear = false;
+	receiveTMS(RADIO_A, "answer me", 21);
+	runMainTask(100);
+	blockOnce();
+	channelClear = true;
+	runMainTask(1000);
+	CHECK(sentCount == 1 && sent[0].kind == 'T' && sent[0].dst == RADIO_A);
+#endif
+	reset();
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -2829,6 +3030,7 @@ int main(void)
 	testNotForUsIsolation();
 	testPassthrough();
 	testTxGuard();
+	testBlock();
 	testChain();
 #if CONFIG_ZONE_SHARE
 	testZoneShareHook();

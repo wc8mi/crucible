@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The air queue (core/dmr/dmrAirQueue.c, docs/spec/dmr-data.md 12) on a fake data service: packets of mixed sizes
 // sent in order, the byte ring filled to its limit and refused only when a packet doesn't fit, records kept in one
 // piece across the wrap, the oldest held unchanged while the service sends it and others are added, batches all or
@@ -94,6 +95,8 @@ int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const ui
 }
 bool dmrDataServiceIpBusy(void) { return pending; }
 uint8_t dmrDataServiceIpResult(void) { return result; }
+static uint32_t pressMark = 1;	// 0: transmitting is blocked, another number after each block
+uint32_t dmrDataServicePressMark(void) { return pressMark; }
 void dmrDataServiceLock(void) {}
 void dmrDataServiceUnlock(void) {}
 
@@ -520,8 +523,39 @@ static void test_head_and_tail(void)
 	CHECK(heldLength == (int)sizeof(head) && doneCount[AIRQ_SENT] == 3);
 }
 
+// Transmitting blocked and allowed again: what was put before or during the block is given up and never sent, what the
+// service has already is its own, and a fresh one goes
+static void test_block(void)
+{
+	reset();
+	CHECK(put(1, 100) && put(2, 100) && put(3, 100));
+	airqTick(RADIO_ID_FOR_TEST, 0);
+	CHECK(sentCount == 1 && sentDst[0] == 1);	// with the service
+	pressMark = 0;
+	CHECK(put(4, 100));
+	pressMark = 2;		// over before the queue was looked at
+	CHECK(put(5, 100));
+	drain(100);
+	CHECK(sentCount == 2 && sentDst[1] == 5);
+	CHECK(doneCount[AIRQ_SENT] == 2 && doneCount[AIRQ_GAVE_UP] == 3 && doneCount[AIRQ_CANCELED] == 0 && doneN == 5);
+	// A block that comes and goes with the service busy: nothing that waited goes when it is free again
+	reset();
+	busy = true;
+	CHECK(put(6, 100));
+	airqTick(RADIO_ID_FOR_TEST, 0);
+	pressMark = 0;
+	pressMark = 3;
+	busy = false;
+	drain(100);
+	CHECK(sentCount == 0 && doneCount[AIRQ_GAVE_UP] == 1);
+	CHECK(put(7, 100));
+	drain(200);
+	CHECK(sentCount == 1 && sentDst[0] == 7 && doneCount[AIRQ_SENT] == 1);
+}
+
 int main(void)
 {
+	test_block();
 	test_mixed_sizes();
 	test_head_and_tail();
 	test_fill_and_refuse();

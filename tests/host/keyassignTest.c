@@ -9,12 +9,19 @@
 #include "input/keyassign.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
+#include "radio/radio.h"
 
 static unsigned ptt_downs, ptt_ups, burst_downs, burst_ups;
-void radio_req_ptt(bool down) { if (down) ptt_downs++; else ptt_ups++; }
 void radio_req_monitor(bool down) { (void)down; }
 void radio_req_monitor_held_up(void) {}
-void radio_req_tone_burst_key(bool down) { if (down) burst_downs++; else burst_ups++; }
+static uint32_t press_mark;
+void radio_req_press(radio_press_source_t source, bool down, uint32_t mark)
+{
+	bool burst = source == RADIO_PRESS_BURST_KEY;
+
+	*(burst ? (down ? &burst_downs : &burst_ups) : (down ? &ptt_downs : &ptt_ups)) += 1u;
+	press_mark = mark;
+}
 
 static int failures;
 static int checks;
@@ -414,23 +421,23 @@ static void test_burst_lock(void)
 {
 	input_event_t down = { .action = ACT_TONE_BURST, .gesture = GESTURE_DOWN };
 	input_event_t up = { .action = ACT_TONE_BURST, .gesture = GESTURE_UP };
-	input_forward(&down, true);
+	input_forward(&down, true, 7);
 	CHECK(burst_downs == 0 && burst_ups == 0);
-	input_forward(&up, true);
+	input_forward(&up, true, 7);
 	CHECK(burst_downs == 0 && burst_ups == 1);
-	input_forward(&down, false);
+	input_forward(&down, false, 7);
 	CHECK(burst_downs == 1 && burst_ups == 1);
-	input_forward(&up, true);
+	input_forward(&up, true, 7);
 	CHECK(burst_downs == 1 && burst_ups == 2);
 
 	down.action = up.action = ACT_PTT;
-	input_forward(&down, true);
+	input_forward(&down, true, 7);
 	CHECK(ptt_downs == 0 && ptt_ups == 0);
-	input_forward(&up, true);
+	input_forward(&up, true, 7);
 	CHECK(ptt_downs == 0 && ptt_ups == 1);
-	input_forward(&down, false);
-	input_forward(&up, false);
-	CHECK(ptt_downs == 1 && ptt_ups == 2);
+	input_forward(&down, false, 7);
+	input_forward(&up, false, 7);
+	CHECK(ptt_downs == 1 && ptt_ups == 2 && press_mark == 7);
 }
 
 // Seven roles preserve the first three panel assignments and append optional microphone keys. Remapping a

@@ -673,7 +673,17 @@ static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 	return true;
 }
 static void air_end(uint8_t i) { if (fair[i].qn != 0) fair[i].q[fair[i].qn - 1].flags |= AIR_TX_LAST; }
-static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].aborts++; air_ev(&fair[i], AIR_EV_TX_DONE, NULL); }
+// As the drivers: nothing is reported for a transmission that never began
+static void air_abort(uint8_t i)
+{
+	bool was = fair[i].on;
+
+	fair[i].qn = 0;
+	fair[i].on = false;
+	fair[i].aborts++;
+	if (was)
+		air_ev(&fair[i], AIR_EV_TX_DONE, NULL);
+}
 #if CONFIG_P25 || CONFIG_YSF	// its callers' guards
 // The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
 static void air_path_fail(uint8_t i)
@@ -5723,8 +5733,16 @@ static void test_hotspot(void)
 	radio_req_t f = { .type = RREQ_HS_FREQ, .arg = 438800000, .arg2 = 438800000 };
 	radio_sm_request(&sm, &f, now);
 	CHECK(!sm.dmr_keyed && hw.tx_calls == tx0 + 3);
+	// Cleared, with the block still on (radio_task.c, until the requests from before the clear are done): armed when
+	// that goes, once
 	set.tx_inhibit = false;
+	radio_sm_tx_block(true);
 	radio_sm_set_settings(&sm, &set, now);
+	CHECK(!sm.dmr_keyed && hw.tx_calls == tx0 + 3);
+	radio_sm_tx_block(false);
+	radio_sm_tx_unblocked(&sm, now);
+	CHECK(sm.dmr_keyed && hw.tx_calls == tx0 + 4);
+	radio_sm_tx_unblocked(&sm, now);
 	CHECK(sm.dmr_keyed && hw.tx_calls == tx0 + 4);
 	// Nor armed on a critical battery, dropped mid-transmission too
 	sm.batt.level = BATT_CRITICAL;
@@ -10813,6 +10831,18 @@ static void test_dmr_data_glue(void)
 	CHECK(dmr_signal_state(&kind, &dst) == DMR_REQ_FAILED);
 	CHECK(air_count(n0, DMR_BURST_CSBK, 0xFF) >= 2 && !sm.dmr_keyed);
 	CHECK(sm.view.state == RS_IDLE && !sm.tx_no_ptt && !hw.led[LED_RED]);	// a failed data send leaves no TX or deny behind
+
+	// Asked for before transmitting was blocked for a moment (radio_press_mark): never sent. Asked for again, it is
+	n0 = sim.air_count;
+	CHECK(dmr_signal_radio_check(9995555));
+	uint32_t was = radio_press_mark();
+	radio_sm_press_mark(0);
+	radio_sm_press_mark(was + 1u);
+	run(30000);
+	CHECK(dmr_signal_state(&kind, &dst) == DMR_REQ_FAILED && sim.air_count == n0 && !sm.dmr_keyed);
+	CHECK(dmr_signal_radio_check(9995555));
+	run(30000);
+	CHECK(air_count(n0, DMR_BURST_CSBK, 0xFF) >= 2 && !sm.dmr_keyed);
 
 	// A call alert to us: alerted, and the ack goes out through the same glue
 	n0 = sim.air_count;

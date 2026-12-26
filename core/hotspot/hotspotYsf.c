@@ -183,6 +183,11 @@ static bool is_end(const uint8_t *f)
 	return ysf_fich_fi_peek(f) == YSF_FI_TERM;
 }
 
+static bool is_header(const uint8_t *f)
+{
+	return ysf_fich_fi_peek(f) == YSF_FI_HEADER;
+}
+
 static void config(const uint8_t *p, uint8_t len)
 {
 	lodev = (len > 0) && ((p[0] & MMDVM_CONFIG_YSF_LODEV) != 0);
@@ -249,6 +254,7 @@ const hotspot_air_mode_t hotspot_ysf = {
 	.prebuffer_ms = HOTSPOT_YSF_PREBUFFER_MS,
 	.hang_frames = HOTSPOT_YSF_HANG_FRAMES,
 	.is_end = is_end,
+	.is_header = is_header,
 	.rx_call = rx_call,
 	.net_frame = net_frame,
 	.up_frame = up_frame,

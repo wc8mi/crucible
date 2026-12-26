@@ -42,6 +42,7 @@ typedef struct {
 	aprs_beacon_cfg_t bcfg;
 	aprs_beacon_t bc;
 	uint32_t now;
+	uint32_t mark;		// radio_press_mark at the last look (aprs_fresh)
 	bool dmr_due;		// a digital beacon to send (outside the lock)
 	bool reload;
 	aprs_view_t v;
@@ -116,6 +117,11 @@ static inline void aprs_changed(void)
 	aprs_s.v.serial++;
 }
 
+// Lock held: whether what was asked for at mark (radio_press_mark, read before the lock) may go out. When transmitting
+// was blocked since the last look, what still waits from before is dropped first: a message and its tries, a beacon
+// asked for, frames of others. An automatic beacon stays: it goes when transmitting is allowed again
+bool aprs_fresh(uint32_t mark);
+
 static inline uint16_t aprs_kmh_to_kn(uint16_t kmh)
 {
 	return kmh == 0xFFFFu ? APRS_SPEED_NONE : (uint16_t)(((uint32_t)kmh * 1000u + 926u) / 1852u);
@@ -135,11 +141,13 @@ void aprs_ax25_identity(void);
 void aprs_ax25_identity_from(const settings_t *st);
 // Every tick, outside the lock: the identity again when the codeplug changed, and now and then
 void aprs_ax25_poll(uint32_t now_ms);
+// Lock held, transmitting was blocked: every frame but an automatic beacon goes, one on the air after this try
+void aprs_ax25_blocked(void);
 // Every tick, lock held, before the beacon triggers: the host's rate limit, old station positions, what blocks RF
 void aprs_ax25_tick(uint32_t now_ms);
 // A beacon is due (lock held): the packet is built, queued for RF when rf says so and RF isn't blocked, and sent to
 // APRS-IS when that is on. True when it went anywhere
-bool aprs_ax25_beacon(const position_fix_t *f, bool rf);
+bool aprs_ax25_beacon(const position_fix_t *f, bool rf, bool manual);
 // Every tick, lock held, after the beacon triggers: the message waiting for its ack, and this half's view fields
 void aprs_ax25_service(void);
 // "Send now" has somewhere to go on this half (lock held)
@@ -156,7 +164,14 @@ static inline void aprs_ax25_identity(void) {}
 static inline void aprs_ax25_identity_from(const settings_t *st) { (void)st; }
 static inline void aprs_ax25_poll(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_tick(uint32_t now_ms) { (void)now_ms; }
-static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf) { (void)f; (void)rf; return false; }
+static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf, bool manual)
+{
+	(void)f;
+	(void)rf;
+	(void)manual;
+	return false;
+}
+static inline void aprs_ax25_blocked(void) {}
 static inline void aprs_ax25_service(void) {}
 static inline bool aprs_ax25_can_send(void) { return false; }
 static inline void aprs_ax25_view(aprs_view_t *v) { (void)v; }

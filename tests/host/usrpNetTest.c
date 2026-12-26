@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The PCM stream shared with a host audio session (core/usbaudio/audio_mux.c) and USRP on the radio's network address
 // (core/usbaudio/usrp_net.c), against a fake board stream, IP gateway and radio core (docs/spec/usb-audio.md)
 #include <stdio.h>
@@ -110,6 +111,13 @@ static radio_view_t view;
 static int ptt_ups, host_downs;
 static bool keyed;
 void radio_get_view(radio_view_t *v) { *v = view; }
+static uint32_t press_mark = 5, pressed_with;
+uint32_t radio_press_mark(void) { return press_mark; }
+void radio_req_press(radio_press_source_t source, bool down, uint32_t mark)
+{
+	pressed_with = source == RADIO_PRESS_AUDIO ? mark : 0;
+	radio_req_ptt_host(down);
+}
 void radio_req_ptt_host(bool down)
 {
 	if (down) {
@@ -428,6 +436,7 @@ static void test_usrp_tx(void)
 		tick();
 	}
 	CHECK(host_downs == 1 && keyed);
+	CHECK(pressed_with == 5);	// the press counts from its first frame, not from when it reaches the radio core
 	CHECK(audio_mux_host_tx_fill() >= AUDIO_MUX_TX_TARGET);
 	int16_t out[40];
 	audio_mux_fm_pull(out, 40);
@@ -442,8 +451,10 @@ static void test_usrp_tx(void)
 	peer_frame(0x0A000063u, false, seq++, 0);
 	CHECK(!keyed && ptt_ups == 1);
 	// The peer goes silent while keyed: the watchdog unkeys within USRP_KEYUP_TIMEOUT_MS
+	press_mark = 0;		// ... also under TX inhibit
 	peer_frame(0x0A000063u, true, seq++, 1000);
-	CHECK(keyed && host_downs == 2);
+	CHECK(keyed && host_downs == 2 && pressed_with == 0);
+	press_mark = 5;
 	for (uint32_t t = 0; t < USRP_KEYUP_TIMEOUT_MS + 40u; t += 20) {
 		tick();
 	}

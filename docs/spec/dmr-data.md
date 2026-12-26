@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 David Behnke -->
+
 # DMR data services
 
 Text messages, packet data answers, CSBK call alert and radio check, ARS registration and LRRP location answers on
@@ -744,6 +747,25 @@ own counts. The service builds the packet with 2, then moves its bursts up and r
 Why 16: BrandMeister didn't answer data with 1 or 2 preambles (10 sends in a row) and answered the same packet with 15 or 16, the count MOTOTRBO
 radios send (5.1.1). The standard sets no count (TS 102 361-2 7.1.2.5). The cost is 0.84 s more on air per try; the
 waits for the link ACK and the TMS ACK start when the transmission ends, so they don't shrink.
+
+#### 12.6.5 TX inhibit
+
+A request counts from when it is handed in (the press mark,
+[radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1).
+
+| Transmission | Transmitting was blocked since the request |
+|---|---|
+| Text, call alert, radio check | ends failed, also between tries |
+| IP packet, short data, UDP datagram | dropped, its confirmed retries too |
+| Queue record (12.6.1) | dropped as `airq.gave_up` |
+| Answer (response, TMS ACK, CSBK answer, LRRP), ARS | waits for the end of the block, within its own time limits |
+
+A list on the air goes on to its end.
+
+A new text, call alert or radio check is taken at once when the one before it can't go out any more: it is still in the
+queue, its list waits for a clear channel, or its last try was refused. One that did go out holds the next back until
+its answer or time-out, as without a block. A UDP datagram of the stack's own (`dmr_data_send_udp`) is refused until the
+next tick has ended the old one.
 
 ### 12.7 Open
 

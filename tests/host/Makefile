@@ -580,6 +580,22 @@ radioCorePaLevelTest: $(RCORE) $(wildcard $(CORE)/radio/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_MIC_TEST=1 -DCONFIG_SQL_TONE_HOLD=1 -DCONFIG_PA_LEVEL_GUIDE=1 -o $@ $(RCORE) -lm $(CRC16)
 
+# The radio core's task around the state machine: settings and requests from other tasks, also with a full queue (the RTOS
+# and the state machine stubbed)
+TESTS   += radioTaskTest
+radioTaskTest: radioTaskTest.c $(CORE)/radio/radio_task.c $(wildcard $(CORE)/radio/*.h) $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 \
+		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ radioTaskTest.c
+
+# The same task with the real state machine, menu settings code and settings store on a simulated flash: a setting is
+# in force and saved also when the queue was full. RCORE without its test's fakes and the services this one leaves out
+TESTS   += radioTaskStoreTest
+RTASKSTORE := radioTaskStoreTest.c $(filter-out radioCoreTest.c %/ui_svc_emergency.c %/ui_svc_data.c %/theme_pack_sim.c \
+              $(CORE)/debuglink/% %/pa_sweep.c %/pa_keyrun.c,$(RCORE))
+radioTaskStoreTest: $(RTASKSTORE) $(CORE)/radio/radio_task.c $(wildcard $(CORE)/radio/*.h) $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -Istubs/radio_task -DCONFIG_SFR=1 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 \
+		-DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -o $@ $(RTASKSTORE) -lm $(CRC16)
+
 # The same with a modem that plays the voice itself (CAP_MODEM_VOICE): the speaker path during a call
 TESTS   += radioCoreTestModemVoice
 radioCoreTestModemVoice: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
@@ -880,6 +896,17 @@ radioListenBandsTest: $(AMTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)
 inputTest: inputTest.c $(CORE)/input/input_engine.c $(CORE)/input/input_engine.h $(CORE)/input/input.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -o $@ inputTest.c $(CORE)/input/input_engine.c
 
+# The input task's scans: the mark a PTT press carries to the radio
+TESTS   += inputMarkTest
+inputMarkTest: inputMarkTest.c $(CORE)/input/input_task.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c \
+               $(CORE)/input/input_engine.h $(CORE)/input/input_forward.h $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -o $@ inputMarkTest.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c
+# ... and with the power calibration's own edges of the PTT key
+TESTS   += inputMarkTestGuide
+inputMarkTestGuide: inputMarkTest.c $(CORE)/input/input_task.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c \
+                    $(CORE)/input/input_engine.h $(CORE)/input/input_forward.h $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_PA_LEVEL_GUIDE=1 -Istubs/radio_task -o $@ inputMarkTest.c $(CORE)/input/input_engine.c $(CORE)/input/input_forward.c
+
 # The input task's following of a channel switch (core/input/switch_follow.h)
 switchFollowTest: switchFollowTest.c $(CORE)/input/switch_follow.h
 	$(CC) $(CFLAGS) -I$(CORE) -Wshadow -o $@ switchFollowTest.c
@@ -985,12 +1012,14 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
+run-core: radioCoreTest radioTaskTest radioTaskStoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioMonitorScenarioTest radioCoreTestP25NoCodec radioCoreTestP25NoAgc radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestYsfAprs radioCoreTestHrcAir radioCoreTestM17 radioCoreTestDstar radioCoreTestDstarAprs radioCoreTestAirHold radioCoreTestAprs radioCoreTestAprsDmr quickwatchTest radioFeaturesTest radioFeaturesTestMicAuto radioFeaturesTestNoDual radioFeaturesTestVoice roamTest radioListenBandsTest inputTest inputMarkTest inputMarkTestGuide switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
           adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest keyassignNoSatTest keyassignVectorTest keyassignLcdTest keyassignNoLcdTest uiFlowTestLcd volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest backlightRampTest uiBacklightTest backlightTxDimTest
 	./aprsRadioTest
 	./aprsRadioMdcTest
 	./afskTonegenTest
 	./radioCoreTest
+	./radioTaskTest
+	./radioTaskStoreTest
 	./radioCorePaLevelTest
 	./radioCoreTestModemVoice
 	./radioCoreTestNoAm
@@ -1022,6 +1051,8 @@ run-core: radioCoreTest radioCorePaLevelTest radioCoreTestModemVoice radioCoreTe
 	./roamTest
 	./radioListenBandsTest
 	./inputTest
+	./inputMarkTest
+	./inputMarkTestGuide
 	./switchFollowTest
 	./quadratureTest
 	./serialmicTest
@@ -1797,7 +1828,7 @@ TESTS   += hotspotM17Test hotspotM17TestSplit mmdvmTestM17
 hotspotM17Test: $(HSM17T) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(HSM17T) -lm
 
-hotspotM17Test hotspotM17TestSplit hotspotM17TestAir3: fuzz.h
+hotspotM17Test hotspotM17TestSplit hotspotM17TestAir3: fuzz.h hotspotInhibitCases.h
 
 mmdvmTestM17: $(MMDVM) $(HSM17) $(M17) $(FEC) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/m17/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSM17F) -o $@ $(MMDVM) $(HSM17) $(M17) $(FEC)
@@ -1820,6 +1851,8 @@ HSNXT   := hotspotNxdnTest.c $(HSNX) $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_
            $(CORE)/hotspot/hotspot.c $(CORE)/hotspot/hotspotUplink.c $(CORE)/hotspot/hotspotData.c $(FRAME) \
            $(CORE)/dmr/call/dmr_lc.c
 TESTS   += hotspotNxdnTest mmdvmTestNxdn hotspotNxdnTestSfr
+
+hotspotNxdnTest hotspotNxdnTestSfr hotspotNxdnTestAir3: hotspotInhibitCases.h
 
 hotspotNxdnTest: $(HSNXT) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/nxdn/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSNXF) -o $@ $(HSNXT) -lm
@@ -1850,6 +1883,8 @@ HSYST   := hotspotYsfTest.c $(HSYS) $(CORE)/ysf/ysf_engine.c $(CORE)/air/air_voi
            $(CORE)/dmr/call/dmr_lc.c
 TESTS   += hotspotYsfTest mmdvmTestYsf hotspotYsfTestSfr
 
+hotspotYsfTest hotspotYsfTestSfr: hotspotInhibitCases.h
+
 hotspotYsfTest: $(HSYST) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/ysf/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSYSF) -o $@ $(HSYST) -lm
 
@@ -1878,6 +1913,8 @@ HSDST   := hotspotDstarTest.c $(HSDS) $(CORE)/dstar/dstar_stream.c $(CORE)/dstar
            $(CORE)/air/air_voice.c $(CORE)/hotspot/mmdvm.c $(CORE)/hotspot/hotspot.c $(CORE)/hotspot/hotspotUplink.c \
            $(CORE)/hotspot/hotspotData.c $(FRAME) $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/ambe/ambeFec.c
 TESTS   += hotspotDstarTest mmdvmTestDstar hotspotDstarTestSfr
+
+hotspotDstarTest hotspotDstarTestSfr hotspotDstarTestAir3: hotspotInhibitCases.h
 
 hotspotDstarTest: $(HSDST) $(wildcard $(CORE)/hotspot/*.h $(CORE)/air/*.h $(CORE)/dstar/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow $(HSDSF) -o $@ $(HSDST) -lm

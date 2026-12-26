@@ -342,6 +342,11 @@ retried after 15 s, 3 tries). A failure counts in `rf_failed` and names its step
 or failed attempt and expires once, including if APRS polling is paused. The settings save waits while a job is
 pending.
 
+TX inhibit ([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1): when transmitting is
+blocked, everything that waits is dropped except an automatic beacon, which goes after the block. That covers a
+beacon asked for, a status, our message and its retries, acks, and digipeated, host and iGate frames. During the block a
+beacon asked for, a status, a message or a host frame is refused, also one that would go to APRS-IS.
+
 A frame the queue has no room for is dropped and counted in `aprs.txq_dropped`, whatever its source: our beacon,
 status or ack, a digipeated frame, a message from APRS-IS or a host frame. Our own message is the exception: the
 message stays pending and is offered again on the next tick, so a full queue only delays it and isn't counted. The

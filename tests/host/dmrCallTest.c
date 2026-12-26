@@ -1737,6 +1737,35 @@ static void test_rmo_wakeup(void)
 	CHECK(tries == DMR_CALL_WAKEUP_ATTEMPTS && sim.air_count == tries);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
 
+	// Refused while the wake-up runs (dmr_call_ptt_drop), with the burst on the air and while listening for the answer:
+	// no other try, no error and no voice, whether the repeater comes up or not
+	for (unsigned i = 0; i < 4; i++) {
+		setup(&c);
+		dmr_call_ptt(true);
+		run_ms((i & 2u) != 0 ? 150 : 10);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP);
+		uint32_t admits = V()->wake_admits;
+		dmr_call_ptt_drop();
+		sim.repeater = (i & 1u) != 0;
+		run_ms(3000);
+		CHECK(sim.air_count == 1 && sim.air[0].kind == DMR_BURST_CSBK);
+		CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_error == DMR_TX_OK && V()->wake_admits == admits);
+	}
+	// Pressed again before the wake-up ends: that press has all its tries, and talks when the repeater answers
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(10);
+	dmr_call_ptt_drop();
+	run_ms(20);
+	dmr_call_ptt(true);
+	run_ms(1000);
+	CHECK(sim.air_count == 2 && V()->phase == DMR_CALL_PHASE_TX_WAKEUP);
+	sim.wake_repeater_on_csbk = true;
+	run_ms(1000);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(3000);
+
 	// No repeater: three tries 600 ms apart, then refused
 	setup(&c);
 	dmr_call_ptt(true);

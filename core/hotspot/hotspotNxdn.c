@@ -166,6 +166,12 @@ static bool lich_ns(const uint8_t *frame)
 	       NXDN_LICH_OPT(lich) != NXDN_STEAL_NONE;
 }
 
+// A VCALL alone there: the first frame of a call (a TX_REL is the last one)
+static bool is_header(const uint8_t *frame)
+{
+	return lich_ns(frame) && nxdn_facch1_vcall_peek(frame, NXDN_LICH_OPT(nxdn_lich_get(frame, NULL)) == NXDN_STEAL_SECOND);
+}
+
 static void id_text(char *out, uint16_t id)
 {
 	char t[6];
@@ -276,6 +282,7 @@ const hotspot_air_mode_t hotspot_nxdn = {
 	.prebuffer_ms = HOTSPOT_NXDN_PREBUFFER_MS,
 	.hang_frames = HOTSPOT_NXDN_HANG_FRAMES,
 	.rx_call = rx_call,
+	.is_header = is_header,
 	.net_frame = net_frame,
 	.up_frame = up_frame,
 	.poll = poll,

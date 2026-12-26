@@ -1151,6 +1151,77 @@ static void test_message_ends_blocked(void)
 	CHECK(v.block == APRS_NOT_AMATEUR && !v.msg_pending && hw.starts == 3);
 }
 
+// Transmitting blocked for a moment, over before APRS looked again
+static void block_once(void)
+{
+	static uint32_t marks = 1;
+	radio_sm_press_mark(0);
+	radio_sm_press_mark(++marks);
+}
+
+// What was asked for before or under a block is not sent after it, nor tried again; a fresh one goes. An automatic
+// beacon only waits
+static void test_block(void)
+{
+	aprs_view_t v;
+
+	// Asked for, not started; the same while it listens for a clear channel
+	for (int listening = 0; listening <= 1; listening++) {
+		reset();
+		aprs_set_test_call("Q1TST");
+		configure(0, false);
+		hw.noise_on_aprs = 30;	// a carrier: it can't start yet
+		CHECK(aprs_send_now());
+		if (listening) {
+			for (int i = 0; i < 400 && hw.rx_hz != APRS_HZ; i++) {
+				run(RADIO_POLL_MS);
+			}
+			CHECK(hw.rx_hz == APRS_HZ);
+		}
+		block_once();
+		hw.noise_on_aprs = 120;
+		run(120u * 1000u);
+		CHECK(hw.starts == 0 && hw.tx_calls == 0 && hw.rx_hz == CH_HZ);
+		CHECK(aprs_send_now());
+		CHECK(wait_start(1, 8000));
+		wait_idle();
+	}
+	// Refused while blocked
+	radio_sm_press_mark(0);
+	CHECK(!aprs_send_now() && !aprs_send_message("Q1ABC-9", "Hello"));
+	block_once();
+	run(60u * 1000u);
+	CHECK(hw.starts == 1);
+	// A message on the air once: no more tries
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	block_once();
+	run(200u * 1000u);
+	aprs_get_view(&v);
+	CHECK(hw.starts == 1 && !v.msg_pending);
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(2, 5000));
+	wait_idle();
+	// The timed beacon goes once it may
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(61u * 1000u);
+	CHECK(hw.starts == 0 && hw.rx_hz == APRS_HZ);
+	radio_sm_press_mark(0);
+	hw.noise_on_aprs = 120;
+	run(30u * 1000u);
+	CHECK(hw.starts == 0);
+	block_once();
+	CHECK(wait_start(1, 45u * 1000u));
+	wait_idle();
+}
+
 static void test_messages(void)
 {
 	reset();
@@ -3370,6 +3441,7 @@ int main(void)
 	test_kiss_shared_decoder();
 	test_queue_pool();
 	test_messages();
+	test_block();
 	test_message_ends_blocked();
 	test_third_party_messages();
 	test_message_options();

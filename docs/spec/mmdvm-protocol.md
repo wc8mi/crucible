@@ -400,7 +400,8 @@ lead, the Morse (`core/radio/morse.c`: PARIS timing, dot = 1200 / wpm ms, `setti
 tone `cw_tone_hz`, default 800 Hz; a radio task held up for more than a dot stretches the element it was in and the
 rest goes on at its own lengths, never rushed or skipped), 150 ms tail, then `set_mode(DMR)` (the modem set up again, 8.13), the receiver
 back on the hotspot's RX frequency and the DMR keying armed. The TX flag stays set meanwhile (`cw_busy`). Leaving
-hotspot mode or SET_FREQ cuts the ID. Boards without `tx_tone` ACK and count it (`hs.cwid_unsent`, nothing keyed).
+hotspot mode or SET_FREQ cuts the ID. An ID asked for under or before a TX inhibit block is not sent after it
+([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1). Boards without `tx_tone` ACK and count it (`hs.cwid_unsent`, nothing keyed).
 Debug link: `hs.cw_*` in the `dmr_ext` view section.
 
 A split duplex TX half takes SEND_CWID in its role (`split-duplex.md` 4.1): its slot clock stops for the ID and starts
@@ -449,6 +450,11 @@ A board gives its own limits from a test on a dummy load at repeater duty (`boar
 `hs.guard_duty_trips` and `hs.duty_fill` (the bucket, 0-100 %; debuglink.md, section 5). The guard runs only while the
 hotspot does: a cool-down and the bucket carry over to the next session, and a cool-down that ran out in between ends
 at its first poll. A host that keeps a repeater up for long hangs should drop the key between calls.
+
+TX inhibit is separate from the guard. A host's call counts from its first frame. Frames of a call that began under or
+before a block are taken and sent nowhere until the call ends, another call's header comes, or it pauses for 1 s. They
+don't take buffer space from the next call
+([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1).
 
 ## 3. Handshake and timing
 
@@ -632,7 +638,7 @@ Command numbers live in `core/hotspot/mmdvm.h`. Host tools and tests take them b
 | Downlink | The host sends whole streams for the outbound slot as DMR_DATA2 (DMR_DATA1 when the outbound slot is TS1). The radio keys itself, frames them with its own sync / slot type / EMB, fills gaps with idle bursts and runs its own TX hang. Each frame is ACKed or NAKed. Idle bursts from the host: ACK and drop. Repeated terminators: ACK. |
 | NAKs for downlink frames | 6 RF busy: an inbound call is being repeated, and for the rest of a network stream an RF call cut into (until a new voice header, its terminator, or 1 s without it). 5 full. 4 a burst it can't use. 2 SFR not on. |
 | RF priority | When an RF call starts, what the host had queued is dropped. Busy ends once the inbound call's terminator has been repeated (or the call is lost and what was heard has been repeated), not at the end of the hang. Once the inbound terminator is queued, a new stream from the host is accepted and goes out after it. |
-| DMR_ABORT | Any slot: drops what the host had queued. ACK. |
+| DMR_ABORT | Any slot: drops what the host had queued and ends its call. The next header begins a new one, even the same header at once ([radio-features.md](radio-features.md#31-busy-channel-lockout-and-tx-inhibit) 3.1). ACK. |
 | DMR_START, DMR_SHORTLC | ACK and ignore (the radio owns its keying and has no CACH). |
 | GET_STATUS flag 01 | transmitting for any reason (the repeat, the host's traffic, the hang). |
 | GET_STATUS flag 80 | **inbound slot busy**: an RF call is being repeated, until its terminator has been repeated. |

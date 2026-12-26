@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "hal_dmr_modem.h"
+#include "hotspot/hotspotData.h"
 
 // ---- What the radio core implements for the hotspot (registered with hotspot_set_radio) ----
 //
@@ -66,6 +67,9 @@ typedef struct {
 	// Optional, with cw_id: cut the ID short (non-blocking). cw_busy turns false once the DMR setup is fully back.
 	// False if the request could not be handed over (ask again)
 	bool (*cw_abort)(void);
+	// Optional: when a host's call came, as the radio core counts it (radio_press_mark): 0 while TX inhibit is on,
+	// another number after it. Any task, never waits. A call starts only while its number is still the current one
+	uint32_t (*press_mark)(void);
 } hotspot_radio_ops_t;
 
 #define HOTSPOT_ENTER_RETRY_MS	1000	// enter() refused: tried again at most this often
@@ -134,11 +138,55 @@ typedef struct {
 #if CONFIG_HOTSPOT_SPLIT
 	// Optional: event() with the event's arg (DMR_EV_BURST_RX: the slot counter it was heard in), called instead
 	void (*event_arg)(uint8_t kind, const dmr_burst_t *burst, uint32_t arg, uint32_t now_ms);
-	// Optional: keyed on the air now (a split TX half), for the transmit guard's duty bucket below
-	bool (*on_air)(void);
 #endif
+	// Optional: keyed on the air now, for the transmit guard's duty bucket below (a split TX half) and hotspot_on_air
+	bool (*on_air)(void);
+	// Optional: hotspot_tx_mark of its transmission
+	uint32_t (*tx_mark)(void);
 } hotspot_alt_t;
 void hotspot_set_alt(const hotspot_alt_t *alt);
+
+// ---- TX inhibit: a call the host sent before or under it doesn't start after it ----
+uint32_t hotspot_press_mark(void);	// the radio's press_mark now; 1 without that op
+// The mark as the driver reported the modem event being handled (alt event, event_arg): it waited in a queue since
+uint32_t hotspot_event_mark(void);
+// The mark of the transmission going out: the one that was current as it started. Radio task
+uint32_t hotspot_tx_mark(void);
+// Another mode is on the air (hotspot_alt_t.on_air); the DMR modem's is_transmitting doesn't cover all of them
+bool hotspot_on_air(void);
+
+// The call a stream of host frames belongs to: it goes on until its end frame, the header of another call or
+// HOTSPOT_CALL_GAP_MS without a frame, and counts from its first frame. Frames of a call from before go nowhere, not
+// even as a late entry. A host may repeat a call's header: the same one less than HOTSPOT_HEADER_GAP_MS after the last
+// frame is still that call, unless the host has aborted it
+#define HOTSPOT_CALL_GAP_MS	1000u
+#define HOTSPOT_HEADER_GAP_MS	180u
+typedef struct {
+	uint32_t mark, last_ms;
+	uint32_t header;		// its header's id, 0 before one
+	bool open;
+	bool aborted;
+} hotspot_call_t;
+// A header's id for hotspot_call_frame: never 0, the same for the same bytes
+uint32_t hotspot_header_id(const uint8_t *p, uint8_t len);
+// One more frame, which came at `mark` (header: its hotspot_header_id when it opens a call, else 0): returns its call's
+// mark
+uint32_t hotspot_call_frame(hotspot_call_t *c, uint32_t mark, uint32_t header, bool end, uint32_t now_ms);
+// The host's abort, or a retune: the next header begins another call, whatever it says and however soon it comes. Frames
+// without one are still the rest of the aborted call: it is no longer on the air, so they count for nothing (0) once
+// TX inhibit has been on since it began
+void hotspot_call_abort(hotspot_call_t *c);
+
+// The same for a stream of DMR bursts: a voice call, and packet data, whose lists have no end frame (hotspotData.h tells
+// where the next one begins). Apart, so a CSBK between a call's bursts leaves the call as it is
+typedef struct {
+	hotspot_call_t voice, data;
+	hotspotDataTrack_t track;
+} hotspot_dmr_call_t;
+// kind: DMR_BURST_xxx; payload: a header's or data burst's info bytes
+uint32_t hotspot_dmr_call_frame(hotspot_dmr_call_t *c, uint32_t mark, uint8_t kind, const uint8_t *payload,
+				uint32_t now_ms);
+void hotspot_dmr_call_abort(hotspot_dmr_call_t *c);	// the call and the data list
 #if CONFIG_HOTSPOT_SPLIT
 // A second other mode ahead of the first (the split duplex roles, core/hotspot/hotspotSplit.c): while it is active it
 // gets everything above, and the first is stopped and not polled

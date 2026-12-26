@@ -86,6 +86,7 @@ static struct {
 
 	bool ptt;
 	bool ptt_seen;		// PTT state as last handled by the poll
+	bool ptt_dropped;	// refused while it waited (dmr_call_ptt_drop), and not pressed since
 
 	// RX
 	uint8_t rx;
@@ -2180,7 +2181,8 @@ static void tx_poll(uint32_t now)
 			s.dirty = true;
 			if (!s.ptt && !s.data_active) {
 				s.tx = TX_NONE;	// PTT let go during the wake-up: the repeater is up, nothing more to send
-				s.view.wake_admits++;	// but the user hears that it would have gone through
+				if (!s.ptt_dropped)
+					s.view.wake_admits++;	// but the user hears that it would have gone through
 				s.wake_listening = false;	// the transmitter comes off with the phase (radio_sm), not keyed again
 				break;
 			}
@@ -2190,8 +2192,15 @@ static void tx_poll(uint32_t now)
 			wake_listen(false);
 			s.tx = TX_ACCESS;
 			tx_access(now);
-		} else if (!before(now, s.deadline))
+		} else if (!before(now, s.deadline)) {
+			if (s.ptt_dropped && !s.data_active) {
+				s.tx = TX_NONE;		// refused: no other try
+				s.wake_listening = false;
+				s.dirty = true;
+				break;
+			}
 			tx_wakeup(now);
+		}
 		break;
 	case TX_PERMIT: {
 		uint32_t held = now - s.permit_ms;
@@ -2593,6 +2602,14 @@ void dmr_call_stop(void)
 void dmr_call_ptt(bool down)
 {
 	s.ptt = down;
+	if (down)
+		s.ptt_dropped = false;
+}
+
+void dmr_call_ptt_drop(void)
+{
+	s.ptt = false;
+	s.ptt_dropped = true;
 }
 
 void dmr_call_set_tx_gps(const dmr_gps_t *gps)

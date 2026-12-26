@@ -209,6 +209,10 @@ typedef enum {
 	RADIO_PTT_REMOTE,     // host or combined input edge
 	RADIO_PTT_CAL_KEY,    // physical-only edge for calibration
 } radio_ptt_source_t;
+// RREQ_PTT's arg2: the kind of edge, and which source sent it (radio_press_source_t, radio.h)
+#define RADIO_PTT_FROM(kind, source)	((uint32_t)(kind) | (uint32_t)(source) << 8)
+#define RADIO_PTT_KIND(arg2)		((arg2) & 0xFFu)
+#define RADIO_PTT_SOURCE(arg2)		((arg2) >> 8 & 7u)
 
 typedef enum {
 	RREQ_CH_STEP,		// arg: direction
@@ -217,7 +221,7 @@ typedef enum {
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
-	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up; arg2: radio_ptt_source_t
+	RREQ_PTT,		// arg: 1 down, 2 host audio down, 0 up; arg2: RADIO_PTT_FROM
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
@@ -322,8 +326,13 @@ static inline uint32_t radio_dual_arg(const radio_dual_ref_t *r, bool sel)
 	return a | (sel ? RADIO_DUAL_SEL : 0u);
 }
 
+// radio_req_t.press: made while transmitting was inhibited, so it never keys, whatever the setting is by now
+#define RADIO_PRESS_REFUSED	255u
+
 typedef struct {
 	uint8_t type;		// radio_req_type_t
+	uint8_t press;		// a request that keys the transmitter: radio_task.c's stamp in the queue, then 0 or
+				// RADIO_PRESS_REFUSED (fills padding before arg)
 #if CONFIG_PA_LEVEL_GUIDE
 	uint16_t pa_epoch;	// RREQ_PA_TRIAL: disconnect epoch stamped at enqueue (fills padding before arg)
 #endif
@@ -473,6 +482,11 @@ typedef struct {
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
+	bool press_refused;		// the request being handled is a press made while transmitting was inhibited
+	uint8_t press_wait;		// the sources (bit: radio_press_source_t) whose PTT press TX inhibit refused or
+					// ended and that still hold it: nothing keys for one until it lets go. Another
+					// source's press counts
+	uint8_t ptt_from;		// ... the sources the ptt above stands for, unless the radio keyed by itself
 	bool host_audio;		// this PTT is a host audio session's (USRP): its audio, not the microphone
 	uint32_t host_pushes;		// the host's audio pushes last seen, and when they last moved (the watchdog)
 	uint32_t host_push_ms;
@@ -679,6 +693,7 @@ typedef struct {
 #if CONFIG_VOX
 	bool vox_keyed;
 	uint8_t vox_count;		// polls in a row above (or below, while keyed) the threshold
+	uint32_t vox_mark;		// radio_press_mark when the microphone was last quiet
 	uint32_t vox_quiet_ms;		// keyed: when the voice stopped, 0 = still talking
 #endif
 #if CONFIG_BATTERY_SAVE
@@ -940,6 +955,20 @@ bool radio_sm_hotspot_freq_ok(uint32_t rx_hz, uint32_t tx_hz);
 // the radio's own power (docs/spec/mmdvm-protocol.md)
 #define RADIO_HS_RF_OWN	255u
 uint8_t radio_sm_hotspot_power(uint8_t rf_level, uint8_t own);
+
+// TX inhibit while radio_task.c works out a change of it: nothing is keyed, whatever radio_settings_t.tx_inhibit says.
+// Called from any task
+void radio_sm_tx_block(bool on);
+// The number radio_press_mark answers with from now on (radio_task.c, under its lock)
+void radio_sm_press_mark(uint32_t mark);
+// A block began since the last pass, and may be over already: a press still waiting to talk on a DMR channel is refused
+// until it is let go, and the hotspot's armed keying goes, after the transmission that is on the air
+void radio_sm_tx_blocked(radio_sm_t *sm, uint32_t now_ms);
+// The block is off and transmitting allowed again. A press held since before doesn't key now: it is refused until it is
+// let go. The hotspot's keying is armed again
+void radio_sm_tx_unblocked(radio_sm_t *sm, uint32_t now_ms);
+// The sources (bit: radio_press_source_t) whose held key is on the air (radio_press_on_air)
+uint8_t radio_sm_keys_on_air(const radio_sm_t *sm);
 
 // Settings in effect from now on (radio_task.c calls it for RREQ_SETTINGS; the tests call it directly)
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms);

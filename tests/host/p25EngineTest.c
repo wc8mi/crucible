@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The P25 engine (core/p25/p25_engine.c) and the air interface session under it (core/air/air_session.c): two
 // engines on two made-up providers whose transmit queues feed each other's receivers a chunk at a time, as a modem
 // chip's records do. A call from one is heard by the other with its fields and its voice in order; an encoder that
@@ -121,7 +122,16 @@ static bool p_queue(uint8_t i, const air_tx_chunk_t *c)
 	return true;
 }
 static void p_end(uint8_t i) { if (prov[i].qn) prov[i].q[prov[i].qn - 1].flags |= AIR_TX_LAST; }
-static void p_abort(uint8_t i) { prov[i].qn = 0; prov[i].on = false; ev(&prov[i], AIR_EV_TX_DONE, NULL); }
+// As the drivers: nothing is reported for a transmission that never began
+static void p_abort(uint8_t i)
+{
+	bool was = prov[i].on;
+
+	prov[i].qn = 0;
+	prov[i].on = false;
+	if (was)
+		ev(&prov[i], AIR_EV_TX_DONE, NULL);
+}
 
 #define PROVIDER(i) \
 	static bool open##i(const air_profile_t *pr, air_event_cb_t cb, void *ctx) { return p_open(i, pr, cb, ctx); } \

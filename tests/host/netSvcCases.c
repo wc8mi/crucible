@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // netSvcTest's cases: each TCP service against the scripted peer, with fakes for the APRS engine and the radio core
 #include <stdio.h>
 #include <stdlib.h>
@@ -504,6 +505,13 @@ static int ptt_downs;
 void radio_req_vfo(bool on) { req_vfo_on += on; req_vfo_off += !on; }
 void radio_req_vfo_set(uint32_t hz) { req_vfo_set++; req_hz = hz; }
 void radio_req_ptt_remote(bool down) { ptt_downs += down && !req_ptt; req_ptt = down; }
+static uint32_t pressed_with;
+uint32_t radio_press_mark(void) { return 5; }
+void radio_req_press(radio_press_source_t source, bool down, uint32_t mark)
+{
+	pressed_with = source == RADIO_PRESS_NET ? mark : 0;
+	radio_req_ptt_remote(down);
+}
 void radio_req_bandwidth(radio_bw_t bw) { req_bw = bw; }
 void radio_req_mode(uint8_t mode) { req_mode = mode; }
 
@@ -594,14 +602,14 @@ static void test_rigctl(void)
 
 	// PTT: keyed, released, rate limited, released when the client goes
 	CHECK(strcmp(rig(&a, "t\n"), "0\n") == 0);
-	CHECK(strcmp(rig(&a, "T 1\n"), "RPRT 0\n") == 0 && req_ptt);
+	CHECK(strcmp(rig(&a, "T 1\n"), "RPRT 0\n") == 0 && req_ptt && pressed_with == 5);
 	fake_view.state = RS_TX;
 	CHECK(strcmp(rig(&a, "t\n"), "1\n") == 0);
 	CHECK(strcmp(rig(&a, "T 0\n"), "RPRT 0\n") == 0 && !req_ptt);
 	fake_view.state = RS_IDLE;
 	CHECK(strcmp(rig(&a, "T 1\n"), "RPRT -9\n") == 0 && !req_ptt);
 	run_for(1000);
-	CHECK(strcmp(rig(&a, "T 1\n"), "RPRT 0\n") == 0 && req_ptt);
+	CHECK(strcmp(rig(&a, "T 1\n"), "RPRT 0\n") == 0 && req_ptt && pressed_with == 5);
 	// The safety limit
 	run_for(181000);
 	CHECK(!req_ptt);

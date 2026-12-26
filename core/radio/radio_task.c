@@ -87,8 +87,36 @@ static radio_settings_t pending_settings;	// radio_set_settings -> the radio tas
 static radio_settings_t shared_settings;	// the published copy, under view_lock
 // Settings generations, under view_lock: radio_set_settings counts sent, the radio task notes the one it copied
 // (taken) and publish() the one shared_settings now holds (published). While published lags sent, the last sent
-// settings are the ones in force soon, so radio_get_settings answers with them
+// settings are the ones in force soon, so radio_get_settings answers with them. While taken lags sent, the radio task
+// has settings to take in: it looks on every pass, so a full request queue can't lose them
 static uint32_t settings_sent, settings_taken, settings_published;
+// Their place among the requests, which is the order the queue let them in: how many requests that were in the queue as
+// radio_set_settings ran are still there. The radio task takes a request out and counts it here in one step under
+// view_lock (take_request), so the number always fits the queue. A sender paused before the queue or waiting for room
+// has no place yet: its request comes after the settings. Further settings sent before the task takes them in keep the
+// place of the first
+static uint8_t settings_behind;
+// TX inhibit, under view_lock. Turning it on blocks the transmitter at once (radio_sm_tx_block), before the settings are
+// taken in. Turning it off keeps the block until every request that was in the queue at that moment is done, counted in
+// tx_behind and not in settings_behind, which can be an earlier edit's place. The block then goes in the step that takes
+// the next request, if the settings sent last still allow transmitting; requests that keep coming don't hold it back
+static bool tx_block, tx_lift;		// blocked; ... and waiting for tx_behind to come off
+static uint8_t tx_behind;
+// Which presses were made while it was blocked. radio_press_mark is 0 under the block or the inhibit and another number
+// after each (tx_marks, the last one used): whoever sees a press reads it then, and a press whose mark is no longer the
+// current one is refused, whether it was held up before the queue, repeated or late. It doesn't wrap: out of numbers, it
+// stays 0. In the queue a press carries the 8-bit tx_epoch instead, RADIO_PRESS_REFUSED when it came too late, and each
+// new block starts another epoch. That doesn't wrap either: it stays at RADIO_PRESS_REFUSED, where every press is refused,
+// until no press is on its way (tx_presses), and only then starts again
+static uint32_t tx_marks = 1;
+static bool tx_stopped;			// a block began that radio_sm_tx_blocked has not been told of
+static uint8_t tx_epoch = 1;
+static uint8_t tx_presses;		// presses stamped and not taken out yet: at most the queue and one for each task
+// The press each source holds: the mark of its first DOWN since the last UP. A DOWN sent again is the same press, even
+// if the queue had no room for the first one
+#define PRESS_NONE	0u
+#define PRESS_STALE	UINT32_MAX	// its first DOWN was made under a block; never a mark
+static uint32_t press_held[RADIO_PRESS_SOURCES];
 static radio_view_t shared_view;	// the published copy, under view_lock
 #if CONFIG_AIR
 static radio_vfo_memory_t selected_vfo_memory;
@@ -117,6 +145,7 @@ static radio_t3_view_t shared_t3;	// ... and the whole trunking view (radio_get_
 #if CONFIG_DMR_ROAMING
 static radio_roam_detail_t shared_roamd;	// ... and roaming's detail (radio_with_roam_detail)
 #endif
+static volatile uint8_t keys_on_air;	// radio_sm_keys_on_air, read without the lock (radio_press_on_air)
 static volatile bool dtmf_ready;	// shared_view.dtmf_ready, read without the lock (radio_dtmf_ready)
 #if CONFIG_DUAL_WATCH
 static channel_t shared_vfo[2];		// the VFOs' settings (radio_get_vfo), under view_lock
@@ -149,13 +178,114 @@ static volatile bool parrot_close_pending;
 
 static volatile uint32_t req_handled, req_dropped;
 
-static bool send(const radio_req_t *req, TickType_t wait)
+// Every press stamped and not handled yet is refused from now on. Under view_lock
+static void void_presses(void)
+{
+	if (tx_presses != 0 && tx_epoch < RADIO_PRESS_REFUSED) {
+		tx_epoch++;
+	}
+}
+
+// After tx_block or shared_settings changed, under view_lock. Only the radio task ever gives out a new mark, so a check
+// made there can't be overtaken by a lift
+static void mark_tx(void)
+{
+	bool off = tx_block || shared_settings.tx_inhibit;
+	bool was_off = radio_press_mark() == 0;
+	if (off && !was_off) {
+		void_presses();
+		radio_sm_press_mark(0);
+		tx_stopped = true;
+	} else if (!off && was_off && tx_marks < PRESS_STALE - 1u) {
+		radio_sm_press_mark(++tx_marks);
+	}
+}
+
+// Under view_lock
+static void block_tx(bool on)
+{
+	tx_block = on;
+	radio_sm_tx_block(on);
+	mark_tx();
+}
+
+// A request that starts a transmission for the user or a host. Never a release: it always counts
+static bool is_press(const radio_req_t *req)
+{
+	switch (req->type) {
+	case RREQ_PTT:
+	case RREQ_TONE_BURST:
+	case RREQ_TONE_BURST_KEY:
+	case RREQ_AIR_TX:
+		return req->arg != 0;
+	case RREQ_YSF_WX:
+	case RREQ_HS_CWID:
+#if CONFIG_SATELLITE_TLE
+	case RREQ_SATELLITE_ARM:
+#endif
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool post_request(const radio_req_t *req, TickType_t wait)
 {
 	if (xQueueSend(requests, req, wait) != pdTRUE) {
 		req_dropped++;	// the queue was full: the request is lost
 		return false;
 	}
 	return true;
+}
+
+// A press made when the mark was `mark`. Out of line, so that the copy is not in every sender's frame
+static bool __attribute__((noinline)) send_press(const radio_req_t *req, TickType_t wait, uint32_t mark)
+{
+	radio_req_t r = *req;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	if (tx_presses == 0) {
+		tx_epoch = 1;
+	}
+	tx_presses++;
+	r.press = mark != 0 && mark == radio_press_mark() ? tx_epoch : RADIO_PRESS_REFUSED;
+	xSemaphoreGive(view_lock);
+	if (post_request(&r, wait)) {
+		return true;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	tx_presses--;
+	xSemaphoreGive(view_lock);
+	return false;
+}
+
+static bool send(const radio_req_t *req, TickType_t wait)
+{
+	uint32_t mark = radio_press_mark();	// before anything that can wait
+	return is_press(req) ? send_press(req, wait, mark) : post_request(req, wait);
+}
+
+// The mark `source`'s press counts with (press_held)
+static uint32_t press_mark_held(radio_press_source_t source, bool down, uint32_t mark)
+{
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	if (!down) {
+		press_held[source] = PRESS_NONE;
+	} else if (press_held[source] == PRESS_NONE) {
+		press_held[source] = mark != 0 ? mark : PRESS_STALE;
+	}
+	mark = press_held[source];
+	xSemaphoreGive(view_lock);
+	return mark;
+}
+
+// Edges must not be lost (a lost release would keep transmitting until the time-out)
+static bool send_edge(const radio_req_t *req, radio_press_source_t source, uint32_t mark)
+{
+	if (requests == NULL) {
+		return false;
+	}
+	mark = press_mark_held(source, req->arg != 0, mark);
+	return is_press(req) ? send_press(req, pdMS_TO_TICKS(50), mark) : post_request(req, pdMS_TO_TICKS(50));
 }
 
 #if CONFIG_DMR
@@ -181,7 +311,12 @@ static void wake(void)
 // lost (the leave: the channel comes back with it)
 static bool hs_post(const radio_req_t *req, bool must)
 {
-	return (requests != NULL) && send(req, must ? pdMS_TO_TICKS(50) : 0);
+	TickType_t wait = must ? pdMS_TO_TICKS(50) : 0;
+	if (requests == NULL) {
+		return false;
+	}
+	// The host's CW ID brings the mark from when the host asked for it (hs_cw_id)
+	return req->type == RREQ_HS_CWID ? send_press(req, wait, req->arg2) : send(req, wait);
 }
 #endif
 
@@ -219,10 +354,15 @@ static void publish(void)
 	shared_satellite_view.elevation_tenths = satellite_live.elevation_tenths;
 #endif
 	dtmf_ready = sm.view.dtmf_ready;
+	keys_on_air = radio_sm_keys_on_air(&sm);
 	radio_sm_shown_view(&sm, &shared_view);	// a roaming survey visit: the screens keep the site it left
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
+	mark_tx();	// a reload can turn the inhibit on too: no press from before it keys once it is off again
 	settings_published = settings_taken;
+	if (tx_block && !tx_lift && settings_taken == settings_sent) {
+		block_tx(false);	// the settings in force inhibit by themselves
+	}
 #if CONFIG_DUAL_WATCH
 	shared_vfo[sm.vfo_idx & 1u] = sm.vfo_ch;
 	shared_vfo_ok[sm.vfo_idx & 1u] = sm.vfo_seeded;
@@ -259,16 +399,66 @@ static void publish(void)
 	bench_ack = sm.bench_seq;
 #endif
 }
-static void apply_pending_settings(void)
+
+// Takes the next request out of the queue, if there is one, and first takes in the pending settings when it is their
+// turn: every request that was in the queue before them is done. Returns whether it took them in. The lock covers only
+// the queue and the copy, nothing that waits. Out of line, so that `set` is not in radio_task's frame (see loop_wait)
+static bool __attribute__((noinline)) take_request(radio_req_t *req, bool *got)
 {
 	radio_settings_t set;
+	bool turn = false, unblocked = false;
 	xSemaphoreTake(view_lock, portMAX_DELAY);
-	set = pending_settings;
-	settings_taken = settings_sent;
+	bool stopped = tx_stopped;
+	tx_stopped = false;
+	*got = xQueueReceive(requests, req, 0) == pdTRUE;
+	if (*got && req->press != 0) {
+		tx_presses--;
+		req->press = req->press == tx_epoch && tx_epoch != RADIO_PRESS_REFUSED ? 0 : RADIO_PRESS_REFUSED;
+	}
+	if (settings_taken != settings_sent) {
+		if (*got && settings_behind > 0) {
+			settings_behind--;
+		} else {
+			turn = true;
+			set = pending_settings;
+			settings_taken = settings_sent;
+		}
+	}
+	if (tx_lift) {
+		if (*got && tx_behind > 0) {
+			tx_behind--;
+		} else {
+			// The settings that turned the inhibit off are in: their place was never behind this one
+			tx_lift = false;
+			if (!pending_settings.tx_inhibit) {
+				block_tx(false);
+				unblocked = true;
+			}
+		}
+	}
 	xSemaphoreGive(view_lock);
-	radio_sm_set_settings(&sm, &set, hal_millis());
+	if (stopped) {
+		radio_sm_tx_blocked(&sm, hal_millis());	// even if the block is over by now
+	}
+	if (turn) {
+		radio_sm_set_settings(&sm, &set, hal_millis());
+	}
+	if (unblocked) {
+		radio_sm_tx_unblocked(&sm, hal_millis());
+	}
+	return turn || unblocked;
 }
 
+// The next request to handle; false when the queue is empty. Settings are published as soon as they are taken in:
+// requests that keep coming must not hold back the copy either
+static bool next_request(radio_req_t *req)
+{
+	bool got;
+	if (take_request(req, &got)) {
+		publish();
+	}
+	return got;
+}
 
 #if CONFIG_SATELLITE_TLE
 static satellite_service_channel_t satellite_channel(void)
@@ -377,7 +567,10 @@ static void radio_task(void *arg)
 		int32_t left = loop_wait(due);
 		radio_req_t req;
 		bool woken = false;
-		if (xQueueReceive(requests, &req, left > 0 ? (TickType_t)left : 0) == pdTRUE) {
+		// Only waits: next_request takes it out. With no request it still looks for settings, sent while the queue had
+		// no room for RREQ_SETTINGS
+		(void)xQueuePeek(requests, &req, left > 0 ? (TickType_t)left : 0);
+		if (next_request(&req)) {
 			do {
 				req_handled++;
 				if (req.type == RREQ_WAKE) {
@@ -399,7 +592,7 @@ static void radio_task(void *arg)
 						radio_sm_request(&sm, &req, hal_millis());
 #endif
 				} else if (req.type == RREQ_SETTINGS) {
-					apply_pending_settings();
+					// Only wakes the task: next_request has taken the settings in
 				}
 #if CONFIG_SATELLITE_TLE
 				else if (req.type == RREQ_SATELLITE_TRACK) {
@@ -438,7 +631,7 @@ static void radio_task(void *arg)
 						parrot_request_state = P25_PARROT_OFF;
 #endif
 				}
-			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
+			} while (next_request(&req));
 		}
 #if CONFIG_MIC_TEST
 		if (mic_test_close_pending) {
@@ -570,6 +763,7 @@ void radio_core_start(void)
 #endif
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
+	mark_tx();
 #if CONFIG_HOTSPOT
 	radio_hs_init(hs_post);
 #endif
@@ -864,8 +1058,7 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
-// PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
-void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
+void radio_req_ptt(bool down) { radio_req_press(RADIO_PRESS_KEY, down, radio_press_mark()); }
 #if CONFIG_PA_LEVEL_GUIDE
 bool radio_req_pa_trial(uint32_t hz, uint8_t level, uint16_t drive, uint8_t token, bool pulse)
 {
@@ -927,18 +1120,55 @@ uint16_t radio_pa_trial_status(void)
 }
 #endif
 
-static void post_ptt(int32_t edge, radio_ptt_source_t source)
+void radio_req_press(radio_press_source_t source, bool down, uint32_t mark)
 {
-	const radio_req_t r = { .type = RREQ_PTT, .arg = edge, .arg2 = source };
-	if (requests != NULL)
-		(void)send(&r, pdMS_TO_TICKS(50));
+	radio_req_t r = { .type = RREQ_PTT, .arg = down, .arg2 = RADIO_PTT_FROM(RADIO_PTT_REMOTE, source) };
+	switch (source) {
+	case RADIO_PRESS_KEY:
+		if (!CONFIG_PA_LEVEL_GUIDE) {	// with it, RADIO_PRESS_CAL_KEY tells of the physical key
+			r.arg2 = RADIO_PTT_FROM(RADIO_PTT_DIRECT, source);
+		}
+		break;
+	case RADIO_PRESS_AUDIO:
+		r.arg = down ? 2 : 0;
+		break;
+#if CONFIG_PA_LEVEL_GUIDE
+	case RADIO_PRESS_CAL_KEY:
+		r.arg2 = RADIO_PTT_FROM(RADIO_PTT_CAL_KEY, source);
+		break;
+#endif
+	case RADIO_PRESS_BURST_KEY:
+		r.type = RREQ_TONE_BURST_KEY;
+		r.arg2 = 0;
+		break;
+	default:
+		break;
+	}
+	(void)send_edge(&r, source, mark);
 }
 
-void radio_req_ptt_host(bool down) { post_ptt(down ? 2 : 0, RADIO_PTT_REMOTE); }
-void radio_req_ptt_remote(bool down) { post_ptt(down, RADIO_PTT_REMOTE); }
+// A press that ends by itself after max_ms: one more without a release in that time is the same press
+static bool send_timed(const radio_req_t *req, radio_press_source_t source, uint32_t max_ms, uint32_t *until_ms)
+{
+	uint32_t mark = radio_press_mark(), now = hal_millis();
+	if (requests == NULL) {
+		return false;
+	}
+	if (req->arg != 0) {
+		if ((int32_t)(now - *until_ms) >= 0) {
+			(void)press_mark_held(source, false, 0);
+		}
+		*until_ms = now + max_ms;
+	}
+	return send_edge(req, source, mark);
+}
+
+void radio_req_ptt_host(bool down) { radio_req_press(RADIO_PRESS_AUDIO, down, radio_press_mark()); }
+void radio_req_ptt_remote(bool down) { radio_req_press(RADIO_PRESS_NET, down, radio_press_mark()); }
 #if CONFIG_PA_LEVEL_GUIDE
-void radio_req_ptt_cal_key(bool down) { post_ptt(down, RADIO_PTT_CAL_KEY); }
+void radio_req_ptt_cal_key(bool down) { radio_req_press(RADIO_PRESS_CAL_KEY, down, radio_press_mark()); }
 #endif
+// Monitor edges must not be lost either
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }
@@ -1107,7 +1337,8 @@ void radio_req_ysf_settings(const radio_ysf_settings_t *s, uint32_t target, uint
 
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 {
-	if (view_lock == NULL) {
+	uint32_t mark = radio_press_mark();	// before the lock
+	if (requests == NULL) {
 		return;
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
@@ -1117,7 +1348,8 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	if (text != NULL)
 		strncpy(pending_wx.text, text, YSF_WX_TEXT_LEN);
 	xSemaphoreGive(view_lock);
-	post(RREQ_YSF_WX, 0, pdMS_TO_TICKS(50));
+	const radio_req_t req = { .type = RREQ_YSF_WX };
+	(void)send_press(&req, pdMS_TO_TICKS(50), mark);
 }
 #endif
 
@@ -1125,10 +1357,17 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 // The air interface bench's way to the radio (debuglink_air_core_t), from the debug link task. Enter and keying wait
 // for the radio task's answer: it runs above the debug link, so it is normally there when the post returns, but a
 // retune or a keying may sleep (a synthesizer locking). The unkey comes from the modem's task too: it only posts
+static uint32_t bench_until_ms;	// send_timed
+
 static bool bench_wait(uint8_t type, int32_t arg, uint32_t arg2)
 {
 	uint8_t seq = ++bench_seq;
-	post_pair(type, arg | ((int32_t)seq << 8), arg2, pdMS_TO_TICKS(50));
+	const radio_req_t req = { .type = type, .arg = arg | ((int32_t)seq << 8), .arg2 = arg2 };
+	if (type == RREQ_AIR_TX) {
+		(void)send_timed(&req, RADIO_PRESS_BENCH, arg2, &bench_until_ms);
+	} else if (requests != NULL) {
+		(void)send(&req, pdMS_TO_TICKS(50));
+	}
 	for (int i = 0; i < 50 && bench_ack != seq; i++) {
 		vTaskDelay(pdMS_TO_TICKS(2));
 	}
@@ -1148,7 +1387,11 @@ static void bench_leave(void)
 static bool bench_tx(bool on, uint16_t max_ms)
 {
 	if (!on) {
-		post_pair(RREQ_AIR_TX, 0, 0, 0);
+		const radio_req_t req = { .type = RREQ_AIR_TX };
+		if (requests != NULL) {
+			(void)press_mark_held(RADIO_PRESS_BENCH, false, 0);
+			(void)post_request(&req, 0);
+		}
 		return true;
 	}
 	return bench_wait(RREQ_AIR_TX, 1, max_ms) && bench_keyed;
@@ -1205,6 +1448,11 @@ bool radio_get_quickwatch(quickwatch_t *out)
 	return true;
 }
 #endif
+bool radio_press_on_air(radio_press_source_t source)
+{
+	return (keys_on_air >> source & 1u) != 0;
+}
+
 bool radio_dtmf_ready(void)
 {
 	return dtmf_ready;
@@ -1304,8 +1552,13 @@ void radio_req_t3_dial(const char *digits)
 #endif
 }
 // A lost release would leave the burst keyed until the time-out
-void radio_req_tone_burst(bool on, uint32_t max_ms) { post_pair(RREQ_TONE_BURST, on, max_ms, pdMS_TO_TICKS(50)); }
-void radio_req_tone_burst_key(bool down) { post(RREQ_TONE_BURST_KEY, down, pdMS_TO_TICKS(50)); }
+void radio_req_tone_burst(bool on, uint32_t max_ms)
+{
+	static uint32_t until_ms;	// the debug link task's
+	const radio_req_t req = { .type = RREQ_TONE_BURST, .arg = on, .arg2 = max_ms };
+	(void)send_timed(&req, RADIO_PRESS_BURST, max_ms, &until_ms);
+}
+void radio_req_tone_burst_key(bool down) { radio_req_press(RADIO_PRESS_BURST_KEY, down, radio_press_mark()); }
 
 void radio_set_settings(const radio_settings_t *s)
 {
@@ -1314,9 +1567,24 @@ void radio_set_settings(const radio_settings_t *s)
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	pending_settings = *s;
+	if (s->tx_inhibit) {
+		tx_lift = false;
+		block_tx(true);
+	} else if ((tx_block || shared_settings.tx_inhibit) && !tx_lift) {
+		block_tx(true);
+		tx_lift = true;
+		tx_behind = requests != NULL ? (uint8_t)uxQueueMessagesWaiting(requests) : 0;
+	}
+	if (settings_taken == settings_sent) {
+		settings_behind = requests != NULL ? (uint8_t)uxQueueMessagesWaiting(requests) : 0;
+	}
 	settings_sent++;
 	xSemaphoreGive(view_lock);
-	post(RREQ_SETTINGS, 0, pdMS_TO_TICKS(50));
+	if (requests != NULL) {
+		// Wakes the radio task. Not send(): with no room nothing is lost, the settings have their place already
+		radio_req_t req = { .type = RREQ_SETTINGS };
+		(void)xQueueSend(requests, &req, 0);
+	}
 }
 
 void radio_get_settings(radio_settings_t *s)

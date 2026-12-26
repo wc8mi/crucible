@@ -939,6 +939,27 @@ bool radio_pa_drive_bounds_for(uint32_t hz, uint8_t level, const uint16_t *propo
 			       uint16_t *drive, uint16_t *min, uint16_t *max);
 bool radio_pa_drive_bounds(uint32_t hz, uint8_t level, uint16_t *drive, uint16_t *min, uint16_t *max);
 #endif
+// When a press was made. TX inhibit refuses a press made while it was on, however late the press reaches the radio task,
+// and one made before it once it has been on. So whoever sees the press reads the mark then, before anything that can
+// wait, and hands it on with the press: equal to radio_press_mark later, transmitting was allowed all the time since.
+// 0 while TX inhibit is on or a change of it is being worked out. Any task, never waits
+uint32_t radio_press_mark(void);
+// Who presses. Each source's DOWN counts from its first one after an UP: sending it again doesn't make a new press
+typedef enum {
+	RADIO_PRESS_KEY,	// the PTT key
+	RADIO_PRESS_CAL_KEY,	// ... for the power calibration (CONFIG_PA_LEVEL_GUIDE)
+	RADIO_PRESS_NET,	// a host's command
+	RADIO_PRESS_AUDIO,	// a host's audio session
+	RADIO_PRESS_BURST_KEY,	// the tone burst key
+	RADIO_PRESS_BURST,	// radio_req_tone_burst
+	RADIO_PRESS_BENCH,	// the air interface bench
+	RADIO_PRESS_SOURCES
+} radio_press_source_t;
+// A PTT or tone burst key edge of one of the first five, pressed when the mark was `mark`
+void radio_req_press(radio_press_source_t source, bool down, uint32_t mark);
+// Whether the press this source holds is on the air now (RADIO_PRESS_KEY, RADIO_PRESS_BURST_KEY). Never waits
+bool radio_press_on_air(radio_press_source_t source);
+// The same with the press made now
 void radio_req_ptt(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone
 // (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c).

@@ -309,6 +309,11 @@ static bool is_end(const uint8_t *f)
 	return f[0] == K_EOT;
 }
 
+static bool is_header(const uint8_t *f)
+{
+	return f[0] == K_HDR;
+}
+
 static uint16_t put_bits(uint16_t at, const uint8_t *b, uint16_t nbits)
 {
 	for (uint16_t i = 0; i < nbits; i++) {
@@ -473,6 +478,7 @@ const hotspot_air_mode_t hotspot_dstar = {
 	.prebuffer_ms = HOTSPOT_DSTAR_PREBUFFER_MS,
 	.hang_frames = HOTSPOT_DSTAR_HANG_FRAMES,
 	.is_end = is_end,
+	.is_header = is_header,
 	.piece_syms = DSTAR_FRAME_BITS,
 	.net_slots = net_slots,
 	.net_put = net_put,

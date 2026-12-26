@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Hotspot packet data from the host: MMDVM data frames collected into burst lists for the radio's data TX
  *
@@ -15,17 +16,17 @@ static dmrBurst_t *bursts;			// the list on air first, then the list being fille
 static int onAir = 0;				// bursts of the list on air, 0 if none
 static struct
 {
-	int count;
-	int expected;					// bursts this list should hold, from what it has so far
-	bool hasHeader;					// a data header has set expected, the preambles no longer count
-	uint32_t lastFrameMs;
+	int count;						// taken for the air; 0 while stale
+	hotspotDataTrack_t track;		// the frames that came, stale or not
+	uint32_t mark;
+	bool stale;						// its frames go nowhere until another list begins or the host pauses
 } list;
 
 static void clearList(void)
 {
 	list.count = 0;
-	list.expected = 0;
-	list.hasHeader = false;
+	memset(&list.track, 0, sizeof(list.track));
+	list.stale = false;
 }
 
 void hotspotDataReset(dmrBurst_t *storage)
@@ -33,6 +34,17 @@ void hotspotDataReset(dmrBurst_t *storage)
 	bursts = storage;
 	onAir = 0;
 	clearList();
+}
+
+void hotspotDataAbort(void)
+{
+	bool more = list.stale || (list.track.seen < list.track.expected);
+	uint32_t lastMs = list.track.lastMs;
+
+	onAir = 0;
+	clearList();
+	list.stale = more;
+	list.track.lastMs = lastMs;
 }
 
 // Blocks announced by a data header (ETSI TS 102 361-1 9.3)
@@ -50,46 +62,116 @@ static int headerBlocks(const uint8_t *h)
 	}
 }
 
-uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t nowMs)
+static bool isPreamble(uint8_t dataType, const uint8_t *p)
+{
+	return (dataType == DMR_TYPE_CSBK) && ((p[0] & 0x3F) == DMR_CSBKO_PREAMBLE);
+}
+
+bool hotspotDataTrackStarts(const hotspotDataTrack_t *t, uint8_t dataType, const uint8_t *p, uint32_t nowMs)
+{
+	bool header = dataType == DMR_TYPE_DATA_HEADER;
+
+	if (!header && (dataType != DMR_TYPE_CSBK) && (dataType != DMR_TYPE_MBC_HEADER))
+	{
+		return false;// a block
+	}
+	if ((t->seen >= t->expected) || ((nowMs - t->lastMs) >= HOTSPOT_DATA_GAP_MS))
+	{
+		return true;
+	}
+	if (t->hasHeader)
+	{
+		return !(header && ((p[0] & 0x0F) == DMR_DPF_PROPRIETARY));// one of the blocks announced
+	}
+	if (!t->preambles || (memcmp(t->addr, header ? &p[2] : &p[4], sizeof(t->addr)) != 0))
+	{
+		return true;
+	}
+	// What the preambles announced; preambles count down, and one or two may have been lost
+	return isPreamble(dataType, p) && ((p[3] >= t->follow) || ((t->follow - p[3]) > 3));
+}
+
+void hotspotDataTrackAdd(hotspotDataTrack_t *t, uint8_t dataType, const uint8_t *p, uint32_t nowMs)
+{
+	bool preamble = isPreamble(dataType, p);
+
+	t->seen++;
+	t->lastMs = nowMs;
+	t->preambles = preamble && !t->hasHeader;
+	if (dataType == DMR_TYPE_DATA_HEADER)
+	{
+		// A proprietary header after a data header is one of the blocks it announced
+		if (!(t->hasHeader && ((p[0] & 0x0F) == DMR_DPF_PROPRIETARY)))
+		{
+			t->expected = t->seen + headerBlocks(p);
+			t->hasHeader = true;
+		}
+	}
+	else if (t->preambles)
+	{
+		t->expected = t->seen + p[3];// blocks to follow
+		t->follow = p[3];
+		memcpy(t->addr, &p[4], sizeof(t->addr));
+	}
+	else if (((dataType == DMR_TYPE_MBC_HEADER) || (dataType == DMR_TYPE_MBC_CONT)) && ((p[0] & 0x80) == 0))
+	{
+		t->expected = t->seen + 1;// not the last block
+	}
+
+	if (t->expected < t->seen)
+	{
+		t->expected = t->seen;// a lone CSBK, or more blocks than announced
+	}
+}
+
+uint8_t hotspotDataQueue(uint8_t dataType, const uint8_t *frame, uint32_t mark, uint32_t nowMs)
 {
 	if ((dataType < DMR_TYPE_CSBK) || (dataType > DMR_TYPE_RATE_1) || (dataType == DMR_TYPE_IDLE))
 	{
 		return HOTSPOT_DATA_NAK_UNSUPPORTED;// PI header, Idle, USBD
 	}
 
-	if ((onAir + list.count) >= DMR_DATA_MAX_BURSTS)
+	dmrBurst_t burst;
+	dmrDataFrameToBurst(dataType, frame, &burst);
+
+	if (list.stale && ((nowMs - list.track.lastMs) >= HOTSPOT_DATA_GAP_MS))
 	{
-		return HOTSPOT_DATA_NAK_FULL;
+		clearList();
 	}
 
-	dmrBurst_t *burst = &bursts[onAir + list.count++];
-	dmrDataFrameToBurst(dataType, frame, burst);
-	const uint8_t *p = burst->payload;
-
-	if (dataType == DMR_TYPE_DATA_HEADER)
+	if (list.stale || ((list.count > 0) && (mark != list.mark)))
 	{
-		// A proprietary header after a data header is one of the blocks it announced
-		if (!(list.hasHeader && ((p[0] & 0x0F) == DMR_DPF_PROPRIETARY)))
+		if (hotspotDataTrackStarts(&list.track, dataType, burst.payload, nowMs))
 		{
-			list.expected = list.count + headerBlocks(p);
-			list.hasHeader = true;
+			clearList();// a new list, made now: the old one's end doesn't have to come first
+		}
+		else
+		{
+			list.count = 0;
+			list.stale = true;
 		}
 	}
-	else if ((dataType == DMR_TYPE_CSBK) && ((p[0] & 0x3F) == DMR_CSBKO_PREAMBLE) && !list.hasHeader)
+
+	if (mark == 0)
 	{
-		list.expected = list.count + p[3];// blocks to follow
-	}
-	else if (((dataType == DMR_TYPE_MBC_HEADER) || (dataType == DMR_TYPE_MBC_CONT)) && ((p[0] & 0x80) == 0))
-	{
-		list.expected = list.count + 1;// not the last block
+		list.count = 0;
+		list.stale = true;
 	}
 
-	if (list.expected < list.count)
+	if (!list.stale)
 	{
-		list.expected = list.count;// a lone CSBK, or more blocks than announced
+		if ((onAir + list.count) >= DMR_DATA_MAX_BURSTS)
+		{
+			return HOTSPOT_DATA_NAK_FULL;
+		}
+		if (list.count == 0)
+		{
+			list.mark = mark;
+		}
+		bursts[onAir + list.count++] = burst;
 	}
 
-	list.lastFrameMs = nowMs;
+	hotspotDataTrackAdd(&list.track, dataType, burst.payload, nowMs);
 	return 0;
 }
 
@@ -106,14 +188,28 @@ void hotspotDataTick(uint32_t nowMs, bool canStart)
 		return;
 	}
 
-	uint32_t idle = nowMs - list.lastFrameMs;
+	if (list.mark != hotspot_press_mark())
+	{
+		if (list.track.seen < list.track.expected)
+		{
+			list.count = 0;// the rest of it goes nowhere either
+			list.stale = true;
+		}
+		else
+		{
+			clearList();
+		}
+		return;
+	}
 
-	if ((list.count < list.expected) && (idle <= HOTSPOT_DATA_GAP_MS))
+	uint32_t idle = nowMs - list.track.lastMs;
+
+	if ((list.track.seen < list.track.expected) && (idle < HOTSPOT_DATA_GAP_MS))
 	{
 		return;// more to come
 	}
 
-	if (canStart && hotspotDataTxStart(bursts, list.count))
+	if (canStart && hotspotDataTxStart(bursts, list.count, list.mark))
 	{
 		onAir = list.count;
 		clearList();

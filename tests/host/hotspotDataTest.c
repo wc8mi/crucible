@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Host unit test for the hotspot's packet data lists (hotspot/hotspotData.c)
  */
@@ -23,8 +24,16 @@ static struct
 	bool done;
 } tx;
 
-bool hotspotDataTxStart(const dmrBurst_t *bursts, int count)
+static uint32_t press_mark = 1;// the radio's: 0 under TX inhibit, another number after it
+
+uint32_t hotspot_press_mark(void)
 {
+	return press_mark;
+}
+
+bool hotspotDataTxStart(const dmrBurst_t *bursts, int count, uint32_t mark)
+{
+	CHECK(mark == press_mark);
 	if (!tx.accept)
 	{
 		return false;
@@ -46,7 +55,7 @@ static uint8_t queue(const dmrBurst_t *b, uint32_t now)
 	uint8_t frame[33];
 
 	dmrDataBurstToFrame(b, 2, frame);
-	return hotspotDataQueue(b->dataType, frame, now);
+	return hotspotDataQueue(b->dataType, frame, press_mark, now);
 }
 
 static dmrBurst_t preamble(int blocksToFollow)
@@ -116,9 +125,9 @@ static void testGap(void)
 	{
 		CHECK(queue(&p[i], 1000) == 0);
 	}
-	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS, true);
+	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS - 1, true);
 	CHECK(tx.starts == 0);
-	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS + 1, true);
+	hotspotDataTick(1000 + HOTSPOT_DATA_GAP_MS, true);
 	CHECK(tx.starts == 1 && tx.count == 4);
 }
 
@@ -164,9 +173,9 @@ static void testRefused(void)
 	dmrBurst_t lone = preamble(0);
 
 	reset();
-	CHECK(hotspotDataQueue(DMR_TYPE_PI_HEADER, frame, 0) == HOTSPOT_DATA_NAK_UNSUPPORTED);
-	CHECK(hotspotDataQueue(DMR_TYPE_IDLE, frame, 0) == HOTSPOT_DATA_NAK_UNSUPPORTED);
-	CHECK(hotspotDataQueue(0x0B, frame, 0) == HOTSPOT_DATA_NAK_UNSUPPORTED);// USBD
+	CHECK(hotspotDataQueue(DMR_TYPE_PI_HEADER, frame, press_mark, 0) == HOTSPOT_DATA_NAK_UNSUPPORTED);
+	CHECK(hotspotDataQueue(DMR_TYPE_IDLE, frame, press_mark, 0) == HOTSPOT_DATA_NAK_UNSUPPORTED);
+	CHECK(hotspotDataQueue(0x0B, frame, press_mark, 0) == HOTSPOT_DATA_NAK_UNSUPPORTED);// USBD
 	CHECK(!hotspotDataIsBusy());
 
 	for (int i = 0; i < DMR_DATA_MAX_BURSTS; i++)
@@ -275,8 +284,240 @@ static void testNetFrameControl(void)
 	CHECK(hotspotNetFrameControl(0x00, frame) == 0x00);
 }
 
+// TX inhibit: a list the host sent before or under it never starts, whole or in part; the next one does
+static void testInhibit(void)
+{
+	dmrBurst_t p[DMR_DATA_MAX_BURSTS];
+	int n = packet(p);
+
+	// Whole, waiting to start (the channel busy), then a block no tick saw
+	reset();
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 1000) == 0);
+	}
+	hotspotDataTick(1000, false);
+	press_mark = 2;
+	hotspotDataTick(1010, true);
+	CHECK(tx.starts == 0 && !hotspotDataIsBusy());
+	// ... and a fresh one right after it goes out
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 1020) == 0);
+	}
+	hotspotDataTick(1020, true);
+	CHECK(tx.starts == 1 && tx.count == n);
+
+	// Cut in the middle: the rest isn't a list of its own
+	reset();
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 2000 + 10 * i) == 0);
+		if (i == 2)
+		{
+			press_mark = 3;
+		}
+		hotspotDataTick(2000 + 10 * i, true);
+	}
+	hotspotDataTick(2000 + 10 * n + HOTSPOT_DATA_GAP_MS + 1, true);
+	CHECK(tx.starts == 0 && !hotspotDataIsBusy());
+
+	// Sent under the block, frames still coming after it
+	reset();
+	press_mark = 0;
+	CHECK(queue(&p[0], 5000) == 0);
+	press_mark = 4;
+	for (int i = 1; i < n; i++)
+	{
+		CHECK(queue(&p[i], 5000 + 10 * i) == 0);
+	}
+	hotspotDataTick(5000 + 10 * n + HOTSPOT_DATA_GAP_MS + 1, true);
+	CHECK(tx.starts == 0);
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 7000) == 0);
+	}
+	hotspotDataTick(7000, true);
+	CHECK(tx.starts == 1 && tx.count == n);
+
+	// On the air already: it ends as it would, and isn't sent again
+	press_mark = 5;
+	hotspotDataTick(7010, true);
+	CHECK(hotspotDataIsBusy());
+	tx.done = true;
+	hotspotDataTick(7020, true);
+	CHECK(tx.starts == 1 && !hotspotDataIsBusy());
+}
+
+// A list from before TX inhibit cut short: the next one goes out whole, right behind it, whatever is left of the old one
+// A list from before TX inhibit, or made under it, and the same one again after a gap, or after the host's abort. What
+// still comes of an aborted list goes nowhere
+static void testInhibitAgain(void)
+{
+	static const uint32_t gaps[] = { 0, 179, 180, 181 };
+	static const uint32_t froms[] = { 10000, 0u - 100u, 0u - 180u };
+	dmrBurst_t p[DMR_DATA_MAX_BURSTS];
+	int n = packet(p);
+
+	for (int k = 0; k < 4 * 3 * 16; k++)
+	{
+		uint32_t gap = gaps[k % 4], t = froms[(k / 4) % 3];
+		bool abort = (k / 12) & 1, under = (k / 12) & 2, rest = (k / 12) & 4, polled = (k / 12) & 8;
+
+		reset();
+		press_mark = under ? 0 : 1;
+		CHECK(queue(&p[0], t - 60) == 0);
+		CHECK(queue(&p[1], t) == 0);
+		press_mark = 0;
+		if (polled)
+		{
+			hotspotDataTick(t, true);
+		}
+		press_mark = 2;
+		if (abort)
+		{
+			hotspotDataAbort();
+			CHECK(!hotspotDataIsBusy() && hotspotDataSpace() == DMR_DATA_MAX_BURSTS);
+		}
+		if (rest)
+		{
+			CHECK(queue(&p[2], t) == 0);
+			hotspotDataTick(t, true);
+		}
+		t += gap;
+		hotspotDataTick(t, true);
+		CHECK(tx.starts == 0);
+		// A block alone: the old list's until the gap, then one of its own
+		if (!abort)
+		{
+			CHECK(queue(&p[3], t) == 0);
+			CHECK(hotspotDataIsBusy() == (gap >= 180));
+			continue;
+		}
+		for (int i = 0; i < n; i++)
+		{
+			CHECK(queue(&p[i], t) == 0);
+			hotspotDataTick(t, true);
+		}
+		CHECK(tx.starts == 1 && tx.count == n);
+		CHECK(tx.first.dataType == DMR_TYPE_DATA_HEADER);
+	}
+	press_mark = 1;
+
+	// Aborted once it was whole, or never begun: nothing of it is to come, so a block is not taken for its rest
+	reset();
+	hotspotDataAbort();
+	CHECK(queue(&p[1], 1000) == 0 && hotspotDataIsBusy());
+	reset();
+	tx.accept = false;
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 1000) == 0);
+	}
+	hotspotDataAbort();
+	CHECK(!hotspotDataIsBusy());
+	CHECK(queue(&p[1], 1000) == 0 && hotspotDataIsBusy());
+}
+
+static void testInhibitMixed(void)
+{
+	dmrBurst_t p[DMR_DATA_MAX_BURSTS], q[DMR_DATA_MAX_BURSTS];
+	int n = packet(p);
+
+	for (int cut = 1; cut <= n; cut++)
+	{
+		for (int c = 0; c < 8; c++)
+		{
+			uint32_t t = 10000;
+			int m = 0;
+
+			reset();
+			press_mark = (c & 1) ? 0 : 1;// made under it, or before it
+			for (int round = 0; round < 3; round++, t += 60)
+			{
+				int starts = tx.starts;
+
+				if (c & 4)
+				{
+					dmrBurst_t b = preamble(n);
+					CHECK(queue(&b, t) == 0);
+				}
+				for (int i = 0; i < cut; i++)
+				{
+					CHECK(queue(&p[i], t) == 0);
+				}
+				press_mark = 0;
+				if (c & 2)
+				{
+					hotspotDataTick(t, true);
+				}
+				press_mark = 100 + 10 * round;
+				if (c & 2)
+				{
+					press_mark++;
+					hotspotDataTick(t, true);
+				}
+				CHECK(tx.starts == starts);
+				// The next: preambles, then a packet
+				m = 0;
+				if ((c & 4) || cut < n)
+				{
+					q[m++] = preamble(n + 1);
+					q[m++] = preamble(n);
+				}
+				for (int i = 0; i < n; i++)
+				{
+					q[m++] = p[i];
+				}
+				for (int i = 0; i < m; i++)
+				{
+					CHECK(queue(&q[i], t + 10) == 0);
+					hotspotDataTick(t + 10, true);
+				}
+				CHECK(tx.starts == starts + 1 && tx.count == m);
+				CHECK(tx.first.dataType == q[0].dataType && memcmp(tx.first.payload, q[0].payload, 12) == 0);
+				tx.done = true;
+				hotspotDataTick(t + 20, true);
+				CHECK(!hotspotDataIsBusy());
+			}
+		}
+	}
+
+	// The other order: the fresh one is waiting to start or on the air as the frames of an old one still come
+	reset();
+	press_mark = 0;
+	CHECK(queue(&p[0], 30000) == 0);
+	press_mark = 7;
+	for (int i = 1; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30000) == 0);// the rest of the old one
+	}
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30000) == 0);
+	}
+	hotspotDataTick(30000, true);
+	CHECK(tx.starts == 1 && tx.count == n);
+	press_mark = 0;
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30010) == 0);
+	}
+	press_mark = 8;
+	for (int i = 0; i < n; i++)
+	{
+		CHECK(queue(&p[i], 30020) == 0);
+	}
+	tx.done = true;
+	hotspotDataTick(30030, true);
+	CHECK(tx.starts == 2 && tx.count == n);
+	press_mark = 1;
+}
+
 int main(void)
 {
+	testInhibitMixed();
+	testInhibitAgain();
 	testNetFrameControl();
 	testHeaderAfterShortPreambles(false);
 	testHeaderAfterShortPreambles(true);
@@ -286,6 +527,7 @@ int main(void)
 	testCodedBlocks();
 	testGiveUp();
 	testProprietaryHeader();
+	testInhibit();
 
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;

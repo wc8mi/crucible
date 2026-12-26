@@ -75,6 +75,7 @@ typedef struct {
 	bool (*needs_fill)(const uint8_t *f);	// (air) a fill frame goes before f unless one did (M17: an LSF)
 	bool (*is_fill)(const uint8_t *f);	// (air) f counts as fill (the host sent one)
 	bool (*is_end)(const uint8_t *f);	// (host, air) f ends a transmission (M17: EoT)
+	bool (*is_header)(const uint8_t *f);	// (host) f opens a call (M17: LSF), whether the last one got its end or not
 	// Optional, for a mode whose host commands differ in length or whose entries need expanding for the air (D-STAR).
 	// NULL: each command carries 00 and frame_bytes, takes one ring slot and goes out as it is. With them, a ring slot
 	// is frame_bytes long and an entry one or more slots; the space a host reads counts slots

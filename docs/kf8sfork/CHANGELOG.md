@@ -11,6 +11,16 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
 
 ## Unreleased
 
+- **Settings: a change is no longer lost when the radio is busy.** A change made in the menu while the radio core's
+  request queue was full showed as set but did not take effect and was not saved, until another change. The radio now
+  always takes in the last change and saves it (from RadioFoundry #2166 by Jamyn). The change also keeps its place
+  among the other requests. Host-tested; untested on a radio.
+- **TX inhibit: a PTT pressed while transmitting is inhibited never keys later.** This also holds when the radio is
+  busy as TX inhibit is turned on or off. When TX inhibit goes off with PTT held, release PTT and press again to
+  transmit. The same rule covers VOX, hotspot calls and the CW ID, host PTT, and messages, data and APRS that waited to
+  be sent: what was asked for before or during TX inhibit is not sent afterward. Automatic APRS beacons and answers
+  still go. Host-tested; untested on a radio.
+
 - **DCS lock after a retune (radios with the software DCS decoder).** The decoder's slicer center starts as the mean of
   the input so far, so a DCS code is meant to lock sooner after a retune, on scans too (from RadioFoundry #2113, with its first-sample count corrected here; shown on synthetic signals only, not yet measured on a radio). The MD-9600 scan
   tone probe stays 350 ms until a bench measures the longer one ([notes](../crucible/dcs-probe-u254.md)).

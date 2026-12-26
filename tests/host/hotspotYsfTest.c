@@ -105,8 +105,14 @@ static bool r_enter(uint32_t rx) { return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { return true; }
 static void r_set_power(uint8_t level) { }
 static void r_leave(void) { leaves++; }
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static unsigned press_off_at;	// TX inhibit comes on at this read of the mark from now (0: it doesn't)
+static uint32_t off_keyups;	// ... the key-ups made before it
+static bool off_in_queue;	// ... or as the first chunk before a key-up is queued
+static uint32_t r_press_mark(void);
 static const hotspot_radio_ops_t radio_ops = {
 	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.press_mark = r_press_mark,
 };
 
 // ---- Two providers: 0 the hotspot's, 1 the far radio's ----
@@ -282,6 +288,11 @@ static bool p_queue(uint8_t i, const air_tx_chunk_t *c)
 		return false;
 	}
 	prov[i].q[prov[i].qn++] = *c;
+	if (off_in_queue && i == 0 && !prov[i].on) {
+		off_in_queue = false;
+		press = 0;	// between the check of the mark and tx_begin
+		off_keyups = prov[0].keyups;
+	}
 	return true;
 }
 static void p_end(uint8_t i) { if (prov[i].qn) prov[i].q[prov[i].qn - 1].flags |= AIR_TX_LAST; }
@@ -293,8 +304,8 @@ static void p_abort(uint8_t i)
 	prov[i].on = false;
 	if (was) {
 		prov[i].unkeys++;
+		ev(&prov[i], AIR_EV_TX_DONE, NULL);	// as the drivers: nothing is reported for a transmission that never began
 	}
-	ev(&prov[i], AIR_EV_TX_DONE, NULL);
 }
 
 #define PROVIDER(i) \
@@ -1221,8 +1232,103 @@ static void test_end(void)
 	CHECK(hotspot_ysf_on() && prov[0].open && hotspot_running());
 }
 
+static uint32_t r_press_mark(void)
+{
+	if (press_off_at != 0 && --press_off_at == 0) {
+		press = 0;
+		off_keyups = prov[0].keyups;
+	}
+	return press;
+}
+
+// A host call from before TX inhibit, or made under it, never keys, whatever of it comes later; the next call does. One
+// on the air goes on to its end
+static void test_inhibit(void)
+{
+	unsigned nf = make_call("N0CALL", "K7Q2Z", 7, 10);
+
+	for (int c = 0; c < 3; c++) {
+		press = 1;
+		start(MMDVM_MODE_BIT_YSF);
+		prov[0].keyups = 0;
+		press = c == 1 ? 0 : 1;
+		to_modem(frames[0]);
+		if (c == 2) {
+			for (unsigned k = 1; k < 5; k++) {
+				to_modem(frames[k]);
+				run(100);
+			}
+			CHECK(prov[0].keyups == 1);
+		}
+		press = 0;
+		press = 2;
+		for (unsigned k = c == 2 ? 5 : 1; k < nf; k++) {
+			to_modem(frames[k]);
+			run(100);
+		}
+		CHECK(!answered(MMDVM_YSF_DATA));
+		run(1500);
+		CHECK(prov[0].keyups == (c == 2 ? 1 : 0) && prov[0].underruns == 0);
+		CHECK(c != 2 || find(&prov[0], frames[nf - 1], YSF_FRAME_BYTES, 0) >= 0);	// whole
+		unsigned before = prov[0].keyups;
+		for (unsigned k = 0; k < nf; k++) {
+			to_modem(frames[k]);
+			run(100);
+		}
+		run(1500);
+		CHECK(prov[0].keyups == before + 1);
+	}
+	press = 1;
+}
+
+// TX inhibit coming on at each read of the mark on the way to the key-up: no key-up from there on
+static void test_inhibit_reads(void)
+{
+	unsigned nf = make_call("N0CALL", "K7Q2Z", 7, 10);
+	unsigned refused = 0, made = 0;
+
+	for (unsigned at = 0; at <= 60; at++) {
+		press = 1;
+		start(MMDVM_MODE_BIT_YSF);
+		prov[0].keyups = 0;
+		for (unsigned k = 0; k < 4; k++) {
+			to_modem(frames[k]);
+		}
+		press_off_at = at;
+		off_in_queue = at == 0;
+		run(1500);
+		CHECK(press == 0 && prov[0].keyups == off_keyups);
+		refused += off_keyups == 0;
+		made += off_keyups != 0;
+		press = 2;
+		run(1500);
+		CHECK(prov[0].keyups == off_keyups);
+		for (unsigned k = 0; k < nf; k++) {
+			to_modem(frames[k]);
+			run(100);
+		}
+		run(1500);
+		CHECK(prov[0].keyups == off_keyups + 1);
+	}
+	CHECK(refused >= 2 && made >= 2);	// both sides of the key-up were met
+	press = 1;
+}
+
+// ---- Calls before, under and after TX inhibit (hotspotInhibitCases.h) ----
+
+#define INHIBIT_PERIOD_MS 100
+#define INHIBIT_RING HOTSPOT_YSF_RING
+static void inhibit_start(void) { start(MMDVM_MODE_BIT_YSF); }
+static unsigned inhibit_make(int caller) { return make_call(caller ? "N0CALL" : "N1CALL", "K7Q2Z", 7, 10); }
+static void inhibit_send(unsigned k) { to_modem(frames[k]); }
+static bool inhibit_refused(void) { bool r = answered(MMDVM_YSF_DATA); out_count = 0; return r; }
+#include "hotspotInhibitCases.h"
+
 int main(void)
 {
+	test_inhibit_mixed();
+	test_inhibit_reads();
+	test_inhibit();
 	test_setup();
 	test_net_call();
 	test_uplink();

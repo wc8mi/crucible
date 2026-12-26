@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The input task: scans board.input every INPUT_SCAN_MS, runs the gesture engine, queues events for the UI.
 // PTT and MONITOR edges also go straight to the radio core so they work whatever the UI is doing.
 // Keys injected by the host (input_inject_*, for the debug link) are ORed into the scan here.
@@ -39,6 +40,8 @@ static volatile uint32_t enc_deferred;	// how often that happened
 static input_inj_state_t inj = { .idle = INPUT_INJECT_MIN_SCANS };	// generic injected keys
 static uint32_t ptt_mask, ptt_until;			// the injected PTT key, on its own timer
 static bool ptt_held;
+static uint32_t inj_mark, ptt_mark;			// radio_press_mark as the injection was asked for
+static uint8_t inj_seq, ptt_seq;			// another number for each hold: one can end and the next begin between scans
 static int8_t inj_enc;
 static uint32_t wake_ms;
 static uint32_t wake_seq;
@@ -49,26 +52,66 @@ static volatile uint16_t long_now = INPUT_LONG_MS;
 static volatile bool ptt_blocked;	// input_set_ptt_block
 static volatile uint32_t ptt_downs;	// PTT presses seen by the engine (debug link: input.ptt_downs)
 static volatile bool dtmf_blocked;	// input_set_dtmf_block
+// When a key was pressed (radio_press_mark), input task only: the marks read at the start of this scan and of the two
+// before it. The engine reports a press in the second scan that shows it, so it came after the oldest was read
+static uint32_t scan_marks[3];
+// The keys that transmit, PTT and the tone burst key. Several can be held at once: the radio's own (one bit each), one
+// the host holds as a key and the host's PTT. Each is a press with its own mark, so one held since before TX inhibit
+// or pressed under it neither spoils a press made after it nor transmits with it. The radio and the UI see one key per
+// action: the holds that count (live) together. Input task only
+#define HOLD_INJ_KEYS	(1ull << 32)
+#define HOLD_INJ_PTT	(1ull << 33)
+typedef struct {
+	uint64_t held;
+	uint64_t live;		// ... those the DOWN sent stands for
+	uint32_t mark;		// ... and its mark
+	uint8_t action;
+	uint8_t source;		// radio_press_source_t
+	bool down;		// DOWN sent, UP not yet
+} input_hold_t;
+static input_hold_t holds[] = {
+	{ .action = ACT_PTT, .source = RADIO_PRESS_KEY },
+	{ .action = ACT_TONE_BURST, .source = RADIO_PRESS_BURST_KEY },
+};
+static uint32_t keys_prev, keys_held, keys_ignore;	// the radio's own keys, debounced as input_engine_step does
+#if CONFIG_PA_LEVEL_GUIDE
+static bool cal_held;		// the last RADIO_PRESS_CAL_KEY edge
+#endif
+typedef struct {
+	uint32_t keys, ptt;
+	uint32_t keys_mark, ptt_mark;
+	uint8_t keys_seq, ptt_seq;
+} injected_t;
+static injected_t inj_seen;	// the last scan's
 static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), input task only
 static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
 static volatile int32_t switch_hold = -1;	// input_switch_hold's zone, taken by the input task
 
-static void emit(const input_event_t *ev, void *ctx)
+static void deliver(const input_event_t *ev, uint32_t mark)
 {
-	(void)ctx;
 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN) {
 		// Every press is logged with where it came from: a transmission nobody asked for shows its cause
 		ptt_downs++;
 		dlog("input: PTT down (%s, keys 0x%08x%s)", last_source == INPUT_SRC_HOST ? "host" : "keys",
 		     (unsigned)raw_keys, ptt_blocked ? ", blocked" : "");
 	}
-	input_forward(ev, ptt_blocked);
+	input_forward(ev, ptt_blocked, mark);
 	if (xQueueSend(events, ev, 0) != pdTRUE && ev->action == ACT_ENC_STEP) {
 		// The UI is behind: keep the detents for the next scan instead of losing them (a full queue drops key
 		// events, but a lost encoder step is a wrong channel or row)
 		enc_carry = (int16_t)(enc_carry + ev->value);
 		enc_deferred++;
 	}
+}
+
+static void emit(const input_event_t *ev, void *ctx)
+{
+	(void)ctx;
+	if ((ev->action == ACT_PTT || ev->action == ACT_TONE_BURST) &&
+	    (ev->gesture == GESTURE_DOWN || ev->gesture == GESTURE_UP)) {
+		return;		// holds_poll's
+	}
+	deliver(ev, scan_marks[0]);
 }
 
 #if CONFIG_DTMF
@@ -91,7 +134,7 @@ static bool due(uint32_t now, uint32_t t)
 }
 
 // The injected keys for this scan (expired holds released) and the injected encoder detents
-static uint32_t take_injected(uint32_t now, int8_t *enc)
+static uint32_t take_injected(uint32_t now, injected_t *in, int8_t *enc)
 {
 	bool ptt_expired = false;
 
@@ -100,14 +143,19 @@ static uint32_t take_injected(uint32_t now, int8_t *enc)
 		ptt_held = false;
 		ptt_expired = true;
 	}
-	uint32_t m = input_inj_scan(&inj, now) | (ptt_held ? ptt_mask : 0);
+	in->keys = input_inj_scan(&inj, now);
+	in->ptt = ptt_held ? ptt_mask : 0;
+	in->keys_mark = inj_mark;
+	in->ptt_mark = ptt_mark;
+	in->keys_seq = inj_seq;
+	in->ptt_seq = ptt_seq;
 	*enc = inj_enc;
 	inj_enc = 0;
 	taskEXIT_CRITICAL();
 	if (ptt_expired) {
 		dlog("input: injected PTT released by its time-out");
 	}
-	return m;
+	return in->keys | in->ptt;
 }
 
 // A channel switch picks the zone position it points at (docs/spec/ui.md 3)
@@ -134,32 +182,106 @@ static void switch_poll(uint32_t now)
 	}
 }
 
-#if CONFIG_PA_LEVEL_GUIDE
-static uint32_t ptt_key_mask(void)
+// The keys whose edges are `action`'s
+static uint32_t raw_key_mask(uint8_t action)
 {
 	uint32_t mask = 0;
 	for (uint8_t i = 0; i < engine.keymap_len; i++) {
 		const keymap_entry_t *m = &keymap_live[i];
-		if (m->short_action == ACT_PTT && m->raw_edges && m->bit < 32)
+		if (m->short_action == action && m->raw_edges && m->bit < 32)
 			mask |= 1u << m->bit;
 	}
 	return mask;
 }
+
+static void hold_edge(input_hold_t *h, bool down, uint32_t mark)
+{
+	input_event_t ev = { .action = h->action, .gesture = down ? GESTURE_DOWN : GESTURE_UP };
+	h->down = down;
+	deliver(&ev, mark);
+}
+
+// One scan of a transmit key's holds: held_now, and those of them pressed with the mark there is now (mark, 0: none)
+static void hold_step(input_hold_t *h, uint64_t held_now, uint64_t current, uint32_t mark)
+{
+	uint64_t came = held_now & ~h->held, gone = h->held & ~held_now;
+	uint64_t valid = mark != 0 && !ptt_blocked ? came & current : 0;
+	h->held = held_now;
+	if (valid != 0) {
+		// It joins a press that still counts, or that is on the air: a transmission goes on over TX inhibit. A hold
+		// that can't transmit any more gives way to it
+		if (h->down && (h->live == 0 || (h->mark != mark && !radio_press_on_air(h->source)))) {
+			hold_edge(h, false, 0);
+			h->live = 0;
+		}
+		if (!h->down) {
+			hold_edge(h, true, mark);
+		}
+		h->mark = mark;
+		h->live |= valid;
+	} else if (came != 0 && !h->down) {
+		hold_edge(h, true, 0);	// refused, and shown as such
+	}
+	bool ended = (h->live & gone) != 0;
+	h->live &= ~gone;
+	if (h->down && h->live == 0 && (ended || h->held == 0)) {
+		hold_edge(h, false, 0);	// a hold that never counted doesn't keep the transmission up
+	}
+}
+
+// The transmit keys, from the keys down, those the host holds (inj_keys) and its PTT
+static void holds_poll(uint32_t keys, const injected_t *in)
+{
+	if (!engine.started) {		// a key down at start-up counts once it has been released (input_engine_step)
+		keys_ignore = keys_prev = keys;
+	}
+	uint32_t stable = ~(keys ^ keys_prev);
+	keys_prev = keys;
+	keys_held = (keys_held & ~stable) | (keys & stable);
+	keys_ignore &= keys_held;
+#if CONFIG_PA_LEVEL_GUIDE
+	// The calibration's edges are the radio's own key alone: a host hold can't hide its release
+	bool cal = (keys_held & raw_key_mask(ACT_PTT)) != 0;
+	if (cal != cal_held) {
+		cal_held = cal;
+		if (engine.started && (!cal || !ptt_blocked)) {
+			radio_req_press(RADIO_PRESS_CAL_KEY, cal, scan_marks[0]);
+		}
+	}
 #endif
+	uint32_t mark = scan_marks[2];
+	for (unsigned i = 0; i < sizeof(holds) / sizeof(holds[0]); i++) {
+		input_hold_t *h = &holds[i];
+		uint32_t mask = raw_key_mask(h->action);
+		uint64_t held = keys_held & ~keys_ignore & mask;
+		uint64_t current = scan_marks[0] == mark ? held : 0;
+		// The host's count from the second scan that shows the same hold, as the keys do
+		if ((in->keys & mask) != 0 && in->keys_seq == inj_seen.keys_seq) {
+			held |= HOLD_INJ_KEYS;
+			current |= in->keys_mark == mark ? HOLD_INJ_KEYS : 0;
+		}
+		if ((in->ptt & mask) != 0 && in->ptt_seq == inj_seen.ptt_seq) {
+			held |= HOLD_INJ_PTT;
+			current |= in->ptt_mark == mark ? HOLD_INJ_PTT : 0;
+		}
+		hold_step(h, held, current, mark);
+	}
+	inj_seen = *in;
+}
+
 
 static void input_task(void *arg)
 {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
-#if CONFIG_PA_LEVEL_GUIDE
-	uint32_t physical_ptt_mask = ptt_key_mask();
-	bool physical_ptt_prev = false;
-	bool physical_ptt_held = false;
-#endif
 	for (;;) {
 		uint32_t now = hal_millis();
+		scan_marks[0] = scan_marks[1];
+		scan_marks[1] = scan_marks[2];
+		scan_marks[2] = radio_press_mark();
 		int8_t ienc;
-		uint32_t inj_keys = take_injected(now, &ienc);
+		injected_t in;
+		uint32_t inj_keys = take_injected(now, &in, &ienc);
 		uint32_t keys = board.input->scan();
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
 		if (board.input->position != NULL) {
@@ -185,22 +307,8 @@ static void input_task(void *arg)
 			memcpy(keymap_live, keymap_next, sizeof(keymap_live));
 			keymap_pending = false;
 			taskEXIT_CRITICAL();
-#if CONFIG_PA_LEVEL_GUIDE
-			physical_ptt_mask = ptt_key_mask();
-#endif
 		}
-#if CONFIG_PA_LEVEL_GUIDE
-		// Debounce before merging injection so a host hold cannot hide a physical release.
-		bool physical_ptt = (keys & physical_ptt_mask) != 0;
-		if (!engine.started) {
-			physical_ptt_held = physical_ptt;
-		} else if (physical_ptt == physical_ptt_prev && physical_ptt != physical_ptt_held) {
-			physical_ptt_held = physical_ptt;
-			if (!physical_ptt || !ptt_blocked)
-				radio_req_ptt_cal_key(physical_ptt);
-		}
-		physical_ptt_prev = physical_ptt;
-#endif
+		holds_poll(keys, &in);
 		input_engine_step(&engine, keys | inj_keys, (int8_t)steps, now, emit, NULL);
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(INPUT_SCAN_MS));
 	}
@@ -365,6 +473,7 @@ static const keymap_entry_t *key_for(uint8_t action, bool long_action)
 
 input_inject_t input_inject_keys(uint32_t mask, uint32_t hold_ms)
 {
+	uint32_t mark = radio_press_mark();	// before anything that can wait
 	uint32_t now = hal_millis();
 	input_inject_t r = INPUT_INJ_OK;
 
@@ -382,6 +491,8 @@ input_inject_t input_inject_keys(uint32_t mask, uint32_t hold_ms)
 		r = INPUT_INJ_BUSY;
 	} else {
 		input_inj_hold(&inj, mask, now + hold_ms);
+		inj_mark = mark;
+		inj_seq++;
 	}
 	taskEXIT_CRITICAL();
 	return r;
@@ -500,6 +611,7 @@ input_inject_t input_inject_action_hold(uint8_t action, uint32_t hold_ms)
 
 input_inject_t input_inject_ptt(bool down, uint32_t max_ms)
 {
+	uint32_t mark = radio_press_mark();	// before anything that can wait
 	const keymap_entry_t *m = key_for(ACT_PTT, false);
 
 	if (m == NULL || !m->raw_edges) {
@@ -510,6 +622,10 @@ input_inject_t input_inject_ptt(bool down, uint32_t max_ms)
 	}
 	taskENTER_CRITICAL();
 	if (down) {
+		if (!ptt_held) {
+			ptt_mark = mark;	// a repeated DOWN is still the first one
+			ptt_seq++;
+		}
 		ptt_mask = 1u << m->bit;
 		ptt_until = hal_millis() + max_ms;	// a repeated DOWN re-arms the timer (the host is still there)
 		ptt_held = true;

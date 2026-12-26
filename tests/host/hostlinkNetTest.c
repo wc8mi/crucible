@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The host link's network personality (core/hostlink/hostlink_net.c) with the real IP gateway (core/dmr/ipGateway.c)
 // and packet codec (core/dmr/dmrData.c), against a fake USB network interface (board.netif) and fake air ops: frames
 // from the host reach the air ops, packets from the air reach the host, UDP serial both ways; control station mode
@@ -195,6 +196,7 @@ int dmrDataServiceSendIPChain(bool group, uint32_t dst, uint32_t srcIp, uint32_t
 }
 bool dmrDataServiceIpBusy(void) { return ip_pending; }
 uint8_t dmrDataServiceIpResult(void) { return ip_result; }
+uint32_t dmrDataServicePressMark(void) { return 1; }
 void dmrDataServiceLock(void) {}
 void dmrDataServiceUnlock(void) {}
 

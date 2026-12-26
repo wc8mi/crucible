@@ -148,8 +148,11 @@ static bool r_cw_id(const char *c, uint8_t len)
 static bool r_cw_busy(void) { return r.cw_keyed; }
 static bool r_active(void) { return r.active; }
 
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static uint32_t r_press_mark(void) { return press; }
 static const hotspot_radio_ops_t radio_ops = {
 	.enter = r_enter, .set_freq = r_set_freq, .set_power = r_set_power, .leave = r_leave,
+	.press_mark = r_press_mark,
 };
 // With the optional active op (a radio whose handover finishes after enter returned)
 static const hotspot_radio_ops_t radio_ops_active = {
@@ -1671,8 +1674,238 @@ static void test_morse(void)
 	CHECK(mo.done && mo.units == 5);
 }
 
+// A host call from before TX inhibit, or made under it, never keys: not from what is queued, not from its later frames,
+// not from a header repeated in it. The next call does. A call on the air goes on to its end
+static void test_inhibit(void)
+{
+	for (int c = 0; c < 4; c++) {
+		reset_world();
+		press = 1;
+		configure(2);
+		set_freq(438800000, 438800000, 255);
+		if (c == 1) {
+			press = 0;		// made under it
+		}
+		net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+		for (int i = 0; i < 2; i++) {
+			net_voice((uint8_t)i, (uint8_t)i);
+		}
+		if (c == 3) {
+			poll_for(400);
+			CHECK(m.begins == 1);	// on the air
+		} else {
+			CHECK(m.begins == 0);
+		}
+		if (c != 1) {
+			press = 0;
+		}
+		if (c == 2) {
+			poll_for(60);
+		}
+		press = 2;
+		for (int i = 2; i < 12; i++) {
+			if (i == 6) {
+				net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);	// the same call says so again
+			}
+			net_voice((uint8_t)(i % 6), (uint8_t)i);
+			poll_for(60);
+			air();
+		}
+		CHECK(m.begins == (c == 3 ? 1 : 0));
+		net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+		poll_for(1000);
+		CHECK(m.begins == (c == 3 ? 1 : 0) && no_dmr_nak());
+		while (m.ends < m.begins) {
+			air();
+			poll_for(5);
+		}
+		poll_for(200);
+		int begins = m.begins;
+		net_lc(DMR_TYPE_VOICE_LC_HEADER, LC2);
+		for (int i = 0; i < 6; i++) {
+			net_voice((uint8_t)i, (uint8_t)i);
+			poll_for(60);
+		}
+		CHECK(c == 3 || m.begins == begins + 1);
+	}
+	press = 1;
+}
+
+// Bursts of this kind that went to the modem since `from`, and how many of the headers and terminators had this LC
+static int logged(uint8_t kind, const uint8_t *lc, int from)
+{
+	int n = 0;
+
+	for (int i = from; i < m.log_count; i++) {
+		n += m.log[i].kind == kind && (lc == NULL || memcmp(m.log[i].payload, lc, 9) == 0);
+	}
+	return n;
+}
+
+static void whole_call(const uint8_t *lc, uint8_t voice)
+{
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, lc);
+	for (uint8_t i = 0; i < voice; i++) {
+		net_voice((uint8_t)(i % 6), i);
+	}
+	net_lc(DMR_TYPE_TERMINATOR_LC, lc);
+}
+
+static void air_out(void)
+{
+	for (int i = 0; i < 40; i++) {
+		int ends = m.ends;
+
+		poll_for(20);
+		air();
+		if (m.ends != ends) {
+			tx_done();
+		}
+	}
+}
+
+// Calls from before TX inhibit left in the ring, one or a ring full of them, ended or not: the call made after it is
+// taken at once and goes out alone. The same again with no reset between
+static void test_inhibit_ring(void)
+{
+	for (int c = 0; c < 8; c++) {
+		reset_world();
+		press = 1;
+		configure(2);
+		set_freq(438800000, 438800000, 255);
+		for (uint32_t round = 1; round < 4; round++) {
+			int from = m.log_count, begins = m.begins;
+
+			out_count = 0;
+			net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+			for (int i = 0; i < ((c & 1) ? 22 : 2); i++) {
+				net_voice((uint8_t)(i % 6), (uint8_t)i);
+			}
+			if (c & 2) {
+				net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+			}
+			press = 0;
+			whole_call((c & 4) ? LC2 : LC1, 0);	// made under it
+			CHECK(no_dmr_nak());
+			press = 10 * round;
+			if (c & 4) {
+				press = 0;
+				press = 10 * round + 1;
+			}
+			whole_call(LC2, 6);
+			CHECK(no_dmr_nak());
+			air_out();
+			CHECK(m.begins == begins + 1 && m.ends == m.begins);
+			CHECK(logged(DMR_BURST_VOICE_LC_HEADER, LC1, from) == 0 && logged(DMR_BURST_VOICE_LC_HEADER, LC2, from) >= 1);
+			CHECK(logged(DMR_BURST_VOICE, NULL, from) == 6);
+		}
+	}
+	press = 1;
+}
+
+// The other order: a call on the air goes on to its end, one made under TX inhibit behind it goes nowhere, and the one
+// after that is sent, with the ring taking all three
+static void test_inhibit_ring_on_air(void)
+{
+	for (int c = 0; c < 4; c++) {
+		reset_world();
+		press = 1;
+		configure(2);
+		set_freq(438800000, 438800000, 255);
+		net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+		for (int i = 0; i < 12; i++) {
+			net_voice((uint8_t)(i % 6), (uint8_t)i);
+		}
+		poll_for(20);
+		CHECK(m.begins == 1 && m.log_count < 13);	// on the air, some of it still in the ring
+		press = 0;
+		if (c != 1 && c != 3) {
+			net_lc(DMR_TYPE_TERMINATOR_LC, LC1);	// c 1, 3: its end is lost
+		}
+		if (c != 3) {
+			whole_call(LC2, 3);
+		}
+		press = 2;
+		if (c == 3) {
+			poll_for(200);	// still on the air: another call with the same LC
+			CHECK(m.ends == 0);
+		}
+		if (c >= 2) {
+			whole_call(LC1, 6);
+		} else {
+			poll_for(300);
+			whole_call(LC2, 6);
+		}
+		CHECK(no_dmr_nak());
+		air_out();
+		CHECK(m.begins == 2 && m.ends == 2);
+		CHECK(logged(DMR_BURST_VOICE, NULL, 0) == 18);
+		CHECK(logged(DMR_BURST_TERMINATOR_LC, NULL, 0) == 2);
+	}
+	press = 1;
+}
+
+// The same LC again after TX inhibit: a repeated header of the old call under 180 ms, another call from then on or
+// after its terminator, the host's abort, SET_MODE idle or a retune
+static void test_inhibit_same_lc(void)
+{
+	static const uint32_t gaps[] = { 0, 60, 179, 180, 181, 1000 };
+	static const uint32_t froms[] = { 5000, 0u - 100u, 0u - 180u };
+	uint32_t was = now;
+
+	for (unsigned how = 0; how < 5; how++) {
+		for (unsigned k = 0; k < 6 * 3 * 4; k++) {
+			uint32_t gap = gaps[k % 6];
+			bool polled = (k / 18) & 1, under = (k / 18) & 2;
+
+			now = froms[(k / 6) % 3] - 60;
+			reset_world();
+			press = 1;
+			configure(2);
+			set_freq(438800000, 438800000, 255);
+			press = under ? 0 : 1;
+			net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+			now += 60;
+			net_voice(0, 1);
+			press = 0;
+			if (polled) {
+				mmdvm_poll(now);
+			}
+			press = 2;
+			switch (how) {
+			case 1: net_lc(DMR_TYPE_TERMINATOR_LC, LC1); break;
+			case 2: host(MMDVM_DMR_ABORT, (const uint8_t[]){ 2 }, 1); break;
+			case 3:
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_IDLE }, 1);
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_DMR }, 1);
+				break;
+			case 4: set_freq(438900000, 438900000, 255); break;
+			default: break;
+			}
+			if (how >= 2) {
+				net_voice(1, 2);	// the rest of the aborted call
+			}
+			now += gap;
+			CHECK(m.begins == 0);
+			whole_call(LC1, 6);
+			CHECK(no_dmr_nak());
+			air_out();
+
+			bool fresh = how != 0 || gap >= 180;
+			CHECK(m.begins == (fresh ? 1 : 0) && m.ends == m.begins);
+			CHECK(logged(DMR_BURST_VOICE, NULL, 0) == (fresh ? 6 : 0));
+		}
+	}
+	now = was;
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_same_lc();
+	test_inhibit_ring();
+	test_inhibit_ring_on_air();
+	test_inhibit();
 	test_framer();
 	test_version_status();
 	test_enter_finishes_later();

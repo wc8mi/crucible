@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * Host tests for the single frequency repeater's generic logic (functions/sfr.c)
  *
@@ -360,6 +361,25 @@ static void testEngineNetwork(void)
 	b = voice(1, 1);
 	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 200) == SFR_MMDVM_NAK_RF_BUSY, "cut stream refused");
 	CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 200 + SFR_NET_LOSS_MS + 1) == 0, "after a gap: a new stream");
+
+	// Packet data made after TX inhibit isn't the rest of a stream from before it, cut and never ended
+	for (uint32_t mark = 1; mark <= 2; mark++)
+	{
+		sfrEngineInit(&e, &cfg);
+		b = voice(0, 1);
+		b.mark = 1;
+		sfrEngineNetBurst(&e, &b, NULL, t);
+		b = data(DMR_TYPE_VOICE_LC_HEADER, LC1);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 10);
+		b = data(DMR_TYPE_TERMINATOR_LC, LC1);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 70);
+		b = voice(1, 1);
+		b.mark = 1;
+		sfrEngineNetBurst(&e, &b, NULL, t + 80);
+		b = data(DMR_TYPE_DATA_HEADER, LC2);
+		b.mark = mark;
+		CHECK(sfrEngineNetBurst(&e, &b, NULL, t + 100) == (mark == 1 ? SFR_MMDVM_NAK_RF_BUSY : 0), "data at mark %u", (unsigned)mark);
+	}
 
 	// Full
 	sfrEngineInit(&e, &cfg);

@@ -96,6 +96,7 @@ static void start_runner(void)
 
 	build_config(&c);
 	sfrRunnerStart(&run, hotspot_modem(), &c, &uplink);
+	sfrRunnerSetMark(&run, hotspot_press_mark);
 	sfrRunnerSetNoDataHold(&run, (dbg.flags2 & DEBUG2_NO_DATA_HOLD) != 0);
 	sfrRunnerSetBeacon(&run, beacon_s, beacon_len_s, 0);
 	net_last_term = false;
@@ -125,15 +126,33 @@ static void turn_on(void)
 	on = true;
 }
 
+static hotspot_dmr_call_t net_call;	// the host's stream
+
+static void stop_runner(void)
+{
+	sfrRunnerStop(&run);
+	hotspot_dmr_call_abort(&net_call);	// what was queued of it is gone
+}
+
 static void turn_off(void)
 {
 	if (on) {
-		sfrRunnerStop(&run);
+		stop_runner();
 		on = false;
 	}
 }
 
 // ---- hotspot_alt_t ----
+
+static bool keyed(void)
+{
+	return (run.state == SFR_RUN_KEYED) || (run.state == SFR_RUN_ENDING);
+}
+
+static uint32_t alt_tx_mark(void)
+{
+	return keyed() ? run.tx_mark : hotspot_press_mark();
+}
 
 static bool alt_active(void)
 {
@@ -152,11 +171,12 @@ static void alt_poll(uint32_t now_ms)
 
 static void alt_event(uint8_t kind, const dmr_burst_t *burst, uint32_t now_ms)
 {
-	sfrRunnerEvent(&run, kind, burst, now_ms);
+	sfrRunnerEvent(&run, kind, burst, hotspot_event_mark(), now_ms);
 }
 
 static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *frame, uint32_t now_ms)
 {
+	uint32_t mark = hotspot_press_mark();	// before anything else: the frame came now
 	sfrBurst_t b;
 	uint8_t c = hotspot_frame_control(control, frame);
 
@@ -205,10 +225,19 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 		net_index = index;
 	}
 
+	bool end = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
+	uint32_t of = hotspot_dmr_call_frame(&net_call, mark, (b.kind == SFR_BURST_VOICE) ? DMR_BURST_VOICE : b.type,
+					     b.payload, now_ms);
+
+	if (of == 0 || (of != mark && !(keyed() && of == run.tx_mark))) {
+		net_last_term = end;
+		return 0;	// a call from before TX inhibit, or made under it, that is not on the air
+	}
+	b.mark = of;
 	uint8_t r = sfrRunnerNetBurst(&run, &b, now_ms);
 
 	if (r == 0) {
-		net_last_term = (b.kind == SFR_BURST_DATA) && (b.type == DMR_TYPE_TERMINATOR_LC);
+		net_last_term = end;
 	}
 	return r;
 }
@@ -216,6 +245,7 @@ static uint8_t alt_net_frame(uint8_t command, uint8_t control, const uint8_t *fr
 static void alt_net_abort(void)
 {
 	sfrRunnerNetAbort(&run);
+	hotspot_dmr_call_abort(&net_call);
 }
 
 static bool alt_transmitting(void)
@@ -231,6 +261,7 @@ static void alt_stopped(void)
 static const hotspot_alt_t alt = {
 	.active = alt_active, .poll = alt_poll, .event = alt_event, .net_frame = alt_net_frame,
 	.net_abort = alt_net_abort, .transmitting = alt_transmitting, .stopped = alt_stopped,
+	.tx_mark = alt_tx_mark,
 };
 
 // ---- mmdvm_ext_t ----
@@ -272,7 +303,7 @@ static uint8_t ext_status_extra(uint8_t *buf, uint8_t max)
 	memset(buf, 0, HOTSPOT_SFR_STATUS_EXTRA);
 	if ((run.state == SFR_RUN_KEYED) || (run.state == SFR_RUN_ENDING)) {
 		state |= STATE_KEYED;
-		if (!run.eng.rfCall) {
+		if (!sfrEngineRfOut(&run.eng)) {
 			state |= STATE_OWN_TIMING;
 		}
 	}
@@ -330,7 +361,7 @@ static void ext_config_changed(bool simplex, uint32_t rx_hz, uint32_t tx_hz)
 		return;
 	}
 	if (on && (sfrRunnerConfig(&run)->inboundCC != hotspot_color_code())) {
-		sfrRunnerStop(&run);		// a new color code: start over
+		stop_runner();		// a new color code: start over
 		start_runner();
 	}
 	turn_on();
@@ -364,6 +395,7 @@ void hotspot_sfr_init(void)
 	dbg.reg12 = 0xFF;
 	net_index = 5;
 	net_last_term = false;
+	memset(&net_call, 0, sizeof(net_call));
 	hotspot_set_alt(&alt);
 	mmdvm_set_ext(&ext);
 }

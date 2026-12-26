@@ -47,7 +47,19 @@ static const mmdvm_io_t io = { .write = io_write, .description = "RadioFoundry T
 static bool r_enter(uint32_t rx) { (void)rx; return true; }
 static bool r_set_freq(uint32_t rx, uint32_t tx) { (void)rx; (void)tx; return true; }
 static void r_leave(void) {}
-static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .leave = r_leave };
+static uint32_t press = 1;	// the radio's mark: 0 while TX inhibit is on, a new one after it
+static unsigned press_off_at;	// TX inhibit comes on at this read of the mark from now (0: it doesn't)
+static uint32_t off_keyups;	// ... the key-ups made before it
+static uint32_t r_press_mark(void)
+{
+	if (press_off_at != 0 && --press_off_at == 0) {
+		press = 0;
+		off_keyups = sim.tx_begins;
+	}
+	return press;
+}
+static const hotspot_radio_ops_t radio_ops = { .enter = r_enter, .set_freq = r_set_freq, .leave = r_leave,
+	.press_mark = r_press_mark };
 
 static uint32_t now = 1000;
 
@@ -924,8 +936,421 @@ static void test_rx_fec(void)
 	slots(60);
 }
 
+// A host stream from before TX inhibit, or made under it, never keys; the next one does. One on the air goes on
+static void test_inhibit(void)
+{
+	for (int c = 0; c < 3; c++) {
+		press = 1;
+		sfr_on();
+		press = c == 1 ? 0 : 1;
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+		if (c == 2) {
+			slots(4);
+			CHECK(sim.tx_begins == 1);
+		}
+		press = 0;
+		press = 2;
+		for (uint8_t i = 1; i < 6; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, (uint8_t)(0x40 + i));
+			slots(2);
+		}
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		slots(30);
+		CHECK(sim.tx_begins == (c == 2 ? 1u : 0u));
+		CHECK(air_count_kind(DMR_BURST_VOICE, 0) == (c == 2 ? 6 : 0));
+		unsigned at = sim.air_count;
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		for (uint8_t i = 0; i < 6; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, i);
+			slot();
+		}
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		slots(30);
+		CHECK(air_count_kind(DMR_BURST_VOICE, at) == 6);
+	}
+	press = 1;
+}
+
+static void fresh_call(void)
+{
+	unsigned at = sim.air_count, begins = sim.tx_begins;
+
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+	for (uint8_t i = 0; i < 6; i++) {
+		net_voice(MMDVM_DMR_DATA2, i, i);
+		slot();
+	}
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+	slots(30);
+	CHECK(sim.tx_begins == begins + 1 && air_count_kind(DMR_BURST_VOICE, at) == 6);
+	CHECK(sim.air_count > at && sim.air[at].kind == DMR_BURST_VOICE_LC_HEADER);
+}
+
+// A key-up the modem refused is tried again with its burst (the host's, a repeat, a beacon). Not after TX inhibit has
+// been on since, nor while it is; the host's not after DMR_ABORT. With neither it is made
+static void test_inhibit_retry(void)
+{
+	enum { NOTHING, OFF, OFF_AND_BACK, ABORT, HOWS };
+
+	for (int kind = 0; kind < 3; kind++) {
+		for (int how = 0; how < HOWS; how++) {
+			press = 1;
+			sfr_on();
+			if (kind == 2) {
+				hotspot_sfr_set_beacon(10, 2);
+				configure(true, 1);
+				configure(false, 1);
+			}
+			sim.refuse_tx = true;
+			if (kind == 0) {
+				net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC1);
+			} else if (kind == 1) {
+				rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			}
+			for (int i = 0; i < 400 && sim.tx_begins == 0; i++) {
+				slot();
+			}
+			CHECK(sim.tx_begins != 0);	// it waits for the next try
+			if (kind == 1) {
+				rx_voice(0, 0x20, NULL, 1);	// ... and more behind it in the queue
+				slot();
+				rx_voice(1, 0x21, NULL, 1);
+				slot();
+			}
+			if (how == OFF || how == OFF_AND_BACK) {
+				press = 0;
+				if (how == OFF_AND_BACK) {
+					press = 2;
+				}
+			} else if (how == ABORT) {
+				host(MMDVM_DMR_ABORT, NULL, 0);
+			}
+			sim.refuse_tx = false;
+			unsigned begins = sim.tx_begins;
+			slots(40);
+			bool goes = how == NOTHING || (how == ABORT && kind != 0);
+			CHECK(sim.tx_begins == begins + (goes ? 1u : 0u));
+			CHECK((sim.air_count != 0) == goes);
+			press = 3;
+			slots(200);		// the hang time and a beacon over
+			CHECK(sim.tx_begins == begins + (goes ? 1u : 0u) || kind == 2);
+			if (kind != 2) {
+				fresh_call();
+			}
+			hotspot_sfr_set_beacon(0, 2);
+		}
+	}
+	press = 1;
+}
+
+// TX inhibit coming on at each read of the mark on the way to the key-up: no key-up from there on
+static void test_inhibit_reads(void)
+{
+	unsigned refused = 0, made = 0;
+
+	for (unsigned at = 1; at <= 12; at++) {
+		press = 1;
+		sfr_on();
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC1);
+		press_off_at = at;
+		slots(60);
+		CHECK(press == 0 && sim.tx_begins == off_keyups);
+		refused += off_keyups == 0;
+		made += off_keyups != 0;
+		press = 2;
+		slots(100);
+		CHECK(sim.tx_begins == off_keyups);
+		fresh_call();
+	}
+	CHECK(refused >= 2 && made >= 2);	// the poll, the last check; then on the air
+	press = 1;
+}
+
+// A burst heard before or under TX inhibit and still in the event queue as it ends isn't repeated; the next one is
+static void test_inhibit_event_queue(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		press = c == 1 ? 0 : 1;
+		sfr_on();
+		rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+		if (c != 2) {
+			press = 2;	// before the task takes the burst; c 2: no TX inhibit
+		}
+		slots(20);
+		CHECK(sim.tx_begins == (c == 2 ? 1u : 0u));
+		if (c != 2) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			slots(20);
+			CHECK(sim.tx_begins == 1);
+		}
+	}
+	press = 1;
+}
+
+// Bursts heard before or under TX inhibit and still in the event queue as it ends don't take the slot from a call the
+// host sends now, whichever part of a call they are; heard now, they do
+static void test_inhibit_heard_then_host(void)
+{
+	enum { HEADER, WHOLE, VOICE, DATA, PARTS };
+
+	for (int part = 0; part < PARTS; part++) {
+		for (int c = 0; c < 4; c++) {	// heard under it, before it, now; c 3: under it, and it came and went again
+			press = (c == 0 || c == 3) ? 0 : 1;
+			sfr_on();
+			if (part == HEADER || part == WHOLE) {
+				rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			}
+			if (part == WHOLE) {
+				rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+			}
+			if (part == VOICE) {
+				for (uint8_t i = 0; i < 6; i++) {
+					rx_voice(i, (uint8_t)(0x60 + i), LC1, 1);
+				}
+			}
+			if (part == DATA) {
+				rx_lc(DMR_BURST_CSBK, LC1, 1, DMR_SYNC_TS1);
+			}
+			if (c == 3) {
+				press = 2;
+				press = 0;
+				press = 3;
+			} else if (c != 2) {
+				press = 2;
+			}
+			if (c != 2) {
+				fresh_call();
+				CHECK(sim.tx_begins == 1 && air_count_kind(DMR_BURST_CSBK, 0) == 0);
+				slots(200);	// the hang time over
+				fresh_call();
+				slots(200);
+				rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);	// and one heard now is repeated
+				slots(20);
+				CHECK(sim.tx_begins == 3);
+			} else if (part == HEADER || part == WHOLE) {
+				int from = out_count;
+
+				net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+				net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+				slots(8);
+				CHECK(sim.tx_begins == 1 && sim.air_count > 0);
+				CHECK(count_out(MMDVM_DMR_DATA1, from) > 0);	// the host still gets it
+				CHECK(part == WHOLE || air_count_kind(DMR_BURST_VOICE, 0) == 0);
+			}
+		}
+	}
+	press = 1;
+}
+
+// The host's stream from before TX inhibit has no end: the next call goes out whole, from the host (another LC, or the
+// same one after a pause) or heard; what is left of the old one, coming in between, changes nothing
+static void test_inhibit_unended(void)
+{
+	for (int c = 0; c < 4; c++) {
+		press = 1;
+		sfr_on();
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, c == 1 ? LC2 : LC1);
+		net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+		press = 0;
+		net_voice(MMDVM_DMR_DATA2, 1, 0x41);
+		press = 2;
+		net_voice(MMDVM_DMR_DATA2, 2, 0x42);
+		if (c == 1) {
+			slots(7);
+		}
+		if (c == 3) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, LC2, 1, DMR_SYNC_TS1);
+			rx_then_wait();
+			for (uint8_t i = 0; i < 6; i++) {
+				rx_voice(i, i, LC2, 1);
+				net_voice(MMDVM_DMR_DATA2, (uint8_t)((i + 3) % 6), 0x43);	// the old one goes on
+				rx_then_wait();
+			}
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC1);
+			rx_lc(DMR_BURST_TERMINATOR_LC, LC2, 1, DMR_SYNC_TS1);
+			slots(20);
+			CHECK(sim.tx_begins == 1 && air_count_kind(DMR_BURST_VOICE, 0) == 6);
+		} else {
+			if (c == 2) {
+				press = 0;
+				net_voice(MMDVM_DMR_DATA2, 3, 0x43);
+				press = 3;
+			}
+			fresh_call();
+		}
+		CHECK(sim.air_count > 0 && sim.air[0].payload[8] == LC2[8]);
+		slots(200);
+		fresh_call();
+	}
+	press = 1;
+}
+
+// The header a host sends again and the same LC as a new call. how: 0 nothing between, 1 its terminator, 2 the host's
+// abort, 3 SET_MODE idle, 4 a retune; `polled`: what came before TX inhibit has left the queue by then
+static void test_inhibit_same_lc(void)
+{
+	static const uint32_t gaps[] = { 0, 30, 179, 180, 181, 999, 1000, 1001 };
+	static const uint32_t froms[] = { 5000, 0u - 100u, 0u - 180u };	// the last frame just before the clock wraps too
+
+	for (unsigned how = 0; how < 5; how++) {
+		for (unsigned k = 0; k < 3 * 8 * 4; k++) {
+			uint32_t gap = gaps[k % 8], from = froms[(k / 8) % 3];
+			bool polled = (k / 24) & 1, under = (k / 24) & 2;
+
+			press = 1;
+			sfr_on();
+			now = from - 60;
+			mmdvm_poll(now);
+			press = under ? 0 : 1;
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+			now = from;
+			net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+			press = 0;
+			if (polled) {
+				mmdvm_poll(now);
+			}
+			press = 2;
+			out_count = 0;
+			switch (how) {
+			case 1: net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2); break;
+			case 2:
+				host(MMDVM_DMR_ABORT, (const uint8_t[]){ 2 }, 1);
+				CHECK(reply(MMDVM_ACK, MMDVM_DMR_ABORT, 0));
+				break;
+			case 3:
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_IDLE }, 1);
+				host(MMDVM_SET_MODE, (const uint8_t[]){ MMDVM_MODE_DMR }, 1);
+				break;
+			case 4:
+				set_freq(438600000, 438600000);
+				break;
+			default: break;
+			}
+			if (how >= 2) {
+				net_voice(MMDVM_DMR_DATA2, 1, 0x41);	// the rest of the aborted call
+			}
+			now += gap;
+			unsigned at = sim.air_count, begins = sim.tx_begins;
+
+			CHECK(begins == 0);
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+			for (uint8_t i = 0; i < 6; i++) {
+				net_voice(MMDVM_DMR_DATA2, i, i);
+				slot();
+			}
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+			slots(30);
+
+			bool fresh = how != 0 || gap >= 180;
+			CHECK(sim.tx_begins == (fresh ? 1u : 0u));
+			CHECK(air_count_kind(DMR_BURST_VOICE, at) == (fresh ? 6 : 0));
+			if (!fresh) {
+				fresh_call();
+			}
+		}
+	}
+	press = 1;
+}
+
+// The other order: a call the host makes after TX inhibit is aborted, then another with the same LC under the next one.
+// The second doesn't start, nor does what still comes of the first
+static void test_inhibit_abort_fresh_first(void)
+{
+	for (int c = 0; c < 4; c++) {
+		press = 2;
+		sfr_on();
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+		if (c & 1) {
+			slots(4);
+		}
+		unsigned begins = sim.tx_begins;
+
+		CHECK(begins == (unsigned)(c & 1));
+		host(MMDVM_DMR_ABORT, NULL, 0);
+		slots(4);
+		unsigned at = sim.air_count;
+
+		press = 0;
+		if (c & 2) {
+			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+		}
+		press = 3;
+		for (uint8_t i = 1; i < 6; i++) {
+			net_voice(MMDVM_DMR_DATA2, i, (uint8_t)(0x40 + i));
+		}
+		net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+		slots(60);			// its frames go nowhere, though the transmission may still be up
+		CHECK(sim.tx_begins == begins && air_count_kind(DMR_BURST_VOICE, at) == 0);
+		fresh_call();
+	}
+	press = 1;
+}
+
+// A call on the air as TX inhibit comes on goes on to its end, a CSBK in the middle or not, and what is heard then waits
+// for a call of its own
+static void test_inhibit_on_air(void)
+{
+	for (int c = 0; c < 2; c++) {
+		press = 1;
+		sfr_on();
+		rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+		rx_then_wait();
+		CHECK(sim.tx_begins == 1);
+		press = 0;
+		for (uint8_t i = 0; i < 12; i++) {
+			if (i == 6) {
+				press = c == 0 ? 0 : 2;
+			}
+			rx_voice((uint8_t)(i % 6), i, LC1, 1);
+			rx_then_wait();
+		}
+		rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+		slots(30);
+		CHECK(sim.tx_begins == 1 && air_count_kind(DMR_BURST_VOICE, 0) == 12);
+		if (c == 0) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			slots(20);
+			CHECK(sim.tx_begins == 1);
+			press = 3;
+		}
+		slots(200);
+		fresh_call();
+	}
+	// The host's, with a CSBK of its own in it
+	press = 1;
+	sfr_on();
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_VOICE_LC_HEADER, LC2);
+	net_voice(MMDVM_DMR_DATA2, 0, 0x40);
+	slots(4);
+	press = 0;
+	press = 2;
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_CSBK, LC1);
+	for (uint8_t i = 1; i < 6; i++) {
+		net_voice(MMDVM_DMR_DATA2, i, (uint8_t)(0x40 + i));
+		slots(2);
+	}
+	net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC2);
+	slots(30);
+	CHECK(sim.tx_begins == 1 && air_count_kind(DMR_BURST_VOICE, 0) == 6);
+	slots(200);
+	fresh_call();
+	press = 1;
+}
+
 int main(void)
 {
+	test_inhibit_heard_then_host();
+	test_inhibit_unended();
+	test_inhibit_same_lc();
+	test_inhibit_abort_fresh_first();
+	test_inhibit_on_air();
+	test_inhibit_event_queue();
+	test_inhibit_retry();
+	test_inhibit_reads();
+	test_inhibit();
 	test_trigger();
 	test_rf_call();
 	test_net_stream();

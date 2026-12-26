@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 /*
  * DMR single frequency repeater (SFR): the hardware independent parts
  *
@@ -295,8 +296,9 @@ void sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg)
 	sfrDedupReset(&e->rfDedup);
 }
 
-// A burst heard on the inbound slot (repeater roles). cc: its color code, sync: its sync type (sfrSync_t)
-sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, uint32_t nowMs)
+// A burst heard on the inbound slot (repeater roles). cc: its color code, sync: its sync type (sfrSync_t). live: it may
+// go out
+static sfrRxResult_t rfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, bool live, uint32_t nowMs)
 {
 	if ((cc != e->cfg.inboundCC) || ((b->kind == SFR_BURST_VOICE) ? (b->type > 5) : (b->type == DMR_TYPE_IDLE)) ||
 			((b->kind == SFR_BURST_DATA) && !sfrInboundSyncAccepted(&e->cfg, sync)))
@@ -305,7 +307,9 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	}
 
 	bool terminator = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_TERMINATOR_LC);
-	bool newCall = (!e->rfCall || ((nowMs - e->rfLastMs) > SFR_RF_LOSS_MS));
+	bool header = (b->kind == SFR_BURST_DATA) && (b->type == DMR_TYPE_VOICE_LC_HEADER);
+	// (a header that may go out isn't one more of a call that may not)
+	bool newCall = (!e->rfCall || ((nowMs - e->rfLastMs) > SFR_RF_LOSS_MS) || (live && header && !e->rfOut));
 
 	// Only a call's own terminator is repeated: the extra ones some radios send after it, or one heard alone, aren't
 	if (newCall && terminator)
@@ -313,9 +317,23 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		return SFR_RX_IGNORED;
 	}
 
-	// A new inbound call: the RF has the outbound slot, what the network had queued is dropped, and the rest of a
-	// stream that was coming in refused
+	// A new inbound call
 	if (newCall)
+	{
+		e->rfCall = true;
+		e->rfOut = false;
+		e->rfTot = false;
+		e->rfStartMs = nowMs;
+		sfrDedupReset(&e->rfDedup);
+		// Nothing of the last call's carries over: its LC (on-air test 17: a header made with it for the HR-C6000's
+		// voice reports after a data call), whether it was a voice call
+		memset(e->rfLc, 0, SFR_LC_LENGTH);
+		e->rfVoice = false;
+	}
+
+	// The RF has the outbound slot from the call's first burst that may go out: what the network had queued is dropped,
+	// and the rest of a stream that was coming in refused. The end alone of a call not repeated takes nothing
+	if (live && !e->rfOut && !terminator)
 	{
 		if (queueHas(e, SFR_BURST_FLAG_NET))
 		{
@@ -327,28 +345,33 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 			e->netDropping = true;
 		}
 
-		e->rfCall = true;
-		e->rfTot = false;
+		e->rfOut = true;
 		e->rfTermQueued = false;
-		e->rfStartMs = nowMs;
-		sfrDedupReset(&e->rfDedup);
-		// Nothing of the last call's carries over: its LC (on-air test 17: a header made with it for the HR-C6000's
-		// voice reports after a data call), whether it was a voice call
-		memset(e->rfLc, 0, SFR_LC_LENGTH);
-		e->rfVoice = false;
 		// A data call (CSBK, data header) is held until it's over: heard while the repeater sends, its bursts came
 		// out with bit errors (on-air test 17: every CSBK and data header heard keyed failed its CRC)
 		e->rfHold = !e->noDataHold && !isVoiceCallBurst(b);
 	}
 
+	bool out = live && e->rfOut;
+
 	if (isVoiceCallBurst(b))
 	{
 		e->rfVoice = true;
-		e->rfHold = false;
+		if (out)
+		{
+			e->rfHold = false;
+		}
 	}
 
 	e->rfLastMs = nowMs;
-	e->rfBusy = true;
+	if (out)
+	{
+		e->rfBusy = true;
+		if (b->mark != 0)
+		{
+			e->rfMark = b->mark;
+		}
+	}
 
 	if (e->rfTot || ((nowMs - e->rfStartMs) > e->cfg.totMs))
 	{
@@ -369,6 +392,16 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		sfrDedupReset(&e->rfDedup);
 	}
 
+	if (!out)
+	{
+		if (terminator)
+		{
+			e->rfCall = false;
+		}
+
+		return SFR_RX_HEARD;
+	}
+
 	if (!queuePush(e, b))
 	{
 		return SFR_RX_FULL;
@@ -383,6 +416,16 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	}
 
 	return SFR_RX_REPEATED;
+}
+
+sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, uint32_t nowMs)
+{
+	return rfBurst(e, b, cc, sync, true, nowMs);
+}
+
+sfrRxResult_t sfrEngineRfHeard(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, uint32_t nowMs)
+{
+	return rfBurst(e, b, cc, sync, false, nowMs);
 }
 
 // The inbound call's LC from its embedded signaling (late entry: no header heard)
@@ -401,6 +444,14 @@ uint8_t sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc
 	if (e->rfCall && ((nowMs - e->rfLastMs) > SFR_RF_LOSS_MS))
 	{
 		e->rfCall = false;
+	}
+
+	// A stream from another permission to transmit isn't the rest of the one an RF call cut into
+	if (b->mark != e->netMark)
+	{
+		e->netMark = b->mark;
+		e->netStream = false;
+		e->netDropping = false;
 	}
 
 	// Busy until the inbound call's terminator is repeated; what the network sends once it's queued goes out after it
@@ -465,9 +516,71 @@ void sfrEngineFlush(sfrEngine_t *e)
 	e->count = 0;
 }
 
+void sfrEngineDropOld(sfrEngine_t *e, uint32_t mark)
+{
+	uint8_t kept = 0;
+
+	for (uint8_t i = 0; i < e->count; i++)
+	{
+		sfrBurst_t *b = queueAt(e, i);
+
+		if (b->mark == mark)
+		{
+			if (kept != i)
+			{
+				*queueAt(e, kept) = *b;
+			}
+			kept++;
+		}
+	}
+
+	e->count = kept;
+
+	if ((mark == 0) || (e->rfMark != mark))
+	{
+		e->rfOut = false;
+		e->rfBusy = false;
+		e->rfHold = false;
+		e->rfTermQueued = false;
+	}
+
+	if ((mark == 0) || (e->netMark != mark))
+	{
+		e->netStream = false;
+		e->netDropping = false;
+	}
+}
+
+void sfrEngineDropNetOld(sfrEngine_t *e, uint32_t mark, uint32_t txMark)
+{
+	uint8_t kept = 0;
+
+	for (uint8_t i = 0; i < e->count; i++)
+	{
+		sfrBurst_t *b = queueAt(e, i);
+
+		if (((b->flags & SFR_BURST_FLAG_NET) == 0) || (b->mark == mark) || (b->mark == txMark))
+		{
+			if (kept != i)
+			{
+				*queueAt(e, kept) = *b;
+			}
+			kept++;
+		}
+	}
+
+	e->count = kept;
+
+	if ((e->netMark != mark) && (e->netMark != txMark))
+	{
+		e->netStream = false;
+		e->netDropping = false;
+	}
+}
+
 bool sfrEngineEndHang(sfrEngine_t *e)
 {
-	if (!e->keyed || (e->count > 0) || e->rfCall || e->netStream)
+	if (!e->keyed || (e->count > 0) || sfrEngineRfOut(e) || e->netStream)
 	{
 		return false;
 	}
@@ -486,14 +599,14 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		e->rfTot = false;
 	}
 
-	if (e->rfBusy && !e->rfCall && !queueHas(e, 0))
+	if (e->rfBusy && !sfrEngineRfOut(e) && !queueHas(e, 0))
 	{
 		e->rfBusy = false;// all of it has been repeated
 	}
 
 	// A data call is sent once it's over (no burst for SFR_DATA_HOLD_GAP_MS), all of it, from its first burst. Until
 	// then the repeater doesn't send (it stops if it was: its hang time, the network's traffic it dropped)
-	if (e->rfHold && (!e->rfCall || ((nowMs - e->rfLastMs) > SFR_DATA_HOLD_GAP_MS)))
+	if (e->rfHold && (!sfrEngineRfOut(e) || ((nowMs - e->rfLastMs) > SFR_DATA_HOLD_GAP_MS)))
 	{
 		e->rfHold = false;
 	}
@@ -551,7 +664,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 	if (e->keyed)
 	{
 		// Gaps in a call (a burst lost on the inbound slot, the host late) and the hang time are filled with idle bursts
-		if ((e->rfCall && !e->rfTot) || e->netStream || ((nowMs - e->lastTrafficMs) < e->cfg.hangMs))
+		if ((sfrEngineRfOut(e) && !e->rfTot) || e->netStream || ((nowMs - e->lastTrafficMs) < e->cfg.hangMs))
 		{
 			return SFR_TX_IDLE;
 		}

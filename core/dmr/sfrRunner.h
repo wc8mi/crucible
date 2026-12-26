@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // The single frequency repeater (SFR) on any DMR modem behind hal_dmr_modem_t: the repeater roles' runtime around
 // sfrEngine_t (core/dmr/sfr.h). It takes the modem's received bursts, filters them (inbound slot, own echo, late
 // entry, checksums while keyed), feeds the engine, and keys the modem for the outbound slot, asking the engine for one
@@ -84,6 +85,8 @@ typedef struct {
 	uint8_t in_modem;		// bursts queued in the modem, not yet on air
 	bool pending;			// a burst the modem refused to start with: tried again at the next poll
 	sfrBurst_t pending_burst;
+	uint32_t (*mark)(void);		// sfrRunnerSetMark
+	uint32_t tx_mark;		// ... as the transmission going out, or the pending burst, was chosen
 	uint8_t emb_lc[SFR_LC_LENGTH];	// the embedded LC the modem has
 	bool voice_since_header;	// in the inbound call (sfrLcBurstGuess)
 	sfrRunnerSent_t sent[SFR_RUNNER_ECHO_NUM];	// ms 0: queued, not on air yet
@@ -110,8 +113,8 @@ void sfrRunnerStart(sfrRunner_t *r, const hal_dmr_modem_t *modem, const sfrConfi
 void sfrRunnerStop(sfrRunner_t *r);
 bool sfrRunnerRunning(const sfrRunner_t *r);
 // A modem event (DMR_EV_BURST_RX with its burst, DMR_EV_TX_SLOT_STARTED, DMR_EV_TX_DONE, DMR_EV_TX_REJECTED), at task
-// level, in the order the modem gave them
-void sfrRunnerEvent(sfrRunner_t *r, uint8_t kind, const dmr_burst_t *b, uint32_t now_ms);
+// level, in the order the modem gave them. mark: sfrRunnerSetMark's number as the driver reported it
+void sfrRunnerEvent(sfrRunner_t *r, uint8_t kind, const dmr_burst_t *b, uint32_t mark, uint32_t now_ms);
 // Often (every few ms): keys up, keeps the modem fed, times out the uplink
 void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms);
 
@@ -129,6 +132,12 @@ const sfrConfig_t *sfrRunnerConfig(const sfrRunner_t *r);
 // repeated. The schedule starts now (now_ms 0: at the next poll); without network time it is not in step with other
 // repeaters' beacons
 void sfrRunnerSetBeacon(sfrRunner_t *r, uint16_t interval_s, uint8_t len_s, uint32_t now_ms);
+
+// The permission to transmit, asked when a burst comes and again right before a key-up: 0 while TX is off, a new number
+// each time it comes back (radio_press_mark). Bursts and a pending key-up of another number are dropped, a beacon due
+// under 0 is left out; what is on the air goes on. A host burst brings its number (sfrBurst_t.mark), a heard one
+// the number as the driver reported it (sfrRunnerEvent). After sfrRunnerStart; without it nothing is held back
+void sfrRunnerSetMark(sfrRunner_t *r, uint32_t (*mark)(void));
 
 // The hrcSfrDebug-style switches that apply to any modem: data calls repeated as heard (no hold)
 void sfrRunnerSetNoDataHold(sfrRunner_t *r, bool on);
