@@ -173,6 +173,7 @@ static void torn_nothing(uint8_t *s)
 	(void)s;
 }
 
+
 static void torn_late(uint8_t *s)
 {
 	memset(s, 0xFF, STORAGE_SECTOR);
@@ -185,10 +186,21 @@ static void torn_zero(uint8_t *s)
 	memset(s, 0, STORAGE_SECTOR);
 }
 
-static void (*const torn[])(uint8_t *) = { NULL, torn_all_marks, torn_keep_staged, torn_nothing, torn_late, torn_zero };
+// A cut erase that reads as the data the erase was meant to make room for: the cells are already where the program
+// would put them, so a read alone cannot tell it from a sector that was erased and written
+static void torn_reads_as_target(uint8_t *s);
+
+static void (*const torn[])(uint8_t *) = { NULL, torn_all_marks, torn_keep_staged, torn_nothing, torn_late, torn_zero,
+						   torn_reads_as_target };
 #define TORN	(sizeof(torn) / sizeof(torn[0]))
 
 static uint8_t img_a[STORAGE_SECTOR], img_b[STORAGE_SECTOR], img_c[STORAGE_SECTOR], img_n[STORAGE_SECTOR];
+
+static void torn_reads_as_target(uint8_t *s)
+{
+	memcpy(s, img_n, STORAGE_SECTOR);
+}
+
 
 // Three sectors with content of their own, and the images they hold
 static void journal_setup(void)
@@ -517,6 +529,31 @@ static void refused_everywhere(void)
 	CHECK(memcmp(was + SEC_B, sim_flash_data + SEC_B, STORAGE_SECTOR) == 0 && holds(SEC_C, img_c));
 	CHECK(memcmp(was + J0, sim_flash_data + J0, 2u * STORAGE_SECTOR) == 0);
 	free(was);
+}
+
+// A cut NOR erase can read as the data it was meant to make room for. Programming over it without erasing leaves
+// cells that were never rewritten, and the sector reverts at the next start with the journal already retired. So the
+// replay erases such a sector before it programs, and the journal stays until the program is proven
+static void test_cut_erase_reads_as_target(void)
+{
+	storage_stats_t st;
+
+	journal_setup();
+	CHECK(storage_sector_write(SEC_A, img_n));
+	sim_flash_torn_erase(torn_reads_as_target);
+	sim_flash_cut_next();
+	CHECK(storage_init());
+	storage_get_stats(&st);
+	CHECK(!st.pending);
+	// The erase is cut: the sector reads as img_n already, but it was never erased, so the replay must erase it
+	CHECK(holds(SEC_A, img_n));
+	CHECK(sim_flash_erases(SEC_A) > 1);
+	storage_get_stats(&st);
+	CHECK(!st.pending);
+	// And the sector survives a power cut, which is what the erase buys
+	sim_flash_power_on();
+	CHECK(storage_init());
+	CHECK(holds(SEC_A, img_n));
 }
 
 static void test_journal_hold(void)
@@ -3988,6 +4025,7 @@ int main(void)
 	test_cut_after_two_sector_edit();
 	test_save_after_failed_write();
 	test_journal_hold();
+	test_cut_erase_reads_as_target();
 	test_journal_count();
 	test_journal_reads_right_once();
 	test_journal_blank_j0();

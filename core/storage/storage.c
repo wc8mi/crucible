@@ -371,7 +371,17 @@ static replay_t finish(void)
 		// A sector that reads right already is programmed again without an erase: its write may have been cut (bits
 		// that read right only now), or it is whole and the mark after it was cut (that mark may read as set at the
 		// next start, so the sector must not be erased any more)
-		if ((!merged(false, false) && (source == sector || !er(sector))) || !merged(false, true)) {
+		if (!merged(false, false) && (source == sector || !er(sector))) {
+			return REPLAY_FAILED;
+		}
+		// A cut erase can read as the intended data: programming over it then leaves cells that were never
+		// rewritten and the sector reverts at the next start, with the journal already retired. So a sector that is
+		// not erased already is erased before it is programmed, and the read-back then proves the program landed.
+		// Only when the sector is not its own source: erasing that would destroy the copy being written back
+		if (source != sector && !er(sector) && !er(sector)) {
+			return REPLAY_FAILED;
+		}
+		if (!merged(false, true)) {
 			return REPLAY_FAILED;
 		}
 		stats.sector_writes++;
