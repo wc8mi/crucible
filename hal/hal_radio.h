@@ -110,6 +110,9 @@ typedef struct {
 	// With volume: true when that level also scales the PCM speaker path (beeps, DMR voice). False: beeps on the PCM
 	// path would ignore it, so the core caps each beep at the volume percent (radio_beep_level)
 	bool volume_pcm;
+	// Ordinary FM (not AM or broadcast) closes only after its usual count of failed polls, never on one poll of
+	// high noise (the core's fast close). For a chip whose noise reading spikes on a signal that is still there
+	bool fm_squelch_no_fast_close;
 	// Optional, for a board without PCM speaker audio (board.audio NULL): sound a beep tone of hz at level 1..100 to
 	// the speaker, whatever the squelch; 0 = off. Level 0 with hz: the tone runs but stays off the speaker
 	// (beep_lead_ms). The core times each tone to the millisecond. Ignored while the radio transmits. Used only where

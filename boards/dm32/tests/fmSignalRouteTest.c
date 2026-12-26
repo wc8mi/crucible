@@ -149,6 +149,8 @@ static void test_afsk_handoff(void)
 
 int main(void)
 {
+	// Built once with each board's pins (host.mk): both FD6818 radios on this file close FM on two polls only
+	assert(dm32_radio.fm_squelch_no_fast_close);
 	test_digit();
 	test_afsk_handoff();
 	puts("fmSignalRouteTest: passed");
