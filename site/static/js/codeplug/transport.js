@@ -375,11 +375,13 @@ export class CpsSerial {
 		}
 	}
 
-	// Erase a foreign region, or a foreign ID database range, and take it; true once the radio reports it ours. A range
+	// Erase a foreign region, or a foreign ID database range, and take it; true once the radio reports it ours. With an
+	// expectedUid, a chip that is not the one named is refused before anything is erased. A range
 	// claimed moves the image's end: the fast protocol's INFO is read again
-	async claimStorage() {
-		const done = await this.link.storageClaim();
-		if (done && this.fl) this.fast = await this.fl.info().catch(() => this.fast);
+	async claimStorage(expectedUid = null) {
+		const done = await this.link.storageClaim({ expectedUid });
+		// only a plain yes refreshes the fast cache: an unknown answer must not be read from the radio on the cable now
+		if (done === true && this.fl) this.fast = await this.fl.info().catch(() => this.fast);
 		return done;
 	}
 

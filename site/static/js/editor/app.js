@@ -1129,21 +1129,109 @@ async function fail(stage, e) {
 }
 
 // A radio fresh from its original firmware may still hold that firmware's data where RadioFoundry keeps its settings: it then
-// refuses every write (settings-store.md 5). Offer to prepare it, then claim a foreign ID database range; true when the
-// radio can take the write
+// refuses every write (settings-store.md 5). Offer to prepare it, then to claim a foreign ID database range; true when the
+// write can go on. Both claims erase at once, so neither is sent before the user agrees
 async function ensureStorage(c) {
 	if (c.storage?.region === "ours" && (!c.storage.rangeForeign || c.rangeTried)) return true;
 	c.storage = await c.transport.storage();
 	diag.note("storage region", c.storage);
 	if (c.storage?.region === "foreign" && !await claimRegion(c)) return false;
-	if (c.storage?.region === "ours" && c.storage.rangeForeign && !c.rangeTried) {
-		// the ID database's range holds foreign data: claimed without asking, as the flasher does after an update; until
-		// then the radio offers the database less room. One try a connection, so a range that won't mount isn't erased
-		// again before every write
-		c.rangeTried = true;
-		const done = await c.transport.claimStorage().catch(() => false);
-		diag.note("storage range claim", { done });
-		c.storage = { ...c.storage, rangeForeign: !done };
+	if (c.storage?.region === "ours" && c.storage.rangeForeign && !c.rangeTried) return claimRange(c);
+	return true;
+}
+
+// The ID database's range holds foreign data; until it is claimed the radio offers the database less room. The claim goes
+// only to the radio the question named. False when the user declines or the radio changed, so the next write asks again
+async function claimRange(c) {
+	// the radio the question names, probed now: the cable stays open while a radio is swapped, and erasing the
+	// replacement's range is not what was agreed
+	let expected = null;
+	try {
+		expected = usableUid(await c.transport.who(S.radios));
+	} catch (e) {
+		diag.note("range claim: the radio could not be read", { error: e?.code ?? e?.message });
+	}
+	if (!expected) {
+		// a chip UID that cannot be read binds the claim to nothing, and an unbound claim erases whoever is on the
+		// cable: that is what this question exists to prevent, so the write stops here instead of asking
+		diag.note("range claim refused: the radio's chip UID could not be read");
+		say(t("editor.iddb_range.unverified"), "warn");
+		return false;
+	}
+	const go = await new Promise((resolve) => {
+		let ok = false;
+		dialog(t("editor.iddb_range.title"), [h("p", {}, t("editor.iddb_range.text", { radio: c.radio.name })), h("p", {}, t("editor.iddb_range.text2"))],
+			t("editor.iddb_range.erase"), (close) => { ok = true; close(); }, () => resolve(ok));
+	});
+	if (!go) {
+		say(t("editor.iddb_range.kept"), "warn");
+		return false;
+	}
+	// the radio on the cable must still be the one the question named
+	let now = null;
+	try {
+		now = usableUid(await c.transport.who(S.radios));
+	} catch (e) {
+		diag.note("range claim: the radio could not be read after the answer", { error: e?.code ?? e?.message });
+	}
+	if (expected && now !== expected) {
+		diag.note("radio changed before the range claim", { was: expected, now });
+		say(t("editor.iddb_range.changed"), "warn");
+		return false;
+	}
+	// the question was asked about the radio's storage as it was first read. The radio the probes named must still
+	// hold that state: a replacement whose settings region is foreign would have the region erased by a claim this
+	// question never described
+	let state = null;
+	try {
+		state = await c.transport.storage();
+	} catch (e) {
+		diag.note("range claim: the radio's storage could not be read after the answer", { error: e?.code ?? e?.message });
+	}
+	if (!state || state.region !== "ours" || !state.rangeForeign) {
+		diag.note("range claim refused: the radio's storage no longer matches the question", { state });
+		say(t("editor.iddb_range.changed"), "warn");
+		return false;
+	}
+	c.storage = state;
+	// one claim a connection, so a range that won't mount isn't erased again before every write
+	c.rangeTried = true;
+	let stopped = false;
+	const done = await withProgress(t("editor.iddb_range.preparing", { radio: c.radio.name }), async (bar, signal) => {
+		bar.set(0, 1);
+		// the erase itself cannot be stopped; Stop ends the write that would follow it.
+		// the claim goes only to the radio the question named: a different chip is refused before anything is erased
+		signal?.addEventListener("abort", () => { stopped = true; }, { once: true });
+		return c.transport.claimStorage(expected).catch(() => false);
+	});
+	diag.note("storage range claim", { done });
+	if (done === "unknown") {
+		// the radio answering the claim's end is not the one named: the erase may have run to the end on the radio
+		// swapped out, and this page cannot tell either way
+		diag.note("range claim: the outcome could not be verified");
+		say(t("editor.iddb_range.unknown"), "warn");
+		return false;
+	}
+	c.storage = { ...c.storage, rangeForeign: !done };
+	if (stopped) {
+		// the erase may have been refused before it finished: say which of the two happened
+		say(t(done ? "editor.iddb_range.stopped" : "editor.iddb_range.stopped_noerase"), "warn");
+		return false;
+	}
+	if (!done && expected) {
+		// the claim refuses a chip that is not the one named: say the radio changed rather than write on to a
+		// replacement whose range was never claimed
+		let after = null;
+		try {
+			after = usableUid(await c.transport.who(S.radios));
+		} catch (e) {
+			diag.note("range claim: the radio could not be read after the claim", { error: e?.code ?? e?.message });
+		}
+		if (after !== expected) {
+			diag.note("radio changed during the range claim", { was: expected, now: after });
+			say(t("editor.iddb_range.changed"), "warn");
+			return false;
+		}
 	}
 	return true;
 }
@@ -1883,14 +1971,20 @@ document.addEventListener("keydown", (e) => {
 
 function dialog(title, body, okLabel, onOk, onClose = () => {}, { cancel = t("editor.cancel"), primary = true } = {}) {
 	const d = h("dialog", { class: "confirm editor-dialog" });
+	let cancelled = false;
 	const close = () => d.close();
-	const acts = h("div", { class: "confirm-actions" }, button(cancel, close));
+	// Cancel records the cancellation synchronously: the close event is queued (HTML spec), and work that finishes
+	// in between would otherwise continue before Stop was heard
+	const acts = h("div", { class: "confirm-actions" }, button(cancel, () => { cancelled = true; d.close(); onClose(); }));
 	if (okLabel) acts.append(button(okLabel, () => onOk(close), { primary }));
 	const heading = h("h2", {}, title);
 	d.append(heading, ...body, acts);
+	// Esc fires the cancel event before the browser closes the dialog: record it there, synchronously, exactly as
+	// the Cancel button does. The close event that follows is then skipped
+	d.addEventListener("cancel", () => { cancelled = true; onClose(); });
 	d.addEventListener("close", () => {
 		d.remove();
-		onClose();
+		if (!cancelled) onClose();
 	});
 	return openModal(d, heading);
 }

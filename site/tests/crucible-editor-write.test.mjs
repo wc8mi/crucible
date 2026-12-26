@@ -1097,3 +1097,331 @@ test("a DMR-only write to firmware not verified for NXDN never removes the radio
 		}
 	}
 });
+
+// --- Write to Radio and a foreign ID database range (settings-store.md 5) ---
+
+// The editor with its own ensureStorage, not the stub. e.asked: the question waiting, with its two answers
+function claimingEditor(r) {
+	const e = editor();
+	e.asked = null;
+	e.titles = [];
+	const plain = e.ctx.dialog;
+	e.ctx.h = (...a) => a;
+	e.ctx.dialog = (title, body, ok, go, onClose = () => {}) => {
+		if (!/^editor\.(storage|iddb_range)\./.test(title)) return plain(title, body, ok, go, onClose);
+		e.titles.push(title);
+		e.asked = { title, yes: () => { e.asked = null; go(() => onClose()); }, no: () => { e.asked = null; onClose(); } };
+	};
+	runInNewContext(source("async function ensureStorage(", "async function withProgress("), e.ctx);
+	e.open(codeplug("ALPHA", 9990001, 1));
+	e.plug(r);
+	// Write to Radio pressed: resolves once a question waits or the flow ends
+	e.press = async () => {
+		e.said = e.dialog = e.form = null;
+		let done = false;
+		const flow = e.ctx.planWrite().then(() => { done = true; });
+		for (let i = 0; i < 500 && !done && !e.asked; i++) await new Promise((next) => setTimeout(next, 5));
+		assert.ok(done || e.asked, "Write to Radio neither asked nor finished");
+		return { flow };
+	};
+	return e;
+}
+const untouched = (r, before, tag) => {
+	assert.equal(r.claims ?? 0, 0, `${tag}: nothing claimed`);
+	assert.equal(r.rangeForeign, true, `${tag}: the range's data kept`);
+	assert.equal(r.writes.length, 0, `${tag}: nothing written`);
+	assert.ok(equal(r.spi, before), `${tag}: the memory as it was`);
+};
+
+test("a foreign ID range: Write to Radio asks before it claims; Cancel leaves the radio as it was", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r), before = r.spi.slice();
+	const { flow } = await e.press();
+	untouched(r, before, "while asked");
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	assert.equal(e.form, null, "asked before the Write dialog");
+	e.asked.no();
+	await flow;
+	untouched(r, before, "cancel");
+	assert.equal(e.form, null, "the write stopped");
+	assert.equal(e.said, "editor.iddb_range.kept");
+});
+
+test("a foreign ID range: after Cancel the next Write to Radio asks again; confirmed, it claims once and writes", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r);
+	let { flow } = await e.press();
+	e.asked?.no();
+	await flow;
+	({ flow } = await e.press());
+	assert.equal(e.asked?.title, "editor.iddb_range.title", "asked again");
+	assert.equal(r.claims ?? 0, 0);
+	e.asked.yes();
+	await flow;
+	assert.equal(r.claims, 1);
+	assert.equal(r.rangeForeign, false);
+	assert.ok(e.form, "the Write dialog follows");
+	await e.write(ALL);
+	assert.equal(e.said, "editor.write_done");
+	assert.deepEqual(who(r.spi), ALPHA);
+	// the next write: no question, no second claim
+	e.model().channels[0].name = "Two";
+	({ flow } = await e.press());
+	await flow;
+	assert.equal(e.asked, null);
+	await e.write();
+	assert.equal(who(r.spi).other.split(" ")[0], "Two");
+	assert.equal(r.claims, 1);
+	assert.equal(e.titles.length, 2);
+});
+
+test("an ID range of the radio's own, or a build that reports none: no question and no claim", async () => {
+	for (const rangeForeign of [false, null]) {
+		const r = B({ rangeForeign }), e = claimingEditor(r);
+		const { flow } = await e.press();
+		await flow;
+		assert.equal(e.titles.length, 0, String(rangeForeign));
+		await e.write(ALL);
+		assert.equal(e.said, "editor.write_done");
+		assert.equal(r.claims ?? 0, 0);
+		assert.deepEqual(who(r.spi), ALPHA);
+	}
+});
+
+test("a foreign settings area and ID range: each asked before its claim; Cancel at the range keeps the range", async () => {
+	const r = B({ foreign: true, rangeForeign: true }), e = claimingEditor(r);
+	const { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.storage.title");
+	assert.equal(r.claims ?? 0, 0);
+	e.asked.yes();
+	for (let i = 0; i < 500 && !e.asked; i++) await new Promise((next) => setTimeout(next, 5));
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	assert.equal(r.claims, 1, "the settings area only");
+	e.asked.no();
+	await flow;
+	assert.equal(r.claims, 1);
+	assert.equal(r.rangeForeign, true);
+	assert.equal(r.writes.length, 0);
+});
+
+test("a radio swapped on the cable while the range question is open: nothing is erased, and the next Write asks again", async () => {
+	const a = B({ rangeForeign: true }), b = B({ rangeForeign: true, uid: 0x33 });
+	const e = claimingEditor(a), before = b.spi.slice();
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	// a different radio on the cable while the question waits: the answer must not reach the replacement
+	e.swap(b);
+	e.asked.yes();
+	await flow;
+	untouched(b, before, "the swapped-in radio");
+	assert.equal(a.claims ?? 0, 0, "the radio swapped out is not erased either");
+	assert.equal(e.form, null, "the write stopped");
+	assert.equal(e.said, "editor.iddb_range.changed");
+	// the next Write to Radio asks again, for the radio now connected
+	({ flow } = await e.press());
+	assert.equal(e.asked?.title, "editor.iddb_range.title", "asked again");
+	e.asked.yes();
+	await flow;
+	assert.equal(b.claims, 1);
+	assert.equal(b.rangeForeign, false);
+	assert.ok(e.form, "the Write dialog follows");
+});
+
+test("a radio whose chip UID cannot be read: the write stops before the question, and nothing is erased", async () => {
+	const r = B({ rangeForeign: true, uid: 0x00 }), e = claimingEditor(r), before = r.spi.slice();
+	const { flow } = await e.press();
+	await flow;
+	assert.equal(e.asked, null, "no question was asked: the radio cannot be bound to");
+	assert.equal(e.said, "editor.iddb_range.unverified");
+	assert.equal(e.form, null, "the write stopped");
+	untouched(r, before, "the radio");
+});
+
+test("a radio swapped on before the question: the claim is refused when the radio's own storage disagrees", async () => {
+	const a = B({ rangeForeign: true }), b = B({ foreign: true, uid: 0x33 });
+	const e = claimingEditor(a), before = b.spi.slice();
+	// the storage question is asked of a; the swap lands before the first probe, so every probe agrees on b
+	const tr = e.ctx.S.conn.transport;
+	const orig = tr.storage.bind(tr);
+	tr.storage = async (...args) => {
+		const s = await orig(...args);
+		e.swap(b);
+		return s;
+	};
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	e.asked.yes();
+	await flow;
+	assert.equal(b.claims ?? 0, 0, "the replacement's region was not erased by a question about the other radio");
+	assert.equal(b.foreign, true, "the replacement's settings region kept");
+	assert.ok(equal(b.spi, before), "the replacement's memory as it was");
+	assert.equal(e.said, "editor.iddb_range.changed");
+	assert.equal(e.form, null, "the write stopped");
+	// the next Write to Radio asks the replacement its own question
+	({ flow } = await e.press());
+	assert.equal(e.asked?.title, "editor.storage.title", "asked the settings question for the radio now connected");
+	e.asked.no();
+	await flow;
+	assert.equal(b.foreign, true, "canceling claims nothing");
+});
+
+test("the radio swapped on the cable while the range erase runs: the outcome is unknown, and the write stops", async () => {
+	const a = B({ rangeForeign: true }), b = B({ uid: 0x33 });
+	const e = claimingEditor(a);
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	// the claim goes out to a; then the cable is re-pointed at b, as a physical swap is: the same link, the other radio
+	const link = e.ctx.S.conn.transport.link;
+	const origRequest = link.request.bind(link);
+	let repointed = false;
+	link.request = async (cmd, payload, ...rest) => {
+		const r = await origRequest(cmd, payload, ...rest);
+		if (!repointed && cmd === 0x0f && payload?.[0] === 2) {
+			repointed = true;
+			link.s = b.stream();
+		}
+		return r;
+	};
+	e.asked.yes();
+	await flow;
+	assert.equal(a.claims ?? 0, 1, "the radio swapped out did take the claim");
+	assert.equal(e.said, "editor.iddb_range.unknown");
+	assert.equal(e.form, null, "the write stopped");
+	assert.equal(b.claims ?? 0, 0, "the replacement was never claimed");
+});
+
+test("Stop while the range is erased: the erase finishes, but nothing is written after it", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r);
+	// a progress bar whose Stop aborts, as the real one does
+	e.ctx.withProgress = async (title, fn) => {
+		const ctrl = new AbortController();
+		e.progress = { title, stop: () => ctrl.abort() };
+		try {
+			return await fn({ set() {} }, ctrl.signal);
+		} finally {
+			e.progress = null;
+		}
+	};
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	e.asked.yes();
+	for (let i = 0; i < 500 && !e.progress; i++) await new Promise((next) => setTimeout(next, 5));
+	assert.ok(e.progress, "the erase's progress showed");
+	assert.equal(e.progress.title, "editor.iddb_range.preparing");
+	e.progress.stop();
+	await flow;
+	assert.equal(e.said, "editor.iddb_range.stopped");
+	assert.equal(e.form, null, "the Write dialog never opened");
+	assert.equal(r.writes.length, 0, "nothing written");
+	assert.equal(r.claims, 1, "the erase itself ran to the end: it cannot be stopped");
+	assert.equal(r.rangeForeign, false, "the range is claimed, as the erase finished");
+	// the range is claimed: the next Write to Radio goes straight to the Write dialog
+	({ flow } = await e.press());
+	await flow;
+	assert.equal(e.asked, null, "no second question");
+	assert.ok(e.form);
+});
+
+test("Stop while the range erase is refused: the message says the erase did not finish, and nothing is written", async () => {
+	const r = B({ rangeForeign: true }), e = claimingEditor(r);
+	e.ctx.withProgress = async (title, fn) => {
+		const ctrl = new AbortController();
+		e.progress = { title, stop: () => ctrl.abort() };
+		try {
+			return await fn({ set() {} }, ctrl.signal);
+		} finally {
+			e.progress = null;
+		}
+	};
+	// the radio refuses the claim, but only after Stop had its moment: the erase did not finish
+	let refuse;
+	const gate = new Promise((resolve) => { refuse = resolve; });
+	e.S.conn.transport.claimStorage = async () => { await gate; throw new Error("refused"); };
+	let { flow } = await e.press();
+	e.asked.yes();
+	for (let i = 0; i < 500 && !e.progress; i++) await new Promise((next) => setTimeout(next, 5));
+	assert.ok(e.progress, "the erase's progress showed");
+	e.progress.stop();
+	refuse();
+	await flow;
+	assert.equal(e.said, "editor.iddb_range.stopped_noerase", "the erase did not finish, so the message says so");
+	assert.equal(e.form, null, "the Write dialog never opened");
+	assert.equal(r.writes.length, 0, "nothing written");
+});
+
+test("a radio swapped after the answer: the claim refuses it before it erases, and the write stops", async () => {
+	const a = B({ rangeForeign: true }), e = claimingEditor(a);
+	const aUid = await e.S.conn.transport.who(e.S.radios);
+	// the claim is the real one, but it starts only when the test says: the radio changes in between
+	const realClaim = e.S.conn.transport.claimStorage.bind(e.S.conn.transport);
+	let proceed;
+	let first = true;
+	const gate = new Promise((resolve) => { proceed = resolve; });
+	e.S.conn.transport.claimStorage = async (expected) => {
+		e.claimed = expected;
+		if (first) {
+			first = false;
+			await gate;
+			a.uid = 0x33; // the cable carries a different chip now
+		}
+		return realClaim(expected);
+	};
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	e.asked.yes();
+	for (let i = 0; i < 500 && e.claimed === undefined; i++) await new Promise((next) => setTimeout(next, 5));
+	assert.equal(e.claimed, aUid, "the claim carries the UID of the radio the question named");
+	proceed();
+	await flow;
+	assert.equal(a.claims ?? 0, 0, "the replacement radio's range is not erased");
+	assert.equal(a.rangeForeign, true, "the data is kept");
+	assert.equal(e.form, null, "the write stopped");
+	assert.equal(e.said, "editor.iddb_range.changed");
+	// one claim attempt a connection: the next Write asks nothing and claims nothing; it writes on
+	({ flow } = await e.press());
+	assert.equal(e.asked, null, "no second question: one claim attempt per connection");
+	assert.ok(e.form, "the Write dialog opens");
+	assert.equal(a.claims ?? 0, 0, "nothing was erased");
+	await e.write(ALL);
+	assert.equal(e.said, "editor.write_done");
+});
+
+test("dialog: Cancel is recorded before the queued close event, and the event does not repeat it", async () => {
+	const e = editor();
+	runInNewContext(source("function dialog(", "function confirmDialog("), e.ctx);
+	const els = [];
+	e.ctx.h = (tag, props = {}, ...children) => {
+		const el = {
+			tag, props, children: [...children], listeners: {}, removed: false, open: false,
+			append(...c) { el.children.push(...c); },
+			addEventListener(name, fn) { (el.listeners[name] ??= []).push(fn); },
+			// the HTML spec fires the close event as a queued task: it lands after the click handler returns
+			close() { el.open = false; setTimeout(() => (el.listeners.close ?? []).forEach((fn) => fn()), 0); },
+			remove() { el.removed = true; },
+		};
+		els.push(el);
+		return el;
+	};
+	const buttons = [];
+	e.ctx.button = (label, fn) => { const b = { label, fn }; buttons.push(b); return b; };
+	e.ctx.openModal = (d) => { d.open = true; return d; };
+	let closed = 0;
+	e.ctx.dialog("Title", [], "OK", () => {}, () => { closed++; }, { cancel: "Cancel" });
+	const d = els.find((el) => el.tag === "dialog");
+	assert.ok(d, "the dialog element was built");
+	buttons[0].fn(); // Cancel: the first button built
+	assert.equal(closed, 1, "Cancel records the cancellation synchronously");
+	assert.equal(d.open, false, "the dialog closed");
+	await new Promise((next) => setTimeout(next, 10));
+	assert.ok(d.removed, "the close event removed the dialog");
+	assert.equal(closed, 1, "the close event did not repeat the cancellation");
+	// Esc fires the cancel event synchronously, before the browser closes the dialog: the cancellation is recorded
+	// there, and the close event that follows does not repeat it
+	let closed2 = 0;
+	e.ctx.dialog("Title", [], null, null, () => { closed2++; }, { cancel: "Cancel" });
+	const d2 = els.filter((el) => el.tag === "dialog")[1];
+	(d2.listeners.cancel ?? []).forEach((fn) => fn());
+	assert.equal(closed2, 1, "Esc records the cancellation synchronously, before the dialog closes");
+	d2.close();
+	await new Promise((next) => setTimeout(next, 10));
+	assert.equal(closed2, 1, "the close event did not repeat the cancellation");
+	assert.ok(d2.removed, "the dialog was removed");
+});
