@@ -7696,6 +7696,7 @@ bool radio_req_mic_test(uint8_t command)
 uint8_t radio_mic_test_state(void) { return sm.mic_test ? MIC_TEST_ON : MIC_TEST_OFF; }
 #endif
 void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
+void radio_req_monitor_latch(bool on) { req(RREQ_MONITOR, on ? 3 : 0); }
 void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
 #if CONFIG_SATELLITE_TLE
 void radio_req_satellite_squelch(uint8_t value) { req(RREQ_SATELLITE_SQUELCH, value); }
@@ -17409,6 +17410,58 @@ static void test_ysf_vw_tx(void)
 // Quick settings tile 6 on a DN channel (ysf.md 5): VW for now takes the IMBE path, the stored channel stays DN, and
 // the override goes when DN is chosen again or another channel is taken (through an FM one too), not for a dual watch
 // look. The quick DG-ID beside it is kept apart
+// YSF has no squelch to open: the monitor latch changes nothing there, and an FM latch ends with its channel, so it
+// can't follow onto a mode where it shows an open squelch and stops a scan (RadioFoundry #1545, #1016)
+static void test_ysf_monitor_latch(void)
+{
+	setup_codeplug();
+	add(3, "YSF DN", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ .voice = YSF_CP_VOICE_DN, .tx_dgid = 5, .rx_dgid = 5 };
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF);
+	CHECK(ui_svc_monitor(true) && !sm.view.monitor && !hw.audio);
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
+	req(RREQ_MONITOR, 1);			// the key held is still a hold (it pauses a scan), with nothing to hear
+	CHECK(sm.view.monitor && !hw.audio);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+	// The next valid action: FM latches as before
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	CHECK(ui_svc_monitor(true) && sm.view.monitor && hw.audio);
+	// The latch belongs to its channel
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && !sm.view.monitor && !hw.audio);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!sm.view.monitor && !hw.audio);
+	CHECK(ui_svc_monitor(true) && sm.view.monitor && hw.audio);
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor && !hw.audio);
+	// A key pressed over the latch takes it: its release ends it, and a held key survives a channel change
+	CHECK(ui_svc_monitor(true));
+	req(RREQ_MONITOR, 1);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.monitor);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor && !hw.audio);
+#if CONFIG_SCAN
+	// A scan goes on past the YSF channel with the latch asked for there
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 4000 && sm.view.channel_number != 3; i++)
+		run(1);
+	CHECK(sm.view.channel_number == 3 && ui_svc_monitor(true) && !sm.view.monitor);
+	for (int i = 0; i < 4000 && sm.view.channel_number == 3; i++)
+		run(1);
+	CHECK(sm.view.channel_number != 3 && sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+#endif
+}
+
 static void test_ysf_quick_voice(void)
 {
 	radio_ysf_settings_t s;
@@ -23007,6 +23060,7 @@ int main(void)
 #if CONFIG_YSF_VW
 	test_ysf_vw_path();
 	test_ysf_vw_tx();
+	test_ysf_monitor_latch();
 	test_ysf_quick_voice();
 	test_ysf_dl_settings();
 #endif
