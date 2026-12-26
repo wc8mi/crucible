@@ -5,11 +5,12 @@
 
 | | |
 |---|---|
-| Status | Accepted (amendment 1) |
+| Status | Accepted (amendment 1). [Amendment 3](#amendment-3-the-chosen-channel-of-quick-watch) applies from 0.17 |
 | Date | 2026-12-18 |
 | Decides | What a view is, which views the radio rests in, how Quick Watch holds five favorite channels, its keys, its caller view, what counts as activity, and what wakes the display |
 
 Where this record and [Amendment 1](#amendment-1-ptt-persist-wake-and-the-view-states) differ, Amendment 1 is in force.
+Amendment 3 changes nothing for 0.16.
 
 ## Context
 
@@ -492,3 +493,31 @@ This amendment does not decide PTT retune latency, a short press, or DMR repeate
 floor cap or its update step. It does not say which Home caller lines the caller view omits on 128×64. It does not
 decide the Last heard page on 160×128: with three two-line rows that page may show only one line. It does not
 add a Satellite "unavailable" state. Those stay open for a later change.
+
+## Amendment 3: the chosen channel of Quick Watch
+
+| | |
+|---|---|
+| Status | Accepted: Dave, 2026-12-23, as decision 10 of the [navigation design for 0.17](../navigation-0.17.md#58-talk-here-in-quick-watch-the-chosen-channel). Dave approved the whole design on the same day. Building starts with its stage 1, when the first two stages of Last heard are in `releases/0.17`. |
+| Applies | When all of stage 1 of that design is on, in 0.17. Its code comes as five pull requests. The last one turns it on, and the first four change nothing here. Until then, and for 0.16, everything above stays as it is. |
+| Changes | D4, D5 (A1), A5 and A6, only as listed here. |
+
+Amendment 2 is kept for the plan of Last heard (PR #604), which writes it in its Stage 1.
+
+*Talk here* on a row of Last heard makes the channel of that row the **chosen channel**. PTT uses it in place of the
+marked slot, also when it is in none of the five slots. Section 5.8 of the design has the whole rule.
+
+| Place | It says | Added |
+|---|---|---|
+| A1, which replaces D5 | PTT tunes the marked slot and keys. A host test covers that | A chosen channel comes before the marked slot, with a host test of its own |
+| D4 and A6, *Clear slot* | On the marked slot, or on the slot that Hold names, it releases Hold | On any slot it releases Hold, and it ends a chosen channel |
+| A5, the caller strip | It marks the PTT slot when that differs from the heard one | No slot is marked for PTT when the chosen channel is in none. The PTT line names the channel |
+| A5, *Talk here* | It stays in the view and tunes that channel | It also makes that channel the one PTT uses, and puts Quick Watch on Hold. The marker moves to its slot if it has one. It ends when the marker is moved by hand, with *Release hold*, *Clear slot* or another *Talk here*, when no slot is filled any more, and when Quick Watch ends |
+| A6, Empty | No scan, and PTT does not key | Clearing the last slot ends a chosen channel. PTT stays refused, with `No slot: add a channel` |
+| A6, each state with "tune the marked slot, key" | PTT uses the marked slot | The same exception: a chosen channel comes first |
+| A6, Talking | The radio transmits on the marked slot | With a chosen channel, it transmits on that one. The scan stays `SCAN_QUICK` |
+| A6, Missing | PTT does not key | With a chosen channel, PTT uses that one |
+| A6, Last heard page | *Talk here* stays in the view | It sets the chosen channel, as in A5 |
+
+If the chosen channel is edited, deleted or cannot be tuned, PTT is refused with the reason. It never uses the marked
+slot instead.
