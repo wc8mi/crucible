@@ -380,7 +380,8 @@ export class CpsSerial {
 	// claimed moves the image's end: the fast protocol's INFO is read again
 	async claimStorage(expectedUid = null) {
 		const done = await this.link.storageClaim({ expectedUid });
-		if (done && this.fl) this.fast = await this.fl.info().catch(() => this.fast);
+		// only a plain yes refreshes the fast cache: an unknown answer must not be read from the radio on the cable now
+		if (done === true && this.fl) this.fast = await this.fl.info().catch(() => this.fast);
 		return done;
 	}
 

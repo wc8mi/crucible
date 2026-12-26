@@ -3181,6 +3181,8 @@
  "editor.iddb_range.preparing": "正在擦除 {radio} 上的旧数据",
  "editor.iddb_range.kept": "旧数据未被擦除，电台未写入任何内容。",
  "editor.iddb_range.changed": "您正在考虑时，电缆上的电台已更换，因此未擦除任何内容。请为当前连接的电台重新开始写入。",
+ "editor.iddb_range.unverified": "无法验证该电台，因此未擦除任何内容。请检查电台连接，然后重新开始写入。",
+ "editor.iddb_range.unknown": "擦除旧数据时，电缆上的电台已更换，因此无法验证是否已擦除。请检查电台，然后重新开始写入。",
  "editor.iddb_range.stopped": "已停止。擦除已完成，但写入已取消。",
  "editor.iddb_range.stopped_noerase": "已停止。擦除未完成，电台未写入任何内容。",
  "editor.radio_err.iddb_too_big": "DMR ID 数据库放不进此电台。请少选一些地区或缩短文本。",

@@ -1225,6 +1225,69 @@ test("a radio swapped on the cable while the range question is open: nothing is 
 	assert.ok(e.form, "the Write dialog follows");
 });
 
+test("a radio whose chip UID cannot be read: the write stops before the question, and nothing is erased", async () => {
+	const r = B({ rangeForeign: true, uid: 0x00 }), e = claimingEditor(r), before = r.spi.slice();
+	const { flow } = await e.press();
+	await flow;
+	assert.equal(e.asked, null, "no question was asked: the radio cannot be bound to");
+	assert.equal(e.said, "editor.iddb_range.unverified");
+	assert.equal(e.form, null, "the write stopped");
+	untouched(r, before, "the radio");
+});
+
+test("a radio swapped on before the question: the claim is refused when the radio's own storage disagrees", async () => {
+	const a = B({ rangeForeign: true }), b = B({ foreign: true, uid: 0x33 });
+	const e = claimingEditor(a), before = b.spi.slice();
+	// the storage question is asked of a; the swap lands before the first probe, so every probe agrees on b
+	const tr = e.ctx.S.conn.transport;
+	const orig = tr.storage.bind(tr);
+	tr.storage = async (...args) => {
+		const s = await orig(...args);
+		e.swap(b);
+		return s;
+	};
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	e.asked.yes();
+	await flow;
+	assert.equal(b.claims ?? 0, 0, "the replacement's region was not erased by a question about the other radio");
+	assert.equal(b.foreign, true, "the replacement's settings region kept");
+	assert.ok(equal(b.spi, before), "the replacement's memory as it was");
+	assert.equal(e.said, "editor.iddb_range.changed");
+	assert.equal(e.form, null, "the write stopped");
+	// the next Write to Radio asks the replacement its own question
+	({ flow } = await e.press());
+	assert.equal(e.asked?.title, "editor.storage.title", "asked the settings question for the radio now connected");
+	e.asked.no();
+	await flow;
+	assert.equal(b.foreign, true, "canceling claims nothing");
+});
+
+test("the radio swapped on the cable while the range erase runs: the outcome is unknown, and the write stops", async () => {
+	const a = B({ rangeForeign: true }), b = B({ uid: 0x33 });
+	const e = claimingEditor(a);
+	let { flow } = await e.press();
+	assert.equal(e.asked?.title, "editor.iddb_range.title");
+	// the claim goes out to a; then the cable is re-pointed at b, as a physical swap is: the same link, the other radio
+	const link = e.ctx.S.conn.transport.link;
+	const origRequest = link.request.bind(link);
+	let repointed = false;
+	link.request = async (cmd, payload, ...rest) => {
+		const r = await origRequest(cmd, payload, ...rest);
+		if (!repointed && cmd === 0x0f && payload?.[0] === 2) {
+			repointed = true;
+			link.s = b.stream();
+		}
+		return r;
+	};
+	e.asked.yes();
+	await flow;
+	assert.equal(a.claims ?? 0, 1, "the radio swapped out did take the claim");
+	assert.equal(e.said, "editor.iddb_range.unknown");
+	assert.equal(e.form, null, "the write stopped");
+	assert.equal(b.claims ?? 0, 0, "the replacement was never claimed");
+});
+
 test("Stop while the range is erased: the erase finishes, but nothing is written after it", async () => {
 	const r = B({ rangeForeign: true }), e = claimingEditor(r);
 	// a progress bar whose Stop aborts, as the real one does
@@ -1350,13 +1413,15 @@ test("dialog: Cancel is recorded before the queued close event, and the event do
 	await new Promise((next) => setTimeout(next, 10));
 	assert.ok(d.removed, "the close event removed the dialog");
 	assert.equal(closed, 1, "the close event did not repeat the cancellation");
-	// the × and Esc paths record through the close event, once
+	// Esc fires the cancel event synchronously, before the browser closes the dialog: the cancellation is recorded
+	// there, and the close event that follows does not repeat it
 	let closed2 = 0;
 	e.ctx.dialog("Title", [], null, null, () => { closed2++; }, { cancel: "Cancel" });
 	const d2 = els.filter((el) => el.tag === "dialog")[1];
+	(d2.listeners.cancel ?? []).forEach((fn) => fn());
+	assert.equal(closed2, 1, "Esc records the cancellation synchronously, before the dialog closes");
 	d2.close();
-	assert.equal(closed2, 0, "nothing is recorded until the event");
 	await new Promise((next) => setTimeout(next, 10));
-	assert.equal(closed2, 1, "the close event records the cancellation");
+	assert.equal(closed2, 1, "the close event did not repeat the cancellation");
 	assert.ok(d2.removed, "the dialog was removed");
 });

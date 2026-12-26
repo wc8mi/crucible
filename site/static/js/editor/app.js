@@ -1144,12 +1144,19 @@ async function ensureStorage(c) {
 // only to the radio the question named. False when the user declines or the radio changed, so the next write asks again
 async function claimRange(c) {
 	// the radio the question names, probed now: the cable stays open while a radio is swapped, and erasing the
-	// replacement's range is not what was agreed. A blank UID says nothing, so it cannot be bound to
+	// replacement's range is not what was agreed
 	let expected = null;
 	try {
 		expected = usableUid(await c.transport.who(S.radios));
 	} catch (e) {
 		diag.note("range claim: the radio could not be read", { error: e?.code ?? e?.message });
+	}
+	if (!expected) {
+		// a chip UID that cannot be read binds the claim to nothing, and an unbound claim erases whoever is on the
+		// cable: that is what this question exists to prevent, so the write stops here instead of asking
+		diag.note("range claim refused: the radio's chip UID could not be read");
+		say(t("editor.iddb_range.unverified"), "warn");
+		return false;
 	}
 	const go = await new Promise((resolve) => {
 		let ok = false;
@@ -1172,6 +1179,21 @@ async function claimRange(c) {
 		say(t("editor.iddb_range.changed"), "warn");
 		return false;
 	}
+	// the question was asked about the radio's storage as it was first read. The radio the probes named must still
+	// hold that state: a replacement whose settings region is foreign would have the region erased by a claim this
+	// question never described
+	let state = null;
+	try {
+		state = await c.transport.storage();
+	} catch (e) {
+		diag.note("range claim: the radio's storage could not be read after the answer", { error: e?.code ?? e?.message });
+	}
+	if (!state || state.region !== "ours" || !state.rangeForeign) {
+		diag.note("range claim refused: the radio's storage no longer matches the question", { state });
+		say(t("editor.iddb_range.changed"), "warn");
+		return false;
+	}
+	c.storage = state;
 	// one claim a connection, so a range that won't mount isn't erased again before every write
 	c.rangeTried = true;
 	let stopped = false;
@@ -1183,6 +1205,13 @@ async function claimRange(c) {
 		return c.transport.claimStorage(expected).catch(() => false);
 	});
 	diag.note("storage range claim", { done });
+	if (done === "unknown") {
+		// the radio answering the claim's end is not the one named: the erase may have run to the end on the radio
+		// swapped out, and this page cannot tell either way
+		diag.note("range claim: the outcome could not be verified");
+		say(t("editor.iddb_range.unknown"), "warn");
+		return false;
+	}
 	c.storage = { ...c.storage, rangeForeign: !done };
 	if (stopped) {
 		// the erase may have been refused before it finished: say which of the two happened
@@ -1950,6 +1979,9 @@ function dialog(title, body, okLabel, onOk, onClose = () => {}, { cancel = t("ed
 	if (okLabel) acts.append(button(okLabel, () => onOk(close), { primary }));
 	const heading = h("h2", {}, title);
 	d.append(heading, ...body, acts);
+	// Esc fires the cancel event before the browser closes the dialog: record it there, synchronously, exactly as
+	// the Cancel button does. The close event that follows is then skipped
+	d.addEventListener("cancel", () => { cancelled = true; onClose(); });
 	d.addEventListener("close", () => {
 		d.remove();
 		if (!cancelled) onClose();

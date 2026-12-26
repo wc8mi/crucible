@@ -3215,6 +3215,8 @@
  "editor.iddb_range.preparing": "Borrando los datos antiguos de la {radio}",
  "editor.iddb_range.kept": "Los datos antiguos no se han borrado y no se ha escrito nada en la radio.",
  "editor.iddb_range.changed": "La radio del cable cambió mientras decidías, así que no se borró nada. Vuelve a iniciar la escritura para la radio ahora conectada.",
+ "editor.iddb_range.unverified": "No se pudo verificar la radio, así que no se borró nada. Revise la conexión de la radio y vuelva a iniciar la escritura.",
+ "editor.iddb_range.unknown": "La radio del cable cambió mientras se borraban los datos antiguos, así que no se pudo verificar si se borraron. Revise la radio y vuelva a iniciar la escritura.",
  "editor.iddb_range.stopped": "Detenido. El borrado terminó, pero la escritura se canceló.",
  "editor.iddb_range.stopped_noerase": "Detenido. El borrado no terminó y no se ha escrito nada en la radio.",
  "editor.radio_err.iddb_too_big": "La base de datos de ID DMR no cabe en esta radio. Elige menos regiones o un texto más corto.",

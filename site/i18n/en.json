@@ -3215,6 +3215,8 @@
  "editor.iddb_range.preparing": "Erasing the old data on the {radio}",
  "editor.iddb_range.kept": "The old data was not erased, and nothing was written to the radio.",
  "editor.iddb_range.changed": "The radio on the cable changed while you were deciding, so nothing was erased. Start the write again for the radio now connected.",
+ "editor.iddb_range.unverified": "The radio could not be verified, so nothing was erased. Check the radio's connection, then start the write again.",
+ "editor.iddb_range.unknown": "The radio on the cable changed while the old data was being erased, so whether it was erased could not be verified. Check the radio, then start the write again.",
  "editor.iddb_range.stopped": "Stopped. The erase finished, but the write was cancelled.",
  "editor.iddb_range.stopped_noerase": "Stopped. The erase did not finish, and nothing was written to the radio.",
  "editor.radio_err.iddb_too_big": "The DMR ID database does not fit in this radio. Choose fewer regions or shorter text.",

@@ -389,10 +389,12 @@ longer pending, then read the flag. Three clients send the range claim. The web 
 an install or update (when the utility checks the radio) and after the region claim, without asking. The Codeplug Editor
 sends it before a write (after the region claim if one was needed), only when the user confirms a dialog that says the
 data is erased for good. Canceling sends no claim and writes nothing, and the next write asks again. The claim goes only
-to the radio the dialog named: a second probe checks the answer, and the claim itself refuses a chip that is not the
-named one before it erases, so a radio swapped onto the cable is refused and nothing is claimed. Stop pressed while the
-range is erased ends the write once the erase finishes; the erase itself cannot be stopped. After one confirmed
-claim the editor does not claim again on that connection. `rfoundry_debug.py storage claim` sends it on request (no
+to the radio the dialog named, bound to the chip UID probed before the dialog: a chip that cannot be read stops the write
+rather than claiming unbound, the radio's storage is read again after the answer and must still hold what the question
+asked about, and the claim refuses a chip that is not the named one before it erases. The answer is read from the radio
+still on the cable when the claim ends: one swapped out mid-erase leaves the outcome unknown, not a yes or a no. Stop
+pressed while the range is erased ends the write once the erase finishes; the erase itself cannot be stopped. After one
+confirmed claim the editor does not claim again on that connection. `rfoundry_debug.py storage claim` sends it on request (no
 `--out` needed: nothing is dumped). A build from before the flags byte reports no
 range, so the web tools leave the range alone; an older web tool ignores the byte. The range claim runs outside the
 storage lock: the driver keeps the range to itself until the claim ends.

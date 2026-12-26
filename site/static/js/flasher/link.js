@@ -703,10 +703,23 @@ export class Link {
 		while (Date.now() < until) {
 			await sleep(500);
 			const i = await this.storageInfo().catch(() => null);
-			if (!range && i?.region === "ours") return true;
-			if (range && i && !i.pending) return !i.rangeForeign;
+			if (!range && i?.region === "ours") return this.claimAnswer(expectedUid, true);
+			if (range && i && !i.pending) return this.claimAnswer(expectedUid, !i.rangeForeign);
 		}
-		return false;
+		return this.claimAnswer(expectedUid, false);
+	}
+
+	// The answer is read from whatever the cable holds when the claim ends. With an expectedUid, the radio answering
+	// must still be the one named, or the outcome is unknown rather than a yes or a no: the erase may have run to the
+	// end on the radio swapped out, and the page cannot tell. The flasher names no radio and keeps the plain answer
+	async claimAnswer(expectedUid, answer) {
+		if (!expectedUid) return answer;
+		const chip = await this.chip().catch(() => null);
+		if (chip?.uid !== expectedUid) {
+			note("claim outcome unknown: the radio on the cable changed");
+			return "unknown";
+		}
+		return answer;
 	}
 
 	// READ_MEM (debuglink.md 3.10) in 1000-byte pieces: internal flash, the stock bootloader included
