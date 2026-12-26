@@ -206,6 +206,9 @@ bool ui_svc_save_channel(void);
 // codeplug storage in this build
 void ui_svc_next_aes_key(channel_t *ch);
 bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from);
+// A new channel in a slot the radio showed as free: fails rather than overwriting a channel that comes back while
+// the index settles
+bool ui_svc_write_new_channel(uint16_t number, const channel_t *ch, uint16_t from);
 #if CONFIG_YSF
 // This radio's YSF radio ID (radio_ysf_rid): five characters, made from the MCU's unique ID. weak (may be
 // NULL): it comes from the fallback, so it may not be unique (docs/spec/ysf.md 6)

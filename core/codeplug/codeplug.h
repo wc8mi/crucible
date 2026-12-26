@@ -184,6 +184,9 @@ bool codeplug_zones_stored(void);
 uint32_t codeplug_serial(void);
 // Store a channel at number 1..CODEPLUG_CHANNELS_MAX (new or replaced; fields the model doesn't know are kept)
 bool codeplug_set_channel(uint16_t number, const channel_t *ch);
+// A new channel in a slot the radio showed as free: fails rather than overwriting a channel that comes back while
+// the index settles
+bool codeplug_new_channel(uint16_t number, const channel_t *ch);
 bool codeplug_delete_channel(uint16_t number);
 // Once at start-up, before anything reads channels: on a board with power_legacy (board.h), when saved_levels (the
 // level count the settings were saved under) is its power_legacy_count or 0, rewrite each channel's power byte to the

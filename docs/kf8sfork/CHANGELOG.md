@@ -52,6 +52,15 @@ See the [usage and testing guide](README.md) for menu paths and test instruction
   tones stay on so SO-50 arm and satellite pass squelch keep working. After the update the radio no longer shows
   those menus. The debug link still reads a crash record. Mac ARM GCC 15.2 at this change: 710,768 B / 26,512 B free
   (was 731,004 B / 6,276 B free). Maximal can still turn a drop back on if it fits.
+- **Power loss during a codeplug save.** After a power loss at any point, each saved sector is wholly old or wholly
+  new. Before, a badly timed power loss, or a failed save followed by another one, could put an older save's data in the
+  wrong place or lose channels. A save that the radio cannot finish now blocks further codeplug saves ("Couldn't
+  write the codeplug: not saved") until the radio finishes it. After three failed starts, the next save gives it up.
+  An edit cut off before the radio had prepared it, which was never reported as saved, is dropped at the next start.
+  When the radio finishes an old save late, it reads the codeplug again and asks for your edit once more: that save
+  shows the same message. Rare cases remain when flash that lost power in mid-operation reads differently at
+  later starts: an erase cut off on any radio ([settings-store.md](../spec/settings-store.md) 4), and a write cut off
+  on a radio with NAND flash ([nand-sectors.md](../spec/nand-sectors.md) 7). Host-tested; untested on a radio.
 
 ## v0.14.0, December 13, 2026
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 David Behnke
 // drivers/flash/nand_sectors on a simulated NAND region, and core/storage + core/settings on top of it.
 //
 // The simulated NAND: 2 KB pages with 64 spare bytes, erase sets a block to 0xFF, a page takes one program and only
@@ -35,7 +36,9 @@ void storage_quick_unlock(void) {}
 #define MAX_BLOCKS	24u
 #define MAX_PPB		64u
 
-typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES } tear_t;
+// TEAR_WEAK: what the pages on their way read as is drawn at each power on (nand_power_on), until a program or an erase
+// of them is done to the end
+typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES, TEAR_WEAK = TEAR_MODES } tear_t;
 
 static struct {
 	uint16_t ppb, blocks;
@@ -61,6 +64,43 @@ static uint32_t rnd(void)
 	rng = rng * 1103515245u + 12345u;
 	return rng >> 8;
 }
+
+// The pages an operation cut with TEAR_WEAK left on their way, from and to
+static struct {
+	bool on, old_fail, erase;
+	uint8_t from[RAW], to[RAW];
+} weak[MAX_BLOCKS * MAX_PPB];
+typedef enum { READ_OLD, READ_NEW, READ_MIXED, DRAWS } draw_t;
+
+static void weaken(uint32_t page, const uint8_t *to, bool erase)
+{
+	weak[page].erase = erase;
+	weak[page].on = true;
+	weak[page].old_fail = nand.ecc_fail[page];
+	memcpy(weak[page].from, nand.data[page], RAW);
+	memcpy(weak[page].to, to, RAW);
+}
+
+#ifdef NAND_WEAK
+// The power comes back. The weak pages read as before the cut operation, as after it, or (READ_MIXED) each its own way:
+// one of the two, a mix that ECC can't read, or, for a program, one that reads clean with only a part of the data
+static void nand_power_on(draw_t draw, uint32_t seed)
+{
+	rng = seed;
+	nand.off = false;
+	nand.cut_at = 0;
+	for (uint32_t p = 0; p < MAX_BLOCKS * MAX_PPB; p++) {
+		if (weak[p].on) {
+			uint32_t how = draw == READ_MIXED ? rnd() % (weak[p].erase ? 3u : 4u) : (uint32_t)draw;
+			nand.ecc_fail[p] = how == READ_MIXED || (how == READ_OLD && weak[p].old_fail);
+			memcpy(nand.data[p], how == READ_OLD ? weak[p].from : weak[p].to, RAW);
+			for (uint32_t i = 0; how >= READ_MIXED && i < PAGE; i++) {
+				nand.data[p][i] = i < PAGE / 2u ? weak[p].to[i] : weak[p].from[i];
+			}
+		}
+	}
+}
+#endif
 
 static void nand_create(uint16_t blocks, uint16_t ppb)
 {
@@ -142,6 +182,9 @@ static nand_result_t sim_program(void *ctx, uint32_t page, uint32_t src, const n
 	uint8_t *d = nand.data[page];
 	if (torn) {
 		switch (nand.tear) {
+		case TEAR_WEAK:
+			weaken(page, buf, false);
+			break;
 		case TEAR_ECC:		// half programmed: ECC can't make sense of it
 			for (uint32_t i = 0; i < RAW; i++) {
 				d[i] &= (uint8_t)(buf[i] | (rnd() & 0xFFu));
@@ -188,6 +231,13 @@ static nand_result_t sim_erase(void *ctx, uint16_t b)
 	nand.erases[b]++;
 	for (uint32_t p = 0; p < nand.ppb; p++) {
 		uint32_t g = b * nand.ppb + p;
+		if (torn && nand.tear == TEAR_WEAK) {
+			static uint8_t ff[RAW];
+			memset(ff, 0xFF, RAW);
+			weaken(g, ff, true);
+			continue;
+		}
+		weak[g].on = false;
 		// A torn erase: every other page erased, the others left as they were, and one page half erased
 		if (torn && (p % 2) == 1) {
 			continue;
@@ -1011,6 +1061,321 @@ static bool mount_big(void)
 	return nand_sectors_mount(&ns);
 }
 
+// --- The small-edit journal beside whole-sector replaces ---
+//
+// A small edit (storage_write) goes through the journal on this flash too; a whole sector is one replace and isn't
+
+#define ED_A	0x030000u			// the edit crosses from this sector into the next
+#define ED_B	(ED_A + STORAGE_SECTOR)
+#define ED_C	(ED_A + 4u * STORAGE_SECTOR)
+
+static uint8_t ed_old[2][STORAGE_SECTOR], ed_new[2][STORAGE_SECTOR], ed_c[STORAGE_SECTOR], ed_n[STORAGE_SECTOR];
+static uint32_t fail_erases;			// of ED_A: the next ones fail
+
+static bool ed_erase(uint32_t a)
+{
+	if (a == ED_A && fail_erases != 0) {
+		fail_erases--;
+		return false;
+	}
+	return hf_erase(a);
+}
+
+static bool ed_is(uint32_t addr, const uint8_t *want)
+{
+	static uint8_t b[STORAGE_SECTOR];
+	return hf_read(addr, b, sizeof(b)) && memcmp(b, want, sizeof(b)) == 0;
+}
+
+static bool ed_edit(bool two)
+{
+	uint8_t e[64];
+	memset(e, 0x5A, sizeof(e));
+	memcpy(ed_new, ed_old, sizeof(ed_new));
+	if (two) {
+		memcpy(&ed_new[0][STORAGE_SECTOR - 32u], e, 32);
+		memcpy(ed_new[1], e, 32);
+		return storage_write(ED_B - 32u, e, sizeof(e));
+	}
+	memcpy(&ed_new[0][0x40], e, sizeof(e));
+	return storage_write(ED_A + 0x40u, e, sizeof(e));
+}
+
+static bool ed_whole(void)
+{
+	return (ed_is(ED_A, ed_old[0]) && ed_is(ED_B, ed_old[1])) || (ed_is(ED_A, ed_new[0]) && ed_is(ED_B, ed_new[1]));
+}
+
+static void ed_boot(void)
+{
+	nand.off = false;
+	CHECK(mount_big() && storage_init());
+}
+
+static void test_edit_journal(void)
+{
+	static uint8_t snap[sizeof(nand)];
+	storage_stats_t st;
+	uint32_t cuts = 0, held = 0;
+
+	hf.map = &big_flash_map;
+	hf.size = BIG_SECTORS * STORAGE_SECTOR;
+	hf.replace = hf_replace;
+	hf.erase = ed_erase;
+	nand_create(BIG_BLOCKS, MAX_PPB);
+	fill(ed_old[0], STORAGE_SECTOR, 1);
+	fill(ed_old[1], STORAGE_SECTOR, 2);
+	fill(ed_c, STORAGE_SECTOR, 3);
+	fill(ed_n, STORAGE_SECTOR, 4);
+	ed_boot();
+	CHECK(storage_sector_write(ED_A, ed_old[0]) && storage_sector_write(ED_B, ed_old[1]) &&
+	      storage_sector_write(ED_C, ed_c));
+	// An older edit elsewhere, finished: its entry is what a cut erase of the journal would leave
+	CHECK(storage_write(ED_C + 100u, "older", 5) && storage_sector_write(ED_C, ed_c));
+	memcpy(snap, &nand, sizeof(nand));
+
+	// A cut at every operation of an edit, then a second one at every operation of the replay
+	for (unsigned two = 0; two < 2; two++) {
+		bool done = false;
+		for (uint32_t n = 1; !done && n < 400; n++) {
+			for (uint32_t k = 0;; k++) {		// 0: the replay isn't cut
+				memcpy(&nand, snap, sizeof(nand));
+				ed_boot();
+				nand.tear = (tear_t)((n + k) % TEAR_MODES);
+				nand.cut_at = nand.ops + n;
+				done = ed_edit(two != 0) && !nand.off;
+				nand.cut_at = 0;
+				nand.off = false;
+				CHECK(mount_big());
+				nand.cut_at = k != 0 ? nand.ops + k : 0;
+				storage_init();
+				bool again = nand.off;
+				nand.cut_at = 0;
+				ed_boot();
+				cuts++;
+				CHECK(ed_whole() && ed_is(ED_C, ed_c));
+				CHECK(!done || ed_is(ED_A, ed_new[0]));
+				CHECK(storage_sector_write(ED_C, ed_n));
+				ed_boot();
+				CHECK(ed_whole() && ed_is(ED_C, ed_n));
+				if ((k != 0 && !again) || k > 200) {
+					break;
+				}
+			}
+		}
+	}
+
+	// An edit whose sector can't be erased, then a whole-sector save of the same sector, then a restart: the replace
+	// must not leave the older edit pending behind it
+	for (unsigned fails = 1; fails < 6; fails++) {
+		memcpy(&nand, snap, sizeof(nand));
+		ed_boot();
+		fail_erases = fails;
+		CHECK(!ed_edit(false));
+		bool ok = storage_sector_write(ED_A, ed_n);
+		CHECK(ok ? ed_is(ED_A, ed_n) : ed_is(ED_A, ed_old[0]) || ed_is(ED_A, ed_new[0]));
+		ed_boot();
+		CHECK(ok ? ed_is(ED_A, ed_n) : ed_is(ED_A, ed_old[0]) || ed_is(ED_A, ed_new[0]));
+		fail_erases = 0;
+		if (!ok) {
+			ok = storage_sector_write(ED_A, ed_n) || storage_sector_write(ED_A, ed_n);
+		}
+		ed_boot();
+		CHECK(ok && ed_is(ED_A, ed_n) && ed_is(ED_B, ed_old[1]) && ed_is(ED_C, ed_c));
+	}
+
+	// It never can: held for three starts, then the next save goes ahead and the edit doesn't come back
+	memcpy(&nand, snap, sizeof(nand));
+	ed_boot();
+	storage_job_poll();
+	fail_erases = 1000;
+	CHECK(!ed_edit(true));
+	for (unsigned k = 0; k < 3; k++) {
+		CHECK(!storage_sector_write(ED_C, ed_n) && !storage_sector_write(ED_A, ed_n) && ed_is(ED_C, ed_c));
+		ed_boot();
+		storage_get_stats(&st);
+		held += st.pending;
+		storage_job_poll();
+	}
+	CHECK(held == 3);
+	CHECK(storage_sector_write(ED_A, ed_n) && storage_sector_write(ED_C, ed_n));
+	fail_erases = 0;
+	ed_boot();
+	CHECK(ed_is(ED_A, ed_n) && ed_is(ED_B, ed_old[1]) && ed_is(ED_C, ed_n));
+	storage_get_stats(&st);
+	CHECK(!st.pending);
+	CHECK(ed_edit(true) && storage_sector_write(ED_C, ed_c));
+
+	hf.map = &hf_map;
+	hf.size = 0x40000u;
+	hf.replace = NULL;
+	hf.erase = hf_erase;
+	printf("  small edits: %u cuts\n", (unsigned)cuts);
+	CHECK(nand.violations == 0);
+}
+
+#ifdef NAND_WEAK
+// The sweeps are long, so each run does one cut point (or one history) in WEAK_PARTS
+#define WEAK_PARTS	6u
+static uint32_t weak_part;
+
+// Two cuts, one at each operation of a save and one at each of the start after it and another save, with pages left
+// weak: they read differently at each start. After them each sector is whole, nothing is held, and each stays whole
+// whatever the weak pages read as. Whole-sector saves are one replace, an edit goes through the journal
+static void test_edit_weak(unsigned kind)
+{
+	static uint8_t snap[sizeof(nand)];
+	uint32_t runs = 0, bad = 0, held = 0, seed = 0;
+	bool cut = true;
+
+	hf.map = &big_flash_map;
+	hf.size = BIG_SECTORS * STORAGE_SECTOR;
+	hf.replace = hf_replace;
+	nand_create(BIG_BLOCKS, MAX_PPB);
+	fill(ed_old[0], STORAGE_SECTOR, 1);
+	fill(ed_old[1], STORAGE_SECTOR, 2);
+	fill(ed_c, STORAGE_SECTOR, 3);
+	fill(ed_n, STORAGE_SECTOR, 4);
+	ed_boot();
+	CHECK(storage_sector_write(ED_A, ed_old[0]) && storage_sector_write(ED_B, ed_old[1]) &&
+	      storage_sector_write(ED_C, ed_c));
+	CHECK(storage_write(ED_C + 100u, "older", 5) && storage_sector_write(ED_C, ed_c));
+	memcpy(snap, &nand, sizeof(nand));
+
+	for (uint32_t i = 1; cut; i++) {
+		for (unsigned d = 0; d < DRAWS * DRAWS; d++) {
+			if (i % WEAK_PARTS != weak_part) {
+				continue;
+			}
+			bool again = true;
+			for (uint32_t j = 1; cut && again; j++) {
+				storage_stats_t st;
+				memcpy(&nand, snap, sizeof(nand));
+				for (uint32_t p = 0; p < MAX_BLOCKS * MAX_PPB; p++) {
+					weak[p].on = false;
+				}
+				ed_boot();
+				nand.tear = TEAR_WEAK;
+				nand.cut_at = nand.ops + i;
+				bool ok;
+				if (kind == 1) {
+					memcpy(ed_new[0], ed_n, STORAGE_SECTOR);
+					memcpy(ed_new[1], ed_old[1], STORAGE_SECTOR);
+					ok = storage_sector_write(ED_A, ed_n);
+				} else {
+					ok = ed_edit(kind == 2);
+				}
+				cut = nand.off;
+				nand_power_on(d % DRAWS, ++seed);
+				nand.cut_at = nand.ops + j;
+				bool other = mount_big() && storage_init() && storage_sector_write(ED_C, ed_n);
+				again = nand.off;
+				nand_power_on(d / DRAWS, ++seed);
+				bool good = mount_big() && storage_init();
+				storage_get_stats(&st);
+				held += st.pending;
+				good = good && ed_whole() && (!ok || ed_is(ED_A, ed_new[0])) &&
+				       (ed_is(ED_C, ed_n) || (!other && ed_is(ED_C, ed_c)));
+				bool is_new = ed_is(ED_A, ed_new[0]), last = seed % 4u != 0;
+				if (last) {
+					good = good && storage_write(ED_C + 7u, "last", 4);
+				}
+				for (unsigned k = 0; k < DRAWS; k++) {
+					uint8_t b[4];
+					nand_power_on(k, ++seed);
+					good = good && mount_big() && storage_init() && ed_whole();
+					good = good && (!last || (ed_is(ED_A, ed_new[0]) == is_new && hf_read(ED_C + 7u, b, 4) &&
+								   memcmp(b, "last", 4) == 0));
+				}
+				runs++;
+				if (!good && bad++ < 6) {
+					printf("FAIL kind %u: cut at %u, then %u, draws %u: A %d%d B %d%d C %d%d\n", kind, i, j, d,
+					       ed_is(ED_A, ed_old[0]), ed_is(ED_A, ed_new[0]), ed_is(ED_B, ed_old[1]), ed_is(ED_B, ed_new[1]),
+					       ed_is(ED_C, ed_c), ed_is(ED_C, ed_n));
+				}
+			}
+		}
+	}
+	failures += bad != 0 || held != 0;
+	printf("  NAND weak pages: %u runs, %u wrong, %u held\n", (unsigned)runs, (unsigned)bad, (unsigned)held);
+	CHECK(runs > 0 && nand.violations == 0);
+}
+
+// The same on the layer alone, in a region so full that the first write after a start may have only old blocks to use:
+// two cuts, one in a replace or an erase and one in the start and the replace after it. Every sector is old or new, the
+// ones not written unchanged, and after one more save nothing changes any more
+static void test_layer_weak(void)
+{
+	enum { BLOCKS = 6, PPB = 8, SECTORS = 12, LEN = SECTORS * NAND_SECTORS_SECTOR };
+	static uint8_t snap[sizeof(nand)], before[LEN], now[LEN], b[3][NAND_SECTORS_SECTOR];
+	uint32_t runs = 0, bad = 0, seed = 0;
+
+	for (unsigned k = 0; k < 3; k++) {
+		fill(b[k], sizeof(b[k]), 7000u + k);
+	}
+	for (uint32_t w = 30 + weak_part; w < 42; w += WEAK_PARTS) {
+		rng = w;
+		fresh(BLOCKS, PPB, SECTORS);
+		for (uint32_t s = 0; s < SECTORS + w; s++) {
+			CHECK(rewrite_both(s < SECTORS ? s : rnd() % SECTORS, s + 100));
+		}
+		memcpy(snap, &nand, sizeof(nand));
+		memcpy(before, model, LEN);
+		bool cut = true;
+		for (uint32_t i = 1; cut; i++) {
+			for (unsigned d = 0; d < 2u * DRAWS * DRAWS; d++) {
+				bool again = true;
+				for (uint32_t j = 1; cut && again; j++) {
+					memcpy(&nand, snap, sizeof(nand));
+					for (uint32_t p = 0; p < MAX_BLOCKS * MAX_PPB; p++) {
+						weak[p].on = false;
+					}
+					uint32_t a[3];
+					for (unsigned k = 0; k < 3; k++) {
+						a[k] = (w + 4u * k) % SECTORS * NAND_SECTORS_SECTOR;
+					}
+					bool good = remount();
+					nand.tear = TEAR_WEAK;
+					nand.cut_at = nand.ops + i;
+					bool erase = d >= DRAWS * DRAWS;
+					bool ok = erase ? nand_sectors_erase(&ns, a[0]) : nand_sectors_replace(&ns, a[0], b[0]);
+					cut = nand.off;
+					nand_power_on(d % DRAWS, ++seed);
+					nand.cut_at = nand.ops + j;
+					bool ok2 = mount(BLOCKS, PPB, SECTORS) && nand_sectors_replace(&ns, a[1], b[1]);
+					again = nand.off;
+					nand_power_on(d / DRAWS % DRAWS, ++seed);
+					good = good && mount(BLOCKS, PPB, SECTORS) && nand_sectors_replace(&ns, a[2], b[2]) &&
+					       nand_sectors_read(&ns, 0, now, LEN);
+					for (uint32_t s = 0; s < LEN && good; s += NAND_SECTORS_SECTOR) {
+						bool old = memcmp(&now[s], &before[s], NAND_SECTORS_SECTOR) == 0;
+						bool new = s == a[1] ? memcmp(&now[s], b[1], NAND_SECTORS_SECTOR) == 0 :
+							   s == a[2] ? memcmp(&now[s], b[2], NAND_SECTORS_SECTOR) == 0 :
+							   s != a[0] ? false :
+							   erase ? now[s] == 0xFF && memcmp(&now[s], &now[s + 1], NAND_SECTORS_SECTOR - 1u) == 0 :
+								   memcmp(&now[s], b[0], NAND_SECTORS_SECTOR) == 0;
+						bool must = s == a[2] || (s == a[0] && ok) || (s == a[1] && ok2);
+						good = new || (old && !must);
+					}
+					for (unsigned k = 0; k < DRAWS && good; k++) {
+						nand_power_on(k, ++seed);
+						good = mount(BLOCKS, PPB, SECTORS) && nand_sectors_read(&ns, 0, model, LEN) &&
+						       memcmp(model, now, LEN) == 0;
+					}
+					runs++;
+					if (!good && bad++ < 6) {
+						printf("FAIL history %u: cut at %u, then %u, draws %u\n", (unsigned)w, (unsigned)i, (unsigned)j, d);
+					}
+				}
+			}
+		}
+	}
+	failures += bad != 0;
+	printf("  weak pages, full region: %u runs, %u wrong\n", (unsigned)runs, (unsigned)bad);
+	CHECK(runs > 1000 && nand.violations == 0);
+}
+#endif
+
 static uint8_t cps_out[4096];
 static size_t cps_out_len;
 static uint32_t cps_now = 1000;
@@ -1382,8 +1747,18 @@ static void test_factory_mark(void)
 	CHECK(nand.violations == 0);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	(void)argc;
+	(void)argv;
+#ifdef NAND_WEAK
+	weak_part = argc > 1 ? (uint32_t)atoi(argv[1]) % WEAK_PARTS : 0;
+#if NAND_WEAK == 3
+	test_layer_weak();
+#else
+	test_edit_weak(NAND_WEAK);
+#endif
+#else
 	test_basic();
 	test_busy_hook();
 	test_gc_and_wear();
@@ -1392,7 +1767,9 @@ int main(void)
 	test_factory_mark();
 	test_power_cuts();
 	test_settings();
+	test_edit_journal();
 	test_cps();
+#endif
 	if (failures) {
 		printf("nandSectorsTest: %d failure(s)\n", failures);
 		return 1;

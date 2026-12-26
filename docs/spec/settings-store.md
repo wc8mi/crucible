@@ -260,50 +260,151 @@ repeatable. It uses two sectors at `journal_addr`:
 
 | Sector | Content |
 |---|---|
-| J0 | header, 16 bytes: magic `0x4C4E4A4F` ("OJNL"), target address, CRC-32 of the copy, CRC-32 of the first 12 bytes; then a "done" byte at offset 16 (0xFF = pending, 0x00 = done) |
+| J0 | header, 16 bytes: magic `0x4C4E4A4F` ("OJNL"), target address, CRC-32 of the copy, CRC-32 of the first 12 bytes; then a "done" byte at offset 16 (0xFF = pending, 0x00 = done); the failed start count at offsets 21 to 23 (below) |
 | J1 | the new content of the target sector |
+
+One rule holds for every step below: the only good copy of a sector is never erased until its replacement is
+programmed and read back. J0 and J1 are reused, and a save goes ahead, only when every whole sector an earlier entry
+could have touched is right and that entry can't come back.
+
+**The fault model** the journal is built and tested for:
+
+- A cut write changes only the bytes of that write. Each of their bits may read as old or new, and may read
+  differently at each start until it is written again or erased.
+- A cut erase may leave any bits in that sector, also differently at each start.
+- Bytes outside that write or sector stay as they were.
+- A record with a checksum doesn't become valid by chance, but one whose own write was cut may read as valid once and
+  as invalid later. A single mark byte has no checksum and may read either way.
 
 `storage_sector_write(addr, data)`:
 
-1. If the target already holds exactly `data`, nothing is done (`storage.sector_skips`).
-2. Erase J1, program the copy, read it back and check its CRC.
-3. Erase J0, program the header.
-4. Erase the target, program `data`, read it back.
-5. Program the done byte to 0.
+1. An entry still pending in J0 is finished first ("An entry that can't be finished", below). The first save after
+   each start also programs the retirement (step 6) again, because one that only reads as retired may have been cut.
+   A J0 without a journal magic (a new or claimed flash, a header cut in its first bytes) is erased instead.
+2. If the target already holds exactly `data`, nothing is done (`storage.sector_skips`).
+3. Erase J1, program the copy, read it back.
+4. Erase J0, program the header, read it back.
+5. Erase the target, program it from J1, read it back.
+6. Retire the entry: program bytes 4 to 16 of J0 (address, CRCs, done byte) to 0, read them back.
 
 `storage_init()` at boot, before the settings and the codeplug are read: a J0 with a valid header and a pending
-done byte means a cut after step 3. If J1's CRC matches, steps 4 and 5 run again (`storage.replays`). A cut before
-the header is complete leaves the target untouched, because the header is the commit point. A cut during the replay
-is replayed again at the next boot.
+done byte means a cut after step 4. The header's CRC covers the target address and J1's CRC, so it names both the
+sector and the copy. If J1 matches, steps 5 and 6 run again (`storage.replays`). A cut before the header is complete
+leaves the target untouched, because the header is the commit point. A cut during the replay is replayed again at the
+next boot.
+
+If J1 reads as something else but the target matches the copy's CRC, the target is programmed again from itself, read
+back, and the entry is retired. Firmware that didn't retire its entries leaves this behind: J1 already holds the next
+save's copy, and the cut erase of J0 brought the finished entry back. A J1 that can't be read proves nothing: the entry
+stays pending.
+
+**Why an entry is retired.** An erase of J0 that a power cut stops half way may leave its bits in any state. A finished
+entry with only its done mark programmed could then read as pending again, with J1 already holding the next save's
+copy, and the replay would copy J1 to the older entry's sector. A retired entry has no address, length or CRC left to
+come back. The magic stays, so the region is still recognized as ours (5). The replay also retires a torn entry, and
+a finished one written by firmware that programmed only the mark. A cut while an entry is retired leaves a pending
+entry whose sectors are already right, or a torn header.
+
+**What a replay programs again.** What reads right after a cut may read wrong at the next start:
+
+- Before it touches a sector, a replay programs the header and the marks again as it read them, and reads them back.
+  If that fails, no sector is touched and the entry stays pending.
+- A target that already holds the copy is programmed again without an erase and read back, before the entry is marked
+  done or retired: that it reads right is never enough. It isn't erased, because the done mark or the retirement may
+  already have been tried, and could read as set at a later start with the target half erased.
+
+One case stays open. The power goes off during the erase of the target. At the next start, the sector happens to read
+exactly as the wanted content, so the replay programs it without an erase and retires the entry. Programming firms only
+the 0 bits: a cell the cut erase left weak, and that read 1, may read 0 at a later start, and nothing repairs it then.
+A cut erase leaves the wanted content only in a sector that is nearly blank, or when the edit only turns 0 bits into 1.
+Nothing in the flash shows it, and the journal doesn't try to.
+
+On NAND the journal is only as firm as the layer below it, which still has a gap of its own under this fault model
+([nand-sectors.md](nand-sectors.md) 7).
 
 `storage_write(addr, buf, len)` writes any range (the codeplug editor's records, names and bitmaps). Open-firmware
 channel, zone and contact records don't divide 4 KB, so some cross a sector end; two separate sector rewrites would
 leave such a record half old, half new after a cut between them (a channel with the new frequency and the old
-timeslot). So a write of up to 4072 bytes, which touches one or two sectors, is one transaction:
+timeslot). So a write of up to 4064 bytes, which touches one or two sectors, is one transaction:
 
 | J0 offset | Content |
 |---|---|
 | 0 | magic `0x324E4A4F` ("OJN2"), then the address, the length and the CRC-32 of bytes 0 to 11 and the data |
 | 16 | marks, 0xFF = not yet: first sector staged, first sector done, second sector staged, second sector done |
-| 20 | all done |
+| 20 | all done: programmed only by older firmware, which didn't retire its entries |
+| 21 | the failed start count, 3 bytes (below) |
 | 24 | the data |
+| 24 + length | the binding, 2 CRC-32: one per sector, of bytes 0 to 15, the sector's number (one byte, 0 or 1) and all of J1, with the top bit cleared. 0xFFFFFFFF = not yet |
 
-1. If the flash already holds exactly the data, nothing is done.
+1. An entry still pending in J0 is finished first, as above. If the flash already holds exactly the data, nothing is
+   done.
 2. Erase J0, program the header and the data, read them back (the commit point).
-3. For each sector: J1 erased and programmed with the sector merged with the data, "staged"; the sector erased and
-   programmed from J1, read back, "done".
-4. Program "all done".
+3. For each sector: J1 erased and programmed with the sector merged with the data and read back; its binding, then
+   "staged"; the sector erased and programmed from J1, read back, "done".
+4. Retire the entry: program bytes 4 to 16 to 0.
 
-Replay: a header with a good CRC and "all done" pending finishes the sectors not done. A sector not staged has not
-been erased yet, so it is merged with the data from J0 again; a staged one is copied from J1. A longer write
-(none of the core's callers makes one) goes sector by sector through `storage_sector_write`. The bytes are merged
-in the shared 4 KB buffer, which is shared with the CPS shim's pending sector (`storage_buffer_acquire`), so an edit
-while a CPS write is going on fails cleanly instead of waiting.
+Replay, for a header with a good CRC and "all done" pending:
+
+- With the first sector not staged, no sector was touched. The entry is dropped and the old content stays, because the
+  entry's own write may have been cut. The save had not reported success.
+- A sector that is staged and not done is copied from J1, but only when the binding matches J1: it proves that J1 is
+  the copy for this entry and this one of its two sectors, before the sector is erased.
+- A second sector that is not staged is still intact. It is merged with the data from J0 into J1, unless J1 is bound
+  to it already: then only the binding and the mark are programmed again.
+
+A longer write (none of the core's callers makes one) goes sector by sector through `storage_sector_write`.
+The bytes are merged in the shared 4 KB buffer, which is shared with the CPS shim's pending sector
+(`storage_buffer_acquire`), so an edit while a CPS write is going on fails cleanly instead of waiting. A replay uses a
+small buffer of its own, because the shared one may hold the data to be saved.
+
+**An entry without a binding** comes from firmware before it. That firmware's format allowed entries of up to 4072
+bytes, whose data would lie where the binding goes now. No release wrote one longer than 176 bytes, so an entry longer
+than 4064 bytes is never replayed: no sector is erased for it, and it is retired at start. One whose first sector isn't
+staged is dropped as above. One that is staged is copied only when J1 is exactly what the sector merged with the
+data gives now: the sector not erased yet, or already rewritten. Between those two nothing in the flash proves whose
+copy J1 is, so the entry is held (next).
+
+**An entry that can't be finished** (a sector that won't erase or program, a J1 that can't be read, or neither J1 nor
+the target holding the entry's content) is held:
+
+- J0 and J1 stay as they are, because the next save would erase them. Every `storage_sector_write`, `storage_write` and
+  `storage_native_erase` fails and changes nothing, so the user sees "Couldn't write the codeplug: not saved". The
+  settings ring has no journal and is still saved.
+- Each of those calls, and each start, tries to finish the entry first. When the fault has gone, nothing is lost and
+  the save goes ahead.
+- When finishing the entry rewrote a sector the call is about to write to, and the range doesn't hold the call's data
+  now, the call still fails once: the caller may have built the data from the damaged content. The next one works. The
+  shared buffer is taken before the entry is finished, so a CPS write that holds old content in it isn't overtaken.
+- A codeplug index read while an entry was held may lack channels and zones. The first edit after it finishes the
+  entry, reads the codeplug again and fails once.
+- A start whose repair ran and failed programs one byte of the count in J0 (offsets 21 to 23, 0x00 = counted). A power
+  cut during the repair, storage that isn't mounted, a J0 or J1 that can't be read before the sector is touched and a
+  retirement that can't be programmed don't count. After such a start the entry stays pending, and the next save tries
+  again before it touches J1.
+- After three counted starts (`J_TRIES`), the next save after start-up retires the entry and goes ahead
+  (`journal_release`, the only place that decides this). The held entry's data is lost, and the sector it was for
+  keeps what it holds. `storage.dropped` counts it in RAM.
+- When J0 or J1 can never be read, or the count or the retiring can't be programmed, the entry stays held. A radio
+  whose journal sectors are worn out doesn't save its codeplug any more.
+
+**Known: a form opened while an entry is held.** Edit forms and the lists kept as a whole array (key slots, Home keys,
+WIRES-X favorites, boot text) hold what the damaged sector gave when they were read. When the entry is finished later,
+saving them can overwrite records that are right again:
+
+- A new channel or contact takes the first number that looks free. A damaged sector can make that an existing one's.
+- An edit of one entry of an array writes the whole array, with the defaults it read for the others.
+
+The save is refused once when it writes to a repaired sector, but the same save tried again goes through. This takes
+flash that keeps failing, or a save that failed and was finished later in the same session. After a "not saved"
+message, turn the radio off and on before editing again.
+
+`storage.pending` is 1 while an entry is held.
 
 A flash that is copy on write underneath offers `hal_flash_t.replace` (a NAND flash, `nand-sectors.md` 5): the
-sector rewrite then calls it and checks the result. There is no journal on such a flash (J0 and J1 stay blank), because
-the replace is one atomic record, and the replay at boot finds nothing to finish. The patch transaction of
-`storage_write` (up to 4 KB across one or two sectors) still uses the journal.
+sector rewrite then calls it and checks the result. The replace is one atomic record and doesn't go through the
+journal. The patch transaction of `storage_write` (up to 4 KB across one or two sectors) still does, so a pending
+patch is finished or released before a replace too: replayed after it, the patch would put its older copy of the
+sector back.
 
 Wear: J0 and J1 are erased once per sector rewrite. A full qdmr write is about 46 sectors, so the journal sectors
 take 46 erases per write. At 100,000 cycles, that is about 2,000 full codeplug writes. Spreading the journal over a
@@ -328,11 +429,11 @@ there, `storage_init()` classifies the region:
 | Part | Ours | Anything else |
 |---|---|---|
 | settings slot | all 0xFF; a valid record; our magic with a torn rest; a save cut inside the magic (the bytes so far on their way to "OSET", the rest 0xFF) | other bytes |
-| J0 | all 0xFF; our header (magic "OJNL"), nothing after the done byte; our patch header ("OJN2"), nothing after its data | other bytes |
+| J0 | all 0xFF; our header (magic "OJNL"), nothing after byte 23; our patch header ("OJN2"), nothing after its binding | other bytes |
 | J1 | all 0xFF, or anything once J0 holds our header | non-blank while J0 is blank |
 
-**Foreign** = some part holds other bytes **and** no valid record of ours (a settings record or a J0 header with
-a good CRC) exists anywhere in the region. Then:
+**Foreign** = some part holds other bytes **and** no valid record of ours (a settings record, or a J0 header with
+a good CRC or retired) exists anywhere in the region. Then:
 
 - `storage_init()` returns false, `storage_ready()` is false, nothing is replayed.
 - Every erase and program in the region is refused. `storage_sector_write` and `storage_write` fail
@@ -349,8 +450,8 @@ a good CRC) exists anywhere in the region. Then:
 Junk beside a valid record of ours (a torn erase of our own ring) is not foreign: the slots are skipped and
 reused once their sector comes round.
 
-**Ownership mark.** When the region is ours but holds no valid record (a blank flash), `storage_init()` programs
-one valid settings slot of layout 0 and sequence 0 (no payload) in the first free slot. The settings load their
+**Ownership mark.** When the region is ours but the settings ring holds no valid record (a blank flash),
+`storage_init()` programs one valid settings slot of layout 0 and sequence 0 (no payload) in the first free slot. The settings load their
 defaults past it (no settings layout is 0) and the first real save gets sequence 1. From then on a valid record
 always exists, because saves never erase the sector with the newest record, so a power cut inside a journal
 rewrite (J0 erased, J1 full) can't make the region look foreign at the next boot.
@@ -406,7 +507,17 @@ storage lock: the driver keeps the range to itself until the claim ends.
 | `tests/host/settingsTest.c` | load, save, debounce, ring wrap, layout change, older and newer payload sizes; pages (a page 0 alone from an older firmware, a page newer than page 0, a save that passes over a sector holding an old page); power levels stored against another level count reset, and that count reported and replaced by the next save; a power cut at every flash operation of a save (the previous or the new set is in force, never neither, and never pages of two saves) |
 | AES migration in `settingsTest.c` | Layout-1 records before AES, old ambiguous records, truncated reservations or markers, and current records. Tests cover preservation of unrelated settings, recovery choices, and an interrupted recovery write before page 0 commits. |
 | the journal part of `settingsTest.c` | a power cut at every one of the 701 flash operations of a sequence of sector rewrites, then a boot: every sector holds either its old or its new content, and the replayed ones the new |
-| `tests/host/sim/sim_flash.c` | the simulated NOR: program only clears bits (violations counted), erase per 4 KB, a power cut after N operations (a torn program or erase leaves random bits) |
+| `test_cut_after_small_edit`, `test_cut_after_two_sector_edit` | a sector save after a finished small edit, and a small edit after a finished two-sector edit, cut at every operation, with the cut erase leaving each of several bit patterns (old bits kept, only some marks back): every sector wholly old or new, the next save works |
+| `test_save_after_failed_write` | a sector that takes no data, then a save elsewhere, then a restart: the failed save's only copy is still there |
+| `test_journal_faults` (`journalSweep0Test` to `journalSweep2Test`, a kind of save each) | a failed operation, a silently wrong one or a power cut at every step of the three kinds of save, then again in the replay, then the next save and a restart |
+| `test_journal_weak` (`journalSweep3Test` to `journalSweep5Test`) | two cuts, at every write and erase of a save and of the replay after it, that leave weak bits: at each of the next starts they read as old, as new or mixed (fixed seeds). Every sector ends old or new, nothing is held, and nothing changes at later starts |
+| `test_journal_overlap`, `test_journal_buffer_order` | a held entry repaired by the save that follows it, with the save's data built before the repair |
+| `test_journal_retire_fails`, `test_journal_binding_value`, `test_journal_stale_header` | a retirement that can't be programmed, at every cut point; a binding CRC of 0xFFFFFFFF; a J0 that can't be read at start |
+| `zoneEditTest.c` `test_held_bitmap` | a codeplug index read while an entry was held: the first edit fails, and no channel is lost |
+| `test_journal_hold`, `test_journal_count`, `test_journal_stale_data` | a held entry: saves refused with the flash unchanged, a fault that clears after 0 to 3 failed starts, the release after three and a restart after it; what doesn't count as a failed start, a cut in the count and at each byte of the release; the save refused once after a repair of the same sector |
+| `test_journal_old_entries` | entries of firmware without the binding at each step of a two-sector edit, the longest one, ones of 4065 to 4072 bytes, a whole-sector one, and one that can't be proved |
+| `nandSectorsTest.c` `test_edit_journal` | a small edit on a flash with `replace`: a power cut at every operation and again in the replay; a failed edit, then a sector replace, then a restart; the hold and the release |
+| `tests/host/sim/sim_flash.c` | the simulated NOR: program only clears bits (violations counted), erase per 4 KB, a power cut after N operations (a torn program or erase leaves random bits, or the bits a test gives), a failed or silently wrong operation at call N, a sector that takes no data |
 | `tests/host/radioCoreTest.c` `test_persist` | the radio core saves the zone, the channel and the VFO and comes back to them after a reboot |
 | `tests/hil/test_cps.py` `test_settings_saved` | on the radio: a channel change is saved within 2 s (the debug link's `storage` view section, `debuglink.md` 3.7) |
 | `settingsTest.c` `test_foreign` | another firmware's bytes in the ring / J0 / J1: foreign, no flash operation at all, writes refused, RAM defaults, the read window's limits; claim erases and saves; junk beside our record, our J0 header beside junk, a cut inside a journal rewrite after the mark, a cut inside the first mark: ours |

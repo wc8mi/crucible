@@ -613,50 +613,51 @@ static void __attribute__((noinline)) iddb_section(dl_text_t *t)
 }
 #endif
 
-static void storage_section(dl_text_t *t)
+// "<area>.<name>=<value>" lines, a value for each of names (strings one after the other, ended by an empty one). Takes
+// less flash than a format string with the area in front of each name
+static void numbers(dl_text_t *t, const char *area, const char *names, const uint32_t *value)
 {
-	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign" };
-	static const char *const regions[] = { "none", "ours", "foreign" };
-	static const char *const sources[] = { "none", "builtin", "open-firmware" };
+	for (; *names != 0; names += strlen(names) + 1u) {
+		dl_text(t, "%s.%s=%u\n", area, names, (unsigned)*value++);
+	}
+}
+
+_Static_assert(offsetof(settings_stats_t, failures) - offsetof(settings_stats_t, seq) == 12u,
+	       "storage_section: the settings counters in the order of their names");
+
+// The stored settings and their counters. Its own view section: with storage's own counters in the same reply the
+// two no longer fit, and the tail of one was being cut at the last whole line that fitted
+static void settings_section(dl_text_t *t)
+{
+	static const char *const loads[] = { "ram", "defaults", "loaded", "upgraded", "foreign", "unread" };
 	settings_stats_t ss;
-	storage_stats_t st;
-	codeplug_source_t src = codeplug_source();
 
 	settings_get_stats(&ss);
-	storage_get_stats(&st);
-#if CONFIG_DMR
-	iddb_section(t);
-#endif
-	dl_text(t, "settings.load=%s\nsettings.dirty=%u\nsettings.seq=%u\n", ss.load < 5 ? loads[ss.load] : "?", ss.dirty,
-		(unsigned)ss.seq);
-	dl_text(t, "settings.saves=%u\nsettings.erases=%u\nsettings.failures=%u\n", (unsigned)ss.saves,
-		(unsigned)ss.erases, (unsigned)ss.failures);
+	dl_text(t, "settings.load=%s\nsettings.dirty=%u\n", ss.load < SETTINGS_LOAD_COUNT ? loads[ss.load] : "?", ss.dirty);
+	numbers(t, "settings", "seq\0saves\0erases\0failures\0",
+		(const uint32_t *)&ss + offsetof(settings_stats_t, seq) / sizeof(uint32_t));
 	dl_text(t, "settings.sector=%u\nsettings.slot=%u\nsettings.skipped=%u\n", ss.sector, ss.slot, ss.skipped);
 	// The fields shown, read in place: no copy of the whole settings on the host task's stack (its deepest path
 	// comes through here, stack-check.md), and the lock not held while formatting
 	const settings_t *sv = settings_begin();
-	unsigned auto_lock_s = sv->auto_lock_s, long_press_ms = sv->long_press_ms, repeat_ms = sv->repeat_ms;
-	unsigned mic_gain = sv->mic_gain, theme = settings_theme(sv), ui_flags = sv->ui_flags;
-	unsigned theme_pack = sv->scan_last_caller >> SETTINGS_THEME_PACK_SHIFT;
 	int ref_trim = sv->ref_trim_ppb, ref_trim_vhf = sv->ref_trim_vhf_ppb;
-	unsigned updown_home = settings_updown_home(sv), low_batt_pct = sv->low_batt_pct, auto_off_min = sv->auto_off_min;
-	unsigned privacy_type = sv->privacy_type[0], privacy_active = sv->privacy_active;
-	// bit 0 noise reduction off, bit 1 AGC on (settings_t.accent bits 6-7)
-	unsigned audio_flags = (unsigned)((sv->accent & SETTINGS_AUDIO_MASK) >> SETTINGS_AUDIO_SHIFT);
+	// theme_pack: 0 none, else the chosen pack entry + 1. audio_flags: bit 0 noise reduction off, bit 1 AGC on
+	// (settings_t.accent bits 6-7)
+	static const char names[] = "auto_lock_s\0long_press_ms\0repeat_ms\0mic_gain\0theme\0ui_flags\0updown_home\0"
+				    "low_batt_pct\0theme_pack\0auto_off_min\0privacy_type\0privacy_active\0audio_flags\0";
+	const uint32_t values[] = {
+		sv->auto_lock_s, sv->long_press_ms, sv->repeat_ms, sv->mic_gain, settings_theme(sv), sv->ui_flags,
+		settings_updown_home(sv), sv->low_batt_pct, sv->scan_last_caller >> SETTINGS_THEME_PACK_SHIFT,
+		sv->auto_off_min, sv->privacy_type[0], sv->privacy_active,
+		(sv->accent & SETTINGS_AUDIO_MASK) >> SETTINGS_AUDIO_SHIFT,
+	};
 	// The UI's language, as the UI takes the stored one (UI_SET_LANGUAGE in ui_app.c): none stored is the build's
 	// default, one this image lacks is English (HIL tests read English text)
 	uint8_t lang = lang_find((int32_t)((uint8_t)sv->lang[0] << 8 | (uint8_t)sv->lang[1]));
 
 	settings_end(hal_millis());	// nothing changed: nothing to save
-	dl_text(t, "settings.auto_lock_s=%u\nsettings.long_press_ms=%u\nsettings.repeat_ms=%u\nsettings.mic_gain=%u\n",
-		auto_lock_s, long_press_ms, repeat_ms, mic_gain);
-	dl_text(t, "settings.theme=%u\nsettings.ui_flags=%u\nsettings.updown_home=%u\nsettings.low_batt_pct=%u\n",
-		theme, ui_flags, updown_home, low_batt_pct);
-	dl_text(t, "settings.theme_pack=%u\n", theme_pack);	// 0 none, else the chosen pack entry + 1
-	dl_text(t, "settings.auto_off_min=%u\nsettings.privacy_type=%u\nsettings.privacy_active=%u\n", auto_off_min,
-		privacy_type, privacy_active);
-	dl_text(t, "settings.audio_flags=%u\nsettings.lang=%s\n", audio_flags,
-		lang_code(lang_built(lang) ? lang : LANG_ENGLISH));
+	numbers(t, "settings", names, values);
+	dl_text(t, "settings.lang=%s\n", lang_code(lang_built(lang) ? lang : LANG_ENGLISH));
 	// The reference trims (UHF, VHF): stored, and in effect (the SETTING op's, or - on a radio without one), and the
 	// one the board has now (the band tuned last)
 	dl_text(t, "settings.ref_trim=%d\nsettings.ref_trim_vhf=%d\n", ref_trim, ref_trim_vhf);
@@ -672,10 +673,23 @@ static void storage_section(dl_text_t *t)
 	} else {
 		dl_text(t, "ref_trim=-\nref_trim_vhf=-\nref_trim_board=-\n");
 	}
-	dl_text(t, "storage.job_busy=%u\n", storage_job_busy());
-	dl_text(t, "storage.sector_writes=%u\nstorage.sector_skips=%u\n", (unsigned)st.sector_writes,
-		(unsigned)st.sector_skips);
-	dl_text(t, "storage.replays=%u\nstorage.errors=%u\n", (unsigned)st.replays, (unsigned)st.errors);
+}
+
+static void storage_section(dl_text_t *t)
+{
+	static const char *const regions[] = { "none", "ours", "foreign" };
+	static const char *const sources[] = { "none", "builtin", "open-firmware" };
+	storage_stats_t st;
+	codeplug_source_t src = codeplug_source();
+
+	storage_get_stats(&st);
+#if CONFIG_DMR
+	iddb_section(t);
+#endif
+	const uint32_t journal[] = {
+		storage_job_busy(), st.sector_writes, st.sector_skips, st.replays, st.errors, st.pending, st.dropped,
+	};
+	numbers(t, "storage", "job_busy\0sector_writes\0sector_skips\0replays\0errors\0pending\0dropped\0", journal);
 	storage_region_t rg = storage_region();
 	dl_text(t, "storage.region=%s\nstorage.journal=%s\n", (unsigned)rg < 3 ? regions[rg] : "?",
 		rg == STORAGE_REGION_FOREIGN ? "foreign" : (rg == STORAGE_REGION_OURS ? "ok" : "none"));
@@ -925,6 +939,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_STORAGE:
 		storage_section(t);
+		break;
+	case DL_VIEW_SETTINGS:
+		settings_section(t);
 		break;
 	case DL_VIEW_DMR_EXT:
 		debuglink_view_dmr_ext(t);

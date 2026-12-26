@@ -20,7 +20,7 @@ def theme_radio(radio):
 @pytest.mark.feature("theme_packs")
 def test_theme_area_reads(radio):
     theme_radio(radio)
-    assert "settings.theme_pack" in radio.view(["storage"])
+    assert "settings.theme_pack" in radio.view(["settings"])
     import cps_fast
     with radio.released() as port:
         link = cps_fast.open_link(port=port, timeout=3.0)

@@ -561,6 +561,8 @@ static bool keyring_found(void)
 	       h[9] == 96u && le32(&h[12]) == storage_crc32(0, h, 12);
 }
 
+static bool index_held;		// index_all read the flash while an earlier save wasn't finished (storage_pending)
+
 static codeplug_source_t index_all(void)
 {
 	const hal_flash_map_t *m = have_flash() ? board.flash->map : NULL;
@@ -572,6 +574,7 @@ static codeplug_source_t index_all(void)
 	channel_max = 0;
 	zone_count = 0;
 	ev_good = ev_bad = 0;
+	index_held = storage_pending();
 	index_builtin();
 	if (have_flash()) {
 		index_channels();
@@ -1119,11 +1122,27 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 
 static const uint8_t zero[32];	// what the bitmaps and the quick keys are cleared with
 
+// Whether the index is of a flash with every save finished. When it isn't, the sectors of that save may have looked
+// empty, and an edit would write bitmaps, or a whole new codeplug, from that: so the save is finished (or released)
+// first and the flash read again. This edit fails even then, as it was made from what the radio showed before
+static bool index_settled(void)
+{
+	if (index_held && flash_write(0, NULL, 0)) {
+		index_all();
+		serial++;
+		return false;
+	}
+	return !index_held;
+}
+
 // A codeplug to edit: the built-in set first becomes a stored one (its channels written, the bitmaps, zones and
 // lists that may hold junk from other firmware cleared). Never over another firmware's codeplug (foreign): only
 // codeplug_start_new clears that
 static bool materialize(void)
 {
+	if (!index_settled()) {
+		return false;
+	}
 	if (source == CODEPLUG_OPENFW) {
 		return true;
 	}
@@ -1159,8 +1178,9 @@ bool codeplug_start_new(void)
 {
 	_Static_assert(sizeof(zero) >= CODEPLUG_QUICK_KEYS * 2u, "zero clears the quick keys");
 	storage_lock();
-	bool ok = !codeplug_foreign();	// nothing to clear: the edit makes the codeplug as for a blank flash
-	if (!ok && storage_ready()) {
+	bool settled = index_settled();
+	bool ok = settled && !codeplug_foreign();	// nothing to clear: the edit makes the codeplug as for a blank flash
+	if (settled && !ok && storage_ready()) {
 		ok = flash_write(GEN_BASE, NULL, GEN_CLEAR) && flash_write(BOOT_TEXT, NULL, 2u * CODEPLUG_NAME_LEN) &&
 		     flash_write(QUICK_KEYS, zero, CODEPLUG_QUICK_KEYS * 2u) &&
 		     flash_write(CONTACT_BASE, NULL, CONTACT_COUNT * CONTACT_SIZE) &&
@@ -1194,7 +1214,7 @@ uint16_t codeplug_free_channel(void)
 	return n <= CH_MAX ? n : 0;
 }
 
-bool codeplug_set_channel(uint16_t number, const channel_t *ch)
+static bool set_channel(uint16_t number, const channel_t *ch, bool create_only)
 {
 	uint8_t r[CH_SIZE];
 	if (number < 1 || number > CH_MAX || ch->rx_hz == 0 || ch->tx_hz == 0 || ch->rx_hz >= 1000000000u ||
@@ -1204,9 +1224,20 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 	codeplug_tag_t tag;
 	uint8_t action = CODEPLUG_TAG_W_NONE;
 	storage_lock();
+	// A create means the slot the radio showed as free. If settling the index brings a restored channel back into
+	// it, the write fails rather than overwriting what the operator has not seen yet.
+	bool was_free = !is_used(number);
+	if (create_only && !was_free) {
+		storage_unlock();
+		return false;
+	}
 	// A channel shown may be rewritten in an unknown bank: its in-use bit is set already, the bitmap isn't written
 	bool ok = materialize() && (is_used(number) || bank_known(number)) &&
 		  flash_read(channel_addr(number), r, sizeof(r));
+	if (ok && create_only && is_used(number)) {
+		storage_unlock();
+		return false;	// the slot came back used while the index settled
+	}
 	if (ok) {
 		// The channel's tag follows it, or goes (docs/spec/channel-modes.md 2.4); a tagged kind keeps its safe base
 		bool safe;
@@ -1244,6 +1275,18 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 	return ok && codeplug_tag_after_write(number, ch, action, &tag);
 }
 
+bool codeplug_set_channel(uint16_t number, const channel_t *ch)
+{
+	return set_channel(number, ch, false);
+}
+
+// Put a new channel in a slot the radio showed as free. A slot that comes back used while the index settles fails
+// the write instead of overwriting the restored channel the operator has not seen.
+bool codeplug_new_channel(uint16_t number, const channel_t *ch)
+{
+	return set_channel(number, ch, true);
+}
+
 // The power byte as firmware read it before BOARD_POWER_DIRECT_MIN: spread under 9 levels, one byte per level from 9
 static uint8_t power_from_byte_legacy(uint8_t count, uint8_t n)
 {
@@ -1260,7 +1303,7 @@ codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
 		return CODEPLUG_MIGRATE_NONE;
 	}
 	storage_lock();
-	uint8_t *buf = storage_buffer_acquire();
+	uint8_t *buf = index_settled() ? storage_buffer_acquire() : NULL;
 	bool ok = buf != NULL;
 	bool changed = false;
 	uint32_t base = 0;
@@ -1321,7 +1364,7 @@ bool codeplug_base_copy(uint16_t from, uint16_t to)
 	}
 	const uint8_t own = FLAG4_RX_ONLY | FLAG4_25K;
 	storage_lock();
-	bool ok = is_used(from) && is_used(to) && flash_read(channel_addr(from) + CH_MODE, &mode, 1) &&
+	bool ok = index_settled() && is_used(from) && is_used(to) && flash_read(channel_addr(from) + CH_MODE, &mode, 1) &&
 		  flash_read(channel_addr(from) + CH_FLAG4, &flag4, 1) && flash_read(channel_addr(to), r, sizeof(r));
 	if (ok) {
 		r[CH_MODE] = mode;
@@ -1491,7 +1534,7 @@ uint16_t codeplug_zone_capacity(void)
 bool codeplug_delete_zone(uint16_t index)
 {
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && index < zone_count && write_zone_bitmap(zone_slot[index], false);
+	bool ok = index_settled() && source == CODEPLUG_OPENFW && index < zone_count && write_zone_bitmap(zone_slot[index], false);
 #if CONFIG_ZONE_PRIORITY
 	if (ok && slot_priority(zone_slot[index]) != 0) {
 		codeplug_kv_remove((uint16_t)(CODEPLUG_KEY_ZONE_PRIO + zone_slot[index]));	// a zone added there later starts with none

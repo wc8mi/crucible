@@ -816,7 +816,7 @@ static void test_bad_requests(void)
 	CHECK(x_commit());
 	CHECK(sim_flash_data[0x6000] == 0x5C && sim_flash_data[0x6009] == 0x5C && sim_flash_data[0x600A] == before);
 
-	// The flash fails the commit: '-', nothing pending afterwards, the sector as it was
+	// The flash fails the commit: '-', nothing pending in the CPS afterwards
 	uint8_t old[4096];
 	memcpy(old, sim_flash_data + 0x7000, sizeof(old));
 	CHECK(x_prepare(0x7) && x_data(0x7000, d, 32, 0));
@@ -827,6 +827,9 @@ static void test_bad_requests(void)
 	cps_stats_t st;
 	cps_get_stats(&st);
 	CHECK(!st.pending);
+	// The journal still holds it: the next boot finishes it, the sector is wholly the new one
+	boot();
+	CHECK(memcmp(sim_flash_data + 0x7000, d, 32) == 0 && memcmp(sim_flash_data + 0x7020, old + 32, 4096 - 32) == 0);
 
 	// A power cut in the middle of a commit: the next boot finishes it from the journal
 	memcpy(old, sim_flash_data + 0x8000, sizeof(old));
